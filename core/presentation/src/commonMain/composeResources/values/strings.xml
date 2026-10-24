@@ -1679,4 +1679,10 @@
     <string name="reviews_moderation_dismissed_done">Reports dismissed</string>
     <string name="reviews_moderation_deleted_done">Review deleted</string>
     <string name="reviews_moderation_banned_done">Author banned from reviews</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README and release notes</string>
+    <string name="tweaks_detail_auto_load_sections_description">Automatically load them when a detail page opens. Turn off to fetch and parse only after you tap Load content.</string>
+    <string name="details_sections_deferred_title">README and release notes</string>
+    <string name="details_sections_deferred_body">Not loaded yet. Load content fetches and shows them for this repository.</string>
+    <string name="details_sections_deferred_load">Load content</string>
 </resources>

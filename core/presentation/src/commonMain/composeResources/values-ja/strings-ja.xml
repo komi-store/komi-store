@@ -1597,4 +1597,10 @@
     <string name="reviews_moderation_dismissed_done">報告を却下しました</string>
     <string name="reviews_moderation_deleted_done">レビューを削除しました</string>
     <string name="reviews_moderation_banned_done">投稿者をレビューから利用停止にしました</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README とリリースノート</string>
+    <string name="tweaks_detail_auto_load_sections_description">詳細ページを開くと自動的に読み込みます。オフの場合、コンテンツを読み込むを押した後にのみ取得と解析を行います。</string>
+    <string name="details_sections_deferred_title">README とリリースノート</string>
+    <string name="details_sections_deferred_body">まだ読み込まれていません。コンテンツを読み込むと、このリポジトリの内容を取得して表示します。</string>
+    <string name="details_sections_deferred_load">コンテンツを読み込む</string>
 </resources>

@@ -1647,4 +1647,10 @@
     <string name="reviews_moderation_dismissed_done">रिपोर्ट खारिज की गईं</string>
     <string name="reviews_moderation_deleted_done">समीक्षा हटा दी गई</string>
     <string name="reviews_moderation_banned_done">लेखक को समीक्षाओं से बैन किया गया</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README और रिलीज़ नोट्स</string>
+    <string name="tweaks_detail_auto_load_sections_description">विवरण पृष्ठ खोलने पर अपने आप लोड होते हैं। बंद होने पर सामग्री लोड करें दबाने के बाद ही इन्हें लाया और पढ़ा जाता है।</string>
+    <string name="details_sections_deferred_title">README और रिलीज़ नोट्स</string>
+    <string name="details_sections_deferred_body">अभी लोड नहीं हुए। सामग्री लोड करें इन्हें इस रिपॉज़िटरी के लिए लाकर दिखाता है।</string>
+    <string name="details_sections_deferred_load">सामग्री लोड करें</string>
 </resources>

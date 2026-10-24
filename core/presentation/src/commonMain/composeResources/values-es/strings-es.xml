@@ -1611,4 +1611,10 @@
     <string name="reviews_moderation_dismissed_done">Reportes descartados</string>
     <string name="reviews_moderation_deleted_done">Reseña eliminada</string>
     <string name="reviews_moderation_banned_done">Autor bloqueado en las reseñas</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README y notas de versión</string>
+    <string name="tweaks_detail_auto_load_sections_description">Se cargan automáticamente al abrir una página de detalles. Si está desactivado, se obtienen y analizan solo al pulsar Cargar contenido.</string>
+    <string name="details_sections_deferred_title">README y notas de versión</string>
+    <string name="details_sections_deferred_body">Aún no se han cargado. Cargar contenido los obtiene y los muestra para este repositorio.</string>
+    <string name="details_sections_deferred_load">Cargar contenido</string>
 </resources>

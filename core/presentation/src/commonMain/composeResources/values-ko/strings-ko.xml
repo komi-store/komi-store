@@ -1629,4 +1629,10 @@
     <string name="reviews_moderation_dismissed_done">신고를 기각했습니다</string>
     <string name="reviews_moderation_deleted_done">리뷰를 삭제했습니다</string>
     <string name="reviews_moderation_banned_done">작성자를 리뷰에서 차단했습니다</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README와 릴리스 노트</string>
+    <string name="tweaks_detail_auto_load_sections_description">세부 정보 페이지를 열면 자동으로 불러옵니다. 끄면 콘텐츠 불러오기를 누른 뒤에만 가져와 분석합니다.</string>
+    <string name="details_sections_deferred_title">README와 릴리스 노트</string>
+    <string name="details_sections_deferred_body">아직 불러오지 않았습니다. 콘텐츠 불러오기를 누르면 이 저장소의 내용을 가져와 보여 줍니다.</string>
+    <string name="details_sections_deferred_load">콘텐츠 불러오기</string>
 </resources>
