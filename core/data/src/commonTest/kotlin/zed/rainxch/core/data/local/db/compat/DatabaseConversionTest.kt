@@ -53,6 +53,34 @@ class DatabaseConversionTest {
     }
 
     @Test
+    fun a_current_database_skips_the_full_inspection_and_backup() {
+        val files = RecordingFiles()
+        val conversion =
+            DatabaseConversion(
+                schema = DatabaseSchema(version = CURRENT, contract = contract),
+                inspector =
+                    object : DatabaseFileInspector {
+                        override fun probe(path: String): DatabaseProbe = DatabaseProbe.Version(CURRENT)
+
+                        override fun inspect(path: String): SchemaInventory = error("current database must not be fully inspected")
+                    },
+                files = files,
+                backupRoot = TEST_BACKUP_ROOT,
+                importer =
+                    DatabaseImport(
+                        targetFactory = { path -> files.events += "create:$path" },
+                        copier = { _, _, _ -> error("current database must not be copied") },
+                        files = files,
+                    ),
+            )
+
+        val result = conversion.convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), result)
+        assertTrue(files.events.isEmpty())
+    }
+
+    @Test
     fun a_newer_additive_schema_is_imported_after_the_backup() {
         val files = RecordingFiles()
 
@@ -197,7 +225,10 @@ class DatabaseConversionTest {
     ): DatabaseConversion =
         DatabaseConversion(
             schema = DatabaseSchema(version = CURRENT, contract = contract),
-            inspector = { inventory ?: error("inspector must not be called for a missing file") },
+            inspector =
+                DatabaseFileInspector.inspectOnly {
+                    inventory ?: error("inspector must not be called for a missing file")
+                },
             files = files,
             backupRoot = TEST_BACKUP_ROOT,
             importer =

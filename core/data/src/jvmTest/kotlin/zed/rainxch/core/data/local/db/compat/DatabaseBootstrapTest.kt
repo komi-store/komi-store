@@ -227,7 +227,7 @@ class DatabaseBootstrapTest {
         try {
             val threads = linkedSetOf<String>()
             val recordingInspector =
-                DatabaseFileInspector { path ->
+                DatabaseFileInspector.inspectOnly { path ->
                     threads += Thread.currentThread().name
                     inspector.inspect(path)
                 }
@@ -275,7 +275,7 @@ class DatabaseBootstrapTest {
                     dbFile = dbFile,
                     scope = scope,
                     inspector =
-                        DatabaseFileInspector { path ->
+                        DatabaseFileInspector.inspectOnly { path ->
                             inspections++
                             inspector.inspect(path)
                         },
@@ -308,7 +308,7 @@ class DatabaseBootstrapTest {
             bootstrap(
                 dbFile = dbFile,
                 inspector =
-                    DatabaseFileInspector { path ->
+                    DatabaseFileInspector.inspectOnly { path ->
                         inspections++
                         inspector.inspect(path)
                     },

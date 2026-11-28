@@ -7,9 +7,46 @@ internal class DatabaseConversion(
     private val backupRoot: String,
     private val importer: DatabaseImport,
 ) {
-    fun convert(path: String): DatabaseConversionResult {
-        if (!files.exists(path)) return DatabaseConversionResult.NoConversion(fromVersion = 0)
+    fun convert(path: String): DatabaseConversionResult =
+        if (!files.exists(path)) {
+            DatabaseConversionResult.NoConversion(fromVersion = 0)
+        } else {
+            when (val probe = inspector.probe(path)) {
+                DatabaseProbe.Unreadable -> {
+                    throw DatabaseConversionBlockedException(
+                        fromVersion = 0,
+                        plan = CompatibilityPlan.Unreadable,
+                        reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
+                    )
+                }
 
+                DatabaseProbe.Missing -> {
+                    DatabaseConversionResult.NoConversion(fromVersion = 0)
+                }
+
+                is DatabaseProbe.Version -> {
+                    when {
+                        probe.userVersion == schema.version -> {
+                            DatabaseConversionResult.NoConversion(fromVersion = probe.userVersion)
+                        }
+
+                        probe.userVersion in 1 until schema.version -> {
+                            DatabaseConversionResult.BackedUpForMigration(
+                                fromVersion = probe.userVersion,
+                                backupPath =
+                                    backup(path, probe.userVersion, CompatibilityPlan.Older),
+                            )
+                        }
+
+                        else -> {
+                            fullConversion(path)
+                        }
+                    }
+                }
+            }
+        }
+
+    private fun fullConversion(path: String): DatabaseConversionResult {
         val inventory = inspector.inspect(path)
         return when (val plan = CompatibilityPlanner.plan(inventory, schema.version, schema.contract)) {
             CompatibilityPlan.Fresh,
@@ -21,7 +58,7 @@ internal class DatabaseConversion(
             CompatibilityPlan.Older -> {
                 DatabaseConversionResult.BackedUpForMigration(
                     fromVersion = inventory.userVersion,
-                    backupPath = backup(path, inventory, plan),
+                    backupPath = backup(path, inventory.userVersion, plan),
                 )
             }
 
@@ -48,7 +85,7 @@ internal class DatabaseConversion(
         inventory: SchemaInventory,
         plan: CompatibilityPlan.Import,
     ): DatabaseConversionResult {
-        val backupPath = backup(path, inventory, plan)
+        val backupPath = backup(path, inventory.userVersion, plan)
         return when (val outcome = importer.import(path, plan.tables)) {
             is DatabaseImportOutcome.Imported -> {
                 DatabaseConversionResult.Imported(
@@ -78,7 +115,7 @@ internal class DatabaseConversion(
         inventory: SchemaInventory,
         plan: CompatibilityPlan.Recreate,
     ): DatabaseConversionResult.Recreated {
-        val backupPath = backup(path, inventory, plan)
+        val backupPath = backup(path, inventory.userVersion, plan)
         files.delete(path)
         return DatabaseConversionResult.Recreated(
             fromVersion = inventory.userVersion,
@@ -91,9 +128,9 @@ internal class DatabaseConversion(
     // of the data. The exception is the documented fatal startup result.
     private fun backup(
         path: String,
-        inventory: SchemaInventory,
+        fromVersion: Int,
         plan: CompatibilityPlan,
     ): String =
         files.copyBackup(path, backupRoot)
-            ?: throw DatabaseConversionBlockedException(inventory.userVersion, plan)
+            ?: throw DatabaseConversionBlockedException(fromVersion, plan)
 }
