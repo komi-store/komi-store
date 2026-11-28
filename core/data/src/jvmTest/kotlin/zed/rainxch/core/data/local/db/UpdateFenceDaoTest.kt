@@ -1,120 +1,112 @@
 package zed.rainxch.core.data.local.db
 
-import androidx.room.Room
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
-import zed.rainxch.core.data.local.db.entities.UpdateFenceEntity
-import zed.rainxch.core.domain.model.installation.InstallSource
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures.PACKAGE
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures.installedAppRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class UpdateFenceDaoTest {
-    private fun database(): AppDatabase =
-        Room
-            .inMemoryDatabaseBuilder<AppDatabase>()
-            .setDriver(BundledSQLiteDriver())
-            .setQueryCoroutineContext(Dispatchers.IO)
-            .build()
+    @Test
+    fun a_package_without_a_fence_reads_revision_zero() =
+        withDatabase { db ->
+            assertEquals(0L, db.updateFenceDao.revisionOf(PACKAGE))
+        }
 
     @Test
-    fun the_first_use_ensures_revision_zero() =
-        runBlocking {
-            val db = database()
-            try {
-                val dao = db.updateFenceDao
-                assertNull(dao.revisionOf("test.app"))
-                dao.ensure(UpdateFenceEntity("test.app"))
-                dao.ensure(UpdateFenceEntity("test.app"))
-                assertEquals(0L, dao.revisionOf("test.app"))
-            } finally {
-                db.close()
-            }
+    fun reading_a_revision_never_creates_a_fence_row() =
+        withDatabase { db ->
+            db.updateFenceDao.revisionOf(PACKAGE)
+            db.updateFenceDao.revisionOf("other.app")
+
+            assertNull(db.updateFenceDao.storedRevision(PACKAGE))
+            assertNull(db.updateFenceDao.storedRevision("other.app"))
+        }
+
+    @Test
+    fun advance_creates_the_fence_at_revision_one() =
+        withDatabase { db ->
+            assertTrue(db.updateFenceDao.advance(PACKAGE, expectedRevision = 0))
+            assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
         }
 
     @Test
     fun advance_only_matches_the_revision_it_read() =
-        runBlocking {
-            val db = database()
-            try {
-                val dao = db.updateFenceDao
-                dao.ensure(UpdateFenceEntity("test.app"))
+        withDatabase { db ->
+            db.updateFenceDao.advance(PACKAGE, expectedRevision = 0)
 
-                assertEquals(1, dao.advance("test.app", expectedRevision = 0))
-                assertEquals(1L, dao.revisionOf("test.app"))
-                assertEquals(0, dao.advance("test.app", expectedRevision = 0))
-                assertEquals(1L, dao.revisionOf("test.app"))
-                assertEquals(1, dao.advance("test.app", expectedRevision = 1))
-                assertEquals(2L, dao.revisionOf("test.app"))
-            } finally {
-                db.close()
-            }
+            assertFalse(db.updateFenceDao.advance(PACKAGE, expectedRevision = 0))
+            assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
+            assertTrue(db.updateFenceDao.advance(PACKAGE, expectedRevision = 1))
+            assertEquals(2L, db.updateFenceDao.revisionOf(PACKAGE))
+        }
+
+    @Test
+    fun advance_cannot_resurrect_a_deleted_fence() =
+        withDatabase { db ->
+            db.updateFenceDao.advance(PACKAGE, expectedRevision = 0)
+            db.updateFenceDao.delete(PACKAGE)
+
+            assertFalse(db.updateFenceDao.advance(PACKAGE, expectedRevision = 1))
+            assertEquals(0L, db.updateFenceDao.revisionOf(PACKAGE))
+            assertNull(db.updateFenceDao.storedRevision(PACKAGE))
         }
 
     @Test
     fun an_install_fact_advances_the_fence_unconditionally() =
-        runBlocking {
-            val db = database()
-            try {
-                val dao = db.updateFenceDao
-                dao.ensure(UpdateFenceEntity("test.app"))
-                dao.advance("test.app", expectedRevision = 0)
+        withDatabase { db ->
+            db.updateFenceDao.advance(PACKAGE, expectedRevision = 0)
 
-                assertEquals(1, dao.advanceUnconditionally("test.app"))
-                assertEquals(2L, dao.revisionOf("test.app"))
-                assertEquals(0, dao.advance("test.app", expectedRevision = 1))
-                assertEquals(2L, dao.revisionOf("test.app"))
-            } finally {
-                db.close()
-            }
+            assertTrue(db.updateFenceDao.advanceForInstall(PACKAGE))
+            assertEquals(2L, db.updateFenceDao.revisionOf(PACKAGE))
+            assertFalse(db.updateFenceDao.advance(PACKAGE, expectedRevision = 1))
+            assertEquals(2L, db.updateFenceDao.revisionOf(PACKAGE))
+        }
+
+    @Test
+    fun an_install_fact_creates_a_missing_fence() =
+        withDatabase { db ->
+            assertTrue(db.updateFenceDao.advanceForInstall(PACKAGE))
+            assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
         }
 
     @Test
     fun a_full_row_save_never_touches_the_fence() =
+        withDatabase { db ->
+            val app = installedAppRow()
+            db.installedAppDao.insertApp(app)
+            db.updateFenceDao.advance(app.packageName, expectedRevision = 0)
+
+            db.installedAppDao.updateApp(app.copy(installedVersion = "1.0.1", isUpdateAvailable = true))
+
+            assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+            assertTrue(db.installedAppDao.getAppByPackage(app.packageName)!!.isUpdateAvailable)
+        }
+
+    @Test
+    fun delete_removes_only_the_named_package() =
+        withDatabase { db ->
+            db.updateFenceDao.advance(PACKAGE, expectedRevision = 0)
+            db.updateFenceDao.advance("other.app", expectedRevision = 0)
+
+            db.updateFenceDao.delete(PACKAGE)
+
+            assertEquals(0L, db.updateFenceDao.revisionOf(PACKAGE))
+            assertNull(db.updateFenceDao.storedRevision(PACKAGE))
+            assertEquals(1L, db.updateFenceDao.storedRevision("other.app"))
+        }
+
+    private fun withDatabase(block: suspend (AppDatabase) -> Unit) =
         runBlocking {
-            val db = database()
+            val db = inMemoryDatabase()
             try {
-                val dao = db.installedAppDao
-                val app = app()
-                dao.insertApp(app)
-                db.updateFenceDao.ensure(UpdateFenceEntity(app.packageName))
-                db.updateFenceDao.advance(app.packageName, expectedRevision = 0)
-
-                dao.updateApp(app.copy(installedVersion = "1.0.1", isUpdateAvailable = true))
-
-                assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+                block(db)
             } finally {
                 db.close()
             }
         }
-
-    private fun app(): InstalledAppEntity =
-        InstalledAppEntity(
-            packageName = "test.app",
-            repoId = 42L,
-            repoName = "repo",
-            repoOwner = "owner",
-            repoOwnerAvatarUrl = "",
-            repoDescription = null,
-            primaryLanguage = null,
-            repoUrl = "https://example.test/owner/repo",
-            installedVersion = "1.0.0",
-            installedAssetName = null,
-            installedAssetUrl = null,
-            latestVersion = null,
-            latestAssetName = null,
-            latestAssetUrl = null,
-            latestAssetSize = null,
-            appName = "App",
-            installSource = InstallSource.THIS_APP,
-            signingFingerprint = null,
-            installedAt = 0L,
-            lastCheckedAt = 0L,
-            lastUpdatedAt = 0L,
-            isUpdateAvailable = false,
-            systemArchitecture = "AARCH64",
-            fileExtension = "apk",
-        )
 }

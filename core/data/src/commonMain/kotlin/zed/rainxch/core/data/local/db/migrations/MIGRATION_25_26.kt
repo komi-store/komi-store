@@ -6,7 +6,8 @@ import androidx.sqlite.execSQL
 
 // Local DB25 test builds carry the update fields, including updateStateRevision. That column moves
 // to update_fences, so its values seed the fence before the revision column is rebuilt away and
-// the final metadata column is added.
+// the final metadata column is added. A fence row that already exists wins when it is ahead: the
+// revision never moves backwards.
 val MIGRATION_25_26 =
     object : Migration(25, 26) {
         override fun migrate(connection: SQLiteConnection) {
@@ -16,6 +17,20 @@ val MIGRATION_25_26 =
                     """
                     INSERT OR IGNORE INTO update_fences (packageName, revision)
                     SELECT packageName, updateStateRevision FROM installed_apps
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    """
+                    UPDATE update_fences
+                       SET revision = (
+                               SELECT updateStateRevision FROM installed_apps
+                                WHERE installed_apps.packageName = update_fences.packageName
+                           )
+                     WHERE EXISTS (
+                               SELECT 1 FROM installed_apps
+                                WHERE installed_apps.packageName = update_fences.packageName
+                                  AND installed_apps.updateStateRevision > update_fences.revision
+                           )
                     """.trimIndent(),
                 )
                 connection.removeInstalledAppsRevisionColumn()

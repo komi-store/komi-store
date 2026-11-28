@@ -61,7 +61,6 @@ data class InstalledApp(
     val boundAt: Long? = null,
     val pendingInstallVersionCode: Long? = null,
     val pendingInstallStartedAt: Long? = null,
-    val updateStateRevision: Long = 0,
     val detectAssetRebuildsInRelease: Boolean = true,
     val updateMetadataJson: String? = null,
 )

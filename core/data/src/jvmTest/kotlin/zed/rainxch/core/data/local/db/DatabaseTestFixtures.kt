@@ -1,9 +1,13 @@
 package zed.rainxch.core.data.local.db
 
+import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import kotlinx.coroutines.Dispatchers
+import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
+import zed.rainxch.core.domain.model.installation.InstallSource
 import java.io.File
 import kotlin.io.path.Path
 import kotlin.io.path.listDirectoryEntries
@@ -14,6 +18,46 @@ internal object DatabaseTestFixtures {
     const val REPO_ID = 42L
 
     private val schemaDir = Path("schemas")
+
+    fun inMemoryDatabase(): AppDatabase =
+        Room
+            .inMemoryDatabaseBuilder<AppDatabase>()
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .build()
+
+    fun installedAppRow(
+        packageName: String = PACKAGE,
+        installedVersion: String = "1.0.0",
+        installedVersionCode: Long = 100L,
+    ): InstalledAppEntity =
+        InstalledAppEntity(
+            packageName = packageName,
+            repoId = REPO_ID,
+            repoName = "repo",
+            repoOwner = "owner",
+            repoOwnerAvatarUrl = "",
+            repoDescription = null,
+            primaryLanguage = null,
+            repoUrl = "https://github.com/owner/repo",
+            installedVersion = installedVersion,
+            installedAssetName = null,
+            installedAssetUrl = null,
+            latestVersion = null,
+            latestAssetName = null,
+            latestAssetUrl = null,
+            latestAssetSize = null,
+            appName = "App",
+            installSource = InstallSource.THIS_APP,
+            signingFingerprint = null,
+            installedAt = 0L,
+            lastCheckedAt = 0L,
+            lastUpdatedAt = 0L,
+            isUpdateAvailable = false,
+            systemArchitecture = "AARCH64",
+            fileExtension = "apk",
+            installedVersionCode = installedVersionCode,
+        )
 
     val exportedVersions: List<Int> =
         schemaDir
@@ -46,10 +90,35 @@ internal object DatabaseTestFixtures {
             }
         }
 
-    fun SQLiteConnection.insertRows() {
+    fun SQLiteConnection.insertRows(packageNames: List<String> = listOf(PACKAGE)) {
+        packageNames.forEach { packageName -> insertInstalledAppRow(packageName) }
+        execSQL(
+            """
+            INSERT INTO favorite_repos (repoId, repoName, repoOwner, repoOwnerAvatarUrl, repoUrl,
+                isInstalled, installedPackageName, addedAt, lastSyncedAt)
+            VALUES ($REPO_ID, 'repo', 'owner', '', 'https://github.com/owner/repo', 1, '$PACKAGE', 1, 1)
+            """.trimIndent(),
+        )
+        execSQL(
+            """
+            INSERT INTO update_history (packageName, appName, repoOwner, repoName, fromVersion,
+                toVersion, updatedAt, updateSource, success)
+            VALUES ('$PACKAGE', 'App', 'owner', 'repo', '0.9.0', '1.0.0', 1, 'THIS_APP', 1)
+            """.trimIndent(),
+        )
+    }
+
+    fun SQLiteConnection.setStoredRevision(
+        value: Long,
+        packageName: String = PACKAGE,
+    ) {
+        execSQL("UPDATE installed_apps SET updateStateRevision = $value WHERE packageName = '$packageName'")
+    }
+
+    private fun SQLiteConnection.insertInstalledAppRow(packageName: String) {
         val app =
             linkedMapOf(
-                "packageName" to "'$PACKAGE'",
+                "packageName" to "'$packageName'",
                 "repoId" to "$REPO_ID",
                 "repoName" to "'repo'",
                 "repoOwner" to "'owner'",
@@ -74,20 +143,6 @@ internal object DatabaseTestFixtures {
             }
         }
         execSQL("INSERT INTO installed_apps (${app.keys.joinToString()}) VALUES (${app.values.joinToString()})")
-        execSQL(
-            """
-            INSERT INTO favorite_repos (repoId, repoName, repoOwner, repoOwnerAvatarUrl, repoUrl,
-                isInstalled, installedPackageName, addedAt, lastSyncedAt)
-            VALUES ($REPO_ID, 'repo', 'owner', '', 'https://github.com/owner/repo', 1, '$PACKAGE', 1, 1)
-            """.trimIndent(),
-        )
-        execSQL(
-            """
-            INSERT INTO update_history (packageName, appName, repoOwner, repoName, fromVersion,
-                toVersion, updatedAt, updateSource, success)
-            VALUES ('$PACKAGE', 'App', 'owner', 'repo', '0.9.0', '1.0.0', 1, 'THIS_APP', 1)
-            """.trimIndent(),
-        )
     }
 
     private const val INSTALLED_APPS_V1 =
