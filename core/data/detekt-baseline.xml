@@ -25,7 +25,6 @@
     <ID>CyclomaticComplexMethod:ProxyRepositoryImpl.kt$ProxyRepositoryImpl$private suspend fun migrateIfNeeded()</ID>
     <ID>CyclomaticComplexMethod:RateLimitInterceptor.kt$RateLimitInterceptor.Plugin$private fun parseRateLimitFromHeaders(headers: Headers): RateLimitInfo?</ID>
     <ID>CyclomaticComplexMethod:StarredRepositoryImpl.kt$StarredRepositoryImpl$override suspend fun fetchStarredForUsername( username: String, ): Result&lt;List&lt;zed.rainxch.core.domain.model.repository.StarredRepository&gt;&gt;</ID>
-    <ID>CyclomaticComplexMethod:StarredRepositoryImpl.kt$StarredRepositoryImpl$override suspend fun syncStarredRepos(forceRefresh: Boolean): Result&lt;Unit&gt;</ID>
     <ID>EmptyCatchBlock:DesktopAppLauncher.kt$DesktopAppLauncher${ }</ID>
     <ID>EmptyFunctionBlock:AndroidFileLocationsProvider.kt$AndroidFileLocationsProvider${ }</ID>
     <ID>EmptyFunctionBlock:DesktopInstaller.kt$DesktopInstaller${ }</ID>
@@ -53,6 +52,8 @@
     <ID>LongMethod:DesktopInstaller.kt$DesktopInstaller$private fun runCommandInTerminal( command: String, terminals: List&lt;LinuxTerminal&gt;, )</ID>
     <ID>LongMethod:DhizukuInstallerServiceImpl.kt$DhizukuInstallerServiceImpl$override fun installPackage( pfd: ParcelFileDescriptor, fileSize: Long, expectedPackageName: String?, expectedVersionCode: Long, installerPackageName: String?, ): Int</ID>
     <ID>LongMethod:ExternalImportRepositoryImpl.kt$ExternalImportRepositoryImpl$override suspend fun resolveMatches(candidates: List&lt;ExternalAppCandidate&gt;): List&lt;RepoMatchResult&gt;</ID>
+    <ID>LongMethod:InstalledAppsMappers.kt$fun InstalledApp.toEntity(): InstalledAppEntity</ID>
+    <ID>LongMethod:InstalledAppsMappers.kt$fun InstalledAppEntity.toDomain(): InstalledApp</ID>
     <ID>LongMethod:InstalledAppsRepositoryImpl.kt$InstalledAppsRepositoryImpl$private suspend fun checkAgainstWindow( app: InstalledAppEntity, releases: List&lt;GithubRelease&gt;, recordUnmatched: Boolean, ): Boolean</ID>
     <ID>LongMethod:PackageEventReceiver.kt$PackageEventReceiver$private suspend fun handleExternalInstall( packageName: String, app: zed.rainxch.core.domain.model.installation.InstalledApp, repo: InstalledAppsRepository, monitor: PackageMonitor, )</ID>
     <ID>LongMethod:PackageEventReceiver.kt$PackageEventReceiver$private suspend fun onPackageInstalled(packageName: String)</ID>
@@ -76,10 +77,7 @@
     <ID>LoopWithTooManyJumpStatements:StarredRepositoryImpl.kt$StarredRepositoryImpl$while</ID>
     <ID>MagicNumber:AndroidDigestVerifier.kt$AndroidDigestVerifier$1024</ID>
     <ID>MagicNumber:AndroidDigestVerifier.kt$AndroidDigestVerifier$8</ID>
-    <ID>MagicNumber:AndroidDownloadProgressNotifier.kt$AndroidDownloadProgressNotifier$0x00FFFFFF</ID>
     <ID>MagicNumber:AndroidDownloadProgressNotifier.kt$AndroidDownloadProgressNotifier$100</ID>
-    <ID>MagicNumber:AndroidDownloadProgressNotifier.kt$AndroidDownloadProgressNotifier$1024</ID>
-    <ID>MagicNumber:AndroidDownloadProgressNotifier.kt$AndroidDownloadProgressNotifier$1024.0</ID>
     <ID>MagicNumber:AndroidDownloader.kt$AndroidDownloader$100</ID>
     <ID>MagicNumber:AndroidDownloader.kt$AndroidDownloader$100L</ID>
     <ID>MagicNumber:AndroidDownloader.kt$AndroidDownloader$206</ID>
@@ -173,7 +171,6 @@
     <ID>PackageNaming:createDataStoreCore.kt$package zed.rainxch.core.data.local.data_store</ID>
     <ID>PrintStackTrace:DesktopInstaller.kt$DesktopInstaller$e</ID>
     <ID>ReturnCount:AndroidClipboardHelper.kt$AndroidClipboardHelper$override fun getText(): String?</ID>
-    <ID>ReturnCount:AndroidDownloadProgressNotifier.kt$AndroidDownloadProgressNotifier$private fun formatBytes(bytes: Long): String</ID>
     <ID>ReturnCount:AndroidDownloader.kt$AndroidDownloader$private fun downloadClient(): OkHttpClient</ID>
     <ID>ReturnCount:AndroidDownloader.kt$AndroidDownloader$private fun totalBytes( response: Response, resumeFrom: Long, contentRange: ContentRange?, ): Long?</ID>
     <ID>ReturnCount:AndroidFileLocationsProvider.kt$AndroidFileLocationsProvider$override fun appDownloadsDir(): String</ID>

@@ -79,4 +79,16 @@ data class InstalledAppEntity(
     val skippedReleaseTag: String? = null,
     @ColumnInfo(defaultValue = "NULL")
     val sourceHost: String? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val boundAt: Long? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val pendingInstallVersionCode: Long? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val pendingInstallStartedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0")
+    val updateStateRevision: Long = 0,
+    @ColumnInfo(defaultValue = "1")
+    val detectAssetRebuildsInRelease: Boolean = true,
+    @ColumnInfo(defaultValue = "NULL")
+    val updateMetadataJson: String? = null,
 )
