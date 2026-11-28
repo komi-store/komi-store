@@ -65,7 +65,6 @@ fun InstalledApp.toEntity(): InstalledAppEntity =
         boundAt = boundAt,
         pendingInstallVersionCode = pendingInstallVersionCode,
         pendingInstallStartedAt = pendingInstallStartedAt,
-        updateStateRevision = updateStateRevision,
         detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
         updateMetadataJson = updateMetadataJson,
     )
@@ -132,7 +131,6 @@ fun InstalledAppEntity.toDomain(): InstalledApp =
         boundAt = boundAt,
         pendingInstallVersionCode = pendingInstallVersionCode,
         pendingInstallStartedAt = pendingInstallStartedAt,
-        updateStateRevision = updateStateRevision,
         detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
         updateMetadataJson = updateMetadataJson,
     )

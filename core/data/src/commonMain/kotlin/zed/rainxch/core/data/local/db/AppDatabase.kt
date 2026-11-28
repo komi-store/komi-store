@@ -12,6 +12,7 @@ import zed.rainxch.core.data.local.db.dao.SearchHistoryDao
 import zed.rainxch.core.data.local.db.dao.SeenRepoDao
 import zed.rainxch.core.data.local.db.dao.SigningFingerprintDao
 import zed.rainxch.core.data.local.db.dao.StarredRepoDao
+import zed.rainxch.core.data.local.db.dao.UpdateFenceDao
 import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
 import zed.rainxch.core.data.local.db.entities.ExternalLinkEntity
@@ -22,6 +23,7 @@ import zed.rainxch.core.data.local.db.entities.SearchHistoryEntity
 import zed.rainxch.core.data.local.db.entities.SeenRepoEntity
 import zed.rainxch.core.data.local.db.entities.SigningFingerprintEntity
 import zed.rainxch.core.data.local.db.entities.StarredRepositoryEntity
+import zed.rainxch.core.data.local.db.entities.UpdateFenceEntity
 import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
 
 @Database(
@@ -36,6 +38,7 @@ import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
         ExternalLinkEntity::class,
         SigningFingerprintEntity::class,
         HiddenRepoEntity::class,
+        UpdateFenceEntity::class,
     ],
     version = 26,
     exportSchema = true,
@@ -52,4 +55,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract val externalLinkDao: ExternalLinkDao
     abstract val signingFingerprintDao: SigningFingerprintDao
     abstract val hiddenRepoDao: HiddenRepoDao
+    internal abstract val updateFenceDao: UpdateFenceDao
 }

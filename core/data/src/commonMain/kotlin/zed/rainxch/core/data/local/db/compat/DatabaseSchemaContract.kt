@@ -43,5 +43,8 @@ internal val DB26_CONTRACT =
             mapOf(
                 "cache_entries" to setOf("key", "jsonData"),
                 "search_history" to setOf("query", "searchedAt"),
+                // Older databases have no fence; a newer one may. Missing means the conversion
+                // creates it empty and the first update check ensures revision zero.
+                "update_fences" to setOf("packageName", "revision"),
             ),
     )

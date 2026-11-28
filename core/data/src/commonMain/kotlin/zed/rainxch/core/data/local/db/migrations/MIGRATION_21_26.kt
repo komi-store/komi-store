@@ -6,6 +6,9 @@ import androidx.sqlite.execSQL
 
 // Public DB21 baseline to the final update schema. DB22-25 were never released, so there is no
 // reason to make users and reviewers walk through those intermediate versions.
+//
+// DB21 never had an update-state revision column, so the fence starts empty; its first update
+// check ensures revision zero before advancing.
 val MIGRATION_21_26 =
     object : Migration(21, 26) {
         override fun migrate(connection: SQLiteConnection) {
@@ -19,13 +22,11 @@ val MIGRATION_21_26 =
                 "ALTER TABLE installed_apps ADD COLUMN pendingInstallStartedAt INTEGER DEFAULT NULL",
             )
             connection.execSQL(
-                "ALTER TABLE installed_apps ADD COLUMN updateStateRevision INTEGER NOT NULL DEFAULT 0",
-            )
-            connection.execSQL(
                 "ALTER TABLE installed_apps ADD COLUMN detectAssetRebuildsInRelease INTEGER NOT NULL DEFAULT 1",
             )
             connection.execSQL(
                 "ALTER TABLE installed_apps ADD COLUMN updateMetadataJson TEXT DEFAULT NULL",
             )
+            connection.createUpdateFencesTable()
         }
     }

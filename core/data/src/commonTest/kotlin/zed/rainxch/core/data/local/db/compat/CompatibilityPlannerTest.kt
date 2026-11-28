@@ -10,7 +10,7 @@ class CompatibilityPlannerTest {
         TableContract(
             required =
                 mapOf(
-                    "installed_apps" to setOf("packageName", "isUpdateAvailable", "updateStateRevision"),
+                    "installed_apps" to setOf("packageName", "isUpdateAvailable", "boundAt"),
                     "favorite_repos" to setOf("repoId"),
                 ),
             optional = mapOf("cache_entries" to setOf("key")),
@@ -165,7 +165,7 @@ class CompatibilityPlannerTest {
 
     private fun validTables(): Map<String, Set<String>> =
         mapOf(
-            "installed_apps" to setOf("packageName", "isUpdateAvailable", "updateStateRevision"),
+            "installed_apps" to setOf("packageName", "isUpdateAvailable", "boundAt"),
             "favorite_repos" to setOf("repoId"),
             "cache_entries" to setOf("key"),
         )
