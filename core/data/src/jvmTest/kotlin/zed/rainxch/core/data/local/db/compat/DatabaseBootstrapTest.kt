@@ -1,0 +1,441 @@
+package zed.rainxch.core.data.local.db.compat
+
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import zed.rainxch.core.data.local.db.AppDatabase
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures.insertRows
+import zed.rainxch.core.data.local.db.buildDatabase
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class DatabaseBootstrapTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val inspector: DatabaseFileInspector = SqliteSchemaInspector(::openJvmConnection)
+    private val files = JvmDatabaseFileOperations()
+    private val backupRoot: File
+        get() = File(tmp.root, "app-backups")
+
+    @Test
+    fun an_older_database_is_backed_up_before_room_migrates_it() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, 25).use { it.insertRows() }
+
+        var backupAtOpen: File? = null
+        val database =
+            bootstrap(
+                dbFile = dbFile,
+                openDatabase = { path ->
+                    backupAtOpen = onlyBackupDir()
+                    buildDatabase(File(path))
+                },
+            ).openBlocking()
+        val backupDir = assertNotNull(backupAtOpen, "the backup must exist before Room is built")
+        try {
+            runBlocking {
+                val app = assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                assertEquals("1.0.0", app.installedVersion)
+            }
+        } finally {
+            database.close()
+        }
+
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        assertEquals(25, inspector.inspect(File(backupDir, dbFile.name).path).userVersion)
+    }
+
+    @Test
+    fun a_newer_additive_database_is_imported_into_the_current_schema() {
+        val dbFile = File(tmp.root, "github_store.db")
+        createCompatibleNewerDatabase(dbFile)
+
+        val database = bootstrap(dbFile = dbFile).openBlocking()
+        try {
+            runBlocking {
+                val app = assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                assertEquals("1.0.0", app.installedVersion)
+            }
+        } finally {
+            database.close()
+        }
+
+        val live = inspector.inspect(dbFile.path)
+        assertEquals(CURRENT_SCHEMA_VERSION, live.userVersion)
+        assertFalse(live.tables.getValue("installed_apps").contains("futureColumn"))
+        assertEquals(
+            CURRENT_SCHEMA_VERSION + 1,
+            inspector.inspect(File(onlyBackupDir(), dbFile.name).path).userVersion,
+        )
+        assertFalse(File("${dbFile.path}.import").exists())
+    }
+
+    @Test
+    fun a_failed_import_starts_fresh_and_keeps_the_backup() {
+        val dbFile = File(tmp.root, "github_store.db")
+        createCompatibleNewerDatabase(dbFile)
+
+        val database =
+            bootstrap(
+                dbFile = dbFile,
+                importer =
+                    DatabaseImport(
+                        targetFactory = JvmDatabaseTargetFactory(),
+                        copier = { _, _, _ -> error("copy failed") },
+                        files = files,
+                    ),
+            ).openBlocking()
+        try {
+            runBlocking { assertNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE)) }
+        } finally {
+            database.close()
+        }
+
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        val backup = File(onlyBackupDir(), dbFile.name)
+        assertEquals(CURRENT_SCHEMA_VERSION + 1, inspector.inspect(backup.path).userVersion)
+        BundledSQLiteDriver().open(backup.path).use { connection ->
+            connection.prepare("SELECT installedVersion FROM installed_apps").use { statement ->
+                assertTrue(statement.step())
+                assertEquals("1.0.0", statement.getText(0))
+            }
+        }
+        assertFalse(File("${dbFile.path}.import").exists())
+    }
+
+    @Test
+    fun an_incompatible_newer_database_is_backed_up_and_recreated() {
+        val dbFile = File(tmp.root, "github_store.db")
+        createIncompatibleNewerDatabase(dbFile)
+
+        var liveFileAtOpen = true
+        val database =
+            bootstrap(
+                dbFile = dbFile,
+                openDatabase = { path ->
+                    liveFileAtOpen = File(path).exists()
+                    buildDatabase(File(path))
+                },
+            ).openBlocking()
+        try {
+            runBlocking { assertNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE)) }
+        } finally {
+            database.close()
+        }
+
+        assertFalse(liveFileAtOpen, "the incompatible file must be removed before Room is built")
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        val backup = File(onlyBackupDir(), dbFile.name)
+        assertEquals(CURRENT_SCHEMA_VERSION + 1, inspector.inspect(backup.path).userVersion)
+        BundledSQLiteDriver().open(backup.path).use { connection ->
+            connection.prepare("SELECT value FROM legacy_marker").use { statement ->
+                assertTrue(statement.step())
+                assertEquals("kept in backup", statement.getText(0))
+            }
+        }
+    }
+
+    @Test
+    fun a_failed_backup_blocks_recreating_the_database() {
+        val dbFile = File(tmp.root, "github_store.db")
+        createIncompatibleNewerDatabase(dbFile)
+        val original = dbFile.readBytes()
+
+        val failingFiles = FailingBackupFiles(files)
+        var opened = false
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                bootstrap(
+                    dbFile = dbFile,
+                    files = failingFiles,
+                    openDatabase = {
+                        opened = true
+                        error("Room must not open")
+                    },
+                ).openBlocking()
+            }
+
+        assertEquals(CURRENT_SCHEMA_VERSION + 1, failure.fromVersion)
+        assertIs<CompatibilityPlan.Recreate>(failure.plan)
+        assertFalse(opened)
+        assertTrue(failingFiles.deleted.isEmpty())
+        assertContentEquals(original, dbFile.readBytes())
+        assertTrue(backupDirs().isEmpty())
+        assertFalse(File("${dbFile.path}.import").exists())
+    }
+
+    @Test
+    fun a_failed_backup_blocks_migrating_an_older_database() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, 25).use { it.insertRows() }
+
+        val failingFiles = FailingBackupFiles(files)
+        var opened = false
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                bootstrap(
+                    dbFile = dbFile,
+                    files = failingFiles,
+                    openDatabase = {
+                        opened = true
+                        error("Room must not open")
+                    },
+                ).openBlocking()
+            }
+
+        assertEquals(25, failure.fromVersion)
+        assertIs<CompatibilityPlan.Older>(failure.plan)
+        assertFalse(opened)
+        assertTrue(failingFiles.deleted.isEmpty())
+        assertEquals(25, inspector.inspect(dbFile.path).userVersion)
+        BundledSQLiteDriver().open(dbFile.path).use { connection ->
+            connection.prepare("SELECT installedVersion FROM installed_apps").use { statement ->
+                assertTrue(statement.step())
+                assertEquals("1.0.0", statement.getText(0))
+            }
+        }
+    }
+
+    @Test
+    fun the_conversion_runs_on_the_startup_scope_not_the_calling_thread() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+
+        val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, STARTUP_THREAD) }
+        val dispatcher = executor.asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val callerThread = Thread.currentThread().name
+        try {
+            val threads = linkedSetOf<String>()
+            val recordingInspector =
+                DatabaseFileInspector { path ->
+                    threads += Thread.currentThread().name
+                    inspector.inspect(path)
+                }
+            val recordingFiles =
+                object : DatabaseFileOperations by files {
+                    override fun exists(path: String): Boolean {
+                        threads += Thread.currentThread().name
+                        return files.exists(path)
+                    }
+                }
+
+            val database =
+                bootstrap(
+                    dbFile = dbFile,
+                    scope = scope,
+                    inspector = recordingInspector,
+                    files = recordingFiles,
+                    openDatabase = { path ->
+                        threads += Thread.currentThread().name
+                        buildDatabase(File(path))
+                    },
+                ).openBlocking()
+            database.close()
+
+            assertTrue(threads.isNotEmpty())
+            assertTrue(threads.all { it.startsWith(STARTUP_THREAD) }, "conversion ran on $threads")
+            assertFalse(callerThread in threads)
+        } finally {
+            scope.cancel()
+            dispatcher.close()
+            executor.shutdown()
+        }
+    }
+
+    @Test
+    fun constructing_the_bootstrap_does_no_database_work() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var inspections = 0
+        var opens = 0
+        try {
+            val bootstrap =
+                bootstrap(
+                    dbFile = dbFile,
+                    scope = scope,
+                    inspector =
+                        DatabaseFileInspector { path ->
+                            inspections++
+                            inspector.inspect(path)
+                        },
+                    openDatabase = { path ->
+                        opens++
+                        buildDatabase(File(path))
+                    },
+                )
+
+            assertEquals(0, inspections)
+            assertEquals(0, opens)
+
+            val database = bootstrap.openBlocking()
+            runBlocking { database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE) }
+            database.close()
+            assertEquals(1, inspections)
+            assertEquals(1, opens)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun opening_twice_reuses_one_conversion_and_one_database() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        var inspections = 0
+        var opens = 0
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                inspector =
+                    DatabaseFileInspector { path ->
+                        inspections++
+                        inspector.inspect(path)
+                    },
+                openDatabase = { path ->
+                    opens++
+                    buildDatabase(File(path))
+                },
+            )
+
+        val first = bootstrap.openBlocking()
+        val second = bootstrap.openBlocking()
+        try {
+            assertSame(first, second)
+            assertEquals(1, inspections)
+            assertEquals(1, opens)
+        } finally {
+            first.close()
+        }
+    }
+
+    @Test
+    fun a_current_database_is_opened_without_a_backup() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+
+        val database = bootstrap(dbFile = dbFile).openBlocking()
+        try {
+            runBlocking {
+                assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+            }
+        } finally {
+            database.close()
+        }
+
+        assertTrue(backupDirs().isEmpty())
+        assertFalse(File("${dbFile.path}.import").exists())
+    }
+
+    @Test
+    fun a_fresh_install_is_opened_without_a_backup() {
+        val dbFile = File(tmp.root, "github_store.db")
+
+        val database = bootstrap(dbFile = dbFile).openBlocking()
+        try {
+            runBlocking {
+                assertNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+            }
+        } finally {
+            database.close()
+        }
+
+        assertTrue(backupDirs().isEmpty())
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+    }
+
+    private fun bootstrap(
+        dbFile: File,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        inspector: DatabaseFileInspector = this.inspector,
+        files: DatabaseFileOperations = this.files,
+        importer: DatabaseImport =
+            DatabaseImport(
+                targetFactory = JvmDatabaseTargetFactory(),
+                copier = SqliteTableCopier(::openJvmConnection),
+                files = files,
+            ),
+        openDatabase: (String) -> AppDatabase = { path -> buildDatabase(File(path)) },
+    ): DatabaseBootstrap =
+        DatabaseBootstrap(
+            scope = scope,
+            databasePath = { dbFile.path },
+            conversion =
+                DatabaseConversion(
+                    schema = DatabaseSchema.CURRENT,
+                    inspector = inspector,
+                    files = files,
+                    backupRoot = backupRoot.path,
+                    importer = importer,
+                ),
+            openDatabase = openDatabase,
+        )
+
+    private fun createCompatibleNewerDatabase(dbFile: File) {
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { connection ->
+            connection.insertRows()
+            connection.execSQL("ALTER TABLE installed_apps ADD COLUMN futureColumn TEXT DEFAULT 'future'")
+            connection.execSQL("PRAGMA user_version = ${CURRENT_SCHEMA_VERSION + 1}")
+        }
+    }
+
+    private fun createIncompatibleNewerDatabase(dbFile: File) {
+        BundledSQLiteDriver().open(dbFile.path).use { connection ->
+            connection.execSQL("CREATE TABLE installed_apps (packageName TEXT)")
+            connection.execSQL("CREATE TABLE legacy_marker (value TEXT)")
+            connection.execSQL("INSERT INTO legacy_marker VALUES ('kept in backup')")
+            connection.execSQL("PRAGMA user_version = ${CURRENT_SCHEMA_VERSION + 1}")
+        }
+    }
+
+    private fun backupDirs(): List<File> = backupRoot.listFiles()?.toList().orEmpty()
+
+    private fun onlyBackupDir(): File = backupDirs().single()
+
+    private class FailingBackupFiles(
+        private val delegate: DatabaseFileOperations,
+    ) : DatabaseFileOperations {
+        val deleted = mutableListOf<String>()
+
+        override fun exists(path: String): Boolean = delegate.exists(path)
+
+        override fun copyBackup(
+            path: String,
+            backupRoot: String,
+        ): String? = null
+
+        override fun delete(path: String) {
+            deleted += path
+            delegate.delete(path)
+        }
+
+        override fun replace(
+            fromPath: String,
+            toPath: String,
+        ) = delegate.replace(fromPath, toPath)
+    }
+
+    private companion object {
+        const val STARTUP_THREAD = "db-startup"
+    }
+}
