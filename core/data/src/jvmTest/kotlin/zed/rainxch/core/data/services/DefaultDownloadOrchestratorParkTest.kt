@@ -79,7 +79,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun parking_a_finished_download_goes_through_the_combined_write_only() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
@@ -115,7 +115,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun the_download_only_policy_parks_the_same_way() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
@@ -135,7 +135,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_delegated_install_settles_the_card_and_adopts_the_untracked_app() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val orchestrator =
                 orchestrator(
                     repository,
@@ -168,7 +168,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_download_keyed_by_its_repository_is_adopted_under_the_apk_package() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val orchestrator =
                 orchestrator(
                     repository,
@@ -191,7 +191,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_tracked_app_is_not_adopted_again() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked = trackedRow()
             val orchestrator =
                 orchestrator(
@@ -292,7 +292,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_park_records_the_timestamp_of_the_release_it_downloaded() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked =
                 trackedApp(
                     latestReleaseId = 99L,
@@ -311,7 +311,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_park_does_not_borrow_the_timestamp_of_a_different_release() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked =
                 trackedApp(
                     latestReleaseId = 100L,
@@ -326,183 +326,6 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals(99L, write.releaseId)
             assertEquals(null, write.releasePublishedAt)
         }
-
-    private data class ParkWrite(
-        val packageName: String,
-        val path: String,
-        val version: String?,
-        val assetName: String?,
-        val releaseId: Long?,
-        val assetId: Long?,
-        val releasePublishedAt: String?,
-    )
-
-    private class RecordingInstalledAppsRepository : InstalledAppsRepository {
-        override suspend fun checkForUpdatesWithReleases(
-            packageName: String,
-            releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
-        ): Boolean = false
-
-        override suspend fun resolveTrackedRelease(packageName: String): zed.rainxch.core.domain.utils.ResolvedRelease? = null
-
-        val awaitingInstallWrites = mutableListOf<ParkWrite>()
-        val pendingInstallFilePathWrites = mutableListOf<String?>()
-        val savedApps = mutableListOf<InstalledApp>()
-        val parked = CompletableDeferred<Unit>()
-
-        val discardedParks = mutableListOf<String>()
-
-        override suspend fun markAwaitingInstall(
-            packageName: String,
-            path: String,
-            version: String?,
-            assetName: String?,
-            releaseId: Long?,
-            assetId: Long?,
-            releasePublishedAt: String?,
-            assetDigest: String?,
-        ) {
-            awaitingInstallWrites +=
-                ParkWrite(
-                    packageName = packageName,
-                    path = path,
-                    version = version,
-                    assetName = assetName,
-                    releaseId = releaseId,
-                    assetId = assetId,
-                    releasePublishedAt = releasePublishedAt,
-                )
-            parked.complete(Unit)
-        }
-
-        override suspend fun setPendingInstallFilePath(
-            packageName: String,
-            path: String?,
-            version: String?,
-            assetName: String?,
-        ) {
-            pendingInstallFilePathWrites += path
-        }
-
-        override suspend fun discardParkedInstall(
-            packageName: String,
-            expectedPath: String?,
-        ): ParkedInstallDisposal {
-            discardedParks += "$packageName (expected=$expectedPath)"
-            return ParkedInstallDisposal.Discarded
-        }
-
-        override fun getAllInstalledApps(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getUpdateCount(): Flow<Int> = flowOf(0)
-
-        var tracked: InstalledApp? = null
-
-        override suspend fun getAppByPackage(packageName: String): InstalledApp? = tracked
-
-        override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = null
-
-        override fun getAppByRepoIdAsFlow(repoId: Long): Flow<InstalledApp?> = flowOf(null)
-
-        override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = emptyList()
-
-        override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun isAppInstalled(repoId: Long): Boolean = false
-
-        override suspend fun saveInstalledApp(app: InstalledApp) {
-            savedApps += app
-        }
-
-        override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
-
-        override suspend fun clearInstallBinding(packageName: String) = Unit
-
-        override suspend fun updateApp(app: InstalledApp) = Unit
-
-        override suspend fun updateInstalledVersion(
-            packageName: String,
-            installedVersion: String,
-            installedVersionName: String?,
-            installedVersionCode: Long,
-            isUpdateAvailable: Boolean,
-        ) = Unit
-
-        override suspend fun updateSigningFingerprint(
-            packageName: String,
-            signingFingerprint: String,
-        ) = Unit
-
-        override suspend fun updatePendingStatus(
-            packageName: String,
-            isPending: Boolean,
-        ) = Unit
-
-        override suspend fun setIncludePreReleases(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setUpdateCheckEnabled(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setAssetFilter(
-            packageName: String,
-            regex: String?,
-            fallbackToOlderReleases: Boolean,
-        ) = Unit
-
-        override suspend fun setPreferredVariant(
-            packageName: String,
-            variant: String?,
-            tokens: String?,
-            glob: String?,
-            pickedIndex: Int?,
-            siblingCount: Int?,
-        ) = Unit
-
-        override suspend fun clearPreferredVariant(packageName: String) = Unit
-
-        override suspend fun setSkippedReleaseTag(
-            packageName: String,
-            tag: String?,
-        ) = Unit
-
-        override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun previewMatchingAssets(
-            owner: String,
-            repo: String,
-            regex: String?,
-            includePreReleases: Boolean,
-            fallbackToOlderReleases: Boolean,
-        ): MatchingPreview = error("previewMatchingAssets is not part of the park path")
-
-        override suspend fun <R> executeInTransaction(block: suspend () -> R): R = block()
-    }
 
     private class FakeDownloader(
         private val filePath: String,

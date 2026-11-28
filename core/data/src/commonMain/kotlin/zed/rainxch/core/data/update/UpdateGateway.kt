@@ -1,0 +1,401 @@
+package zed.rainxch.core.data.update
+
+import zed.rainxch.core.data.local.db.dao.InstalledAppDao
+import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
+import zed.rainxch.core.data.mappers.toDomain
+import zed.rainxch.core.data.repository.resolveInstalledBinding
+import zed.rainxch.core.data.repository.storedInstalledBinding
+import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.update.EvidenceGap
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.system.Installer
+import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.update.UpdateEvidenceAssessment
+import zed.rainxch.core.domain.update.UpdateVerdict
+import zed.rainxch.core.domain.utils.AssetFilter
+import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.domain.utils.ResolvedRelease
+import zed.rainxch.core.domain.utils.TrackedReleaseResolver
+import zed.rainxch.core.domain.utils.VersionMath
+import kotlin.coroutines.cancellation.CancellationException
+
+internal class UpdateGateway(
+    private val installedAppsDao: InstalledAppDao,
+    private val packageMonitor: PackageMonitor,
+    private val digestVerifier: DigestVerifier,
+    private val installer: Installer,
+    private val store: UpdateStore,
+    private val logger: KomiStoreLogger,
+) {
+    private companion object {
+        // A lost compare-and-set is retried once, and only from a freshly read row and decision.
+        const val ATTEMPTS = 2
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun check(
+        snapshot: UpdateSnapshot,
+        releases: List<GithubRelease>,
+        recordUnmatched: Boolean,
+    ): UpdateCheckOutcome =
+        try {
+            attempt(
+                input =
+                    Attempt(
+                        snapshot = snapshot,
+                        releases = releases,
+                        recordUnmatched = recordUnmatched,
+                        forced = null,
+                    ),
+                attemptsLeft = ATTEMPTS,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Failed to check updates for ${snapshot.app.packageName}", e)
+            installedAppsDao.updateLastChecked(snapshot.app.packageName, System.currentTimeMillis())
+            storedOutcome(snapshot.app)
+        }
+
+    // The Details page names the release and asset it shows, so no window resolution runs, and it
+    // cannot read the installed file: the verdict sees the stored binding only.
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun checkForced(
+        snapshot: UpdateSnapshot,
+        release: GithubRelease,
+        asset: GithubAsset,
+    ): UpdateCheckOutcome =
+        try {
+            attempt(
+                input =
+                    Attempt(
+                        snapshot = snapshot,
+                        releases = listOf(release),
+                        recordUnmatched = false,
+                        forced = Selection.Found(release, asset, VariantReport.Keep),
+                    ),
+                attemptsLeft = ATTEMPTS,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Failed to record the refreshed release for ${snapshot.app.packageName}", e)
+            storedOutcome(snapshot.app)
+        }
+
+    private suspend fun attempt(
+        input: Attempt,
+        attemptsLeft: Int,
+    ): UpdateCheckOutcome {
+        val selection = input.forced ?: select(input.snapshot.app, input.releases, input.recordUnmatched)
+        return when (selection) {
+            Selection.KeepStored -> {
+                storedOutcome(input.snapshot.app)
+            }
+
+            Selection.Clear -> {
+                settleUnmatched(input.snapshot)
+            }
+
+            is Selection.Found -> {
+                if (input.forced == null && windowRegressesStoredRelease(input.snapshot.app, selection.release)) {
+                    logger.debug(
+                        "No progress for ${input.snapshot.app.packageName}: the window is older than " +
+                            "the stored release ${input.snapshot.app.latestVersion}",
+                    )
+                    storedOutcome(input.snapshot.app)
+                } else {
+                    evaluate(input, selection, attemptsLeft)
+                }
+            }
+        }
+    }
+
+    private suspend fun evaluate(
+        input: Attempt,
+        selected: Selection.Found,
+        attemptsLeft: Int,
+    ): UpdateCheckOutcome {
+        val judgement = judge(input, selected)
+        val write =
+            if (judgement.gaps.isEmpty()) {
+                UpdateWrite.Known(
+                    match = ReleaseMatch(selected.release, selected.asset),
+                    verdict = judgement.verdict,
+                    outcome = judgement.outcome,
+                )
+            } else {
+                UpdateWrite.Unverified(judgement.outcome)
+            }
+        if (store.commit(input.snapshot, write, selected.variantReport)) return judgement.outcome
+        return resolveLostCommit(input, attemptsLeft, judgement.outcome)
+    }
+
+    private suspend fun judge(
+        input: Attempt,
+        selected: Selection.Found,
+    ): Judgement {
+        val app = input.snapshot.app
+        val bound =
+            if (input.canReadInstalledFile) {
+                resolveInstalledBinding(
+                    app = app,
+                    releases = input.releases,
+                    matchedRelease = selected.release,
+                    matchedAsset = selected.asset,
+                    dao = installedAppsDao,
+                    packageMonitor = packageMonitor,
+                    verifier = digestVerifier,
+                )
+            } else {
+                storedInstalledBinding(app)
+            }
+        val selfAttestedDigest =
+            if (input.canReadInstalledFile) {
+                selfAttestedDigest(
+                    app = app,
+                    matchedRelease = selected.release,
+                    matchedAsset = selected.asset,
+                    bound = bound,
+                    packageMonitor = packageMonitor,
+                    digestVerifier = digestVerifier,
+                )
+            } else {
+                null
+            }
+        val evidence =
+            buildUpdateEvidence(
+                app = app,
+                matchedRelease = selected.release,
+                matchedAsset = selected.asset,
+                bound = bound,
+                selfAttestedDigest = selfAttestedDigest,
+                canReadInstalledFile = input.canReadInstalledFile,
+            )
+        val verdict = UpdateVerdict.decide(evidence)
+        val gaps = UpdateEvidenceAssessment.gaps(evidence)
+        val outcome = outcomeOf(app, selected, verdict, gaps)
+        logUpdateCheck(
+            logger = logger,
+            app = app,
+            release = selected.release,
+            bound = bound,
+            selfAttestedDigest = selfAttestedDigest,
+            outcome = outcome,
+        )
+        return Judgement(
+            verdict = verdict,
+            gaps = gaps,
+            outcome = outcome,
+        )
+    }
+
+    // The fence moved under this attempt: another writer owns the revision. The stale decision is
+    // never retried; the row decides whether a fresh one is even worth making.
+    private suspend fun resolveLostCommit(
+        input: Attempt,
+        attemptsLeft: Int,
+        outcome: UpdateCheckOutcome,
+    ): UpdateCheckOutcome {
+        val fresh = store.snapshot(input.snapshot.app.packageName) ?: return outcome
+        return if (attemptsLeft > 1) {
+            attempt(input.withSnapshot(fresh), attemptsLeft - 1)
+        } else {
+            storedOutcome(fresh.app)
+        }
+    }
+
+    // A window without a matching release still settles the update flag, but only under the
+    // revision it read. A lost compare-and-set reports the winner instead of clearing it.
+    private suspend fun settleUnmatched(snapshot: UpdateSnapshot): UpdateCheckOutcome {
+        val applied = store.commit(snapshot, UpdateWrite.Unmatched, VariantReport.Keep)
+        if (applied) {
+            return UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+        }
+        return store
+            .snapshot(snapshot.app.packageName)
+            ?.let { fresh -> storedOutcome(fresh.app) }
+            ?: UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+    }
+
+    private suspend fun select(
+        app: InstalledAppEntity,
+        releases: List<GithubRelease>,
+        recordUnmatched: Boolean,
+    ): Selection =
+        if (releases.isEmpty()) {
+            logger.debug("No releases for ${app.appName} this time; keeping its stored update state")
+            Selection.KeepStored
+        } else {
+            val resolved = resolveTrackedRelease(app, releases)
+            when {
+                resolved != null -> {
+                    val (matchedRelease, matchedAsset, variantWasLost) = resolved
+                    Selection.Found(
+                        release = matchedRelease,
+                        asset = matchedAsset,
+                        variantReport = VariantReport.Observed(variantWasLost),
+                    )
+                }
+
+                recordUnmatched -> {
+                    logger.debug(
+                        "No matching release found for ${app.appName} in window of ${releases.size}; " +
+                            "filter=${app.assetFilterRegex}, fallback=${app.fallbackToOlderReleases}",
+                    )
+                    Selection.Clear
+                }
+
+                else -> {
+                    logger.debug(
+                        "No matching release found for ${app.appName} in window of ${releases.size}; " +
+                            "keeping its stored update state",
+                    )
+                    Selection.KeepStored
+                }
+            }
+        }
+
+    private fun outcomeOf(
+        app: InstalledAppEntity,
+        selected: Selection.Found,
+        verdict: UpdateVerdict.Result,
+        gaps: List<EvidenceGap>,
+    ): UpdateCheckOutcome =
+        if (gaps.isEmpty()) {
+            verdict.toOutcome(app, selected)
+        } else {
+            UpdateCheckOutcome(
+                availability = UpdateAvailability.Unknown(gaps),
+                reason = UpdateReason.INSUFFICIENT_EVIDENCE,
+                missing = gaps,
+            )
+        }
+
+    internal suspend fun resolveTrackedRelease(
+        app: InstalledAppEntity,
+        releases: List<GithubRelease>,
+    ): ResolvedRelease? {
+        val compiledFilter =
+            AssetFilter
+                .parse(app.assetFilterRegex)
+                ?.onFailure { error ->
+                    logger.warn(
+                        "Invalid asset filter for ${app.packageName} " +
+                            "(${app.assetFilterRegex}): ${error::class.simpleName}; ignoring",
+                    )
+                }?.getOrNull()
+
+        return TrackedReleaseResolver.resolve(
+            releases = releases,
+            filter = compiledFilter,
+            fallbackToOlderReleases = app.fallbackToOlderReleases,
+            preferredVariant = app.preferredAssetVariant,
+            preferredTokens = AssetVariant.deserializeTokens(app.preferredAssetTokens),
+            preferredGlob = app.assetGlobPattern,
+            pickedIndex = app.pickedAssetIndex,
+            pickedSiblingCount = app.pickedAssetSiblingCount,
+            trackedPackageName = app.packageName,
+            installedAssetName = app.installedAssetName,
+            repoApps = installedAppsDao.getAppsByRepoId(app.repoId).map { it.toDomain() },
+            installer = installer,
+        )
+    }
+
+    // Everything one attempt needs. The snapshot is replaced when a lost compare-and-set forces a
+    // fresh read, and the forced selection stays what the caller asked for.
+    private data class Attempt(
+        val snapshot: UpdateSnapshot,
+        val releases: List<GithubRelease>,
+        val recordUnmatched: Boolean,
+        val forced: Selection.Found?,
+    ) {
+        val canReadInstalledFile: Boolean get() = forced == null
+
+        fun withSnapshot(fresh: UpdateSnapshot): Attempt = copy(snapshot = fresh)
+    }
+
+    // What one attempt decided, before the fence decides whether it may be written.
+    private data class Judgement(
+        val verdict: UpdateVerdict.Result,
+        val gaps: List<EvidenceGap>,
+        val outcome: UpdateCheckOutcome,
+    )
+}
+
+// What a check decided to do with one package. A forced selection names its own pair, so it can
+// only ever be `Found`.
+private sealed interface Selection {
+    data object KeepStored : Selection
+
+    data object Clear : Selection
+
+    data class Found(
+        val release: GithubRelease,
+        val asset: GithubAsset,
+        val variantReport: VariantReport,
+    ) : Selection
+}
+
+// A generic window can be older than the release the last check stored: a stale backend cache, or
+// a window scoped to a page. The stored release stands, or the row would regress to a build it has
+// already superseded. The forced path names the pair the page shows and skips this guard.
+internal fun windowRegressesStoredRelease(
+    app: InstalledAppEntity,
+    matched: GithubRelease,
+): Boolean {
+    val storedPublishedAt = VersionMath.publishedAtOrNull(app.latestReleasePublishedAt)
+    val sameRelease = app.latestReleaseId != null && app.latestReleaseId == matched.id
+    return storedPublishedAt != null &&
+        !sameRelease &&
+        VersionMath.isPublishedAtAfter(storedPublishedAt, matched.publishedAt)
+}
+
+private fun storedOutcome(app: InstalledAppEntity): UpdateCheckOutcome =
+    UpdateCheckOutcome(
+        availability =
+            if (app.isUpdateAvailable) {
+                UpdateAvailability.UpdateAvailable
+            } else {
+                UpdateAvailability.UpToDate
+            },
+        reason =
+            if (app.isUpdateAvailable) {
+                if (VersionMath.isExactSameVersion(app.latestVersion, app.installedVersion)) {
+                    UpdateReason.SAME_VERSION_REPUBLISHED
+                } else {
+                    UpdateReason.VERSION_ADVANCED
+                }
+            } else {
+                UpdateReason.UP_TO_DATE
+            },
+    )
+
+private fun UpdateVerdict.Result.toOutcome(
+    app: InstalledAppEntity,
+    selected: Selection.Found,
+): UpdateCheckOutcome =
+    UpdateCheckOutcome(
+        availability =
+            if (isUpdateAvailable) {
+                UpdateAvailability.UpdateAvailable
+            } else {
+                UpdateAvailability.UpToDate
+            },
+        reason =
+            when {
+                !isUpdateAvailable -> UpdateReason.UP_TO_DATE
+
+                VersionMath.isExactSameVersion(
+                    selected.release.tagName,
+                    app.installedVersion,
+                ) -> UpdateReason.SAME_VERSION_REPUBLISHED
+
+                else -> UpdateReason.VERSION_ADVANCED
+            },
+    )

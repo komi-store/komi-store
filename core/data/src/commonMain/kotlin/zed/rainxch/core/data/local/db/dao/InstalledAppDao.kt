@@ -65,10 +65,12 @@ interface InstalledAppDao {
         lastCheckedAt = :timestamp,
         latestVersionName = :latestVersionName,
         latestVersionCode = :latestVersionCode,
-        latestReleasePublishedAt = :latestReleasePublishedAt
+        latestReleasePublishedAt = :latestReleasePublishedAt,
+        updateMetadataJson = :updateMetadataJson
     WHERE packageName = :packageName
 """,
     )
+    @Suppress("LongParameterList")
     suspend fun updateVersionInfo(
         packageName: String,
         available: Boolean,
@@ -84,7 +86,22 @@ interface InstalledAppDao {
         latestVersionName: String?,
         latestVersionCode: Long?,
         latestReleasePublishedAt: String?,
+        updateMetadataJson: String?,
+    ): Int
+
+    @Query(
+        """
+        UPDATE installed_apps
+           SET updateMetadataJson = :updateMetadataJson,
+               lastCheckedAt = :timestamp
+         WHERE packageName = :packageName
+        """,
     )
+    suspend fun updateCheckMetadata(
+        packageName: String,
+        updateMetadataJson: String,
+        timestamp: Long,
+    ): Int
 
     @Query("UPDATE installed_apps SET includePreReleases = :enabled WHERE packageName = :packageName")
     suspend fun updateIncludePreReleases(
@@ -162,7 +179,7 @@ interface InstalledAppDao {
     suspend fun clearUpdateFlagKeepBaseline(
         packageName: String,
         timestamp: Long,
-    )
+    ): Int
 
     @Query(
         """
@@ -222,7 +239,10 @@ interface InstalledAppDao {
            SET installedReleaseId = NULL,
                installedAssetId = NULL,
                installedAssetDigest = NULL,
-               installedReleasePublishedAt = NULL
+               installedReleasePublishedAt = NULL,
+               installedAssetName = NULL,
+               installedAssetUrl = NULL,
+               boundAt = NULL
          WHERE packageName = :packageName
         """,
     )

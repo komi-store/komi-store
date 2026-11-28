@@ -49,6 +49,7 @@ fun InstalledApp.confirmInstall(
         installedAssetId = assetId,
         installedAssetDigest = assetDigest,
         installedReleasePublishedAt = releasePublishedAt,
+        boundAt = if (isPending) null else at,
         isUpdateAvailable =
             when {
                 latestIsSkipped -> false
@@ -69,16 +70,22 @@ fun InstalledApp.confirmInstall(
         pendingInstallAssetId = null,
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
+        pendingInstallStartedAt = null,
     )
 }
 
-fun InstalledApp.resolvePendingFromSystem(reached: PendingInstallResolution.Reached): InstalledApp =
+fun InstalledApp.resolvePendingFromSystem(
+    reached: PendingInstallResolution.Reached,
+    at: Long = reached.installedAt ?: System.currentTimeMillis(),
+): InstalledApp =
     withSettledInstallIdentity(reached.versionCode).copy(
         isPendingInstall = false,
         installedVersion = reached.resolvedTag,
         installedVersionName = reached.versionName,
         installedVersionCode = reached.versionCode,
         isUpdateAvailable = updateFlagAgainstSnapshot(reached.versionCode, reached.versionName),
+        lastUpdatedAt = at,
+        boundAt = at,
     )
 
 // The device runs the parked build byte for byte even when the version number did not
@@ -86,12 +93,14 @@ fun InstalledApp.resolvePendingFromSystem(reached: PendingInstallResolution.Reac
 fun InstalledApp.settlePendingFromSystem(
     versionName: String,
     versionCode: Long,
+    at: Long? = null,
 ): InstalledApp =
     resolvePendingFromSystem(
         PendingInstallResolution.Reached(
             resolvedTag = pendingInstallVersion ?: latestVersion ?: versionName,
             versionName = versionName,
             versionCode = versionCode,
+            installedAt = at,
         ),
     ).copy(
         pendingInstallFilePath = null,
@@ -134,6 +143,59 @@ fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
         pendingInstallAssetId = null,
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
+        pendingInstallStartedAt = null,
+    )
+}
+
+// The system's install timestamp is cheap proof that an install happened after the park,
+// even when versionCode/versionName did not move.
+fun InstalledApp.installedAfterPark(info: SystemPackageInfo?): Boolean {
+    val startedAt = pendingInstallStartedAt
+    val updatedAt = info?.lastUpdateTime
+    return startedAt != null && updatedAt != null && updatedAt >= startedAt
+}
+
+val InstalledApp.hasPendingIdentity: Boolean
+    get() =
+        pendingInstallReleaseId != null ||
+            pendingInstallAssetId != null ||
+            pendingInstallAssetDigest != null
+
+// Only a proven binding can be invalidated by a timestamp: NULL means the row predates
+// provenance tracking, so a legacy row keeps its binding.
+fun InstalledApp.installedAfterBinding(info: SystemPackageInfo?): Boolean {
+    val bound = boundAt
+    val updatedAt = info?.lastUpdateTime
+    return bound != null && updatedAt != null && updatedAt > bound
+}
+
+// Used only when an install event (broadcast, or lastUpdateTime past the park) proves the
+// parked file landed. The version fields may not have moved, so the parked identity wins.
+fun InstalledApp.resolvePendingFromProvenEvent(
+    tag: String,
+    versionName: String,
+    versionCode: Long,
+    at: Long = System.currentTimeMillis(),
+): InstalledApp {
+    val parkedIdentity = hasPendingIdentity
+    return copy(
+        isPendingInstall = false,
+        installedVersion = tag,
+        installedVersionName = versionName,
+        installedVersionCode = versionCode,
+        installedReleaseId = if (parkedIdentity) pendingInstallReleaseId else installedReleaseId,
+        installedAssetId = if (parkedIdentity) pendingInstallAssetId else installedAssetId,
+        installedAssetDigest = if (parkedIdentity) pendingInstallAssetDigest else installedAssetDigest,
+        installedReleasePublishedAt =
+            if (parkedIdentity) pendingInstallReleasePublishedAt else installedReleasePublishedAt,
+        isUpdateAvailable = updateFlagAgainstSnapshot(versionCode, versionName),
+        lastUpdatedAt = at,
+        boundAt = at,
+        pendingInstallReleaseId = null,
+        pendingInstallAssetId = null,
+        pendingInstallAssetDigest = null,
+        pendingInstallReleasePublishedAt = null,
+        pendingInstallStartedAt = null,
     )
 }
 
@@ -144,6 +206,7 @@ sealed interface PendingInstallResolution {
         val resolvedTag: String,
         val versionName: String,
         val versionCode: Long,
+        val installedAt: Long? = null,
     ) : PendingInstallResolution
 }
 
@@ -156,6 +219,7 @@ fun InstalledApp.pendingInstallResolution(systemInfo: SystemPackageInfo?): Pendi
         resolvedTag = pendingInstallVersion ?: latestVersion ?: systemInfo.versionName,
         versionName = systemInfo.versionName,
         versionCode = systemInfo.versionCode,
+        installedAt = systemInfo.lastUpdateTime,
     )
 }
 
@@ -268,14 +332,24 @@ fun InstalledApp.tagForObservedBuild(
     versionName: String?,
     versionCode: Long,
 ): String {
-    val snapshotTag = latestVersion?.takeIf { it.isNotBlank() } ?: return installedVersion
+    val snapshotTag = latestVersion?.takeIf { it.isNotBlank() }
+    if (snapshotTag == null) return installedVersion
+
+    val installedDigest = installedAssetDigest
+    val latestDigest = latestAssetDigest
+    val digestContradicts =
+        installedDigest != null && latestDigest != null && installedDigest != latestDigest
     val codeProvesSnapshot =
         latestVersionCode != null && latestVersionCode > 0L && versionCode == latestVersionCode
     val nameProvesSnapshot =
         versionName != null &&
             VersionMath.versionsReconcilable(versionName, snapshotTag) &&
             VersionMath.isSameVersion(versionName, snapshotTag)
-    return if (codeProvesSnapshot || nameProvesSnapshot) snapshotTag else installedVersion
+    return when {
+        digestContradicts -> installedVersion
+        codeProvesSnapshot || nameProvesSnapshot -> snapshotTag
+        else -> installedVersion
+    }
 }
 
 fun InstalledApp.deviceChangeAgainst(local: SystemPackageInfo): DeviceChange {
@@ -347,6 +421,8 @@ fun InstalledApp.markPending(
     assetId: Long?,
     assetDigest: String?,
     releasePublishedAt: String? = null,
+    startedAt: Long? = null,
+    pendingInstallVersionCode: Long? = null,
 ): InstalledApp =
     copy(
         isPendingInstall = true,
@@ -354,6 +430,8 @@ fun InstalledApp.markPending(
         pendingInstallAssetId = assetId,
         pendingInstallAssetDigest = assetDigest,
         pendingInstallReleasePublishedAt = releasePublishedAt,
+        pendingInstallStartedAt = startedAt,
+        pendingInstallVersionCode = pendingInstallVersionCode,
     )
 
 fun InstalledApp.clearPending(): InstalledApp =
@@ -363,6 +441,7 @@ fun InstalledApp.clearPending(): InstalledApp =
         pendingInstallAssetId = null,
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
+        pendingInstallStartedAt = null,
     )
 
 fun InstalledApp.withLatestSnapshot(

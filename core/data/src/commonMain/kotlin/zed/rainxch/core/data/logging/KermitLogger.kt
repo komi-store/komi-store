@@ -12,8 +12,11 @@ object KermitLogger : KomiStoreLogger {
         Logger.i(message)
     }
 
-    override fun warn(message: String) {
-        Logger.w(message)
+    override fun warn(
+        message: String,
+        throwable: Throwable?,
+    ) {
+        Logger.w(message, throwable)
     }
 
     override fun error(
@@ -37,8 +40,11 @@ private class TaggedKermitLogger(
         delegate.i(message)
     }
 
-    override fun warn(message: String) {
-        delegate.w(message)
+    override fun warn(
+        message: String,
+        throwable: Throwable?,
+    ) {
+        delegate.w(message, throwable)
     }
 
     override fun error(

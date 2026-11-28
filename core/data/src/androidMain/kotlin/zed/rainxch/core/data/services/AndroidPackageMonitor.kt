@@ -59,6 +59,7 @@ class AndroidPackageMonitor(
                     versionCode = versionCode,
                     isInstalled = true,
                     signingFingerprint = signingFingerprint,
+                    lastUpdateTime = packageInfo.lastUpdateTime,
                     apkPath = packageInfo.applicationInfo?.sourceDir,
                 )
             }.getOrElse { e ->

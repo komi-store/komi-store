@@ -520,6 +520,8 @@ class DefaultDownloadOrchestrator(
                         assetDigest = spec.asset.digest,
                         releasePublishedAt =
                             app.latestReleasePublishedAt.takeIf { app.latestReleaseId == spec.releaseId },
+                        startedAt = System.currentTimeMillis(),
+                        pendingInstallVersionCode = apkInfo.versionCode,
                     ).withLatestSnapshot(
                         version = spec.releaseTag,
                         assetName = spec.asset.name,
@@ -813,6 +815,29 @@ class DefaultDownloadOrchestrator(
         return runStandaloneInstall(packageName, filePath, ext, entry)
     }
 
+    // The APK is about to be handed to the installer: start the settle window from here,
+    // not from a download that may have been deferred for days.
+    private suspend fun markInstallHandoff(packageName: String) {
+        try {
+            val app = installedAppsRepository.getAppByPackage(packageName) ?: return
+            if (!app.isPendingInstall) return
+            installedAppsRepository.updateApp(
+                app.markPending(
+                    releaseId = app.pendingInstallReleaseId,
+                    assetId = app.pendingInstallAssetId,
+                    assetDigest = app.pendingInstallAssetDigest,
+                    releasePublishedAt = app.pendingInstallReleasePublishedAt,
+                    startedAt = System.currentTimeMillis(),
+                    pendingInstallVersionCode = app.pendingInstallVersionCode,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to record the install hand-off for $packageName" }
+        }
+    }
+
     private suspend fun runStandaloneInstall(
         packageName: String,
         filePath: String,
@@ -825,6 +850,7 @@ class DefaultDownloadOrchestrator(
         return try {
             installer.ensurePermissionsOrThrow(ext)
             systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
+            markInstallHandoff(packageName)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
             adoptUntrackedDownload(entry, filePath, outcome)

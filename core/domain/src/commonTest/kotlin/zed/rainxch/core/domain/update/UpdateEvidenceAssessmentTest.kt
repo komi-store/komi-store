@@ -1,0 +1,99 @@
+package zed.rainxch.core.domain.update
+
+import zed.rainxch.core.domain.model.update.EvidenceField
+import zed.rainxch.core.domain.model.update.EvidenceGap
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class UpdateEvidenceAssessmentTest {
+    @Test
+    fun a_normal_version_comparison_has_no_gaps() {
+        assertTrue(UpdateEvidenceAssessment.gaps(evidence()).isEmpty())
+    }
+
+    @Test
+    fun a_missing_matched_version_is_a_version_gap() {
+        val gaps = UpdateEvidenceAssessment.gaps(evidence(matchedTag = ""))
+
+        assertEquals(listOf(EvidenceGap(EvidenceField.VERSION)), gaps)
+    }
+
+    @Test
+    fun a_completely_missing_installed_version_is_an_installed_gap() {
+        val gaps =
+            UpdateEvidenceAssessment.gaps(
+                evidence(
+                    installedTag = null,
+                    installedVersionName = null,
+                    installedVersionCode = 0L,
+                ),
+            )
+
+        assertTrue(EvidenceGap(EvidenceField.INSTALLED_VERSION) in gaps)
+    }
+
+    @Test
+    fun a_timestamp_tracked_tag_without_a_timestamp_cannot_be_compared() {
+        val gaps = UpdateEvidenceAssessment.gaps(evidence(matchedTag = "nightly"))
+
+        assertEquals(listOf(EvidenceGap(EvidenceField.RELEASE_TIMESTAMP)), gaps)
+    }
+
+    @Test
+    fun a_timestamp_tracked_tag_with_a_timestamp_is_comparable() {
+        val gaps =
+            UpdateEvidenceAssessment.gaps(
+                evidence(matchedTag = "nightly", matchedPublishedAt = "2026-11-29T00:00:00Z"),
+            )
+
+        assertTrue(gaps.isEmpty())
+    }
+
+    @Test
+    fun an_unorderable_tag_without_timestamp_or_artifact_is_unknown() {
+        val gaps = UpdateEvidenceAssessment.gaps(evidence(matchedTag = "main"))
+
+        assertEquals(listOf(EvidenceGap(EvidenceField.ARTIFACT_DIGEST)), gaps)
+    }
+
+    @Test
+    fun an_unorderable_tag_with_a_timestamp_is_comparable() {
+        val gaps =
+            UpdateEvidenceAssessment.gaps(
+                evidence(matchedTag = "main", matchedPublishedAt = "2026-11-29T00:00:00Z"),
+            )
+
+        assertTrue(gaps.isEmpty())
+    }
+
+    private fun evidence(
+        installedTag: String? = "1.0.0",
+        installedVersionName: String? = "1.0.0",
+        installedVersionCode: Long = 100L,
+        matchedTag: String = "2.0.0",
+        matchedPublishedAt: String? = null,
+    ): UpdateVerdict.Evidence =
+        UpdateVerdict.Evidence(
+            installed =
+                UpdateVerdict.Installed(
+                    tag = installedTag,
+                    versionCode = installedVersionCode,
+                    versionName = installedVersionName,
+                ),
+            stored =
+                UpdateVerdict.Stored(
+                    latestTag = null,
+                    latestVersionCode = null,
+                    publishedAt = null,
+                    wasUpdateAvailable = false,
+                ),
+            matched =
+                UpdateVerdict.Matched(
+                    tag = matchedTag,
+                    publishedAt = matchedPublishedAt,
+                    isPrerelease = false,
+                ),
+            skippedTag = null,
+        )
+}

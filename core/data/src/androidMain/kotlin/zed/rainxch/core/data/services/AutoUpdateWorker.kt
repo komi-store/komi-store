@@ -222,6 +222,8 @@ class AutoUpdateWorker(
                         assetId = currentApp.latestAssetId,
                         assetDigest = currentApp.latestAssetDigest,
                         releasePublishedAt = currentApp.latestReleasePublishedAt,
+                        startedAt = System.currentTimeMillis(),
+                        pendingInstallVersionCode = apkInfo?.versionCode,
                     ).withLatestSnapshot(
                         version = latestVersion,
                         assetName = assetName,

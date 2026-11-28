@@ -7,12 +7,29 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.PackageMonitor
-import zed.rainxch.core.domain.utils.UpdateVerdict
+import zed.rainxch.core.domain.update.UpdateVerdict
 import zed.rainxch.core.domain.utils.VersionMath
+
+// The stored identity alone, for a judgement that cannot read the installed file. A forced refresh
+// must never hash the APK, so the binding it compares is exactly what the row already recorded.
+internal fun storedInstalledBinding(app: InstalledAppEntity): UpdateVerdict.Bound? =
+    if (app.installedAssetId == null && app.installedAssetDigest == null) {
+        null
+    } else {
+        UpdateVerdict.Bound(
+            assetId = app.installedAssetId,
+            assetDigest = app.installedAssetDigest,
+            releasePublishedAt = VersionMath.publishedAtOrNull(app.installedReleasePublishedAt),
+        )
+    }
 
 // The verdict compares the installed build with the matched release. The stored identity is
 // preferred, the fetched window covers deletes/rotation, and a legacy row without a digest gets
 // one local confirmation only when the timestamp moved (a suspected re-release).
+//
+// The two write-backs below fill missing provenance and deliberately do not advance the write
+// fence: they are part of judging the evidence, and advancing here would make the check lose its
+// own compare-and-set.
 @Suppress("LongParameterList")
 internal suspend fun resolveInstalledBinding(
     app: InstalledAppEntity,

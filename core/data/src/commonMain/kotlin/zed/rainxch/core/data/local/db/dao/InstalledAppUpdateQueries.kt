@@ -6,10 +6,6 @@ import zed.rainxch.core.domain.utils.VersionMath
 
 // Small DAO write helpers used by the repository, kept here so the repository file stays
 // within the architecture line limit.
-internal suspend fun InstalledAppDao.recordUnmatchedRelease(packageName: String) {
-    clearUpdateFlagKeepBaseline(packageName, System.currentTimeMillis())
-}
-
 internal suspend fun InstalledAppDao.adoptMatchedTag(
     app: InstalledAppEntity,
     matchedTag: String,

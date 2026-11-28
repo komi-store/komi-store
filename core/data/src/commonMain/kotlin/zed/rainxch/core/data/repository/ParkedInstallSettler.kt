@@ -21,6 +21,9 @@ internal class ParkedInstallSettler(
     private val packageMonitor: PackageMonitor,
     private val digestVerifier: DigestVerifier,
     private val discard: suspend (String, String?) -> ParkedInstallDisposal,
+    // Settling a park changes the installed identity, so it goes through the update store like any
+    // other install fact instead of writing the row directly.
+    private val writeUpdateState: suspend (String, suspend () -> Unit) -> Unit,
 ) {
     suspend fun settleIfInstalled(app: InstalledAppEntity): InstalledAppEntity {
         if (!app.isPendingInstall) return app
@@ -55,15 +58,18 @@ internal class ParkedInstallSettler(
         } catch (e: Exception) {
             Logger.w(e) { "Updates: could not discard the parked file for ${app.packageName}" }
         }
-        dao.updateApp(
-            app
-                .toDomain()
-                .settlePendingFromSystem(
-                    versionName = system.versionName,
-                    versionCode = system.versionCode,
-                ).clearPending()
-                .toEntity(),
-        )
+        writeUpdateState(app.packageName) {
+            dao.updateApp(
+                app
+                    .toDomain()
+                    .settlePendingFromSystem(
+                        versionName = system.versionName,
+                        versionCode = system.versionCode,
+                        at = system.lastUpdateTime,
+                    ).clearPending()
+                    .toEntity(),
+            )
+        }
         Logger.i {
             "Updates: the parked build for ${app.packageName} is the installed one; settled"
         }
@@ -87,7 +93,9 @@ internal class ParkedInstallSettler(
     }
 
     private suspend fun clearDeadPark(app: InstalledAppEntity): InstalledAppEntity {
-        dao.updateApp(app.toDomain().clearPending().toEntity())
+        writeUpdateState(app.packageName) {
+            dao.updateApp(app.toDomain().clearPending().toEntity())
+        }
         return dao.getAppByPackage(app.packageName) ?: app
     }
 

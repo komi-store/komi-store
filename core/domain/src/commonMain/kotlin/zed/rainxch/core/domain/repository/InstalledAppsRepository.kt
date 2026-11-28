@@ -1,10 +1,15 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
+import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.utils.ResolvedRelease
 
 interface InstalledAppsRepository {
@@ -32,12 +37,39 @@ interface InstalledAppsRepository {
 
     suspend fun checkForUpdates(packageName: String): Boolean
 
+    suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome =
+        if (checkForUpdates(packageName)) {
+            UpdateCheckOutcome(UpdateAvailability.UpdateAvailable, UpdateReason.VERSION_ADVANCED)
+        } else {
+            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+        }
+
     // checkForUpdates on a release list the caller already read. A list without this app's
     // release changes nothing.
     suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,
     ): Boolean
+
+    suspend fun checkForUpdatesWithReleasesDetailed(
+        packageName: String,
+        releases: List<GithubRelease>,
+    ): UpdateCheckOutcome =
+        if (checkForUpdatesWithReleases(packageName, releases)) {
+            UpdateCheckOutcome(UpdateAvailability.UpdateAvailable, UpdateReason.VERSION_ADVANCED)
+        } else {
+            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+        }
+
+    // A forced refresh on the Details page records the release and asset that page shows through
+    // the same verdict and revision compare-and-set as a window check. The pair is used as given,
+    // even when a generic filtered check of the same window would pick another one, and the
+    // installed file is never read: only the binding the row already stores is compared.
+    suspend fun recordRefreshedRelease(
+        packageName: String,
+        release: GithubRelease,
+        asset: GithubAsset,
+    ): RefreshedReleaseResult
 
     suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease?
 

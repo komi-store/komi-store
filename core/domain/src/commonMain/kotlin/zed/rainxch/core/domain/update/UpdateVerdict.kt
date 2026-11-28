@@ -1,10 +1,16 @@
-package zed.rainxch.core.domain.utils
+package zed.rainxch.core.domain.update
+
+import zed.rainxch.core.domain.utils.VersionMath
 
 object UpdateVerdict {
     data class Installed(
         val tag: String?,
         val versionCode: Long,
         val versionName: String? = null,
+        val publishedAt: String? = null,
+        val releaseId: Long? = null,
+        val assetId: Long? = null,
+        val assetName: String? = null,
     )
 
     data class Stored(
@@ -26,6 +32,7 @@ object UpdateVerdict {
         val assetId: Long? = null,
         val assetDigest: String? = null,
         val assetSize: Long? = null,
+        val assetName: String? = null,
     )
 
     data class Bound(
@@ -34,14 +41,29 @@ object UpdateVerdict {
         val releasePublishedAt: String?,
     )
 
-    fun decide(
-        installed: Installed,
-        stored: Stored,
-        matched: Matched,
-        skippedTag: String?,
-        bound: Bound? = null,
-        selfAttestedDigest: String? = null,
-    ): Result {
+    data class Evidence(
+        val installed: Installed,
+        val stored: Stored,
+        val matched: Matched,
+        val skippedTag: String?,
+        val bound: Bound? = null,
+        val selfAttestedDigest: String? = null,
+        // A Details refresh names a release but cannot read the installed file, so it cannot
+        // prove an unbound, same-tag release is a different build from the one on the device.
+        val canReadInstalledFile: Boolean = true,
+        val detectAssetRebuildsInRelease: Boolean = true,
+    )
+
+    fun decide(evidence: Evidence): Result {
+        val installed = evidence.installed
+        val stored = evidence.stored
+        val matched = evidence.matched
+        val skippedTag = evidence.skippedTag
+        val bound = evidence.bound
+        val selfAttestedDigest = evidence.selfAttestedDigest
+        val canReadInstalledFile = evidence.canReadInstalledFile
+        val detectAssetRebuilds = evidence.detectAssetRebuildsInRelease
+
         val reconcilable = VersionMath.versionsReconcilable(installed.tag, matched.tag)
         val codesAlreadyMatch =
             installed.versionCode > 0L &&
@@ -55,16 +77,17 @@ object UpdateVerdict {
         val publishedAtAdvanced =
             VersionMath.isPublishedAtAfter(matched.publishedAt, stored.publishedAt)
         val identityAdvanced =
-            VersionMath.assetBuildChanged(
-                matchedReleaseId = matched.releaseId,
-                matchedAssetId = matched.assetId,
-                matchedDigest = matched.assetDigest,
-                matchedSize = matched.assetSize,
-                storedReleaseId = stored.latestReleaseId,
-                storedAssetId = stored.latestAssetId,
-                storedDigest = stored.latestAssetDigest,
-                storedSize = stored.latestAssetSize,
-            )
+            detectAssetRebuilds &&
+                VersionMath.assetBuildChanged(
+                    matchedReleaseId = matched.releaseId,
+                    matchedAssetId = matched.assetId,
+                    matchedDigest = matched.assetDigest,
+                    matchedSize = matched.assetSize,
+                    storedReleaseId = stored.latestReleaseId,
+                    storedAssetId = stored.latestAssetId,
+                    storedDigest = stored.latestAssetDigest,
+                    storedSize = stored.latestAssetSize,
+                )
         val skipSupersededByNewBuild =
             matchesSkipped &&
                 VersionMath.isTimestampTrackedTag(matched.tag) &&
@@ -82,6 +105,10 @@ object UpdateVerdict {
 
         val timestampTracked = VersionMath.isTimestampTrackedTag(matched.tag)
         val sameTag = VersionMath.isExactSameVersion(matched.tag, installed.tag)
+        val distinctTagPublishedLater =
+            !sameTag &&
+                VersionMath.isPublishedAtAfter(matched.publishedAt, installed.publishedAt)
+        val sameTagUnprovable = !canReadInstalledFile && bound == null && sameTag
         val usedTimestampLogic =
             timestampTracked ||
                 (sameTag && !reconcilable) ||
@@ -95,14 +122,14 @@ object UpdateVerdict {
                     previousLatestPublishedAt = stored.publishedAt,
                     previousWasUpdateAvailable = stored.wasUpdateAvailable,
                     previousLatestTag = stored.latestTag,
-                    matchedAssetDigest = matched.assetDigest,
-                    matchedAssetSize = matched.assetSize,
-                    previousAssetDigest = stored.latestAssetDigest,
-                    previousAssetSize = stored.latestAssetSize,
-                    matchedReleaseId = matched.releaseId,
-                    matchedAssetId = matched.assetId,
-                    previousReleaseId = stored.latestReleaseId,
-                    previousAssetId = stored.latestAssetId,
+                    matchedAssetDigest = matched.assetDigest.takeIf { detectAssetRebuilds },
+                    matchedAssetSize = matched.assetSize.takeIf { detectAssetRebuilds },
+                    previousAssetDigest = stored.latestAssetDigest.takeIf { detectAssetRebuilds },
+                    previousAssetSize = stored.latestAssetSize.takeIf { detectAssetRebuilds },
+                    matchedReleaseId = matched.releaseId.takeIf { detectAssetRebuilds },
+                    matchedAssetId = matched.assetId.takeIf { detectAssetRebuilds },
+                    previousReleaseId = stored.latestReleaseId.takeIf { detectAssetRebuilds },
+                    previousAssetId = stored.latestAssetId.takeIf { detectAssetRebuilds },
                     installedTag = installed.tag,
                 )
             } else {
@@ -112,8 +139,19 @@ object UpdateVerdict {
         val deviceRunsMatchedRelease =
             !timestampTracked && VersionMath.isExactSameVersion(installed.versionName, matched.tag)
 
+        val distinctTagNeedsPublishTime =
+            distinctTagPublishedLater &&
+                (
+                    VersionMath.detectScheme(matched.tag) == VersionMath.Scheme.Unknown ||
+                        VersionMath.isTimestampTrackedTag(matched.tag) ||
+                        !reconcilable
+                )
         val tagVerdict =
             when {
+                distinctTagNeedsPublishTime -> {
+                    true
+                }
+
                 usedTimestampLogic -> {
                     timestampWouldReport
                 }
@@ -175,11 +213,46 @@ object UpdateVerdict {
                     storedDigest = bound.assetDigest,
                     storedSize = null,
                 )
+        // A forge can rebuild an asset inside the same release (same tag, same release id, same
+        // publishedAt) and only the asset identity moves. Asset ids are monotonic, so a newer
+        // asset id on the same release is a rebuild even when the timestamp is equal. The bytes
+        // are the primary proof: an installed digest that differs from the resolved one is a
+        // different build whatever the timestamps say.
+        val installedDigestDiffers =
+            bound?.assetDigest != null &&
+                matched.assetDigest != null &&
+                bound.assetDigest != matched.assetDigest
+        val sameReleaseIdentity =
+            matched.releaseId != null &&
+                (
+                    matched.releaseId == installed.releaseId ||
+                        matched.releaseId == stored.latestReleaseId
+                )
+        val sameReleaseAssetAdvanced =
+            sameReleaseIdentity &&
+                matched.assetId != null &&
+                installed.assetId != null &&
+                matched.assetId > installed.assetId
+        // Off keeps the former tag plus publish-time comparison only: no bytes-without-time,
+        // no asset identity and no filename ordering.
+        val rebuildWithoutNewPublishTime =
+            detectAssetRebuilds && (installedDigestDiffers || sameReleaseAssetAdvanced)
+        val assetVersionOrder =
+            if (detectAssetRebuilds && sameTag) {
+                orderAssetVersions(installed.assetName, matched.assetName)
+            } else {
+                null
+            }
+        val sameTagFilenameRegressed = assetVersionOrder != null && assetVersionOrder < 0
+        val sameTagFilenameAdvanced = assetVersionOrder != null && assetVersionOrder > 0
         val sameTagRebuild =
             sameTag &&
                 bound != null &&
                 installedBytesDiffer &&
-                VersionMath.isPublishedAtAfter(matched.publishedAt, bound.releasePublishedAt)
+                (
+                    VersionMath.isPublishedAtAfter(matched.publishedAt, bound.releasePublishedAt) ||
+                        rebuildWithoutNewPublishTime
+                )
 
         val isUpdateAvailable =
             when {
@@ -187,19 +260,33 @@ object UpdateVerdict {
                     false
                 }
 
+                sameTagUnprovable -> {
+                    false
+                }
+
                 selfAttestedSameFile != null -> {
                     !selfAttestedSameFile
+                }
+
+                // Equal bytes outrank every rebuild signal, including a filename that says the
+                // release moved on.
+                boundMatchesInstalledFile -> {
+                    false
+                }
+
+                sameTagFilenameRegressed -> {
+                    false
                 }
 
                 sameTagRebuild -> {
                     true
                 }
 
-                deviceRunsMatchedRelease -> {
-                    false
+                sameTagFilenameAdvanced -> {
+                    true
                 }
 
-                boundMatchesInstalledFile -> {
+                deviceRunsMatchedRelease -> {
                     false
                 }
 
@@ -235,7 +322,13 @@ object UpdateVerdict {
         installedTag: String?,
         matchedTag: String,
         deviceRunsMatchedRelease: Boolean = false,
-    ): Boolean = installedTag != matchedTag && (codesAlreadyMatch || deviceRunsMatchedRelease)
+        // A stored identity that names different bytes must not be relabelled with the matched
+        // tag: the row would then describe a release it never installed.
+        identityContradicts: Boolean = false,
+    ): Boolean =
+        installedTag != matchedTag &&
+            !identityContradicts &&
+            (codesAlreadyMatch || deviceRunsMatchedRelease)
 
     fun isSameFile(
         installedAssetId: Long?,
@@ -247,6 +340,18 @@ object UpdateVerdict {
             return installedAssetDigest == matchedAssetDigest
         }
         return installedAssetId != null && matchedAssetId != null && installedAssetId == matchedAssetId
+    }
+
+    // Negative when the installed name carries the newer version, positive when the resolved one
+    // does, null when either name has no dotted version to order by.
+    private fun orderAssetVersions(
+        installedAssetName: String?,
+        matchedAssetName: String?,
+    ): Int? {
+        val installedVersion = VersionMath.assetVersionInName(installedAssetName)
+        val matchedVersion = VersionMath.assetVersionInName(matchedAssetName)
+        if (installedVersion == null || matchedVersion == null) return null
+        return VersionMath.compareAssetVersions(matchedVersion, installedVersion)
     }
 
     fun decideBound(
