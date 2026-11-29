@@ -22,13 +22,17 @@ internal class DatabaseBootstrap(
     private val logger = KermitLogger.withTag("DatabaseBootstrap")
     private val _state = MutableStateFlow<DatabaseGateState>(DatabaseGateState.Preparing)
     val state: StateFlow<DatabaseGateState> = _state.asStateFlow()
+    private val _recovery = MutableStateFlow<DatabaseConversionResult?>(null)
+    val recovery: StateFlow<DatabaseConversionResult?> = _recovery.asStateFlow()
 
     private val database: Deferred<AppDatabase> =
         scope.async(start = CoroutineStart.LAZY) {
             beforePrepare()
             val path = databasePath()
             try {
-                log(conversion.convert(path))
+                val conversionResult = conversion.convert(path)
+                log(conversionResult)
+                if (conversionResult.isRecovery()) _recovery.value = conversionResult
                 val database =
                     try {
                         openDatabase(path)
@@ -57,6 +61,17 @@ internal class DatabaseBootstrap(
     }
 
     fun openBlocking(): AppDatabase = runBlocking { open() }
+
+    fun consumeRecovery(): DatabaseConversionResult? {
+        val result = _recovery.value ?: return null
+        _recovery.value = null
+        return result
+    }
+
+    private fun DatabaseConversionResult.isRecovery(): Boolean =
+        this is DatabaseConversionResult.Imported ||
+            this is DatabaseConversionResult.Recreated ||
+            this is DatabaseConversionResult.ResetAfterFailedImport
 
     private fun log(result: DatabaseConversionResult) {
         when (result) {
