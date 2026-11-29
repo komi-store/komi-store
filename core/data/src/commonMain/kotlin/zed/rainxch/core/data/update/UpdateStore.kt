@@ -90,6 +90,13 @@ internal class UpdateStore(
 
     // Every write that changes the stored update state advances the fence as an install fact, so
     // an in-flight check loses its compare-and-set instead of overwriting the observation.
+    suspend fun saveInstalledApp(app: InstalledAppEntity) {
+        inTransaction {
+            installedAppsDao.insertApp(app)
+            fenceDao.advanceForInstall(app.packageName)
+        }
+    }
+
     suspend fun writeUpdateState(
         packageName: String,
         block: suspend () -> Unit,

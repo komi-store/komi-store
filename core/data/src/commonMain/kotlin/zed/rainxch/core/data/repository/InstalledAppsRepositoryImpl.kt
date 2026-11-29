@@ -128,7 +128,7 @@ class InstalledAppsRepositoryImpl(
     override suspend fun isAppInstalled(repoId: Long): Boolean = installedAppsDao.getAppByRepoId(repoId) != null
 
     override suspend fun saveInstalledApp(app: InstalledApp) {
-        installedAppsDao.insertApp(app.toEntity())
+        updateStore.saveInstalledApp(app.toEntity())
     }
 
     override suspend fun deleteInstalledApp(packageName: String) {
