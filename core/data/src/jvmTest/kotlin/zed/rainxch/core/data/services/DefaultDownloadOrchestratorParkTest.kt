@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -33,6 +34,7 @@ import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DefaultDownloadOrchestratorParkTest {
@@ -161,8 +163,82 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals("github.com", adopted.sourceHost)
             assertTrue(adopted.isPendingInstall)
             assertEquals(parkedPath, adopted.pendingInstallFilePath)
-            assertEquals("v3.4.1", adopted.installedVersion)
-            assertEquals("joplin-3.4.1.apk", adopted.installedAssetName)
+            assertEquals("", adopted.installedVersion)
+            assertNull(adopted.installedAssetName)
+            assertNull(adopted.installedVersionName)
+            assertEquals(0L, adopted.installedVersionCode)
+            assertEquals("v3.4.1", adopted.pendingInstallVersion)
+            assertEquals("joplin-3.4.1.apk", adopted.pendingInstallAssetName)
+            assertTrue(adopted.pendingInstallStartedAt != null)
+        }
+
+    @Test
+    fun a_delegated_first_install_keeps_its_target_in_the_pending_fields() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val orchestrator =
+                orchestrator(
+                    repository,
+                    scope = this,
+                    installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM),
+                    serializer = SettledSystemInstallSerializer,
+                )
+
+            orchestrator.enqueue(
+                spec(InstallPolicy.DeferUntilUserAction).copy(repoId = 4242L, sourceHost = "github.com"),
+            )
+            withTimeout(AWAIT_PARK_MS) { repository.parked.await() }
+
+            orchestrator.installPending("net.cozic.joplin")
+
+            val adopted = repository.savedApps.single()
+            assertEquals(0L, adopted.installedVersionCode)
+            assertTrue(adopted.pendingInstallStartedAt != null)
+            assertEquals(3041L, adopted.pendingInstallVersionCode)
+            assertEquals(parkedPath, adopted.pendingInstallFilePath)
+        }
+
+    @Test
+    fun a_park_that_cannot_be_persisted_fails_without_announcing_it() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.failAwaitingInstall = IllegalStateException("the row is gone")
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            val entry =
+                withTimeout(AWAIT_PARK_MS) {
+                    orchestrator.downloads.first {
+                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                    }
+                }.getValue("net.cozic.joplin")
+
+            assertEquals("the row is gone", entry.errorMessage)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+            assertTrue(
+                notifier.notified.isEmpty(),
+                "a park the DB never recorded must not notify, got " + notifier.notified,
+            )
+        }
+
+    @Test
+    fun cancelling_a_parked_download_clears_the_pending_identity_and_path() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            withTimeout(AWAIT_PARK_MS) {
+                orchestrator.downloads.first {
+                    it["net.cozic.joplin"]?.stage == DownloadStage.AwaitingInstall
+                }
+            }
+
+            orchestrator.cancel("net.cozic.joplin")
+
+            assertEquals(listOf("net.cozic.joplin" to false), repository.pendingStatusWrites)
+            assertEquals(listOf<String?>(null), repository.pendingInstallFilePathWrites)
         }
 
     @Test

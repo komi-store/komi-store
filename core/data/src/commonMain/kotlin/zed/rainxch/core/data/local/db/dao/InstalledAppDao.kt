@@ -311,12 +311,20 @@ interface InstalledAppDao {
         publishedAt: String?,
     )
 
+    // Discarding a park drops every trace of the target: a leftover identity or start time
+    // would be adopted by the next unrelated install.
     @Query(
         """
         UPDATE installed_apps
            SET pendingInstallFilePath = NULL,
                pendingInstallVersion = NULL,
                pendingInstallAssetName = NULL,
+               pendingInstallReleaseId = NULL,
+               pendingInstallAssetId = NULL,
+               pendingInstallAssetDigest = NULL,
+               pendingInstallReleasePublishedAt = NULL,
+               pendingInstallStartedAt = NULL,
+               pendingInstallVersionCode = NULL,
                isPendingInstall = 0
          WHERE packageName = :packageName
            AND pendingInstallFilePath IS :path
@@ -327,6 +335,8 @@ interface InstalledAppDao {
         path: String?,
     )
 
+    // Parking a finished download for the user must not start the expiry clock: the 24h
+    // window starts only when the APK is handed to the installer.
     @Query(
         """
         UPDATE installed_apps
@@ -337,6 +347,8 @@ interface InstalledAppDao {
                pendingInstallAssetId = :assetId,
                pendingInstallAssetDigest = :digest,
                pendingInstallReleasePublishedAt = :releasePublishedAt,
+               pendingInstallStartedAt = NULL,
+               pendingInstallVersionCode = :versionCode,
                isPendingInstall = 1
          WHERE packageName = :packageName
         """,
@@ -351,6 +363,7 @@ interface InstalledAppDao {
         assetId: Long?,
         releasePublishedAt: String?,
         digest: String?,
+        versionCode: Long? = null,
     )
 
     @Query(

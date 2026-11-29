@@ -24,6 +24,7 @@ internal data class AwaitingInstallWrite(
     val releaseId: Long?,
     val assetId: Long?,
     val releasePublishedAt: String?,
+    val versionCode: Long?,
 )
 
 // The one in-memory installed-apps repository for this module's tests. Every download path writes
@@ -37,9 +38,11 @@ internal class FakeInstalledAppsRepository(
     val deletedPackages = mutableListOf<String>()
     val awaitingInstallWrites = mutableListOf<AwaitingInstallWrite>()
     val pendingInstallFilePathWrites = mutableListOf<String?>()
+    val pendingStatusWrites = mutableListOf<Pair<String, Boolean>>()
     val discardedParks = mutableListOf<String>()
     val parked = CompletableDeferred<Unit>()
     var pendingPathVersion: String? = null
+    var failAwaitingInstall: Exception? = null
 
     override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? {
         resolvedPackages += packageName
@@ -55,7 +58,9 @@ internal class FakeInstalledAppsRepository(
         assetId: Long?,
         releasePublishedAt: String?,
         assetDigest: String?,
+        versionCode: Long?,
     ) {
+        failAwaitingInstall?.let { throw it }
         awaitingInstallWrites +=
             AwaitingInstallWrite(
                 packageName = packageName,
@@ -65,6 +70,7 @@ internal class FakeInstalledAppsRepository(
                 releaseId = releaseId,
                 assetId = assetId,
                 releasePublishedAt = releasePublishedAt,
+                versionCode = versionCode,
             )
         pendingPathVersion = version
         parked.complete(Unit)
@@ -175,7 +181,9 @@ internal class FakeInstalledAppsRepository(
     override suspend fun updatePendingStatus(
         packageName: String,
         isPending: Boolean,
-    ) = Unit
+    ) {
+        pendingStatusWrites += packageName to isPending
+    }
 
     override suspend fun setIncludePreReleases(
         packageName: String,

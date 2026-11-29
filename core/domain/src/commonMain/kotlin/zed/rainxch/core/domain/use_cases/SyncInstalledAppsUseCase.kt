@@ -19,7 +19,6 @@ import zed.rainxch.core.domain.model.installation.installedAfterPark
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallExpired
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.pendingInstallStart
 import zed.rainxch.core.domain.model.installation.resolvePendingFromProvenEvent
 import zed.rainxch.core.domain.model.installation.resolvePendingFromSystem
 import zed.rainxch.core.domain.model.installation.withMigratedVersionInfo

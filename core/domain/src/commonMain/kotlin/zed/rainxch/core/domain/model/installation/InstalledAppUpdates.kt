@@ -149,11 +149,6 @@ fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
     )
 }
 
-// The system's install timestamp is cheap proof that an install happened after the park,
-// even when versionCode/versionName did not move.
-val InstalledApp.pendingInstallStart: Long?
-    get() = pendingInstallStartedAt ?: installedAt.takeIf { it > 0 } ?: boundAt
-
 fun InstalledApp.installedAfterPark(info: SystemPackageInfo?): Boolean {
     val startedAt = pendingInstallStartedAt
     val updatedAt = info?.lastUpdateTime
@@ -423,6 +418,9 @@ fun InstalledApp.observeExternalInstall(
         installedAssetId = null,
         installedAssetDigest = null,
         installedReleasePublishedAt = null,
+        installedAssetName = null,
+        installedAssetUrl = null,
+        boundAt = null,
         isUpdateAvailable = updateFlagAgainstSnapshot(versionCode, versionName ?: adoptedTag),
     )
 }

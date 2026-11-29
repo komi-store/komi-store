@@ -477,6 +477,7 @@ class SyncInstalledAppsUseCaseParkTest {
             assetId: Long?,
             releasePublishedAt: String?,
             assetDigest: String?,
+            versionCode: Long?,
         ) = Unit
 
         override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = emptyFlow()

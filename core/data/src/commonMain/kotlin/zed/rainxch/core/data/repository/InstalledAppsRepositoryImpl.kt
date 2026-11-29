@@ -71,7 +71,7 @@ class InstalledAppsRepositoryImpl(
             packageMonitor = packageMonitor,
             digestVerifier = digestVerifier,
             discard = { packageName, path -> discardParkedInstall(packageName, path) },
-            writeUpdateState = { packageName, block -> updateStore.writeUpdateState(packageName, block) },
+            rewriteRow = updateStore::rewriteRow,
         )
 
     private val updateGateway =
@@ -414,7 +414,7 @@ class InstalledAppsRepositoryImpl(
                     assetDigest = current.latestAssetDigest,
                     releasePublishedAt = current.latestReleasePublishedAt,
                     startedAt = System.currentTimeMillis(),
-                    pendingInstallVersionCode = current.installedVersionCode,
+                    pendingInstallVersionCode = current.latestVersionCode,
                 )
             } else {
                 domain.clearPending()
@@ -562,12 +562,14 @@ class InstalledAppsRepositoryImpl(
         version: String?,
         assetName: String?,
     ) {
-        installedAppsDao.updatePendingInstallFilePath(
-            packageName = packageName,
-            path = path,
-            version = version,
-            assetName = assetName,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updatePendingInstallFilePath(
+                packageName = packageName,
+                path = path,
+                version = version,
+                assetName = assetName,
+            )
+        }
     }
 
     override suspend fun markAwaitingInstall(
@@ -579,17 +581,21 @@ class InstalledAppsRepositoryImpl(
         assetId: Long?,
         releasePublishedAt: String?,
         assetDigest: String?,
+        versionCode: Long?,
     ) {
-        installedAppsDao.markAwaitingInstall(
-            packageName = packageName,
-            path = path,
-            version = version,
-            assetName = assetName,
-            releaseId = releaseId,
-            assetId = assetId,
-            releasePublishedAt = releasePublishedAt,
-            digest = assetDigest,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.markAwaitingInstall(
+                packageName = packageName,
+                path = path,
+                version = version,
+                assetName = assetName,
+                releaseId = releaseId,
+                assetId = assetId,
+                releasePublishedAt = releasePublishedAt,
+                digest = assetDigest,
+                versionCode = versionCode,
+            )
+        }
     }
 
     override suspend fun discardParkedInstall(
@@ -602,10 +608,12 @@ class InstalledAppsRepositoryImpl(
                 return ParkedInstallDisposal.Retained
             }
         }
-        installedAppsDao.clearPendingInstallIfPathMatches(
-            packageName = packageName,
-            path = expectedPath,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.clearPendingInstallIfPathMatches(
+                packageName = packageName,
+                path = expectedPath,
+            )
+        }
         val remainingPath = installedAppsDao.getAppByPackage(packageName)?.pendingInstallFilePath
         return if (remainingPath != null) {
             logger.debug("Parked install for $packageName still names $remainingPath; row kept")

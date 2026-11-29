@@ -673,6 +673,34 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun external_install_clears_asset_name_url_and_bound_timestamp() {
+        val bound =
+            app().copy(
+                installedReleaseId = 7001L,
+                installedAssetId = 7002L,
+                installedAssetDigest = "sha256:abc",
+                installedReleasePublishedAt = "2026-08-01T00:00:00Z",
+                installedAssetName = "app-1.0.0.apk",
+                installedAssetUrl = "https://dl/app-1.0.0.apk",
+                boundAt = 2_000L,
+            )
+
+        val observed =
+            bound.observeExternalInstall(
+                versionName = "1.5.0",
+                versionCode = 150L,
+            )
+
+        assertNull(observed.installedAssetName)
+        assertNull(observed.installedAssetUrl)
+        assertNull(observed.boundAt)
+        assertNull(observed.installedReleaseId)
+        assertNull(observed.installedAssetId)
+        assertNull(observed.installedAssetDigest)
+        assertNull(observed.installedReleasePublishedAt)
+    }
+
+    @Test
     fun scanAfterAdoptedExternalUpdateIsQuiet() {
         val observed =
             app(latestVersionCode = null).observeExternalInstall(

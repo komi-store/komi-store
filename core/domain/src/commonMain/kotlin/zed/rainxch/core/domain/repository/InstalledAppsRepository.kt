@@ -153,6 +153,7 @@ interface InstalledAppsRepository {
         assetId: Long? = null,
         releasePublishedAt: String? = null,
         assetDigest: String? = null,
+        versionCode: Long? = null,
     )
 
     suspend fun discardParkedInstall(

@@ -554,6 +554,7 @@ class DefaultDownloadOrchestrator(
                 null
             }
         val releasePublishedAt = parkedReleasePublishedAt(spec)
+        val parkedVersionCode = parkedVersionCode(filePath, spec.packageName)
         try {
             installedAppsRepository.markAwaitingInstall(
                 packageName = spec.packageName,
@@ -564,11 +565,16 @@ class DefaultDownloadOrchestrator(
                 assetId = spec.asset.id.takeIf { it > 0L },
                 releasePublishedAt = releasePublishedAt,
                 assetDigest = downloadedDigest,
+                versionCode = parkedVersionCode,
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "Orchestrator: failed to persist pending install path" }
+            // Do not announce a park that the DB does not know about: without the path the row
+            // can never be settled and the user sees a pending install that cannot finish.
+            markFailed(spec.packageName, e.message)
+            return
         }
         if (notify) {
             pendingInstallNotifier.notifyPending(
@@ -581,6 +587,19 @@ class DefaultDownloadOrchestrator(
         }
         updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
     }
+
+    private suspend fun parkedVersionCode(
+        filePath: String,
+        packageName: String,
+    ): Long? =
+        try {
+            installer.getApkInfoExtractor().extractPackageInfo(filePath)?.versionCode
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: could not extract version code for $packageName" }
+            null
+        }
 
     private suspend fun parkedReleasePublishedAt(spec: DownloadSpec): String? =
         try {
@@ -686,6 +705,15 @@ class DefaultDownloadOrchestrator(
             }
 
             if (entry.stage == DownloadStage.AwaitingInstall) {
+                // Cancelling the park must drop the parked identity and its start time too:
+                // a leftover would be adopted by the next unrelated install.
+                try {
+                    installedAppsRepository.updatePendingStatus(packageName, false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
+                }
                 try {
                     installedAppsRepository.setPendingInstallFilePath(packageName, null)
                 } catch (e: CancellationException) {
@@ -890,6 +918,7 @@ class DefaultDownloadOrchestrator(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun adoptUntrackedDownload(
         entry: OrchestratedDownload?,
         filePath: String,
@@ -921,9 +950,12 @@ class DefaultDownloadOrchestrator(
                     repoDescription = entry.repoDescription,
                     primaryLanguage = null,
                     repoUrl = "https://${entry.sourceHost ?: "github.com"}/${entry.repoOwner}/${entry.repoName}",
-                    installedVersion = entry.releaseTag,
-                    installedAssetName = entry.assetName,
-                    installedAssetUrl = entry.downloadUrl,
+                    // A pending hand-off has not installed anything yet: keep the target in the
+                    // pending fields and leave the installed identity unset until the system
+                    // proves the package landed.
+                    installedVersion = if (isPending) "" else entry.releaseTag,
+                    installedAssetName = entry.assetName.takeUnless { isPending },
+                    installedAssetUrl = entry.downloadUrl.takeUnless { isPending },
                     latestVersion = null,
                     latestAssetName = null,
                     latestAssetUrl = null,
@@ -939,13 +971,20 @@ class DefaultDownloadOrchestrator(
                     systemArchitecture = installer.detectSystemArchitecture().name,
                     fileExtension = entry.assetName.substringAfterLast('.', ""),
                     isPendingInstall = isPending,
-                    installedVersionName = apkInfo.versionName,
-                    installedVersionCode = apkInfo.versionCode,
-                    installedAssetId = entry.assetId.takeIf { it > 0L },
-                    installedAssetDigest = entry.assetDigest,
+                    installedVersionName = apkInfo.versionName.takeUnless { isPending },
+                    installedVersionCode = if (isPending) 0L else apkInfo.versionCode,
+                    installedReleaseId = entry.releaseId.takeUnless { isPending },
+                    installedAssetId = entry.assetId.takeIf { !isPending && it > 0L },
+                    installedAssetDigest = entry.assetDigest.takeUnless { isPending },
+                    boundAt = now.takeUnless { isPending },
                     pendingInstallFilePath = filePath.takeIf { isPending },
                     pendingInstallVersion = entry.releaseTag.takeIf { isPending },
                     pendingInstallAssetName = entry.assetName.takeIf { isPending },
+                    pendingInstallReleaseId = entry.releaseId.takeIf { isPending },
+                    pendingInstallAssetId = entry.assetId.takeIf { isPending && it > 0L },
+                    pendingInstallAssetDigest = entry.assetDigest.takeIf { isPending },
+                    pendingInstallStartedAt = now.takeIf { isPending },
+                    pendingInstallVersionCode = apkInfo.versionCode.takeIf { isPending },
                     sourceHost = entry.sourceHost,
                 ),
             )
