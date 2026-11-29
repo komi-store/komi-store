@@ -19,7 +19,7 @@ class DatabaseConversionTest {
 
         val result = conversion(files = files, inventory = null).convert(TEST_DATABASE)
 
-        assertEquals(DatabaseConversionResult.NoConversion(fromVersion = 0), result)
+        assertEquals(DatabaseConversionResult.NoConversion(sourceVersion = 0), result)
         assertTrue(files.events.isEmpty())
     }
 
@@ -29,7 +29,7 @@ class DatabaseConversionTest {
 
         val result = conversion(files = files, inventory = currentInventory()).convert(TEST_DATABASE)
 
-        assertEquals(DatabaseConversionResult.NoConversion(fromVersion = CURRENT), result)
+        assertEquals(DatabaseConversionResult.NoConversion(sourceVersion = CURRENT), result)
         assertTrue(files.events.isEmpty())
     }
 
@@ -44,8 +44,8 @@ class DatabaseConversionTest {
             ).convert(TEST_DATABASE)
 
         assertEquals(
-            DatabaseConversionResult.BackedUpForMigration(
-                fromVersion = 21,
+            DatabaseConversionResult.BackedUpForUpgrade(
+                sourceVersion = 21,
                 backupPath = TEST_BACKUP,
             ),
             result,
@@ -54,7 +54,7 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun a_version_without_a_migration_path_is_imported_instead_of_opened_older() {
+    fun a_version_without_a_migration_path_is_salvaged_instead_of_upgraded() {
         val files = RecordingFiles()
 
         val result =
@@ -64,8 +64,8 @@ class DatabaseConversionTest {
             ).convert(TEST_DATABASE)
 
         assertEquals(
-            DatabaseConversionResult.Imported(
-                fromVersion = 23,
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = 23,
                 backupPath = TEST_BACKUP,
                 droppedTables = emptySet(),
                 copiedTables = setOf("installed_apps"),
@@ -99,8 +99,8 @@ class DatabaseConversionTest {
                     },
                 files = files,
                 backupRoot = { error("backupRoot must not be evaluated on the fast path") },
-                importer =
-                    DatabaseImport(
+                salvage =
+                    DatabaseSalvage(
                         targetFactory = { path -> files.events += "create:$path" },
                         copier = { _, _, _ -> error("current database must not be copied") },
                         files = files,
@@ -127,8 +127,8 @@ class DatabaseConversionTest {
                     },
                 files = files,
                 backupRoot = TEST_BACKUP_ROOT,
-                importer =
-                    DatabaseImport(
+                salvage =
+                    DatabaseSalvage(
                         targetFactory = { path -> files.events += "create:$path" },
                         copier = { _, _, _ -> error("current database must not be copied") },
                         files = files,
@@ -142,7 +142,7 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun a_newer_additive_schema_is_imported_after_the_backup() {
+    fun a_newer_additive_schema_is_salvaged_after_the_backup() {
         val files = RecordingFiles()
 
         val result =
@@ -152,8 +152,8 @@ class DatabaseConversionTest {
             ).convert(TEST_DATABASE)
 
         assertEquals(
-            DatabaseConversionResult.Imported(
-                fromVersion = CURRENT + 1,
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = CURRENT + 1,
                 backupPath = TEST_BACKUP,
                 droppedTables = emptySet(),
                 copiedTables = setOf("installed_apps"),
@@ -174,7 +174,7 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun a_failed_import_starts_fresh_and_keeps_the_backup() {
+    fun a_failed_salvage_starts_fresh_and_keeps_the_backup() {
         val files = RecordingFiles()
 
         val result =
@@ -184,8 +184,8 @@ class DatabaseConversionTest {
                 copier = { _, _, _ -> error("copy failed") },
             ).convert(TEST_DATABASE)
 
-        val failed = assertIs<DatabaseConversionResult.ResetAfterFailedImport>(result)
-        assertEquals(CURRENT + 1, failed.fromVersion)
+        val failed = assertIs<DatabaseConversionResult.ResetAfterFailedSalvage>(result)
+        assertEquals(CURRENT + 1, failed.sourceVersion)
         assertEquals(TEST_BACKUP, failed.backupPath)
         assertEquals("copy failed", failed.cause.message)
         assertTrue("delete:$TEST_DATABASE" in files.events)
@@ -204,7 +204,7 @@ class DatabaseConversionTest {
 
         assertEquals(
             DatabaseConversionResult.Recreated(
-                fromVersion = CURRENT + 1,
+                sourceVersion = CURRENT + 1,
                 backupPath = TEST_BACKUP,
                 reason = CompatibilityPlan.Reason.MISSING_REQUIRED_COLUMN,
                 missingTable = "installed_apps",
@@ -257,13 +257,13 @@ class DatabaseConversionTest {
                 ).convert(TEST_DATABASE)
             }
 
-        assertEquals(CURRENT + 1, failure.fromVersion)
+        assertEquals(CURRENT + 1, failure.sourceVersion)
         assertIs<CompatibilityPlan.Recreate>(failure.plan)
         assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
     }
 
     @Test
-    fun a_failed_backup_blocks_an_import_before_the_target_is_created() {
+    fun a_failed_backup_blocks_a_salvage_before_the_target_is_created() {
         val files = RecordingFiles(backupResult = null)
 
         val failure =
@@ -274,7 +274,7 @@ class DatabaseConversionTest {
                 ).convert(TEST_DATABASE)
             }
 
-        assertIs<CompatibilityPlan.Import>(failure.plan)
+        assertIs<CompatibilityPlan.SalvageFromNewer>(failure.plan)
         assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
     }
 
@@ -310,7 +310,7 @@ class DatabaseConversionTest {
 
         assertEquals(
             DatabaseConversionResult.Recreated(
-                fromVersion = CURRENT,
+                sourceVersion = CURRENT,
                 backupPath = TEST_BACKUP,
                 reason = CompatibilityPlan.Reason.OPEN_FAILED,
             ),
@@ -332,8 +332,8 @@ class DatabaseConversionTest {
                 conversion.recoverAfterOpenFailure(TEST_DATABASE)
             }
 
-        assertEquals(21, failure.fromVersion)
-        assertEquals(CompatibilityPlan.Older, failure.plan)
+        assertEquals(21, failure.sourceVersion)
+        assertEquals(CompatibilityPlan.UpgradeFromOlder, failure.plan)
         assertEquals(TEST_BACKUP, failure.backupPath)
         assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
     }
@@ -355,8 +355,8 @@ class DatabaseConversionTest {
                 },
             files = files,
             backupRoot = TEST_BACKUP_ROOT,
-            importer =
-                DatabaseImport(
+            salvage =
+                DatabaseSalvage(
                     targetFactory = { path -> files.events += "create:$path" },
                     copier = copier,
                     files = files,

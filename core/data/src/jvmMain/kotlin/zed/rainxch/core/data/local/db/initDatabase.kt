@@ -9,7 +9,7 @@ import zed.rainxch.core.data.local.DesktopAppDataPaths
 import zed.rainxch.core.data.local.db.compat.BACKUP_DIRECTORY_NAME
 import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.compat.DatabaseConversion
-import zed.rainxch.core.data.local.db.compat.DatabaseImport
+import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
 import zed.rainxch.core.data.local.db.compat.JvmDatabaseFileOperations
 import zed.rainxch.core.data.local.db.compat.JvmDatabaseTargetFactory
@@ -30,8 +30,8 @@ internal fun createDatabaseBootstrap(): DatabaseBootstrap {
             inspector = SqliteSchemaInspector(::openJvmReadOnlyConnection),
             files = files,
             backupRoot = { File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path },
-            importer =
-                DatabaseImport(
+            salvage =
+                DatabaseSalvage(
                     targetFactory = JvmDatabaseTargetFactory(),
                     copier = SqliteTableCopier(::openJvmConnection),
                     files = files,

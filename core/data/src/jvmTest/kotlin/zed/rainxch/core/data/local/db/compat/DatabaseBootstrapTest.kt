@@ -65,7 +65,7 @@ class DatabaseBootstrapTest {
     }
 
     @Test
-    fun a_newer_additive_database_is_imported_into_the_current_schema() {
+    fun a_newer_additive_database_is_salvaged_into_the_current_schema() {
         val dbFile = File(tmp.root, "github_store.db")
         createCompatibleNewerDatabase(dbFile)
 
@@ -90,15 +90,15 @@ class DatabaseBootstrapTest {
     }
 
     @Test
-    fun a_failed_import_starts_fresh_and_keeps_the_backup() {
+    fun a_failed_salvage_starts_fresh_and_keeps_the_backup() {
         val dbFile = File(tmp.root, "github_store.db")
         createCompatibleNewerDatabase(dbFile)
 
         val database =
             bootstrap(
                 dbFile = dbFile,
-                importer =
-                    DatabaseImport(
+                salvage =
+                    DatabaseSalvage(
                         targetFactory = JvmDatabaseTargetFactory(),
                         copier = { _, _, _ -> error("copy failed") },
                         files = files,
@@ -174,7 +174,7 @@ class DatabaseBootstrapTest {
                 ).openBlocking()
             }
 
-        assertEquals(CURRENT_SCHEMA_VERSION + 1, failure.fromVersion)
+        assertEquals(CURRENT_SCHEMA_VERSION + 1, failure.sourceVersion)
         assertIs<CompatibilityPlan.Recreate>(failure.plan)
         assertFalse(opened)
         assertTrue(failingFiles.deleted.isEmpty())
@@ -202,8 +202,8 @@ class DatabaseBootstrapTest {
                 ).openBlocking()
             }
 
-        assertEquals(25, failure.fromVersion)
-        assertIs<CompatibilityPlan.Older>(failure.plan)
+        assertEquals(25, failure.sourceVersion)
+        assertIs<CompatibilityPlan.UpgradeFromOlder>(failure.plan)
         assertFalse(opened)
         assertTrue(failingFiles.deleted.isEmpty())
         assertEquals(25, inspector.inspect(dbFile.path).userVersion)
@@ -417,8 +417,8 @@ class DatabaseBootstrapTest {
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         inspector: DatabaseFileInspector = this.inspector,
         files: DatabaseFileOperations = this.files,
-        importer: DatabaseImport =
-            DatabaseImport(
+        salvage: DatabaseSalvage =
+            DatabaseSalvage(
                 targetFactory = JvmDatabaseTargetFactory(),
                 copier = SqliteTableCopier(::openJvmConnection),
                 files = files,
@@ -434,7 +434,7 @@ class DatabaseBootstrapTest {
                     inspector = inspector,
                     files = files,
                     backupRoot = backupRoot.path,
-                    importer = importer,
+                    salvage = salvage,
                 ),
             openDatabase = openDatabase,
         )

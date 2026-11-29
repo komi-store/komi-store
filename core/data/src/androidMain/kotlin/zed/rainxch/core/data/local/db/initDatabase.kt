@@ -10,7 +10,7 @@ import zed.rainxch.core.data.local.db.compat.AndroidDatabaseTargetFactory
 import zed.rainxch.core.data.local.db.compat.BACKUP_DIRECTORY_NAME
 import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.compat.DatabaseConversion
-import zed.rainxch.core.data.local.db.compat.DatabaseImport
+import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
@@ -30,8 +30,8 @@ internal fun createDatabaseBootstrap(context: Context): DatabaseBootstrap {
             inspector = SqliteSchemaInspector(::openAndroidReadOnlyConnection),
             files = files,
             backupRoot = { backupRoot(appContext).path },
-            importer =
-                DatabaseImport(
+            salvage =
+                DatabaseSalvage(
                     targetFactory = AndroidDatabaseTargetFactory(appContext),
                     copier = SqliteTableCopier(::openAndroidReadWriteConnection),
                     files = files,

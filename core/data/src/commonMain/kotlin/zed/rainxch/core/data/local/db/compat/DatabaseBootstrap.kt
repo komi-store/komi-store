@@ -96,15 +96,15 @@ internal class DatabaseBootstrap(
     }
 
     private fun DatabaseConversionResult.isRecovery(): Boolean =
-        this is DatabaseConversionResult.Imported ||
+        this is DatabaseConversionResult.SalvagedFromNewer ||
             this is DatabaseConversionResult.Recreated ||
-            this is DatabaseConversionResult.ResetAfterFailedImport
+            this is DatabaseConversionResult.ResetAfterFailedSalvage
 
     private fun DatabaseConversionResult.toNotice(): DatabaseRecoverySource.Notice =
         when (this) {
-            is DatabaseConversionResult.Imported -> {
+            is DatabaseConversionResult.SalvagedFromNewer -> {
                 DatabaseRecoverySource.Notice(
-                    fromVersion = fromVersion,
+                    fromVersion = sourceVersion,
                     backupPath = backupPath,
                     droppedTables = droppedTables,
                     wasRecreated = false,
@@ -113,21 +113,21 @@ internal class DatabaseBootstrap(
 
             is DatabaseConversionResult.Recreated -> {
                 DatabaseRecoverySource.Notice(
-                    fromVersion = fromVersion,
+                    fromVersion = sourceVersion,
                     backupPath = backupPath,
                     wasRecreated = true,
                 )
             }
 
-            is DatabaseConversionResult.ResetAfterFailedImport -> {
+            is DatabaseConversionResult.ResetAfterFailedSalvage -> {
                 DatabaseRecoverySource.Notice(
-                    fromVersion = fromVersion,
+                    fromVersion = sourceVersion,
                     backupPath = backupPath,
                     wasRecreated = true,
                 )
             }
 
-            is DatabaseConversionResult.BackedUpForMigration,
+            is DatabaseConversionResult.BackedUpForUpgrade,
             is DatabaseConversionResult.NoConversion,
             -> {
                 error("Only a recovery result can become a notice")
@@ -140,15 +140,16 @@ internal class DatabaseBootstrap(
                 return
             }
 
-            is DatabaseConversionResult.BackedUpForMigration -> {
+            is DatabaseConversionResult.BackedUpForUpgrade -> {
                 logger.info(
-                    "Backed up database version ${result.fromVersion} to ${result.backupPath}",
+                    "Backed up source version ${result.sourceVersion} -> current schema; " +
+                        "backup at ${result.backupPath}",
                 )
             }
 
-            is DatabaseConversionResult.Imported -> {
+            is DatabaseConversionResult.SalvagedFromNewer -> {
                 logger.info(
-                    "Imported database version ${result.fromVersion} into the current schema; " +
+                    "Salvaged source version ${result.sourceVersion} -> current schema; " +
                         "backup at ${result.backupPath}; copied ${result.copiedTables.size} " +
                         "tables, skipped ${result.skippedTables.size}, dropped ${result.droppedTables.size}",
                 )
@@ -158,14 +159,15 @@ internal class DatabaseBootstrap(
                 val missingTable = result.missingTable?.let { table -> "; missing table $table" }.orEmpty()
                 val missingColumn = result.missingColumn?.let { column -> "; missing column $column" }.orEmpty()
                 logger.info(
-                    "Recreated the database from version ${result.fromVersion} (${result.reason})" +
+                    "Recreated the database from source version ${result.sourceVersion} -> " +
+                        "current schema (${result.reason})" +
                         "$missingTable$missingColumn; backup at ${result.backupPath}",
                 )
             }
 
-            is DatabaseConversionResult.ResetAfterFailedImport -> {
+            is DatabaseConversionResult.ResetAfterFailedSalvage -> {
                 logger.error(
-                    "Database import failed; starting from a fresh database. " +
+                    "Database salvage failed; starting from a fresh database. " +
                         "The backup is kept at ${result.backupPath}",
                     result.cause,
                 )

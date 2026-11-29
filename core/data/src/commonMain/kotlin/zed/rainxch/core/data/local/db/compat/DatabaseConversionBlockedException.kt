@@ -1,14 +1,14 @@
 package zed.rainxch.core.data.local.db.compat
 
 internal class DatabaseConversionBlockedException(
-    val fromVersion: Int,
+    val sourceVersion: Int,
     val plan: CompatibilityPlan,
     val reason: Reason = Reason.BACKUP_FAILED,
     val backupPath: String? = null,
 ) : IllegalStateException(
         when (reason) {
             Reason.BACKUP_FAILED -> {
-                "Database conversion blocked: the version $fromVersion backup failed, so the " +
+                "Database conversion blocked: the backup of source version $sourceVersion failed, so the " +
                     "live database was left untouched and Room was not opened"
             }
 

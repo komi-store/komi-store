@@ -5,19 +5,19 @@ internal class DatabaseConversion(
     private val inspector: DatabaseFileInspector,
     private val files: DatabaseFileOperations,
     private val backupRoot: () -> String,
-    private val importer: DatabaseImport,
+    private val salvage: DatabaseSalvage,
 ) {
     constructor(
         schema: DatabaseSchema,
         inspector: DatabaseFileInspector,
         files: DatabaseFileOperations,
         backupRoot: String,
-        importer: DatabaseImport,
-    ) : this(schema, inspector, files, { backupRoot }, importer)
+        salvage: DatabaseSalvage,
+    ) : this(schema, inspector, files, { backupRoot }, salvage)
 
     fun convert(path: String): DatabaseConversionResult =
         if (!files.exists(path)) {
-            DatabaseConversionResult.NoConversion(fromVersion = 0)
+            DatabaseConversionResult.NoConversion(sourceVersion = 0)
         } else {
             when (val probe = inspector.probe(path)) {
                 DatabaseProbe.Unreadable -> {
@@ -25,20 +25,20 @@ internal class DatabaseConversion(
                 }
 
                 DatabaseProbe.Missing -> {
-                    DatabaseConversionResult.NoConversion(fromVersion = 0)
+                    DatabaseConversionResult.NoConversion(sourceVersion = 0)
                 }
 
                 is DatabaseProbe.Version -> {
                     when {
                         probe.userVersion == schema.version -> {
-                            DatabaseConversionResult.NoConversion(fromVersion = probe.userVersion)
+                            DatabaseConversionResult.NoConversion(sourceVersion = probe.userVersion)
                         }
 
                         probe.userVersion in schema.migratableFromVersions -> {
-                            DatabaseConversionResult.BackedUpForMigration(
-                                fromVersion = probe.userVersion,
+                            DatabaseConversionResult.BackedUpForUpgrade(
+                                sourceVersion = probe.userVersion,
                                 backupPath =
-                                    backup(path, probe.userVersion, CompatibilityPlan.Older),
+                                    backup(path, probe.userVersion, CompatibilityPlan.UpgradeFromOlder),
                             )
                         }
 
@@ -60,21 +60,21 @@ internal class DatabaseConversion(
                 schema.migratableFromVersions,
             )
         return when (plan) {
-            CompatibilityPlan.Fresh,
-            CompatibilityPlan.Current,
+            CompatibilityPlan.CreateFresh,
+            CompatibilityPlan.NoConversion,
             -> {
-                DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
+                DatabaseConversionResult.NoConversion(sourceVersion = inventory.userVersion)
             }
 
-            CompatibilityPlan.Older -> {
-                DatabaseConversionResult.BackedUpForMigration(
-                    fromVersion = inventory.userVersion,
+            CompatibilityPlan.UpgradeFromOlder -> {
+                DatabaseConversionResult.BackedUpForUpgrade(
+                    sourceVersion = inventory.userVersion,
                     backupPath = backup(path, inventory.userVersion, plan),
                 )
             }
 
-            is CompatibilityPlan.Import -> {
-                importTables(path, inventory, plan)
+            is CompatibilityPlan.SalvageFromNewer -> {
+                salvageTables(path, inventory, plan)
             }
 
             is CompatibilityPlan.Recreate -> {
@@ -102,7 +102,7 @@ internal class DatabaseConversion(
                 recreate(path, inventory, plan)
             }
 
-            CompatibilityPlan.Current -> {
+            CompatibilityPlan.NoConversion -> {
                 recreate(
                     path,
                     inventory,
@@ -110,9 +110,9 @@ internal class DatabaseConversion(
                 )
             }
 
-            CompatibilityPlan.Older -> {
+            CompatibilityPlan.UpgradeFromOlder -> {
                 throw DatabaseConversionBlockedException(
-                    fromVersion = inventory.userVersion,
+                    sourceVersion = inventory.userVersion,
                     plan = plan,
                     backupPath = files.copyBackup(path, backupRoot()),
                 )
@@ -122,7 +122,7 @@ internal class DatabaseConversion(
                 if (!inventory.integrityOk) {
                     recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
                 } else {
-                    DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
+                    DatabaseConversionResult.NoConversion(sourceVersion = inventory.userVersion)
                 }
             }
         }
@@ -130,27 +130,27 @@ internal class DatabaseConversion(
 
     private fun unreadableFailure(
         path: String,
-        fromVersion: Int = 0,
+        sourceVersion: Int = 0,
     ): DatabaseConversionBlockedException {
         val backupPath = files.copyBackup(path, backupRoot())
         return DatabaseConversionBlockedException(
-            fromVersion = fromVersion,
+            sourceVersion = sourceVersion,
             plan = CompatibilityPlan.Unreadable,
             reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
             backupPath = backupPath,
         )
     }
 
-    private fun importTables(
+    private fun salvageTables(
         path: String,
         inventory: SchemaInventory,
-        plan: CompatibilityPlan.Import,
+        plan: CompatibilityPlan.SalvageFromNewer,
     ): DatabaseConversionResult {
         val backupPath = backup(path, inventory.userVersion, plan)
-        return when (val outcome = importer.import(path, plan.tables)) {
-            is DatabaseImportOutcome.Imported -> {
-                DatabaseConversionResult.Imported(
-                    fromVersion = inventory.userVersion,
+        return when (val outcome = salvage.salvage(path, plan.tables)) {
+            is DatabaseSalvageOutcome.Salvaged -> {
+                DatabaseConversionResult.SalvagedFromNewer(
+                    sourceVersion = inventory.userVersion,
                     backupPath = backupPath,
                     droppedTables = plan.droppedTables,
                     copiedTables = outcome.copied.copiedTables,
@@ -158,12 +158,12 @@ internal class DatabaseConversion(
                 )
             }
 
-            is DatabaseImportOutcome.Failed -> {
-                // The pre-import backup is the only copy of the newer database now, so removing the
+            is DatabaseSalvageOutcome.Failed -> {
+                // The pre-salvage backup is the only copy of the newer database now, so removing the
                 // unreadable live file is safe: Room creates a fresh current-schema database.
                 files.delete(path)
-                DatabaseConversionResult.ResetAfterFailedImport(
-                    fromVersion = inventory.userVersion,
+                DatabaseConversionResult.ResetAfterFailedSalvage(
+                    sourceVersion = inventory.userVersion,
                     backupPath = backupPath,
                     cause = outcome.cause,
                 )
@@ -179,7 +179,7 @@ internal class DatabaseConversion(
         val backupPath = backup(path, inventory.userVersion, plan)
         files.delete(path)
         return DatabaseConversionResult.Recreated(
-            fromVersion = inventory.userVersion,
+            sourceVersion = inventory.userVersion,
             backupPath = backupPath,
             reason = plan.reason,
             missingTable = plan.missingTable,
@@ -191,9 +191,9 @@ internal class DatabaseConversion(
     // of the data. The exception is the documented fatal startup result.
     private fun backup(
         path: String,
-        fromVersion: Int,
+        sourceVersion: Int,
         plan: CompatibilityPlan,
     ): String =
         files.copyBackup(path, backupRoot())
-            ?: throw DatabaseConversionBlockedException(fromVersion, plan)
+            ?: throw DatabaseConversionBlockedException(sourceVersion, plan)
 }

@@ -1,19 +1,19 @@
 package zed.rainxch.core.data.local.db.compat
 
 internal sealed interface DatabaseConversionResult {
-    val fromVersion: Int
+    val sourceVersion: Int
 
     data class NoConversion(
-        override val fromVersion: Int,
+        override val sourceVersion: Int,
     ) : DatabaseConversionResult
 
-    data class BackedUpForMigration(
-        override val fromVersion: Int,
+    data class BackedUpForUpgrade(
+        override val sourceVersion: Int,
         val backupPath: String,
     ) : DatabaseConversionResult
 
-    data class Imported(
-        override val fromVersion: Int,
+    data class SalvagedFromNewer(
+        override val sourceVersion: Int,
         val backupPath: String,
         val droppedTables: Set<String>,
         val copiedTables: Set<String>,
@@ -21,15 +21,15 @@ internal sealed interface DatabaseConversionResult {
     ) : DatabaseConversionResult
 
     data class Recreated(
-        override val fromVersion: Int,
+        override val sourceVersion: Int,
         val backupPath: String,
         val reason: CompatibilityPlan.Reason,
         val missingTable: String? = null,
         val missingColumn: String? = null,
     ) : DatabaseConversionResult
 
-    data class ResetAfterFailedImport(
-        override val fromVersion: Int,
+    data class ResetAfterFailedSalvage(
+        override val sourceVersion: Int,
         val backupPath: String,
         val cause: Throwable,
     ) : DatabaseConversionResult

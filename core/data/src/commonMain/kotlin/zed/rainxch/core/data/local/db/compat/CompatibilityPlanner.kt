@@ -13,16 +13,16 @@ internal data class TableContract(
 )
 
 internal sealed interface CompatibilityPlan {
-    data object Fresh : CompatibilityPlan
+    data object CreateFresh : CompatibilityPlan
 
-    data object Current : CompatibilityPlan
+    data object NoConversion : CompatibilityPlan
 
-    data object Older : CompatibilityPlan
+    data object UpgradeFromOlder : CompatibilityPlan
 
     data object Unreadable : CompatibilityPlan
 
-    data class Import(
-        val fromVersion: Int,
+    data class SalvageFromNewer(
+        val sourceVersion: Int,
         val tables: Set<String>,
         val droppedTables: Set<String>,
     ) : CompatibilityPlan
@@ -46,9 +46,9 @@ internal sealed interface CompatibilityPlan {
 internal object CompatibilityPlanner {
     fun plan(
         inventory: SchemaInventory,
-        currentVersion: Int,
+        targetVersion: Int,
         contract: TableContract,
-        migratableOlderVersions: Set<Int>? = null,
+        roomMigratableVersions: Set<Int>? = null,
     ): CompatibilityPlan {
         val missingRequired = missingRequired(inventory, contract)
         return when {
@@ -65,37 +65,37 @@ internal object CompatibilityPlanner {
             }
 
             inventory.userVersion == 0 && inventory.tables.isEmpty() -> {
-                CompatibilityPlan.Fresh
+                CompatibilityPlan.CreateFresh
             }
 
             inventory.userVersion == 0 -> {
                 CompatibilityPlan.Recreate(CompatibilityPlan.Reason.UNVERSIONED)
             }
 
-            inventory.userVersion < currentVersion -> {
-                olderVersionPlan(inventory, contract, missingRequired, migratableOlderVersions)
+            inventory.userVersion < targetVersion -> {
+                upgradeFromOlderPlan(inventory, contract, missingRequired, roomMigratableVersions)
             }
 
-            inventory.userVersion == currentVersion -> {
-                missingRequired?.toRecreate() ?: CompatibilityPlan.Current
+            inventory.userVersion == targetVersion -> {
+                missingRequired?.toRecreate() ?: CompatibilityPlan.NoConversion
             }
 
             else -> {
-                missingRequired?.toRecreate() ?: importNewer(inventory, contract)
+                missingRequired?.toRecreate() ?: salvageFromNewerPlan(inventory, contract)
             }
         }
     }
 
-    private fun olderVersionPlan(
+    private fun upgradeFromOlderPlan(
         inventory: SchemaInventory,
         contract: TableContract,
         missingRequired: MissingRequired?,
-        migratableOlderVersions: Set<Int>?,
+        roomMigratableVersions: Set<Int>?,
     ): CompatibilityPlan =
-        if (migratableOlderVersions == null || inventory.userVersion in migratableOlderVersions) {
-            CompatibilityPlan.Older
+        if (roomMigratableVersions == null || inventory.userVersion in roomMigratableVersions) {
+            CompatibilityPlan.UpgradeFromOlder
         } else {
-            missingRequired?.toRecreate() ?: importNewer(inventory, contract)
+            missingRequired?.toRecreate() ?: salvageFromNewerPlan(inventory, contract)
         }
 
     private fun missingRequired(
@@ -129,7 +129,7 @@ internal object CompatibilityPlanner {
             )
         }
 
-    private fun importNewer(
+    private fun salvageFromNewerPlan(
         inventory: SchemaInventory,
         contract: TableContract,
     ): CompatibilityPlan {
@@ -139,8 +139,8 @@ internal object CompatibilityPlanner {
                     inventory.tables[table]?.containsAll(columns) != true
                 }.keys
 
-        return CompatibilityPlan.Import(
-            fromVersion = inventory.userVersion,
+        return CompatibilityPlan.SalvageFromNewer(
+            sourceVersion = inventory.userVersion,
             tables = inventory.tables.keys.intersect(contract.required.keys + contract.optional.keys) - dropped,
             droppedTables = dropped,
         )

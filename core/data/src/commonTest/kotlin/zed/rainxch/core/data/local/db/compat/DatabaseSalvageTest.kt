@@ -4,12 +4,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-class DatabaseImportTest {
+class DatabaseSalvageTest {
     @Test
-    fun a_successful_import_replaces_the_source_with_the_target() {
+    fun a_successful_salvage_replaces_the_source_with_the_target() {
         val files = RecordingFiles()
-        val importer =
-            DatabaseImport(
+        val salvage =
+            DatabaseSalvage(
                 targetFactory = { path -> files.events += "create:$path" },
                 copier =
                     DatabaseTableCopier { source, target, tables ->
@@ -19,9 +19,9 @@ class DatabaseImportTest {
                 files = files,
             )
 
-        val outcome = importer.import(TEST_DATABASE, setOf("installed_apps"))
+        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps"))
 
-        assertIs<DatabaseImportOutcome.Imported>(outcome)
+        assertIs<DatabaseSalvageOutcome.Salvaged>(outcome)
         assertEquals(
             listOf(
                 "delete:$TEST_DATABASE.import",
@@ -34,18 +34,18 @@ class DatabaseImportTest {
     }
 
     @Test
-    fun a_failed_import_cleans_the_target_and_keeps_the_source() {
+    fun a_failed_salvage_cleans_the_target_and_keeps_the_source() {
         val files = RecordingFiles()
-        val importer =
-            DatabaseImport(
+        val salvage =
+            DatabaseSalvage(
                 targetFactory = { path -> files.events += "create:$path" },
                 copier = { _, _, _ -> error("copy failed") },
                 files = files,
             )
 
-        val outcome = importer.import(TEST_DATABASE, setOf("installed_apps"))
+        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps"))
 
-        val failed = assertIs<DatabaseImportOutcome.Failed>(outcome)
+        val failed = assertIs<DatabaseSalvageOutcome.Failed>(outcome)
         assertEquals("copy failed", failed.cause.message)
         assertEquals(
             listOf(

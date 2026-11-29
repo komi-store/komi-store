@@ -20,7 +20,7 @@ class CompatibilityPlannerTest {
     fun an_empty_database_is_fresh() {
         val plan = plan(version = 0, tables = emptyMap())
 
-        assertIs<CompatibilityPlan.Fresh>(plan)
+        assertIs<CompatibilityPlan.CreateFresh>(plan)
     }
 
     @Test
@@ -35,44 +35,44 @@ class CompatibilityPlannerTest {
     fun current_schema_opens_in_place() {
         val plan = plan(version = CURRENT, tables = validTables())
 
-        assertIs<CompatibilityPlan.Current>(plan)
+        assertIs<CompatibilityPlan.NoConversion>(plan)
     }
 
     @Test
-    fun older_schema_is_left_to_room_migrations() {
+    fun an_older_schema_is_upgraded_by_room_migrations() {
         val plan = plan(version = 21, tables = validTables())
 
-        assertIs<CompatibilityPlan.Older>(plan)
+        assertIs<CompatibilityPlan.UpgradeFromOlder>(plan)
     }
 
     @Test
-    fun an_older_database_is_left_to_room_even_when_newer_columns_are_absent() {
+    fun an_older_database_is_upgraded_by_room_even_when_newer_columns_are_absent() {
         val plan =
             plan(
                 version = 17,
                 tables = mapOf("installed_apps" to setOf("packageName")),
             )
 
-        assertIs<CompatibilityPlan.Older>(plan)
+        assertIs<CompatibilityPlan.UpgradeFromOlder>(plan)
     }
 
     @Test
-    fun newer_additive_schema_is_imported() {
+    fun newer_additive_schema_is_salvaged() {
         val plan = plan(version = 27, tables = validTables() + ("future_table" to setOf("id")))
 
-        val imported = assertIs<CompatibilityPlan.Import>(plan)
-        assertEquals(27, imported.fromVersion)
-        assertEquals(setOf("installed_apps", "favorite_repos", "cache_entries"), imported.tables)
-        assertTrue(imported.droppedTables.isEmpty())
+        val salvaged = assertIs<CompatibilityPlan.SalvageFromNewer>(plan)
+        assertEquals(27, salvaged.sourceVersion)
+        assertEquals(setOf("installed_apps", "favorite_repos", "cache_entries"), salvaged.tables)
+        assertTrue(salvaged.droppedTables.isEmpty())
     }
 
     @Test
-    fun a_missing_optional_table_is_dropped_without_blocking_the_import() {
+    fun a_missing_optional_table_is_dropped_without_blocking_the_salvage() {
         val plan = plan(version = 27, tables = validTables() - "cache_entries")
 
-        val imported = assertIs<CompatibilityPlan.Import>(plan)
-        assertEquals(setOf("cache_entries"), imported.droppedTables)
-        assertEquals(setOf("installed_apps", "favorite_repos"), imported.tables)
+        val salvaged = assertIs<CompatibilityPlan.SalvageFromNewer>(plan)
+        assertEquals(setOf("cache_entries"), salvaged.droppedTables)
+        assertEquals(setOf("installed_apps", "favorite_repos"), salvaged.tables)
     }
 
     @Test
@@ -83,8 +83,8 @@ class CompatibilityPlannerTest {
                 tables = validTables() + ("cache_entries" to setOf("id")),
             )
 
-        val imported = assertIs<CompatibilityPlan.Import>(plan)
-        assertEquals(setOf("cache_entries"), imported.droppedTables)
+        val salvaged = assertIs<CompatibilityPlan.SalvageFromNewer>(plan)
+        assertEquals(setOf("cache_entries"), salvaged.droppedTables)
     }
 
     @Test
@@ -120,7 +120,7 @@ class CompatibilityPlannerTest {
                         integrityOk = false,
                         unreadable = true,
                     ),
-                currentVersion = CURRENT,
+                targetVersion = CURRENT,
                 contract = contract,
             )
 
@@ -137,7 +137,7 @@ class CompatibilityPlannerTest {
                         tables = validTables(),
                         integrityOk = false,
                     ),
-                currentVersion = CURRENT,
+                targetVersion = CURRENT,
                 contract = contract,
             )
 
@@ -159,7 +159,7 @@ class CompatibilityPlannerTest {
     ): CompatibilityPlan =
         CompatibilityPlanner.plan(
             inventory = SchemaInventory(userVersion = version, tables = tables),
-            currentVersion = CURRENT,
+            targetVersion = CURRENT,
             contract = contract,
         )
 
