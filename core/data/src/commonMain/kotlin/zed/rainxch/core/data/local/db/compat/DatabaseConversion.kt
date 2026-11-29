@@ -72,6 +72,16 @@ internal class DatabaseConversion(
         }
     }
 
+    fun recoverAfterOpenFailure(path: String): DatabaseConversionResult {
+        val inventory = inspector.inspect(path)
+        if (inventory.unreadable) throw unreadableFailure(path, inventory.userVersion)
+        return if (inventory.integrityOk) {
+            DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
+        } else {
+            recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
+        }
+    }
+
     private fun unreadableFailure(
         path: String,
         fromVersion: Int = 0,

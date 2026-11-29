@@ -216,6 +216,29 @@ class DatabaseConversionTest {
         assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
     }
 
+    @Test
+    fun a_failed_open_of_a_corrupt_current_database_recreates_it() {
+        val files = RecordingFiles()
+        val conversion =
+            conversion(
+                files = files,
+                inventory =
+                    SchemaInventory(
+                        userVersion = CURRENT,
+                        tables = emptyMap(),
+                        integrityOk = false,
+                    ),
+            )
+
+        val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
+
+        assertIs<DatabaseConversionResult.Recreated>(result)
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            files.events,
+        )
+    }
+
     private fun conversion(
         files: RecordingFiles,
         inventory: SchemaInventory?,
