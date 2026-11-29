@@ -28,5 +28,13 @@ val MIGRATION_21_26 =
                 "ALTER TABLE installed_apps ADD COLUMN updateMetadataJson TEXT DEFAULT NULL",
             )
             connection.createUpdateFencesTable()
+            connection.execSQL(
+                """
+                UPDATE installed_apps
+                   SET pendingInstallStartedAt = installedAt
+                 WHERE isPendingInstall = 1
+                   AND pendingInstallStartedAt IS NULL
+                """.trimIndent(),
+            )
         }
     }
