@@ -122,6 +122,28 @@ class UpdateFenceDaoTest {
             assertEquals(1L, db.updateFenceDao.storedRevision("other.app"))
         }
 
+    @Test
+    fun adopting_a_proven_binding_writes_every_provenance_field() =
+        withDatabase { db ->
+            db.installedAppDao.insertApp(installedAppRow())
+
+            db.installedAppDao.adoptInstalledBinding(
+                packageName = PACKAGE,
+                releaseId = 10L,
+                assetId = 20L,
+                digest = "sha256:aaaa",
+                publishedAt = "2026-10-20T00:00:00Z",
+                boundAt = 1_000L,
+            )
+
+            val row = db.installedAppDao.getAppByPackage(PACKAGE)!!
+            assertEquals(10L, row.installedReleaseId)
+            assertEquals(20L, row.installedAssetId)
+            assertEquals("sha256:aaaa", row.installedAssetDigest)
+            assertEquals("2026-10-20T00:00:00Z", row.installedReleasePublishedAt)
+            assertEquals(1_000L, row.boundAt)
+        }
+
     private fun withDatabase(block: suspend (AppDatabase) -> Unit) =
         runBlocking {
             val db = inMemoryDatabase()

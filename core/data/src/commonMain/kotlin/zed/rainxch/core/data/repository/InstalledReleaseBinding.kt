@@ -55,7 +55,14 @@ internal suspend fun resolveInstalledBinding(
     if (confirmedDigest != null && confirmedDigest == matchedAsset.digest) {
         // The installed bytes are the release's bytes: bind them once so later checks compare
         // digests instead of hashing the APK again.
-        dao.setInstalledAssetDigest(app.packageName, confirmedDigest)
+        dao.adoptInstalledBinding(
+            packageName = app.packageName,
+            releaseId = matchedRelease.id,
+            assetId = matchedAsset.id,
+            digest = confirmedDigest,
+            publishedAt = matchedRelease.publishedAt,
+            boundAt = System.currentTimeMillis(),
+        )
     }
     return UpdateVerdict.Bound(
         assetId = app.installedAssetId,

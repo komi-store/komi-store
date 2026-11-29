@@ -281,6 +281,27 @@ interface InstalledAppDao {
     @Query(
         """
         UPDATE installed_apps
+        SET installedReleaseId = :releaseId,
+            installedAssetId = :assetId,
+            installedAssetDigest = :digest,
+            installedReleasePublishedAt = :publishedAt,
+            boundAt = :boundAt
+        WHERE packageName = :packageName
+        """,
+    )
+    @Suppress("LongParameterList")
+    suspend fun adoptInstalledBinding(
+        packageName: String,
+        releaseId: Long?,
+        assetId: Long?,
+        digest: String?,
+        publishedAt: String?,
+        boundAt: Long,
+    )
+
+    @Query(
+        """
+        UPDATE installed_apps
            SET installedReleasePublishedAt = :publishedAt
          WHERE packageName = :packageName
         """,
