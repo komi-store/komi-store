@@ -97,6 +97,47 @@ class InstalledAppsUpdateCheckWindowTest {
         }
 
     @Test
+    fun an_empty_window_preserves_a_stored_unknown_outcome() =
+        withRepo { repo, db ->
+            // A rolling tag reads as a pre-release, so the fed window has to keep those.
+            db.installedAppDao.insertApp(
+                testApp(installed = "nightly", installedCode = 23L).copy(includePreReleases = true),
+            )
+            // The release carries no publish time, so the nightly comparison cannot be proved.
+            val nightly = testRelease(id = 200L, tag = "nightly", publishedAt = "")
+
+            val unknown = repo.checkForUpdatesWithReleasesDetailed(PKG, listOf(nightly))
+
+            assertIs<UpdateAvailability.Unknown>(unknown.availability)
+            assertEquals(UpdateReason.INSUFFICIENT_EVIDENCE, unknown.reason)
+
+            val stillUnknown = repo.checkForUpdatesWithReleasesDetailed(PKG, emptyList())
+
+            assertIs<UpdateAvailability.Unknown>(stillUnknown.availability)
+            assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateOutcome(PKG)).availability)
+        }
+
+    @Test
+    fun skipping_a_release_clears_stale_available_metadata() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(testApp(installed = "1.0.0", installedCode = 100L))
+
+            val updated =
+                repo.checkForUpdatesWithReleases(
+                    PKG,
+                    listOf(testRelease(id = 200L, tag = "2.0.0", publishedAt = OCT_1)),
+                )
+
+            assertTrue(updated)
+            assertEquals(UpdateAvailability.UpdateAvailable, assertNotNull(repo.getUpdateOutcome(PKG)).availability)
+
+            repo.setSkippedReleaseTag(PKG, "2.0.0")
+
+            assertNull(repo.getUpdateOutcome(PKG))
+            assertNull(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).updateMetadataJson)
+        }
+
+    @Test
     fun a_disabled_check_is_not_run_by_the_window() =
         withRepo { repo, db ->
             db.installedAppDao.insertApp(testApp().copy(updateCheckEnabled = false))

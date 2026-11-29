@@ -8,7 +8,9 @@ import zed.rainxch.core.data.local.db.dao.adoptMatchedTag
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.UpdateVerdict
 
 // The row a check judges, together with the fence revision it read in the same transaction.
@@ -97,6 +99,10 @@ internal class UpdateStore(
                     installedAppsDao.clearUpdateFlagKeepBaseline(
                         app.packageName,
                         System.currentTimeMillis(),
+                        UpdateMetadataCodec.encode(
+                            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
+                            current.updateMetadataJson,
+                        ),
                     ) > 0
                 }
             }

@@ -22,6 +22,7 @@ import zed.rainxch.core.data.update.UpdateGateway
 import zed.rainxch.core.data.update.UpdateMetadataCodec
 import zed.rainxch.core.data.update.UpdateSnapshot
 import zed.rainxch.core.data.update.UpdateStore
+import zed.rainxch.core.data.update.storedOutcome
 import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
@@ -238,8 +239,8 @@ class InstalledAppsRepositoryImpl(
     ): UpdateCheckOutcome {
         val stored = installedAppsDao.getAppByPackage(packageName)
         return when {
-            stored == null -> storedOutcome(false)
-            !stored.updateCheckEnabled -> storedOutcome(false)
+            stored == null -> UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+            !stored.updateCheckEnabled -> UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
             else -> checkStoredApp(stored, packageName, recordUnmatched, window)
         }
     }
@@ -250,7 +251,7 @@ class InstalledAppsRepositoryImpl(
         recordUnmatched: Boolean,
         window: suspend (InstalledAppEntity) -> List<GithubRelease>,
     ): UpdateCheckOutcome {
-        val snapshot = settleSnapshot(stored) ?: return storedOutcome(false)
+        val snapshot = settleSnapshot(stored) ?: return UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
         return try {
             val releases = window(snapshot.app)
             updateGateway.check(snapshot, releases, recordUnmatched)
@@ -259,16 +260,9 @@ class InstalledAppsRepositoryImpl(
         } catch (e: Exception) {
             logger.error("Failed to check updates for $packageName", e)
             updateStore.markChecked(packageName)
-            storedOutcome(false)
+            storedOutcome(snapshot.app)
         }
     }
-
-    private fun storedOutcome(available: Boolean): UpdateCheckOutcome =
-        UpdateCheckOutcome(
-            availability =
-                if (available) UpdateAvailability.UpdateAvailable else UpdateAvailability.UpToDate,
-            reason = if (available) UpdateReason.VERSION_ADVANCED else UpdateReason.UP_TO_DATE,
-        )
 
     override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? {
         val app = installedAppsDao.getAppByPackage(packageName) ?: return null

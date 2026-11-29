@@ -49,14 +49,13 @@ class UpdateMetadataCodecTest {
                         listOf(EvidenceGap(EvidenceField.VERSION)),
                     ),
                 reason = UpdateReason.INSUFFICIENT_EVIDENCE,
-                missing = listOf(EvidenceGap(EvidenceField.VERSION)),
             )
 
         val encoded = UpdateMetadataCodec.encode(outcome)
         val decoded = assertNotNull(UpdateMetadataCodec.decode(encoded))
 
-        assertEquals(UpdateReason.INSUFFICIENT_EVIDENCE, decoded.reason)
-        assertEquals(UpdateAvailability.Unknown(listOf(EvidenceGap(EvidenceField.VERSION))), decoded.availability)
+        assertEquals(outcome, decoded)
+        assertEquals(listOf(EvidenceGap(EvidenceField.VERSION)), decoded.missing)
     }
 
     @Test

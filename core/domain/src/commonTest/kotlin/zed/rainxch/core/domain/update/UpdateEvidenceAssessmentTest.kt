@@ -51,6 +51,21 @@ class UpdateEvidenceAssessmentTest {
     }
 
     @Test
+    fun a_timestamp_tracked_tag_without_a_timestamp_is_comparable_when_digests_are_present() {
+        val gaps =
+            UpdateEvidenceAssessment.gaps(
+                evidence(
+                    matchedTag = "nightly",
+                    matchedPublishedAt = null,
+                    matchedAssetDigest = "sha256:aaa",
+                    selfAttestedDigest = "sha256:aaa",
+                ),
+            )
+
+        assertTrue(gaps.isEmpty())
+    }
+
+    @Test
     fun an_unorderable_tag_without_timestamp_or_artifact_is_unknown() {
         val gaps = UpdateEvidenceAssessment.gaps(evidence(matchedTag = "main"))
 
@@ -73,6 +88,8 @@ class UpdateEvidenceAssessmentTest {
         installedVersionCode: Long = 100L,
         matchedTag: String = "2.0.0",
         matchedPublishedAt: String? = null,
+        matchedAssetDigest: String? = null,
+        selfAttestedDigest: String? = null,
     ): UpdateVerdict.Evidence =
         UpdateVerdict.Evidence(
             installed =
@@ -93,7 +110,9 @@ class UpdateEvidenceAssessmentTest {
                     tag = matchedTag,
                     publishedAt = matchedPublishedAt,
                     isPrerelease = false,
+                    assetDigest = matchedAssetDigest,
                 ),
             skippedTag = null,
+            selfAttestedDigest = selfAttestedDigest,
         )
 }

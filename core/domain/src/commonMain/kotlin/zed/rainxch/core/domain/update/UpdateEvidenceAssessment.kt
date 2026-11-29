@@ -33,6 +33,7 @@ object UpdateEvidenceAssessment {
             installed.versionName.isNullOrBlank()
 
     private fun timestampMissing(evidence: UpdateVerdict.Evidence): Boolean {
+        if (digestComparisonAvailable(evidence)) return false
         val matched = evidence.matched
         val installed = evidence.installed
         val tracked =
@@ -40,6 +41,14 @@ object UpdateEvidenceAssessment {
                 VersionMath.isTimestampTrackedTag(installed.tag)
         return tracked && matched.publishedAt.isNullOrBlank()
     }
+
+    private fun digestComparisonAvailable(evidence: UpdateVerdict.Evidence): Boolean =
+        evidence.matched.assetDigest != null &&
+            (
+                evidence.bound?.assetDigest != null ||
+                    evidence.selfAttestedDigest != null ||
+                    evidence.stored.latestAssetDigest != null
+            )
 
     private fun artifactEvidenceMissing(
         evidence: UpdateVerdict.Evidence,

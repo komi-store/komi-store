@@ -279,7 +279,6 @@ internal class UpdateGateway(
             UpdateCheckOutcome(
                 availability = UpdateAvailability.Unknown(gaps),
                 reason = UpdateReason.INSUFFICIENT_EVIDENCE,
-                missing = gaps,
             )
         }
 
@@ -375,25 +374,26 @@ internal fun windowRegressesStoredRelease(
         VersionMath.isPublishedAtAfter(storedPublishedAt, matched.publishedAt)
 }
 
-private fun storedOutcome(app: InstalledAppEntity): UpdateCheckOutcome =
-    UpdateCheckOutcome(
-        availability =
-            if (app.isUpdateAvailable) {
-                UpdateAvailability.UpdateAvailable
-            } else {
-                UpdateAvailability.UpToDate
-            },
-        reason =
-            if (app.isUpdateAvailable) {
-                if (VersionMath.isExactSameVersion(app.latestVersion, app.installedVersion)) {
-                    UpdateReason.SAME_VERSION_REPUBLISHED
+internal fun storedOutcome(app: InstalledAppEntity): UpdateCheckOutcome =
+    app.updateMetadataJson?.let(UpdateMetadataCodec::decode)
+        ?: UpdateCheckOutcome(
+            availability =
+                if (app.isUpdateAvailable) {
+                    UpdateAvailability.UpdateAvailable
                 } else {
-                    UpdateReason.VERSION_ADVANCED
-                }
-            } else {
-                UpdateReason.UP_TO_DATE
-            },
-    )
+                    UpdateAvailability.UpToDate
+                },
+            reason =
+                if (app.isUpdateAvailable) {
+                    if (VersionMath.isExactSameVersion(app.latestVersion, app.installedVersion)) {
+                        UpdateReason.SAME_VERSION_REPUBLISHED
+                    } else {
+                        UpdateReason.VERSION_ADVANCED
+                    }
+                } else {
+                    UpdateReason.UP_TO_DATE
+                },
+        )
 
 private fun UpdateVerdict.Result.toOutcome(
     app: InstalledAppEntity,

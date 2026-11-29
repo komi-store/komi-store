@@ -178,6 +178,7 @@ interface InstalledAppDao {
         """
         UPDATE installed_apps
            SET isUpdateAvailable = 0,
+               updateMetadataJson = :updateMetadataJson,
                lastCheckedAt = :timestamp
          WHERE packageName = :packageName
         """,
@@ -185,13 +186,15 @@ interface InstalledAppDao {
     suspend fun clearUpdateFlagKeepBaseline(
         packageName: String,
         timestamp: Long,
+        updateMetadataJson: String,
     ): Int
 
     @Query(
         """
         UPDATE installed_apps
            SET skippedReleaseTag = :tag,
-               isUpdateAvailable = CASE WHEN :tag IS NULL THEN isUpdateAvailable ELSE 0 END
+               isUpdateAvailable = CASE WHEN :tag IS NULL THEN isUpdateAvailable ELSE 0 END,
+               updateMetadataJson = CASE WHEN :tag IS NULL THEN updateMetadataJson ELSE NULL END
          WHERE packageName = :packageName
         """,
     )
@@ -215,7 +218,8 @@ interface InstalledAppDao {
            SET installedVersion = :installedVersion,
                installedVersionName = :installedVersionName,
                installedVersionCode = :installedVersionCode,
-               isUpdateAvailable = :isUpdateAvailable
+               isUpdateAvailable = :isUpdateAvailable,
+               updateMetadataJson = CASE WHEN :isUpdateAvailable = isUpdateAvailable THEN updateMetadataJson ELSE NULL END
          WHERE packageName = :packageName
         """,
     )
@@ -381,7 +385,8 @@ interface InstalledAppDao {
                latestVersionCode = NULL,
                latestReleasePublishedAt = NULL,
                releaseNotes = NULL,
-               lastCheckedAt = :timestamp
+               lastCheckedAt = :timestamp,
+               updateMetadataJson = NULL
          WHERE packageName = :packageName
         """,
     )

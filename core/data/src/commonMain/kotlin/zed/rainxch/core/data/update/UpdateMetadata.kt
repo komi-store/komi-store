@@ -59,7 +59,8 @@ internal object UpdateMetadataCodec {
         val stored =
             runCatching {
                 json.decodeFromString<PersistedUpdateOutcome>(value)
-            }.getOrNull() ?: return null
+            }.getOrNull()
+        if (stored == null || stored.schemaVersion < 1) return null
         return availabilityOf(stored)?.let { availability ->
             reasonOf(stored)?.let { reason ->
                 UpdateCheckOutcome(availability = availability, reason = reason)
