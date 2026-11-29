@@ -371,7 +371,16 @@ class InstalledAppsRepositoryImpl(
     }
 
     override suspend fun updateApp(app: InstalledApp) {
-        updateStore.rewriteRow(app.packageName) { app.toEntity() }
+        updateStore.rewriteRow(app.packageName) { current ->
+            // The typed outcome describes the stored observation, so a full-row save must not
+            // keep one from before an install or a check replaced it.
+            val metadata =
+                current.updateMetadataJson.takeIf {
+                    current.isUpdateAvailable == app.isUpdateAvailable &&
+                        current.installedVersion == app.installedVersion
+                }
+            app.toEntity().copy(updateMetadataJson = metadata)
+        }
     }
 
     override suspend fun updateInstalledVersion(
@@ -426,7 +435,9 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         enabled: Boolean,
     ) {
-        installedAppsDao.updateIncludePreReleases(packageName, enabled)
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateIncludePreReleases(packageName, enabled)
+        }
     }
 
     override suspend fun setUpdateCheckEnabled(
@@ -481,11 +492,13 @@ class InstalledAppsRepositoryImpl(
         fallbackToOlderReleases: Boolean,
     ) {
         val normalized = regex?.trim()?.takeIf { it.isNotEmpty() }
-        installedAppsDao.updateAssetFilter(
-            packageName = packageName,
-            regex = normalized,
-            fallback = fallbackToOlderReleases,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateAssetFilter(
+                packageName = packageName,
+                regex = normalized,
+                fallback = fallbackToOlderReleases,
+            )
+        }
 
         try {
             checkForUpdates(packageName)
@@ -494,6 +507,26 @@ class InstalledAppsRepositoryImpl(
         } catch (e: Exception) {
             logger.warn(
                 "Saved new asset filter for $packageName but immediate re-check failed",
+                e,
+            )
+        }
+    }
+
+    override suspend fun setDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateDetectAssetRebuildsInRelease(packageName, enabled)
+        }
+
+        try {
+            checkForUpdates(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn(
+                "Saved rebuild detection for $packageName but immediate re-check failed",
                 e,
             )
         }
@@ -510,14 +543,16 @@ class InstalledAppsRepositoryImpl(
         val normalizedVariant = variant?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedTokens = tokens?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedGlob = glob?.trim()?.takeIf { it.isNotEmpty() }
-        installedAppsDao.updatePreferredVariant(
-            packageName = packageName,
-            variant = normalizedVariant,
-            tokens = normalizedTokens,
-            glob = normalizedGlob,
-            pickedIndex = pickedIndex,
-            siblingCount = siblingCount?.takeIf { it > 0 },
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updatePreferredVariant(
+                packageName = packageName,
+                variant = normalizedVariant,
+                tokens = normalizedTokens,
+                glob = normalizedGlob,
+                pickedIndex = pickedIndex,
+                siblingCount = siblingCount?.takeIf { it > 0 },
+            )
+        }
 
         try {
             checkForUpdates(packageName)

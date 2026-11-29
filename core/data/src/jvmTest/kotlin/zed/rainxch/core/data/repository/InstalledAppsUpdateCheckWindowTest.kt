@@ -369,6 +369,36 @@ class InstalledAppsUpdateCheckWindowTest {
     }
 
     @Test
+    fun disabling_checks_during_a_check_prevents_retry_from_restoring_the_update_flag() {
+        val verifier = FakeDigestVerifier(digest = "sha256:new")
+        val monitor = FakePackageMonitor(info = testPackageInfo(versionName = "nightly", versionCode = 23L))
+        withRepo(packageMonitor = monitor, digestVerifier = verifier) { repo, db ->
+            // A rolling tag reads as a pre-release, so the fed window has to keep those.
+            db.installedAppDao.insertApp(
+                testApp(installed = "nightly", installedCode = 23L).copy(includePreReleases = true),
+            )
+
+            // The user switches checks off while the check is hashing: the fence moves and the
+            // stored state is cleared, so the commit loses and the retry must respect that.
+            verifier.onCompute = {
+                repo.setUpdateCheckEnabled(PKG, false)
+                verifier.onCompute = null
+            }
+
+            val outcome = repo.checkForUpdatesWithReleasesDetailed(PKG, nightlyWindow())
+
+            assertEquals(UpdateAvailability.UpToDate, outcome.availability)
+            assertEquals(UpdateReason.UP_TO_DATE, outcome.reason)
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertFalse(row.updateCheckEnabled)
+            assertFalse(row.isUpdateAvailable)
+            assertNull(row.latestVersion)
+            assertEquals(1L, db.updateFenceDao.revisionOf(PKG), "only the disable moved the fence")
+            assertEquals(1, verifier.computed.size, "the retry never hashes again")
+        }
+    }
+
+    @Test
     fun an_install_event_advances_the_fence_inside_its_transaction() =
         withRepo { repo, db ->
             db.installedAppDao.insertApp(testApp())

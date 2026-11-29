@@ -109,6 +109,12 @@ interface InstalledAppDao {
         enabled: Boolean,
     )
 
+    @Query("UPDATE installed_apps SET detectAssetRebuildsInRelease = :enabled WHERE packageName = :packageName")
+    suspend fun updateDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    )
+
     @Query("UPDATE installed_apps SET updateCheckEnabled = :enabled WHERE packageName = :packageName")
     suspend fun updateUpdateCheckEnabled(
         packageName: String,
@@ -269,32 +275,26 @@ interface InstalledAppDao {
     @Query(
         """
         UPDATE installed_apps
-           SET installedAssetDigest = :digest
+           SET installedVersion = :installedVersion,
+               installedVersionName = :installedVersionName,
+               installedVersionCode = :installedVersionCode,
+               installedReleaseId = :releaseId,
+               installedAssetId = :assetId,
+               installedAssetDigest = :digest,
+               installedReleasePublishedAt = :publishedAt,
+               boundAt = :boundAt
          WHERE packageName = :packageName
         """,
     )
-    suspend fun setInstalledAssetDigest(
-        packageName: String,
-        digest: String,
-    )
-
-    @Query(
-        """
-        UPDATE installed_apps
-        SET installedReleaseId = :releaseId,
-            installedAssetId = :assetId,
-            installedAssetDigest = :digest,
-            installedReleasePublishedAt = :publishedAt,
-            boundAt = :boundAt
-        WHERE packageName = :packageName
-        """,
-    )
     @Suppress("LongParameterList")
-    suspend fun adoptInstalledBinding(
+    suspend fun adoptMatchedTagWithIdentity(
         packageName: String,
+        installedVersion: String,
+        installedVersionName: String?,
+        installedVersionCode: Long,
         releaseId: Long?,
         assetId: Long?,
-        digest: String?,
+        digest: String,
         publishedAt: String?,
         boundAt: Long,
     )

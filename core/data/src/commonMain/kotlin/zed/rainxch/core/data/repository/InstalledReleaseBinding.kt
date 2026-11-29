@@ -1,7 +1,5 @@
 package zed.rainxch.core.data.repository
 
-import zed.rainxch.core.data.local.db.dao.InstalledAppDao
-import zed.rainxch.core.data.local.db.dao.resolveInstalledReleasePublishedAt
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
@@ -23,25 +21,33 @@ internal fun storedInstalledBinding(app: InstalledAppEntity): UpdateVerdict.Boun
         )
     }
 
+// What judging the installed evidence decided, without writing anything. The bindings are what the
+// verdict compares, and the two provenance fields are the repairs a winning commit may write under
+// its own compare-and-set. Nothing here touches the row: a judgement that writes before it wins the
+// fence would let a check that loses the compare-and-set overwrite the newer winner.
+internal data class ResolvedInstalledBinding(
+    val bound: UpdateVerdict.Bound?,
+    val backfilledPublishedAt: String? = null,
+    val confirmedDigest: String? = null,
+)
+
 // The verdict compares the installed build with the matched release. The stored identity is
 // preferred, the fetched window covers deletes/rotation, and a legacy row without a digest gets
 // one local confirmation only when the timestamp moved (a suspected re-release).
-//
-// The two write-backs below fill missing provenance and deliberately do not advance the write
-// fence: they are part of judging the evidence, and advancing here would make the check lose its
-// own compare-and-set.
 @Suppress("LongParameterList")
 internal suspend fun resolveInstalledBinding(
     app: InstalledAppEntity,
     releases: List<GithubRelease>,
     matchedRelease: GithubRelease,
     matchedAsset: GithubAsset,
-    dao: InstalledAppDao,
     packageMonitor: PackageMonitor,
     verifier: DigestVerifier,
-): UpdateVerdict.Bound? {
-    if (app.installedAssetId == null && app.installedAssetDigest == null) return null
-    val installedPublishedAt = dao.resolveInstalledReleasePublishedAt(app, releases)
+): ResolvedInstalledBinding {
+    if (app.installedAssetId == null && app.installedAssetDigest == null) {
+        return ResolvedInstalledBinding(null)
+    }
+    val fromWindow = app.installedReleaseId?.let { id -> releases.firstOrNull { it.id == id }?.publishedAt }
+    val installedPublishedAt = fromWindow ?: VersionMath.publishedAtOrNull(app.installedReleasePublishedAt)
     val confirmedDigest =
         confirmInstalledDigest(
             app = app,
@@ -52,22 +58,15 @@ internal suspend fun resolveInstalledBinding(
             packageMonitor = packageMonitor,
             verifier = verifier,
         )
-    if (confirmedDigest != null && confirmedDigest == matchedAsset.digest) {
-        // The installed bytes are the release's bytes: bind them once so later checks compare
-        // digests instead of hashing the APK again.
-        dao.adoptInstalledBinding(
-            packageName = app.packageName,
-            releaseId = matchedRelease.id,
-            assetId = matchedAsset.id,
-            digest = confirmedDigest,
-            publishedAt = matchedRelease.publishedAt,
-            boundAt = System.currentTimeMillis(),
-        )
-    }
-    return UpdateVerdict.Bound(
-        assetId = app.installedAssetId,
-        assetDigest = app.installedAssetDigest ?: confirmedDigest,
-        releasePublishedAt = installedPublishedAt,
+    return ResolvedInstalledBinding(
+        bound =
+            UpdateVerdict.Bound(
+                assetId = app.installedAssetId,
+                assetDigest = app.installedAssetDigest ?: confirmedDigest,
+                releasePublishedAt = installedPublishedAt,
+            ),
+        backfilledPublishedAt = fromWindow?.takeIf { it != app.installedReleasePublishedAt },
+        confirmedDigest = confirmedDigest?.takeIf { it == matchedAsset.digest },
     )
 }
 

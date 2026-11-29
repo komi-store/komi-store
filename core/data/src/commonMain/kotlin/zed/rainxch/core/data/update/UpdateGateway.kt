@@ -3,6 +3,7 @@ package zed.rainxch.core.data.update
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toDomain
+import zed.rainxch.core.data.repository.ResolvedInstalledBinding
 import zed.rainxch.core.data.repository.resolveInstalledBinding
 import zed.rainxch.core.data.repository.storedInstalledBinding
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -128,6 +129,8 @@ internal class UpdateGateway(
                     match = ReleaseMatch(selected.release, selected.asset),
                     verdict = judgement.verdict,
                     outcome = judgement.outcome,
+                    backfilledPublishedAt = judgement.backfilledPublishedAt,
+                    provenDigest = judgement.provenDigest,
                 )
             } else {
                 UpdateWrite.Unverified(judgement.outcome)
@@ -141,20 +144,20 @@ internal class UpdateGateway(
         selected: Selection.Found,
     ): Judgement {
         val app = input.snapshot.app
-        val bound =
+        val resolvedBinding =
             if (input.canReadInstalledFile) {
                 resolveInstalledBinding(
                     app = app,
                     releases = input.releases,
                     matchedRelease = selected.release,
                     matchedAsset = selected.asset,
-                    dao = installedAppsDao,
                     packageMonitor = packageMonitor,
                     verifier = digestVerifier,
                 )
             } else {
-                storedInstalledBinding(app)
+                ResolvedInstalledBinding(storedInstalledBinding(app))
             }
+        val bound = resolvedBinding.bound
         val selfAttestedDigest =
             if (input.canReadInstalledFile) {
                 selfAttestedDigest(
@@ -192,6 +195,8 @@ internal class UpdateGateway(
             verdict = verdict,
             gaps = gaps,
             outcome = outcome,
+            backfilledPublishedAt = resolvedBinding.backfilledPublishedAt,
+            provenDigest = resolvedBinding.confirmedDigest ?: selfAttestedDigest?.takeIf { it == selected.asset.digest },
         )
     }
 
@@ -203,10 +208,11 @@ internal class UpdateGateway(
         outcome: UpdateCheckOutcome,
     ): UpdateCheckOutcome {
         val fresh = store.snapshot(input.snapshot.app.packageName) ?: return outcome
-        return if (attemptsLeft > 1) {
-            attempt(input.withSnapshot(fresh), attemptsLeft - 1)
-        } else {
+        // The winner may have switched checks off; a retry must not revoke that decision.
+        return if (!fresh.app.updateCheckEnabled || attemptsLeft <= 1) {
             storedOutcome(fresh.app)
+        } else {
+            attempt(input.withSnapshot(fresh), attemptsLeft - 1)
         }
     }
 
@@ -317,7 +323,18 @@ internal class UpdateGateway(
     ) {
         val canReadInstalledFile: Boolean get() = forced == null
 
-        fun withSnapshot(fresh: UpdateSnapshot): Attempt = copy(snapshot = fresh)
+        // The retry re-filters the window with the fresh row: the winner may have switched
+        // pre-releases off, and the stale decision must not put one back.
+        fun withSnapshot(fresh: UpdateSnapshot): Attempt =
+            copy(
+                snapshot = fresh,
+                releases =
+                    if (forced == null && !fresh.app.includePreReleases) {
+                        releases.filterNot { it.isPrerelease }
+                    } else {
+                        releases
+                    },
+            )
     }
 
     // What one attempt decided, before the fence decides whether it may be written.
@@ -325,6 +342,8 @@ internal class UpdateGateway(
         val verdict: UpdateVerdict.Result,
         val gaps: List<EvidenceGap>,
         val outcome: UpdateCheckOutcome,
+        val backfilledPublishedAt: String? = null,
+        val provenDigest: String? = null,
     )
 }
 

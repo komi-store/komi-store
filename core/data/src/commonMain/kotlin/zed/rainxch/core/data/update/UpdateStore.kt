@@ -25,12 +25,15 @@ internal data class ReleaseMatch(
     val asset: GithubAsset,
 )
 
-// What a check decided, ready to commit under the revision its snapshot carried.
+// What a check decided, ready to commit under the revision its snapshot carried. The two
+// provenance fields are repairs the evidence proved but must only land together with the write.
 internal sealed interface UpdateWrite {
     data class Known(
         val match: ReleaseMatch,
         val verdict: UpdateVerdict.Result,
         val outcome: UpdateCheckOutcome,
+        val backfilledPublishedAt: String? = null,
+        val provenDigest: String? = null,
     ) : UpdateWrite
 
     data class Unverified(
@@ -76,7 +79,10 @@ internal class UpdateStore(
             val app = snapshot.app
             // A deleted package cannot win the fence, and its row must not come back through
             // an update-metadata write.
-            if (installedAppsDao.getAppByPackage(app.packageName) == null) return@inTransaction false
+            val current = installedAppsDao.getAppByPackage(app.packageName) ?: return@inTransaction false
+            // Checks switched off after the snapshot was read are the user's decision: an
+            // in-flight check must not write its observation back over it.
+            if (!current.updateCheckEnabled) return@inTransaction false
             if (!fenceDao.advance(app.packageName, snapshot.revision)) return@inTransaction false
             when (write) {
                 is UpdateWrite.Known -> {
@@ -186,6 +192,7 @@ internal class UpdateStore(
         val latestVersionCode =
             if (matchedRelease.tagName == app.latestVersion) app.latestVersionCode else null
 
+        val now = System.currentTimeMillis()
         val written =
             installedAppsDao.updateVersionInfo(
                 packageName = app.packageName,
@@ -198,7 +205,7 @@ internal class UpdateStore(
                 assetId = matchedAsset.id,
                 assetDigest = matchedAsset.digest,
                 releaseNotes = matchedRelease.description ?: "",
-                timestamp = System.currentTimeMillis(),
+                timestamp = now,
                 latestVersionName = matchedRelease.tagName,
                 latestVersionCode = latestVersionCode,
                 latestReleasePublishedAt = matchedRelease.publishedAt,
@@ -218,18 +225,68 @@ internal class UpdateStore(
                 deviceRunsMatchedRelease = verdict.deviceRunsMatchedRelease,
                 identityContradicts = identityContradicts(app, matchedAsset),
             )
-        if (shouldAdoptTag) {
-            installedAppsDao.adoptMatchedTag(
-                app = app,
-                matchedTag = matchedRelease.tagName,
-                isUpdateAvailable = verdict.isUpdateAvailable,
-            )
-        }
+        reconcileInstalledProvenance(
+            app = app,
+            write = write,
+            matchedRelease = matchedRelease,
+            matchedAsset = matchedAsset,
+            isUpdateAvailable = verdict.isUpdateAvailable,
+            shouldAdoptTag = shouldAdoptTag,
+            now = now,
+        )
 
         if (variantReport is VariantReport.Observed && variantReport.wasLost != app.preferredVariantStale) {
             installedAppsDao.updateVariantStaleness(app.packageName, variantReport.wasLost)
         }
         return true
+    }
+
+    // The tag and the identity of the installed build move together or not at all. A proven digest
+    // rebinds every provenance field; a row that proves nothing but carries no identity at all may
+    // still adopt the tag; anything else only backfills the publish time the window resolved.
+    @Suppress("LongParameterList")
+    private suspend fun reconcileInstalledProvenance(
+        app: InstalledAppEntity,
+        write: UpdateWrite.Known,
+        matchedRelease: GithubRelease,
+        matchedAsset: GithubAsset,
+        isUpdateAvailable: Boolean,
+        shouldAdoptTag: Boolean,
+        now: Long,
+    ) {
+        val matchedDigest = matchedAsset.digest
+        val verifiedDigest =
+            write.provenDigest ?: matchedDigest?.takeIf {
+                app.installedAssetDigest != null && app.installedAssetDigest == it
+            }
+        when {
+            write.provenDigest != null || (shouldAdoptTag && verifiedDigest != null) -> {
+                installedAppsDao.adoptMatchedTagWithIdentity(
+                    packageName = app.packageName,
+                    installedVersion = matchedRelease.tagName,
+                    installedVersionName = app.installedVersionName,
+                    installedVersionCode = app.installedVersionCode,
+                    releaseId = matchedRelease.id,
+                    assetId = matchedAsset.id,
+                    digest = verifiedDigest!!,
+                    publishedAt = matchedRelease.publishedAt,
+                    boundAt = now,
+                )
+            }
+
+            shouldAdoptTag && app.installedAssetId == null &&
+                app.installedAssetDigest == null && app.installedReleaseId == null -> {
+                installedAppsDao.adoptMatchedTag(
+                    app = app,
+                    matchedTag = matchedRelease.tagName,
+                    isUpdateAvailable = isUpdateAvailable,
+                )
+            }
+
+            write.backfilledPublishedAt != null -> {
+                installedAppsDao.setInstalledReleasePublishedAt(app.packageName, write.backfilledPublishedAt)
+            }
+        }
     }
 }
 
