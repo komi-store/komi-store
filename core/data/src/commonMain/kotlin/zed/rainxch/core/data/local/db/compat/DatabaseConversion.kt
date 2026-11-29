@@ -97,17 +97,33 @@ internal class DatabaseConversion(
                 schema.contract,
                 schema.migratableFromVersions,
             )
-        return when {
-            plan is CompatibilityPlan.Recreate -> {
+        return when (plan) {
+            is CompatibilityPlan.Recreate -> {
                 recreate(path, inventory, plan)
             }
 
-            !inventory.integrityOk -> {
-                recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
+            CompatibilityPlan.Current -> {
+                recreate(
+                    path,
+                    inventory,
+                    CompatibilityPlan.Recreate(CompatibilityPlan.Reason.OPEN_FAILED),
+                )
+            }
+
+            CompatibilityPlan.Older -> {
+                throw DatabaseConversionBlockedException(
+                    fromVersion = inventory.userVersion,
+                    plan = plan,
+                    backupPath = files.copyBackup(path, backupRoot()),
+                )
             }
 
             else -> {
-                DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
+                if (!inventory.integrityOk) {
+                    recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
+                } else {
+                    DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
+                }
             }
         }
     }

@@ -13,17 +13,16 @@ internal class SqliteTableCopier(
             connection.execute(DatabaseSql.attach(sourcePath))
             try {
                 connection.execute(DatabaseSql.BEGIN_TRANSACTION)
-                val result =
-                    try {
-                        copyTables(connection, tables)
-                    } catch (e: Exception) {
-                        connection.execute(DatabaseSql.ROLLBACK_TRANSACTION)
-                        throw e
-                    }
-                connection.execute(DatabaseSql.COMMIT_TRANSACTION)
-                result
+                try {
+                    val copied = copyTables(connection, tables)
+                    connection.execute(DatabaseSql.COMMIT_TRANSACTION)
+                    copied
+                } catch (e: Exception) {
+                    runCatching { connection.execute(DatabaseSql.ROLLBACK_TRANSACTION) }
+                    throw e
+                }
             } finally {
-                connection.execute(DatabaseSql.detach())
+                runCatching { connection.execute(DatabaseSql.detach()) }
             }
         }
 

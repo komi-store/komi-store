@@ -22,8 +22,6 @@ import java.io.File
 
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-fun initDatabase(): AppDatabase = createDatabaseBootstrap().openBlocking()
-
 internal fun createDatabaseBootstrap(): DatabaseBootstrap {
     val files = JvmDatabaseFileOperations()
     val conversion =

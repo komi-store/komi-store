@@ -48,6 +48,39 @@ class SqliteTableCopierTest {
     }
 
     @Test
+    fun a_failed_detach_does_not_fail_the_committed_copy() {
+        val source = File(tmp.root, "source.db")
+        val target = File(tmp.root, "target.db")
+        BundledSQLiteDriver().open(source.path).use { connection ->
+            connection.execSQL("CREATE TABLE installed_apps (packageName TEXT)")
+            connection.execSQL("INSERT INTO installed_apps VALUES ('app.one')")
+        }
+        BundledSQLiteDriver().open(target.path).use { connection ->
+            connection.execSQL(
+                "CREATE TABLE installed_apps (packageName TEXT, newColumn TEXT DEFAULT 'new')",
+            )
+        }
+        val detachFailingCopier =
+            SqliteTableCopier { path -> DetachFailingConnection(openJvmConnection(path)) }
+
+        val result =
+            detachFailingCopier.copy(
+                sourcePath = source.path,
+                targetPath = target.path,
+                tables = setOf("installed_apps"),
+            )
+
+        assertEquals(setOf("installed_apps"), result.copiedTables)
+        BundledSQLiteDriver().open(target.path).use { connection ->
+            connection.prepare("SELECT packageName, newColumn FROM installed_apps").use { statement ->
+                assertTrue(statement.step())
+                assertEquals("app.one", statement.getText(0))
+                assertEquals("new", statement.getText(1))
+            }
+        }
+    }
+
+    @Test
     fun copies_shared_columns_and_leaves_new_columns_at_their_defaults() {
         val source = File(tmp.root, "source.db")
         val target = File(tmp.root, "target.db")
@@ -87,5 +120,23 @@ class SqliteTableCopierTest {
                 assertEquals(42L, statement.getLong(0))
             }
         }
+    }
+}
+
+private class DetachFailingConnection(
+    private val delegate: SqlConnection,
+) : SqlConnection {
+    override fun execute(sql: String) {
+        if (sql == DatabaseSql.detach()) error("detach failed")
+        delegate.execute(sql)
+    }
+
+    override fun <T> query(
+        sql: String,
+        read: (SqlRow) -> T,
+    ): T = delegate.query(sql, read)
+
+    override fun close() {
+        delegate.close()
     }
 }

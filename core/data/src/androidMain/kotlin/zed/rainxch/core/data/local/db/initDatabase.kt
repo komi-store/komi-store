@@ -21,8 +21,6 @@ import java.io.File
 
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-fun initDatabase(context: Context): AppDatabase = createDatabaseBootstrap(context).openBlocking()
-
 internal fun createDatabaseBootstrap(context: Context): DatabaseBootstrap {
     val appContext = context.applicationContext
     val files = AndroidDatabaseFileOperations()

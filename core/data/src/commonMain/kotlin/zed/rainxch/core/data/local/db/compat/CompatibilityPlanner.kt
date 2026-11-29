@@ -39,6 +39,7 @@ internal sealed interface CompatibilityPlan {
         MISSING_REQUIRED_COLUMN,
         UNREADABLE_VERSION,
         UNVERSIONED,
+        OPEN_FAILED,
     }
 }
 

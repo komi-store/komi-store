@@ -108,6 +108,28 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun replace_restores_the_previous_database_and_sidecars_when_a_sidecar_cannot_be_moved_aside() {
+        val source = File(tmp.root, "import.db").also { it.writeText("new") }
+        val target = File(tmp.root, "github_store.db").also { it.writeText("old") }
+        File("${target.path}-wal").writeText("old wal")
+        File("${target.path}-shm").writeText("old shm")
+        val operations =
+            LocalDatabaseFileOperations(StuckSidecarFileSystem("${target.path}-shm")) { 1L }
+
+        assertFailsWith<IllegalStateException> {
+            operations.replace(source.path, target.path)
+        }
+
+        assertEquals("old", target.readText())
+        assertEquals("old wal", File("${target.path}-wal").readText())
+        assertEquals("old shm", File("${target.path}-shm").readText())
+        assertEquals("new", source.readText())
+        assertFalse(File("${target.path}.previous").exists())
+        assertFalse(File("${target.path}.previous-wal").exists())
+        assertFalse(File("${target.path}.previous-shm").exists())
+    }
+
+    @Test
     fun replace_keeps_the_live_database_when_the_source_is_missing() {
         val target = File(tmp.root, "github_store.db").also { it.writeText("old") }
 
@@ -125,4 +147,41 @@ class JvmDatabaseFileOperationsTest {
         assertNull(operations.copyBackup(missing.path, File(tmp.root, "app-backups").path))
         assertFalse(operations.exists(missing.path))
     }
+}
+
+private class StuckSidecarFileSystem(
+    private val stuckPath: String,
+) : LocalFileSystem {
+    override fun exists(path: String): Boolean = File(path).exists()
+
+    override fun isNonEmptyFile(path: String): Boolean = File(path).let { file -> file.isFile && file.length() > 0L }
+
+    override fun isDirectory(path: String): Boolean = File(path).isDirectory
+
+    override fun listEntries(dirPath: String): List<String> = File(dirPath).list()?.toList().orEmpty()
+
+    override fun mkdirs(dirPath: String): Boolean = File(dirPath).mkdirs()
+
+    override fun copy(
+        fromPath: String,
+        toPath: String,
+    ) {
+        File(fromPath).copyTo(File(toPath), overwrite = true)
+    }
+
+    override fun rename(
+        fromPath: String,
+        toPath: String,
+    ): Boolean = if (fromPath == stuckPath) false else File(fromPath).renameTo(File(toPath))
+
+    override fun delete(path: String): Boolean = if (path == stuckPath) false else File(path).delete()
+
+    override fun deleteRecursively(path: String) {
+        File(path).deleteRecursively()
+    }
+
+    override fun childPath(
+        parent: String,
+        child: String,
+    ): String = File(parent, child).path
 }

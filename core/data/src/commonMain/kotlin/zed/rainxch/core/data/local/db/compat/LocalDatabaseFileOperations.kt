@@ -76,11 +76,11 @@ internal class LocalDatabaseFileOperations(
         if (fs.exists(toPath) && !fs.rename(toPath, previous)) {
             error("Could not preserve the current database before replace")
         }
-        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-            preserveSidecar("$toPath$suffix", "$previous$suffix", previous, toPath)
-        }
 
         try {
+            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+                preserveSidecar("$toPath$suffix", "$previous$suffix")
+            }
             move(fromPath, toPath)
             DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
                 if (fs.exists("$fromPath$suffix")) {
@@ -133,8 +133,6 @@ internal class LocalDatabaseFileOperations(
     private fun preserveSidecar(
         targetSidecar: String,
         preservedSidecar: String,
-        previous: String,
-        toPath: String,
     ) {
         if (!fs.exists(targetSidecar)) return
         if (!fs.rename(targetSidecar, preservedSidecar)) {
@@ -142,7 +140,6 @@ internal class LocalDatabaseFileOperations(
             fs.delete(targetSidecar)
         }
         if (fs.exists(targetSidecar)) {
-            fs.rename(previous, toPath)
             error("Could not move the current database sidecars aside")
         }
     }

@@ -301,6 +301,43 @@ class DatabaseConversionTest {
         )
     }
 
+    @Test
+    fun a_current_database_rejected_by_room_is_backed_up_and_recreated_with_open_failed() {
+        val files = RecordingFiles()
+        val conversion = conversion(files = files, inventory = currentInventory())
+
+        val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.Recreated(
+                fromVersion = CURRENT,
+                backupPath = TEST_BACKUP,
+                reason = CompatibilityPlan.Reason.OPEN_FAILED,
+            ),
+            result,
+        )
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            files.events,
+        )
+    }
+
+    @Test
+    fun an_older_database_rejected_by_room_is_backed_up_before_blocking() {
+        val files = RecordingFiles()
+        val conversion = conversion(files = files, inventory = SchemaInventory(21, validTables()))
+
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                conversion.recoverAfterOpenFailure(TEST_DATABASE)
+            }
+
+        assertEquals(21, failure.fromVersion)
+        assertEquals(CompatibilityPlan.Older, failure.plan)
+        assertEquals(TEST_BACKUP, failure.backupPath)
+        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+    }
+
     private fun conversion(
         files: RecordingFiles,
         inventory: SchemaInventory?,
