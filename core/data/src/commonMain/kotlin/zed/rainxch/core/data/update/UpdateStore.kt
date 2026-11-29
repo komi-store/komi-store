@@ -130,7 +130,9 @@ internal class UpdateStore(
     }
 
     // Read, transform and write one row in one transaction, so a full-row save carries no stale
-    // fields from before the transaction started.
+    // fields from before the transaction started. A transform that leaves the update flag and the
+    // installed version alone keeps the stored observation: the typed outcome describes it, and a
+    // row rebuilt from the domain model carries no outcome of its own.
     suspend fun rewriteRow(
         packageName: String,
         transform: (InstalledAppEntity) -> InstalledAppEntity,
@@ -140,7 +142,13 @@ internal class UpdateStore(
             if (current == null) {
                 false
             } else {
-                installedAppsDao.updateApp(transform(current))
+                val next = transform(current)
+                val metadata =
+                    next.updateMetadataJson ?: current.updateMetadataJson.takeIf {
+                        current.isUpdateAvailable == next.isUpdateAvailable &&
+                            current.installedVersion == next.installedVersion
+                    }
+                installedAppsDao.updateApp(next.copy(updateMetadataJson = metadata))
                 fenceDao.advanceForInstall(packageName)
                 true
             }

@@ -9,6 +9,7 @@ import zed.rainxch.core.data.repository.storedInstalledBinding
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
 import zed.rainxch.core.domain.model.update.EvidenceGap
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
@@ -329,7 +330,7 @@ internal class UpdateGateway(
                 snapshot = fresh,
                 releases =
                     if (forced == null && !fresh.app.includePreReleases) {
-                        releases.filterNot { it.isPrerelease }
+                        releases.filterNot { it.isEffectivelyPreRelease() }
                     } else {
                         releases
                     },

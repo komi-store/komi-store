@@ -365,16 +365,7 @@ class InstalledAppsRepositoryImpl(
     }
 
     override suspend fun updateApp(app: InstalledApp) {
-        updateStore.rewriteRow(app.packageName) { current ->
-            // The typed outcome describes the stored observation, so a full-row save must not
-            // keep one from before an install or a check replaced it.
-            val metadata =
-                current.updateMetadataJson.takeIf {
-                    current.isUpdateAvailable == app.isUpdateAvailable &&
-                        current.installedVersion == app.installedVersion
-                }
-            app.toEntity().copy(updateMetadataJson = metadata)
-        }
+        updateStore.rewriteRow(app.packageName) { app.toEntity() }
     }
 
     override suspend fun updateInstalledVersion(

@@ -223,6 +223,28 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun discarding_a_failed_park_clears_its_pending_identity_and_path() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.failAwaitingInstall = IllegalStateException("the row is gone")
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            withTimeout(AWAIT_PARK_MS) {
+                orchestrator.downloads.first {
+                    it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                }
+            }
+
+            // cancel() only clears a park that reached AwaitingInstall, so the failed entry still
+            // has to drop its pending identity and path here.
+            orchestrator.discard("net.cozic.joplin")
+
+            assertEquals(listOf("net.cozic.joplin" to false), repository.pendingStatusWrites)
+            assertEquals(listOf<String?>(null), repository.pendingInstallFilePathWrites)
+        }
+
+    @Test
     fun cancelling_a_parked_download_clears_the_pending_identity_and_path() =
         runBlocking {
             val repository = FakeInstalledAppsRepository()

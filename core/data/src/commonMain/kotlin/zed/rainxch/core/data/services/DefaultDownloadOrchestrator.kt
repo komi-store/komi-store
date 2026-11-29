@@ -817,6 +817,28 @@ class DefaultDownloadOrchestrator(
                     }
                 }
             }
+            if (entry.stage == DownloadStage.Failed) {
+                clearPendingRecordOnDiscard(packageName)
+            }
+        }
+    }
+
+    // cancel() only clears the pending record of a park that reached AwaitingInstall, so a park
+    // that failed on its way there would keep an identity and a path no install can settle.
+    private suspend fun clearPendingRecordOnDiscard(packageName: String) {
+        try {
+            installedAppsRepository.updatePendingStatus(packageName, false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending identity on discard" }
+        }
+        try {
+            installedAppsRepository.setPendingInstallFilePath(packageName, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending path on discard" }
         }
     }
 

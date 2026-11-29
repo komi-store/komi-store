@@ -5,6 +5,7 @@ import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.update.UpdateMetadataCodec
+import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
@@ -114,6 +115,28 @@ class InstalledAppsUpdateCheckWindowTest {
             val stillUnknown = repo.checkForUpdatesWithReleasesDetailed(PKG, emptyList())
 
             assertIs<UpdateAvailability.Unknown>(stillUnknown.availability)
+            assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateOutcome(PKG)).availability)
+        }
+
+    @Test
+    fun clearing_pending_status_preserves_a_stored_unknown_outcome() =
+        withRepo { repo, db ->
+            // A rolling tag reads as a pre-release, so the fed window has to keep those.
+            db.installedAppDao.insertApp(
+                testApp(installed = "nightly", installedCode = 23L).copy(includePreReleases = true),
+            )
+            // The release carries no publish time, so the nightly comparison cannot be proved.
+            val nightly = testRelease(id = 200L, tag = "nightly", publishedAt = "")
+
+            val unknown = repo.checkForUpdatesWithReleasesDetailed(PKG, listOf(nightly))
+
+            assertIs<UpdateAvailability.Unknown>(unknown.availability)
+            assertEquals(UpdateReason.INSUFFICIENT_EVIDENCE, unknown.reason)
+
+            // Clearing a pending flag rebuilds the row from the domain model, which has no typed
+            // outcome of its own. The stored outcome must survive that full-row write.
+            repo.updatePendingStatus(PKG, false)
+
             assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateOutcome(PKG)).availability)
         }
 
@@ -440,6 +463,35 @@ class InstalledAppsUpdateCheckWindowTest {
     }
 
     @Test
+    fun turning_off_prereleases_during_a_check_filters_tag_based_prereleases_on_retry() {
+        val logger = FenceAdvancingLogger()
+        withRepo(logger = logger) { repo, db ->
+            // The user opted into pre-releases, so the fed window keeps the beta build.
+            db.installedAppDao.insertApp(
+                testApp(installed = "1.0.0", installedCode = 100L).copy(includePreReleases = true),
+            )
+            // Only the tag marks this build as a pre-release: the API flag is false.
+            val beta = testRelease(id = 200L, tag = "2.0.0-beta1", publishedAt = OCT_1, isPrerelease = false)
+
+            // The user switches pre-releases off while the check is in flight: the switch moves
+            // the fence and the retry re-filters the window with the fresh row.
+            logger.onUpdateCheck = {
+                runBlocking { repo.setIncludePreReleases(PKG, false) }
+            }
+
+            val outcome = repo.checkForUpdatesWithReleasesDetailed(PKG, listOf(beta))
+
+            assertEquals(UpdateAvailability.UpToDate, outcome.availability)
+            assertEquals(UpdateReason.UP_TO_DATE, outcome.reason)
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertFalse(row.includePreReleases)
+            assertFalse(row.isUpdateAvailable)
+            assertNull(row.latestVersion, "the retry must not write the filtered beta release")
+            assertEquals(1L, db.updateFenceDao.revisionOf(PKG), "only the switch moved the fence")
+        }
+    }
+
+    @Test
     fun an_install_event_advances_the_fence_inside_its_transaction() =
         withRepo { repo, db ->
             db.installedAppDao.insertApp(testApp())
@@ -542,11 +594,20 @@ class InstalledAppsUpdateCheckWindowTest {
     private fun withRepo(
         packageMonitor: FakePackageMonitor = FakePackageMonitor(),
         digestVerifier: FakeDigestVerifier = FakeDigestVerifier(),
+        logger: KomiStoreLogger = NoopLogger,
         block: suspend (InstalledAppsRepositoryImpl, AppDatabase) -> Unit,
     ) = runBlocking {
         val db = inMemoryDatabase()
         try {
-            block(testRepository(db = db, packageMonitor = packageMonitor, digestVerifier = digestVerifier), db)
+            block(
+                testRepository(
+                    db = db,
+                    packageMonitor = packageMonitor,
+                    digestVerifier = digestVerifier,
+                    logger = logger,
+                ),
+                db,
+            )
         } finally {
             db.close()
         }
@@ -572,5 +633,30 @@ class InstalledAppsUpdateCheckWindowTest {
         const val OCT_24 = "2026-10-24T00:00:00Z"
         const val OCT_26 = "2026-10-26T00:00:00Z"
         const val NOV_1 = "2026-11-01T00:00:00Z"
+    }
+
+    // The check logs its judgement right before it commits, so a hook here moves the fence in the
+    // middle of a check without touching the store the check is about to write through.
+    private class FenceAdvancingLogger : KomiStoreLogger {
+        var onUpdateCheck: (() -> Unit)? = null
+
+        override fun debug(message: String) {
+            if (!message.startsWith("[UPDATE-CHECK]")) return
+            val hook = onUpdateCheck ?: return
+            onUpdateCheck = null
+            hook()
+        }
+
+        override fun info(message: String) = Unit
+
+        override fun warn(
+            message: String,
+            throwable: Throwable?,
+        ) = Unit
+
+        override fun error(
+            message: String,
+            throwable: Throwable?,
+        ) = Unit
     }
 }
