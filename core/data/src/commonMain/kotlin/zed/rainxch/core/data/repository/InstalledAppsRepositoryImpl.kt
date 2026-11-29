@@ -19,6 +19,7 @@ import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.mappers.toUpdateCheckWindow
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.update.UpdateGateway
+import zed.rainxch.core.data.update.UpdateMetadataCodec
 import zed.rainxch.core.data.update.UpdateSnapshot
 import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
@@ -163,6 +164,12 @@ class InstalledAppsRepositoryImpl(
 
         return fetchGithubReleaseWindow(httpClient, owner, repo, includePreReleases, RELEASE_WINDOW)
     }
+
+    override suspend fun getUpdateOutcome(packageName: String): UpdateCheckOutcome? =
+        installedAppsDao
+            .getAppByPackage(packageName)
+            ?.updateMetadataJson
+            ?.let(UpdateMetadataCodec::decode)
 
     override suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdatesDetailed(packageName).isUpdateAvailable
 

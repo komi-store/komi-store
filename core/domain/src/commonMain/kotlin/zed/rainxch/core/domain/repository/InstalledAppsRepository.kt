@@ -37,6 +37,8 @@ interface InstalledAppsRepository {
 
     suspend fun checkForUpdates(packageName: String): Boolean
 
+    suspend fun getUpdateOutcome(packageName: String): UpdateCheckOutcome? = null
+
     suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome =
         if (checkForUpdates(packageName)) {
             UpdateCheckOutcome(UpdateAvailability.UpdateAvailable, UpdateReason.VERSION_ADVANCED)

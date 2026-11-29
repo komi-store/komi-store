@@ -4,8 +4,10 @@ import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.mappers.toDomain
+import zed.rainxch.core.data.update.UpdateMetadataCodec
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
 import zed.rainxch.core.domain.model.update.UpdateReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -478,6 +480,20 @@ class InstalledAppsUpdateCheckWindowTest {
             db.close()
         }
     }
+
+    @Test
+    fun the_typed_outcome_can_be_read_back() =
+        withRepo { repo, db ->
+            val outcome =
+                UpdateCheckOutcome(
+                    availability = UpdateAvailability.UpToDate,
+                    reason = UpdateReason.UP_TO_DATE,
+                )
+            val app = testApp().copy(updateMetadataJson = UpdateMetadataCodec.encode(outcome))
+            db.installedAppDao.insertApp(app)
+
+            assertEquals(outcome, repo.getUpdateOutcome(app.packageName))
+        }
 
     private companion object {
         const val PKG = "com.example.app"
