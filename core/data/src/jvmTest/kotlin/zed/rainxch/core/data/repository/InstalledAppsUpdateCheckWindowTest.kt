@@ -395,6 +395,104 @@ class InstalledAppsUpdateCheckWindowTest {
         }
 
     @Test
+    fun the_asset_filter_picks_the_matching_asset_in_the_latest_release() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(installed = "1.0.0", installedCode = 100L).copy(
+                    assetFilterRegex = ".*-sideload\\.apk$",
+                    fallbackToOlderReleases = false,
+                ),
+            )
+            val release =
+                testRelease(
+                    id = 300L,
+                    tag = "3.0.0",
+                    publishedAt = NOV_1,
+                    assets =
+                        listOf(
+                            testAsset(id = 3001L, tag = "3.0.0", name = "app.apk"),
+                            testAsset(id = 3002L, tag = "3.0.0", name = "app-sideload.apk"),
+                        ),
+                )
+
+            val updated = repo.checkForUpdatesWithReleases(PKG, listOf(release))
+
+            assertTrue(updated)
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertEquals("3.0.0", row.latestVersion)
+            assertEquals(3002L, row.latestAssetId)
+            assertEquals("app-sideload.apk", row.latestAssetName)
+        }
+
+    @Test
+    fun the_asset_filter_can_fall_back_to_an_older_matching_release() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(installed = "1.0.0", installedCode = 100L).copy(
+                    assetFilterRegex = ".*-sideload\\.apk$",
+                    fallbackToOlderReleases = true,
+                ),
+            )
+            val window =
+                listOf(
+                    testRelease(
+                        id = 300L,
+                        tag = "3.0.0",
+                        publishedAt = NOV_1,
+                        assets = listOf(testAsset(id = 3001L, tag = "3.0.0", name = "app.apk")),
+                    ),
+                    testRelease(
+                        id = 200L,
+                        tag = "2.0.0",
+                        publishedAt = OCT_1,
+                        assets = listOf(testAsset(id = 2002L, tag = "2.0.0", name = "app-sideload.apk")),
+                    ),
+                )
+
+            val updated = repo.checkForUpdatesWithReleases(PKG, window)
+
+            assertTrue(updated)
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertEquals("2.0.0", row.latestVersion)
+            assertEquals(2002L, row.latestAssetId)
+            assertEquals("app-sideload.apk", row.latestAssetName)
+        }
+
+    @Test
+    fun the_asset_filter_does_not_fall_back_when_the_flag_is_off() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(installed = "1.0.0", installedCode = 100L).copy(
+                    assetFilterRegex = ".*-sideload\\.apk$",
+                    fallbackToOlderReleases = false,
+                ),
+            )
+            val window =
+                listOf(
+                    testRelease(
+                        id = 300L,
+                        tag = "3.0.0",
+                        publishedAt = NOV_1,
+                        assets = listOf(testAsset(id = 3001L, tag = "3.0.0", name = "app.apk")),
+                    ),
+                    testRelease(
+                        id = 200L,
+                        tag = "2.0.0",
+                        publishedAt = OCT_1,
+                        assets = listOf(testAsset(id = 2002L, tag = "2.0.0", name = "app-sideload.apk")),
+                    ),
+                )
+
+            val updated = repo.checkForUpdatesWithReleases(PKG, window)
+
+            assertFalse(updated)
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertNull(row.latestVersion)
+            assertNull(row.latestAssetId)
+            assertFalse(row.isUpdateAvailable)
+        }
+
+    @Test
     fun a_check_uses_the_revision_it_read_before_the_evidence_work() {
         val verifier = FakeDigestVerifier(digest = "sha256:new")
         val monitor = FakePackageMonitor(info = testPackageInfo(versionName = "nightly", versionCode = 23L))
