@@ -201,6 +201,7 @@ fun InstalledApp.resolvePendingFromProvenEvent(
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
         pendingInstallStartedAt = null,
+        pendingInstallVersionCode = null,
     )
 }
 
