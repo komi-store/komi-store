@@ -70,7 +70,8 @@ fun InstalledApp.confirmInstall(
         pendingInstallAssetId = null,
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
-        pendingInstallStartedAt = null,
+        pendingInstallStartedAt = if (isPending) at else null,
+        pendingInstallVersionCode = if (isPending) versionCode else null,
     )
 }
 
@@ -144,11 +145,15 @@ fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
         pendingInstallStartedAt = null,
+        pendingInstallVersionCode = null,
     )
 }
 
 // The system's install timestamp is cheap proof that an install happened after the park,
 // even when versionCode/versionName did not move.
+val InstalledApp.pendingInstallStart: Long?
+    get() = pendingInstallStartedAt ?: installedAt.takeIf { it > 0 } ?: boundAt
+
 fun InstalledApp.installedAfterPark(info: SystemPackageInfo?): Boolean {
     val startedAt = pendingInstallStartedAt
     val updatedAt = info?.lastUpdateTime
@@ -442,6 +447,7 @@ fun InstalledApp.clearPending(): InstalledApp =
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
         pendingInstallStartedAt = null,
+        pendingInstallVersionCode = null,
     )
 
 fun InstalledApp.withLatestSnapshot(

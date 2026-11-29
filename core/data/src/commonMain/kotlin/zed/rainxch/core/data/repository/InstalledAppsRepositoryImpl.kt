@@ -406,6 +406,8 @@ class InstalledAppsRepositoryImpl(
                     assetId = current.latestAssetId,
                     assetDigest = current.latestAssetDigest,
                     releasePublishedAt = current.latestReleasePublishedAt,
+                    startedAt = System.currentTimeMillis(),
+                    pendingInstallVersionCode = current.installedVersionCode,
                 )
             } else {
                 domain.clearPending()
