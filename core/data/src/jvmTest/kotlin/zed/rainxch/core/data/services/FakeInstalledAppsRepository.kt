@@ -100,10 +100,18 @@ internal class FakeInstalledAppsRepository(
 
     override suspend fun checkForUpdates(packageName: String): Boolean = false
 
+    override suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome =
+        UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+
     override suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,
     ): Boolean = false
+
+    override suspend fun checkForUpdatesWithReleasesDetailed(
+        packageName: String,
+        releases: List<GithubRelease>,
+    ): UpdateCheckOutcome = UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
     override suspend fun recordRefreshedRelease(
         packageName: String,

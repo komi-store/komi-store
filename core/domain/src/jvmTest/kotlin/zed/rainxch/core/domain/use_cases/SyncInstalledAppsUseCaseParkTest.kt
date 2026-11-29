@@ -427,6 +427,23 @@ class SyncInstalledAppsUseCaseParkTest {
             releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
         ): Boolean = false
 
+        override suspend fun checkForUpdatesDetailed(
+            packageName: String,
+        ): zed.rainxch.core.domain.model.update.UpdateCheckOutcome =
+            zed.rainxch.core.domain.model.update.UpdateCheckOutcome(
+                zed.rainxch.core.domain.model.update.UpdateAvailability.UpToDate,
+                zed.rainxch.core.domain.model.update.UpdateReason.UP_TO_DATE,
+            )
+
+        override suspend fun checkForUpdatesWithReleasesDetailed(
+            packageName: String,
+            releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
+        ): zed.rainxch.core.domain.model.update.UpdateCheckOutcome =
+            zed.rainxch.core.domain.model.update.UpdateCheckOutcome(
+                zed.rainxch.core.domain.model.update.UpdateAvailability.UpToDate,
+                zed.rainxch.core.domain.model.update.UpdateReason.UP_TO_DATE,
+            )
+
         override suspend fun recordRefreshedRelease(
             packageName: String,
             release: zed.rainxch.core.domain.model.account.github.GithubRelease,

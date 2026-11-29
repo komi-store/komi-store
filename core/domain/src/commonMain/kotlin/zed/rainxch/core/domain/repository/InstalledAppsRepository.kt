@@ -7,9 +7,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
-import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
-import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.utils.ResolvedRelease
 
 interface InstalledAppsRepository {
@@ -39,12 +37,7 @@ interface InstalledAppsRepository {
 
     suspend fun getUpdateOutcome(packageName: String): UpdateCheckOutcome? = null
 
-    suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome =
-        if (checkForUpdates(packageName)) {
-            UpdateCheckOutcome(UpdateAvailability.UpdateAvailable, UpdateReason.VERSION_ADVANCED)
-        } else {
-            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
-        }
+    suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome
 
     // checkForUpdates on a release list the caller already read. A list without this app's
     // release changes nothing.
@@ -56,12 +49,7 @@ interface InstalledAppsRepository {
     suspend fun checkForUpdatesWithReleasesDetailed(
         packageName: String,
         releases: List<GithubRelease>,
-    ): UpdateCheckOutcome =
-        if (checkForUpdatesWithReleases(packageName, releases)) {
-            UpdateCheckOutcome(UpdateAvailability.UpdateAvailable, UpdateReason.VERSION_ADVANCED)
-        } else {
-            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
-        }
+    ): UpdateCheckOutcome
 
     // A forced refresh on the Details page records the release and asset that page shows through
     // the same verdict and revision compare-and-set as a window check. The pair is used as given,
