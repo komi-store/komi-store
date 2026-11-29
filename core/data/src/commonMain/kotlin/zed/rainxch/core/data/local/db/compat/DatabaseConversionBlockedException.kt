@@ -4,6 +4,7 @@ internal class DatabaseConversionBlockedException(
     val fromVersion: Int,
     val plan: CompatibilityPlan,
     val reason: Reason = Reason.BACKUP_FAILED,
+    val backupPath: String? = null,
 ) : IllegalStateException(
         when (reason) {
             Reason.BACKUP_FAILED -> {
@@ -13,7 +14,8 @@ internal class DatabaseConversionBlockedException(
 
             Reason.UNREADABLE_DATABASE -> {
                 "Database conversion blocked: the database could not be inspected, so the live " +
-                    "database was left untouched and Room was not opened"
+                    "database was left untouched and Room was not opened; " +
+                    "backup at ${backupPath ?: "unavailable"}"
             }
         },
     ) {

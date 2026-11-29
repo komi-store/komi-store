@@ -13,11 +13,7 @@ internal class DatabaseConversion(
         } else {
             when (val probe = inspector.probe(path)) {
                 DatabaseProbe.Unreadable -> {
-                    throw DatabaseConversionBlockedException(
-                        fromVersion = 0,
-                        plan = CompatibilityPlan.Unreadable,
-                        reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
-                    )
+                    throw unreadableFailure(path)
                 }
 
                 DatabaseProbe.Missing -> {
@@ -71,13 +67,22 @@ internal class DatabaseConversion(
             }
 
             CompatibilityPlan.Unreadable -> {
-                throw DatabaseConversionBlockedException(
-                    fromVersion = inventory.userVersion,
-                    plan = plan,
-                    reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
-                )
+                throw unreadableFailure(path, inventory.userVersion)
             }
         }
+    }
+
+    private fun unreadableFailure(
+        path: String,
+        fromVersion: Int = 0,
+    ): DatabaseConversionBlockedException {
+        val backupPath = files.copyBackup(path, backupRoot)
+        return DatabaseConversionBlockedException(
+            fromVersion = fromVersion,
+            plan = CompatibilityPlan.Unreadable,
+            reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
+            backupPath = backupPath,
+        )
     }
 
     private fun importTables(

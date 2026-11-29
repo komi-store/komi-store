@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DatabaseConversionTest {
@@ -156,7 +157,7 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun an_unreadable_database_blocks_without_touching_files() {
+    fun an_unreadable_database_is_backed_up_before_blocking() {
         val files = RecordingFiles()
 
         val failure =
@@ -177,7 +178,8 @@ class DatabaseConversionTest {
             DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
             failure.reason,
         )
-        assertTrue(files.events.isEmpty())
+        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+        assertNotNull(failure.backupPath)
     }
 
     @Test
