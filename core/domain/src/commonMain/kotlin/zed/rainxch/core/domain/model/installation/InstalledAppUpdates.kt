@@ -75,7 +75,7 @@ fun InstalledApp.confirmInstall(
     )
 }
 
-fun InstalledApp.resolvePendingFromSystem(
+fun InstalledApp.settleInstallFromSystem(
     reached: PendingInstallResolution.Reached,
     at: Long = reached.installedAt ?: System.currentTimeMillis(),
 ): InstalledApp =
@@ -96,7 +96,7 @@ fun InstalledApp.settlePendingFromSystem(
     versionCode: Long,
     at: Long? = null,
 ): InstalledApp =
-    resolvePendingFromSystem(
+    settleInstallFromSystem(
         PendingInstallResolution.Reached(
             resolvedTag = pendingInstallVersion ?: latestVersion ?: versionName,
             versionName = versionName,
@@ -161,7 +161,7 @@ fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
     )
 }
 
-fun InstalledApp.installedAfterPark(info: SystemPackageInfo?): Boolean {
+fun InstalledApp.isInstalledAfterPark(info: SystemPackageInfo?): Boolean {
     val startedAt = pendingInstallStartedAt
     val updatedAt = info?.lastUpdateTime
     return startedAt != null && updatedAt != null && updatedAt >= startedAt
@@ -180,7 +180,7 @@ val InstalledApp.hasPendingIdentity: Boolean
 
 // Only a proven binding can be invalidated by a timestamp: NULL means the row predates
 // provenance tracking, so a legacy row keeps its binding.
-fun InstalledApp.installedAfterBinding(info: SystemPackageInfo?): Boolean {
+fun InstalledApp.isInstalledAfterBinding(info: SystemPackageInfo?): Boolean {
     val bound = boundAt
     val updatedAt = info?.lastUpdateTime
     return bound != null && updatedAt != null && updatedAt > bound
@@ -188,7 +188,7 @@ fun InstalledApp.installedAfterBinding(info: SystemPackageInfo?): Boolean {
 
 // Used only when an install event (broadcast, or lastUpdateTime past the park) proves the
 // parked file landed. The version fields may not have moved, so the parked identity wins.
-fun InstalledApp.resolvePendingFromProvenEvent(
+fun InstalledApp.settleInstallFromEvent(
     tag: String,
     versionName: String,
     versionCode: Long,
@@ -237,7 +237,7 @@ sealed interface PendingInstallResolution {
 
 fun InstalledApp.pendingInstallResolution(systemInfo: SystemPackageInfo?): PendingInstallResolution {
     if (systemInfo == null) return PendingInstallResolution.Keep
-    if (!installReachedTarget(systemInfo.versionName, systemInfo.versionCode)) {
+    if (!isInstallTargetReached(systemInfo.versionName, systemInfo.versionCode)) {
         return PendingInstallResolution.Keep
     }
     return PendingInstallResolution.Reached(
@@ -248,7 +248,7 @@ fun InstalledApp.pendingInstallResolution(systemInfo: SystemPackageInfo?): Pendi
     )
 }
 
-private fun InstalledApp.installReachedTarget(
+private fun InstalledApp.isInstallTargetReached(
     versionName: String,
     versionCode: Long,
 ): Boolean {
@@ -444,7 +444,7 @@ fun InstalledApp.observeExternalInstall(
     )
 }
 
-fun InstalledApp.markPending(
+fun InstalledApp.stageInstall(
     releaseId: Long?,
     assetId: Long?,
     assetDigest: String?,
@@ -462,7 +462,7 @@ fun InstalledApp.markPending(
         pendingInstallVersionCode = pendingInstallVersionCode,
     )
 
-fun InstalledApp.clearPending(): InstalledApp =
+fun InstalledApp.clearInstall(): InstalledApp =
     copy(
         isPendingInstall = false,
         pendingInstallReleaseId = null,

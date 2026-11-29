@@ -3,7 +3,7 @@ package zed.rainxch.core.domain.update
 import zed.rainxch.core.domain.utils.VersionMath
 
 object UpdateVerdict {
-    data class Installed(
+    data class InstalledRelease(
         val tag: String?,
         val versionCode: Long,
         val versionName: String? = null,
@@ -13,7 +13,7 @@ object UpdateVerdict {
         val assetName: String? = null,
     )
 
-    data class Stored(
+    data class StoredRelease(
         val latestTag: String?,
         val latestVersionCode: Long?,
         val publishedAt: String?,
@@ -24,7 +24,7 @@ object UpdateVerdict {
         val latestAssetSize: Long? = null,
     )
 
-    data class Matched(
+    data class MatchedRelease(
         val tag: String,
         val publishedAt: String?,
         val isPrerelease: Boolean,
@@ -35,18 +35,18 @@ object UpdateVerdict {
         val assetName: String? = null,
     )
 
-    data class Bound(
+    data class BoundRelease(
         val assetId: Long?,
         val assetDigest: String?,
         val releasePublishedAt: String?,
     )
 
     data class Evidence(
-        val installed: Installed,
-        val stored: Stored,
-        val matched: Matched,
+        val installed: InstalledRelease,
+        val stored: StoredRelease,
+        val matched: MatchedRelease,
         val skippedTag: String?,
-        val bound: Bound? = null,
+        val bound: BoundRelease? = null,
         val selfAttestedDigest: String? = null,
         // A Details refresh names a release but cannot read the installed file, so it cannot
         // prove an unbound, same-tag release is a different build from the one on the device.
@@ -54,7 +54,7 @@ object UpdateVerdict {
         val detectAssetRebuildsInRelease: Boolean = true,
     )
 
-    fun decide(evidence: Evidence): Result {
+    fun decide(evidence: Evidence): Decision {
         val installed = evidence.installed
         val stored = evidence.stored
         val matched = evidence.matched
@@ -309,7 +309,7 @@ object UpdateVerdict {
                 }
             }
 
-        return Result(
+        return Decision(
             isUpdateAvailable = isUpdateAvailable,
             skipBecameStale = skipBecameStale,
             codesAlreadyMatch = codesAlreadyMatch,
@@ -366,7 +366,7 @@ object UpdateVerdict {
             else -> VersionMath.isPublishedAtAfter(matchedPublishedAt, installedReleasePublishedAt)
         }
 
-    data class Result(
+    data class Decision(
         val isUpdateAvailable: Boolean,
         val skipBecameStale: Boolean,
         val codesAlreadyMatch: Boolean,

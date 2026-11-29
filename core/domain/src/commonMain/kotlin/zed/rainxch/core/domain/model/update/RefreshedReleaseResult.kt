@@ -4,7 +4,7 @@ package zed.rainxch.core.domain.model.update
 // row or its checks are off, so nothing was read or written.
 sealed interface RefreshedReleaseResult {
     data class Judged(
-        val outcome: UpdateCheckOutcome,
+        val outcome: UpdateCheckResult,
     ) : RefreshedReleaseResult
 
     data object NotTracked : RefreshedReleaseResult

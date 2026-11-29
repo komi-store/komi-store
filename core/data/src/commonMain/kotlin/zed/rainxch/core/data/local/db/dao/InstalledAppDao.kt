@@ -358,7 +358,7 @@ interface InstalledAppDao {
         """,
     )
     @Suppress("LongParameterList")
-    suspend fun markAwaitingInstall(
+    suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,

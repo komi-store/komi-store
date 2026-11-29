@@ -11,7 +11,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.utils.ResolvedRelease
@@ -56,7 +56,7 @@ internal class FakeInstalledAppsRepository(
         return trackedRelease
     }
 
-    override suspend fun markAwaitingInstall(
+    override suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,
@@ -114,18 +114,18 @@ internal class FakeInstalledAppsRepository(
 
     override suspend fun checkForUpdates(packageName: String): Boolean = false
 
-    override suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome =
-        UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+    override suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult =
+        UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
     override suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,
     ): Boolean = false
 
-    override suspend fun checkForUpdatesWithReleasesDetailed(
+    override suspend fun checkForUpdatesWithReleasesResult(
         packageName: String,
         releases: List<GithubRelease>,
-    ): UpdateCheckOutcome = UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+    ): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
     override suspend fun recordRefreshedRelease(
         packageName: String,
@@ -133,7 +133,7 @@ internal class FakeInstalledAppsRepository(
         asset: GithubAsset,
     ): RefreshedReleaseResult =
         RefreshedReleaseResult.Judged(
-            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
+            UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
         )
 
     override fun getAllInstalledApps(): Flow<List<InstalledApp>> = emptyFlow()

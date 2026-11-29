@@ -21,7 +21,7 @@ class UpdateVerdictTest {
                 matchedAssetId = 900L,
                 matchedAssetDigest = digest,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = digest,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -43,7 +43,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -65,7 +65,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -84,7 +84,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 899L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -103,7 +103,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-01T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -127,7 +127,7 @@ class UpdateVerdictTest {
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-09-01T00:00:00Z",
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = "pre-release-digest",
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -148,7 +148,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-20T00:00:00Z",
                 matchedAssetId = 22L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-08T00:00:00Z",
@@ -237,7 +237,7 @@ class UpdateVerdictTest {
                 matchedReleaseId = 900L,
                 matchedAssetId = 901L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 801L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-24T11:46:11Z",
@@ -281,7 +281,7 @@ class UpdateVerdictTest {
             matchedAssetDigest = "sha256:new",
             matchedAssetName = "app-2.0.5.apk",
             bound =
-                UpdateVerdict.Bound(
+                UpdateVerdict.BoundRelease(
                     assetId = 899L,
                     assetDigest = "sha256:old",
                     releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -308,7 +308,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -330,7 +330,7 @@ class UpdateVerdictTest {
                 matchedReleaseId = 100L,
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -351,7 +351,7 @@ class UpdateVerdictTest {
                 matchedReleaseId = 100L,
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -413,7 +413,7 @@ class UpdateVerdictTest {
                 matchedAssetName = "runtime-1.0.6-arm64-v8a.apk",
                 matchedAssetDigest = "sha256:new",
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = "sha256:old",
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -433,7 +433,7 @@ class UpdateVerdictTest {
                 matchedAssetName = "runtime-nodejs-1.0.6-arm64-v8a.apk",
                 matchedAssetDigest = "sha256:same",
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = "sha256:same",
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -480,15 +480,15 @@ class UpdateVerdictTest {
         storedAssetId: Long? = null,
         matchedReleaseId: Long? = null,
         matchedAssetId: Long? = null,
-        bound: UpdateVerdict.Bound? = null,
+        bound: UpdateVerdict.BoundRelease? = null,
         selfAttestedDigest: String? = null,
         canReadInstalledFile: Boolean = true,
         detectAssetRebuildsInRelease: Boolean = true,
-    ): UpdateVerdict.Result =
+    ): UpdateVerdict.Decision =
         UpdateVerdict.decide(
             UpdateVerdict.Evidence(
                 installed =
-                    UpdateVerdict.Installed(
+                    UpdateVerdict.InstalledRelease(
                         tag = installedTag,
                         versionCode = installedVersionCode,
                         versionName = installedVersionName,
@@ -498,7 +498,7 @@ class UpdateVerdictTest {
                         assetName = installedAssetName,
                     ),
                 stored =
-                    UpdateVerdict.Stored(
+                    UpdateVerdict.StoredRelease(
                         latestTag = storedLatestTag,
                         latestVersionCode = storedLatestVersionCode,
                         publishedAt = storedPublishedAt,
@@ -509,7 +509,7 @@ class UpdateVerdictTest {
                         latestAssetSize = storedAssetSize,
                     ),
                 matched =
-                    UpdateVerdict.Matched(
+                    UpdateVerdict.MatchedRelease(
                         tag = matchedTag,
                         publishedAt = matchedPublishedAt,
                         isPrerelease = matchedIsPrerelease,
@@ -1365,7 +1365,7 @@ class UpdateVerdictTest {
                 matchedAssetId = 22L,
                 skippedTag = "1.1.0",
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-07-01T00:00:00Z",
@@ -1385,7 +1385,7 @@ class UpdateVerdictTest {
                 matchedTag = "1.1.0",
                 matchedAssetId = 42L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 42L,
                         assetDigest = null,
                         releasePublishedAt = "2026-07-01T00:00:00Z",
@@ -1412,7 +1412,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-08T12:00:00Z",
                 matchedAssetId = 22L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-08T00:00:00Z",

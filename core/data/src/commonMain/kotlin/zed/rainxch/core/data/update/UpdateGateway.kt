@@ -12,7 +12,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
 import zed.rainxch.core.domain.model.update.EvidenceGap
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.Installer
@@ -44,7 +44,7 @@ internal class UpdateGateway(
         snapshot: UpdateSnapshot,
         releases: List<GithubRelease>,
         recordUnmatched: Boolean,
-    ): UpdateCheckOutcome =
+    ): UpdateCheckResult =
         try {
             attempt(
                 input =
@@ -61,7 +61,7 @@ internal class UpdateGateway(
         } catch (e: Exception) {
             logger.error("Failed to check updates for ${snapshot.app.packageName}", e)
             store.markChecked(snapshot.app.packageName)
-            storedOutcome(snapshot.app)
+            storedResult(snapshot.app)
         }
 
     // The Details page names the release and asset it shows, so no window resolution runs, and it
@@ -71,7 +71,7 @@ internal class UpdateGateway(
         snapshot: UpdateSnapshot,
         release: GithubRelease,
         asset: GithubAsset,
-    ): UpdateCheckOutcome =
+    ): UpdateCheckResult =
         try {
             attempt(
                 input =
@@ -87,17 +87,17 @@ internal class UpdateGateway(
             throw e
         } catch (e: Exception) {
             logger.error("Failed to record the refreshed release for ${snapshot.app.packageName}", e)
-            storedOutcome(snapshot.app)
+            storedResult(snapshot.app)
         }
 
     private suspend fun attempt(
         input: Attempt,
         attemptsLeft: Int,
-    ): UpdateCheckOutcome {
+    ): UpdateCheckResult {
         val selection = input.forced ?: select(input.snapshot.app, input.releases, input.recordUnmatched)
         return when (selection) {
             Selection.KeepStored -> {
-                storedOutcome(input.snapshot.app)
+                storedResult(input.snapshot.app)
             }
 
             Selection.Clear -> {
@@ -110,7 +110,7 @@ internal class UpdateGateway(
                         "No progress for ${input.snapshot.app.packageName}: the window is older than " +
                             "the stored release ${input.snapshot.app.latestVersion}",
                     )
-                    storedOutcome(input.snapshot.app)
+                    storedResult(input.snapshot.app)
                 } else {
                     evaluate(input, selection, attemptsLeft)
                 }
@@ -122,7 +122,7 @@ internal class UpdateGateway(
         input: Attempt,
         selected: Selection.Found,
         attemptsLeft: Int,
-    ): UpdateCheckOutcome {
+    ): UpdateCheckResult {
         val judgement = judge(input, selected)
         val write =
             if (judgement.gaps.isEmpty()) {
@@ -143,7 +143,7 @@ internal class UpdateGateway(
     private suspend fun judge(
         input: Attempt,
         selected: Selection.Found,
-    ): Judgement {
+    ): CheckEvaluation {
         val app = input.snapshot.app
         val resolvedBinding =
             if (input.canReadInstalledFile) {
@@ -192,7 +192,7 @@ internal class UpdateGateway(
             selfAttestedDigest = selfAttestedDigest,
             outcome = outcome,
         )
-        return Judgement(
+        return CheckEvaluation(
             verdict = verdict,
             gaps = gaps,
             outcome = outcome,
@@ -206,12 +206,12 @@ internal class UpdateGateway(
     private suspend fun resolveLostCommit(
         input: Attempt,
         attemptsLeft: Int,
-        outcome: UpdateCheckOutcome,
-    ): UpdateCheckOutcome {
+        outcome: UpdateCheckResult,
+    ): UpdateCheckResult {
         val fresh = store.snapshot(input.snapshot.app.packageName) ?: return outcome
         // The winner may have switched checks off; a retry must not revoke that decision.
         return if (!fresh.app.updateCheckEnabled || attemptsLeft <= 1) {
-            storedOutcome(fresh.app)
+            storedResult(fresh.app)
         } else {
             attempt(input.withSnapshot(fresh), attemptsLeft - 1)
         }
@@ -219,15 +219,15 @@ internal class UpdateGateway(
 
     // A window without a matching release still settles the update flag, but only under the
     // revision it read. A lost compare-and-set reports the winner instead of clearing it.
-    private suspend fun settleUnmatched(snapshot: UpdateSnapshot): UpdateCheckOutcome {
+    private suspend fun settleUnmatched(snapshot: UpdateSnapshot): UpdateCheckResult {
         val applied = store.commit(snapshot, UpdateWrite.Unmatched, VariantReport.Keep)
         if (applied) {
-            return UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+            return UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
         }
         return store
             .snapshot(snapshot.app.packageName)
-            ?.let { fresh -> storedOutcome(fresh.app) }
-            ?: UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+            ?.let { fresh -> storedResult(fresh.app) }
+            ?: UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
     }
 
     private suspend fun select(
@@ -271,13 +271,13 @@ internal class UpdateGateway(
     private fun outcomeOf(
         app: InstalledAppEntity,
         selected: Selection.Found,
-        verdict: UpdateVerdict.Result,
+        verdict: UpdateVerdict.Decision,
         gaps: List<EvidenceGap>,
-    ): UpdateCheckOutcome =
+    ): UpdateCheckResult =
         if (gaps.isEmpty()) {
             verdict.toOutcome(app, selected)
         } else {
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability = UpdateAvailability.Unknown(gaps),
                 reason = UpdateReason.INSUFFICIENT_EVIDENCE,
             )
@@ -338,10 +338,10 @@ internal class UpdateGateway(
     }
 
     // What one attempt decided, before the fence decides whether it may be written.
-    private data class Judgement(
-        val verdict: UpdateVerdict.Result,
+    private data class CheckEvaluation(
+        val verdict: UpdateVerdict.Decision,
         val gaps: List<EvidenceGap>,
-        val outcome: UpdateCheckOutcome,
+        val outcome: UpdateCheckResult,
         val backfilledPublishedAt: String? = null,
         val provenDigest: String? = null,
     )
@@ -375,9 +375,9 @@ internal fun windowRegressesStoredRelease(
         VersionMath.isPublishedAtAfter(storedPublishedAt, matched.publishedAt)
 }
 
-internal fun storedOutcome(app: InstalledAppEntity): UpdateCheckOutcome =
+internal fun storedResult(app: InstalledAppEntity): UpdateCheckResult =
     app.updateMetadataJson?.let(UpdateMetadataCodec::decode)
-        ?: UpdateCheckOutcome(
+        ?: UpdateCheckResult(
             availability =
                 if (app.isUpdateAvailable) {
                     UpdateAvailability.UpdateAvailable
@@ -396,11 +396,11 @@ internal fun storedOutcome(app: InstalledAppEntity): UpdateCheckOutcome =
                 },
         )
 
-private fun UpdateVerdict.Result.toOutcome(
+private fun UpdateVerdict.Decision.toOutcome(
     app: InstalledAppEntity,
     selected: Selection.Found,
-): UpdateCheckOutcome =
-    UpdateCheckOutcome(
+): UpdateCheckResult =
+    UpdateCheckResult(
         availability =
             if (isUpdateAvailable) {
                 UpdateAvailability.UpdateAvailable

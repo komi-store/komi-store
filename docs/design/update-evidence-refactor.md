@@ -68,7 +68,7 @@ Order of operations for a normal check:
    - fetched window for a deleted/rotated release;
    - one local digest confirmation only when a legacy row has an asset id and the timestamp moved.
 5. Self-attest a same-tag unbound build when the tag is timestamp-tracked or unknown.
-6. Build `UpdateVerdict.Installed/Stored/Matched/Bound` and call `decide`.
+6. Build `UpdateVerdict.InstalledRelease/StoredRelease/MatchedRelease/BoundRelease` and call `decide`.
 7. Persist with the revision CAS. A lost race re-reads the row and returns its truth.
 8. Clear a stale skipped tag, adopt a matched tag when the row proves the build, update the latest
    snapshot, and record the variant-staleness flag.
@@ -238,7 +238,7 @@ whether an import/discard is allowed.
 The contracts needed by the adapter are:
 
 ```kotlin
-data class UpdateCheckOutcome(
+data class UpdateCheckResult(
     val availability: UpdateAvailability,
     val reason: UpdateReason,
     val missing: List<EvidenceGap>,
@@ -1222,7 +1222,7 @@ line too.
 
 Scope:
 
-- map `UpdateCheckOutcome` to UI state;
+- map `UpdateCheckResult` to UI state;
 - add defaulted `updateStatus`/diagnostic projection to `InstalledAppUi`;
 - show the unknown/check-failed state where needed;
 - one-time database recovery notice in the app host;
@@ -1437,7 +1437,7 @@ Add:
 
 JS outputs a human-facing `ReleaseRecord` (`version`, `released`, `channel`, `file`, optional
 `platformIds`). The host maps it to `ObservedRelease`; the update engine remains the only place that
-decides. Do not expose `UpdateVerdict.Matched` field names to script authors.
+decides. Do not expose `UpdateVerdict.MatchedRelease` field names to script authors.
 
 ### Division of responsibility
 

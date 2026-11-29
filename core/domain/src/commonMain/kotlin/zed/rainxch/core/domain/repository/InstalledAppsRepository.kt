@@ -7,7 +7,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.utils.ResolvedRelease
 
 interface InstalledAppsRepository {
@@ -35,9 +35,9 @@ interface InstalledAppsRepository {
 
     suspend fun checkForUpdates(packageName: String): Boolean
 
-    suspend fun getUpdateOutcome(packageName: String): UpdateCheckOutcome? = null
+    suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? = null
 
-    suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome
+    suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult
 
     // checkForUpdates on a release list the caller already read. A list without this app's
     // release changes nothing.
@@ -46,10 +46,10 @@ interface InstalledAppsRepository {
         releases: List<GithubRelease>,
     ): Boolean
 
-    suspend fun checkForUpdatesWithReleasesDetailed(
+    suspend fun checkForUpdatesWithReleasesResult(
         packageName: String,
         releases: List<GithubRelease>,
-    ): UpdateCheckOutcome
+    ): UpdateCheckResult
 
     // A forced refresh on the Details page records the release and asset that page shows through
     // the same verdict and revision compare-and-set as a window check. The pair is used as given,
@@ -92,7 +92,7 @@ interface InstalledAppsRepository {
         startedAt: Long = System.currentTimeMillis(),
     ) {}
 
-    suspend fun settlePendingInstallFromEvent(
+    suspend fun settleInstallFromEvent(
         packageName: String,
         tag: String,
         versionName: String,
@@ -166,7 +166,7 @@ interface InstalledAppsRepository {
         assetName: String? = null,
     )
 
-    suspend fun markAwaitingInstall(
+    suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,

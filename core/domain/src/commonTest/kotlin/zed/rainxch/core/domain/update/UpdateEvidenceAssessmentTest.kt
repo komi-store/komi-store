@@ -112,21 +112,21 @@ class UpdateEvidenceAssessmentTest {
     ): UpdateVerdict.Evidence =
         UpdateVerdict.Evidence(
             installed =
-                UpdateVerdict.Installed(
+                UpdateVerdict.InstalledRelease(
                     tag = installedTag,
                     versionCode = installedVersionCode,
                     versionName = installedVersionName,
                     publishedAt = installedPublishedAt,
                 ),
             stored =
-                UpdateVerdict.Stored(
+                UpdateVerdict.StoredRelease(
                     latestTag = null,
                     latestVersionCode = null,
                     publishedAt = null,
                     wasUpdateAvailable = false,
                 ),
             matched =
-                UpdateVerdict.Matched(
+                UpdateVerdict.MatchedRelease(
                     tag = matchedTag,
                     publishedAt = matchedPublishedAt,
                     isPrerelease = false,

@@ -10,11 +10,11 @@ import zed.rainxch.core.domain.utils.VersionMath
 
 // The stored identity alone, for a judgement that cannot read the installed file. A forced refresh
 // must never hash the APK, so the binding it compares is exactly what the row already recorded.
-internal fun storedInstalledBinding(app: InstalledAppEntity): UpdateVerdict.Bound? =
+internal fun storedInstalledBinding(app: InstalledAppEntity): UpdateVerdict.BoundRelease? =
     if (app.installedAssetId == null && app.installedAssetDigest == null) {
         null
     } else {
-        UpdateVerdict.Bound(
+        UpdateVerdict.BoundRelease(
             assetId = app.installedAssetId,
             assetDigest = app.installedAssetDigest,
             releasePublishedAt = VersionMath.publishedAtOrNull(app.installedReleasePublishedAt),
@@ -26,7 +26,7 @@ internal fun storedInstalledBinding(app: InstalledAppEntity): UpdateVerdict.Boun
 // its own compare-and-set. Nothing here touches the row: a judgement that writes before it wins the
 // fence would let a check that loses the compare-and-set overwrite the newer winner.
 internal data class ResolvedInstalledBinding(
-    val bound: UpdateVerdict.Bound?,
+    val bound: UpdateVerdict.BoundRelease?,
     val backfilledPublishedAt: String? = null,
     val confirmedDigest: String? = null,
 )
@@ -60,7 +60,7 @@ internal suspend fun resolveInstalledBinding(
         )
     return ResolvedInstalledBinding(
         bound =
-            UpdateVerdict.Bound(
+            UpdateVerdict.BoundRelease(
                 assetId = app.installedAssetId,
                 assetDigest = app.installedAssetDigest ?: confirmedDigest,
                 releasePublishedAt = installedPublishedAt,

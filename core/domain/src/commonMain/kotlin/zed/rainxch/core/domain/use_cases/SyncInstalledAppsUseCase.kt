@@ -14,13 +14,13 @@ import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.bindingStatusAgainst
 import zed.rainxch.core.domain.model.installation.deviceChangeAgainst
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
-import zed.rainxch.core.domain.model.installation.installedAfterBinding
-import zed.rainxch.core.domain.model.installation.installedAfterPark
+import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
+import zed.rainxch.core.domain.model.installation.isInstalledAfterPark
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallExpired
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.resolvePendingFromProvenEvent
-import zed.rainxch.core.domain.model.installation.resolvePendingFromSystem
+import zed.rainxch.core.domain.model.installation.settleInstallFromEvent
+import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
 import zed.rainxch.core.domain.model.installation.withMigratedVersionInfo
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -258,7 +258,7 @@ class SyncInstalledAppsUseCase(
             val resolution = app.pendingInstallResolution(systemInfo)
             if (resolution is PendingInstallResolution.Reached) {
                 installedAppsRepository.updateApp(
-                    app.resolvePendingFromSystem(
+                    app.settleInstallFromSystem(
                         resolution,
                         at = systemInfo?.lastUpdateTime ?: System.currentTimeMillis(),
                     ),
@@ -295,7 +295,7 @@ class SyncInstalledAppsUseCase(
                 systemInfo != null &&
                 parkedCode != null &&
                 systemInfo.versionCode == parkedCode &&
-                app.installedAfterPark(systemInfo)
+                app.isInstalledAfterPark(systemInfo)
         val startedAt = app.pendingInstallStartedAt
         val abandoned =
             startedAt != null && System.currentTimeMillis() - startedAt > PENDING_INSTALL_TIMEOUT_MS
@@ -304,7 +304,7 @@ class SyncInstalledAppsUseCase(
                 val proven = requireNotNull(systemInfo)
                 val tag = app.pendingInstallVersion ?: app.latestVersion ?: proven.versionName
                 installedAppsRepository.updateApp(
-                    app.resolvePendingFromProvenEvent(
+                    app.settleInstallFromEvent(
                         tag = tag,
                         versionName = proven.versionName,
                         versionCode = proven.versionCode,
@@ -378,7 +378,7 @@ class SyncInstalledAppsUseCase(
             val local = systemInfo ?: return
 
             val current =
-                if (!app.isPendingInstall && !app.hasPendingIdentity && app.installedAfterBinding(local)) {
+                if (!app.isPendingInstall && !app.hasPendingIdentity && app.isInstalledAfterBinding(local)) {
                     installedAppsRepository.clearInstallBinding(app.packageName)
                     logger.info(
                         "Dropped the install binding for ${app.packageName}: " +

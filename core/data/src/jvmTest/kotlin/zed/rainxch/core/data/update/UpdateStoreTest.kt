@@ -7,7 +7,7 @@ import zed.rainxch.core.data.repository.testApp
 import zed.rainxch.core.data.repository.testAsset
 import zed.rainxch.core.data.repository.testRelease
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.UpdateVerdict
 import kotlin.test.Test
@@ -38,7 +38,7 @@ class UpdateStoreTest {
             db.installedAppDao.insertApp(app)
             val match = releaseMatch()
             val outcome =
-                UpdateCheckOutcome(
+                UpdateCheckResult(
                     availability = UpdateAvailability.UpdateAvailable,
                     reason = UpdateReason.VERSION_ADVANCED,
                 )
@@ -75,7 +75,7 @@ class UpdateStoreTest {
                         match = releaseMatch(),
                         verdict = updateAvailableVerdict().copy(skipBecameStale = true),
                         outcome =
-                            UpdateCheckOutcome(
+                            UpdateCheckResult(
                                 availability = UpdateAvailability.UpdateAvailable,
                                 reason = UpdateReason.VERSION_ADVANCED,
                             ),
@@ -122,7 +122,7 @@ class UpdateStoreTest {
                 )
             db.installedAppDao.insertApp(app)
             val outcome =
-                UpdateCheckOutcome(
+                UpdateCheckResult(
                     availability = UpdateAvailability.Unknown(emptyList()),
                     reason = UpdateReason.INSUFFICIENT_EVIDENCE,
                 )
@@ -153,7 +153,7 @@ class UpdateStoreTest {
                         match = releaseMatch(),
                         verdict = updateAvailableVerdict(),
                         outcome =
-                            UpdateCheckOutcome(
+                            UpdateCheckResult(
                                 availability = UpdateAvailability.UpdateAvailable,
                                 reason = UpdateReason.VERSION_ADVANCED,
                             ),
@@ -181,7 +181,7 @@ class UpdateStoreTest {
                 UpdateWrite.Known(
                     match = provenReleaseMatch(),
                     verdict = updateAvailableVerdict(),
-                    outcome = updateAvailableOutcome(),
+                    outcome = updateAvailableResult(),
                     provenDigest = "sha256:aaaa",
                 )
             val snapshot = assertNotNull(store.snapshot(app.packageName))
@@ -238,7 +238,7 @@ class UpdateStoreTest {
                     UpdateWrite.Known(
                         match = releaseMatch(),
                         verdict = updateAvailableVerdict(),
-                        outcome = updateAvailableOutcome(),
+                        outcome = updateAvailableResult(),
                     ),
                     VariantReport.Observed(wasLost = false),
                 ),
@@ -265,7 +265,7 @@ class UpdateStoreTest {
                         match = releaseMatch(),
                         verdict = updateAvailableVerdict(),
                         outcome =
-                            UpdateCheckOutcome(
+                            UpdateCheckResult(
                                 availability = UpdateAvailability.UpdateAvailable,
                                 reason = UpdateReason.VERSION_ADVANCED,
                             ),
@@ -291,7 +291,7 @@ class UpdateStoreTest {
                         match = releaseMatch(),
                         verdict = updateAvailableVerdict(),
                         outcome =
-                            UpdateCheckOutcome(
+                            UpdateCheckResult(
                                 availability = UpdateAvailability.UpdateAvailable,
                                 reason = UpdateReason.VERSION_ADVANCED,
                             ),
@@ -348,8 +348,8 @@ class UpdateStoreTest {
             assertEquals(0L, db.updateFenceDao.revisionOf(app.packageName))
         }
 
-    private fun updateAvailableVerdict(): UpdateVerdict.Result =
-        UpdateVerdict.Result(
+    private fun updateAvailableVerdict(): UpdateVerdict.Decision =
+        UpdateVerdict.Decision(
             isUpdateAvailable = true,
             skipBecameStale = false,
             codesAlreadyMatch = false,
@@ -387,8 +387,8 @@ class UpdateStoreTest {
         return ReleaseMatch(release, release.assets.single())
     }
 
-    private fun updateAvailableOutcome(): UpdateCheckOutcome =
-        UpdateCheckOutcome(
+    private fun updateAvailableResult(): UpdateCheckResult =
+        UpdateCheckResult(
             availability = UpdateAvailability.UpdateAvailable,
             reason = UpdateReason.VERSION_ADVANCED,
         )

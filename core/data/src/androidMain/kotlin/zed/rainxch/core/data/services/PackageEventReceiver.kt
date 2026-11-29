@@ -21,7 +21,7 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.externalInstallUpdateFlag
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
-import zed.rainxch.core.domain.model.installation.installedAfterBinding
+import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.tagForObservedBuild
 import zed.rainxch.core.domain.repository.ExternalImportRepository
@@ -204,7 +204,7 @@ class PackageEventReceiver() :
         tag: String,
         systemInfo: SystemPackageInfo,
     ) {
-        repo.settlePendingInstallFromEvent(
+        repo.settleInstallFromEvent(
             packageName = packageName,
             tag = tag,
             versionName = systemInfo.versionName,
@@ -316,7 +316,7 @@ class PackageEventReceiver() :
         repo: InstalledAppsRepository,
         systemInfo: SystemPackageInfo,
     ) {
-        if (!app.installedAfterBinding(systemInfo)) {
+        if (!app.isInstalledAfterBinding(systemInfo)) {
             Logger.d {
                 "Broadcast touch with no version change: $packageName (v${systemInfo.versionName})"
             }

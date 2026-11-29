@@ -8,14 +8,14 @@ import kotlinx.serialization.json.jsonObject
 import zed.rainxch.core.domain.model.update.EvidenceField
 import zed.rainxch.core.domain.model.update.EvidenceGap
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 
 private const val UPDATE_METADATA_SCHEMA_VERSION = 1
 private val PERSISTED_KEYS = setOf("schemaVersion", "availability", "reason", "missing")
 
 @Serializable
-private data class PersistedUpdateOutcome(
+private data class PersistedUpdateResult(
     val schemaVersion: Int = UPDATE_METADATA_SCHEMA_VERSION,
     val availability: String,
     val reason: String,
@@ -26,13 +26,13 @@ internal object UpdateMetadataCodec {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun encode(
-        outcome: UpdateCheckOutcome,
+        outcome: UpdateCheckResult,
         previous: String? = null,
     ): String {
         val encoded =
             json
                 .encodeToJsonElement(
-                    PersistedUpdateOutcome(
+                    PersistedUpdateResult(
                         availability =
                             when (outcome.availability) {
                                 UpdateAvailability.UpToDate -> "UP_TO_DATE"
@@ -55,20 +55,20 @@ internal object UpdateMetadataCodec {
                 .filterKeys { it !in PERSISTED_KEYS }
         }.getOrDefault(emptyMap())
 
-    fun decode(value: String): UpdateCheckOutcome? {
+    fun decode(value: String): UpdateCheckResult? {
         val stored =
             runCatching {
-                json.decodeFromString<PersistedUpdateOutcome>(value)
+                json.decodeFromString<PersistedUpdateResult>(value)
             }.getOrNull()
         if (stored == null || stored.schemaVersion < 1) return null
         return availabilityOf(stored)?.let { availability ->
             reasonOf(stored)?.let { reason ->
-                UpdateCheckOutcome(availability = availability, reason = reason)
+                UpdateCheckResult(availability = availability, reason = reason)
             }
         }
     }
 
-    private fun availabilityOf(stored: PersistedUpdateOutcome): UpdateAvailability? =
+    private fun availabilityOf(stored: PersistedUpdateResult): UpdateAvailability? =
         when (stored.availability) {
             "AVAILABLE" -> {
                 UpdateAvailability.UpdateAvailable
@@ -93,5 +93,5 @@ internal object UpdateMetadataCodec {
             }
         }
 
-    private fun reasonOf(stored: PersistedUpdateOutcome): UpdateReason? = UpdateReason.entries.firstOrNull { it.name == stored.reason }
+    private fun reasonOf(stored: PersistedUpdateResult): UpdateReason? = UpdateReason.entries.firstOrNull { it.name == stored.reason }
 }

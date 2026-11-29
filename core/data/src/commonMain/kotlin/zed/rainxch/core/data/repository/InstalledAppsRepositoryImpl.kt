@@ -22,7 +22,7 @@ import zed.rainxch.core.data.update.UpdateGateway
 import zed.rainxch.core.data.update.UpdateMetadataCodec
 import zed.rainxch.core.data.update.UpdateSnapshot
 import zed.rainxch.core.data.update.UpdateStore
-import zed.rainxch.core.data.update.storedOutcome
+import zed.rainxch.core.data.update.storedResult
 import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
@@ -33,14 +33,14 @@ import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
-import zed.rainxch.core.domain.model.installation.clearPending
+import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.confirmInstall
-import zed.rainxch.core.domain.model.installation.markPending
-import zed.rainxch.core.domain.model.installation.resolvePendingFromProvenEvent
+import zed.rainxch.core.domain.model.installation.settleInstallFromEvent
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -167,15 +167,15 @@ class InstalledAppsRepositoryImpl(
         return fetchGithubReleaseWindow(httpClient, owner, repo, includePreReleases, RELEASE_WINDOW)
     }
 
-    override suspend fun getUpdateOutcome(packageName: String): UpdateCheckOutcome? =
+    override suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? =
         installedAppsDao
             .getAppByPackage(packageName)
             ?.updateMetadataJson
             ?.let(UpdateMetadataCodec::decode)
 
-    override suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdatesDetailed(packageName).isUpdateAvailable
+    override suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdatesResult(packageName).isUpdateAvailable
 
-    override suspend fun checkForUpdatesDetailed(packageName: String): UpdateCheckOutcome =
+    override suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult =
         checkEnabledApp(packageName, recordUnmatched = true) { app ->
             fetchReleaseWindow(
                 owner = app.repoOwner,
@@ -188,12 +188,12 @@ class InstalledAppsRepositoryImpl(
     override suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,
-    ): Boolean = checkForUpdatesWithReleasesDetailed(packageName, releases).isUpdateAvailable
+    ): Boolean = checkForUpdatesWithReleasesResult(packageName, releases).isUpdateAvailable
 
-    override suspend fun checkForUpdatesWithReleasesDetailed(
+    override suspend fun checkForUpdatesWithReleasesResult(
         packageName: String,
         releases: List<GithubRelease>,
-    ): UpdateCheckOutcome =
+    ): UpdateCheckResult =
         checkEnabledApp(packageName, recordUnmatched = false) { app ->
             releases.toUpdateCheckWindow(
                 includePreReleases = app.includePreReleases,
@@ -236,11 +236,11 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         recordUnmatched: Boolean,
         window: suspend (InstalledAppEntity) -> List<GithubRelease>,
-    ): UpdateCheckOutcome {
+    ): UpdateCheckResult {
         val stored = installedAppsDao.getAppByPackage(packageName)
         return when {
-            stored == null -> UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
-            !stored.updateCheckEnabled -> UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+            stored == null -> UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+            !stored.updateCheckEnabled -> UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
             else -> checkStoredApp(stored, packageName, recordUnmatched, window)
         }
     }
@@ -250,8 +250,8 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         recordUnmatched: Boolean,
         window: suspend (InstalledAppEntity) -> List<GithubRelease>,
-    ): UpdateCheckOutcome {
-        val snapshot = settleSnapshot(stored) ?: return UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+    ): UpdateCheckResult {
+        val snapshot = settleSnapshot(stored) ?: return UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
         return try {
             val releases = window(snapshot.app)
             updateGateway.check(snapshot, releases, recordUnmatched)
@@ -260,7 +260,7 @@ class InstalledAppsRepositoryImpl(
         } catch (e: Exception) {
             logger.error("Failed to check updates for $packageName", e)
             updateStore.markChecked(packageName)
-            storedOutcome(snapshot.app)
+            storedResult(snapshot.app)
         }
     }
 
@@ -378,7 +378,7 @@ class InstalledAppsRepositoryImpl(
             } else {
                 current
                     .toDomain()
-                    .markPending(
+                    .stageInstall(
                         releaseId = current.pendingInstallReleaseId,
                         assetId = current.pendingInstallAssetId,
                         assetDigest = current.pendingInstallAssetDigest,
@@ -390,7 +390,7 @@ class InstalledAppsRepositoryImpl(
         }
     }
 
-    override suspend fun settlePendingInstallFromEvent(
+    override suspend fun settleInstallFromEvent(
         packageName: String,
         tag: String,
         versionName: String,
@@ -400,7 +400,7 @@ class InstalledAppsRepositoryImpl(
         updateStore.rewriteRow(packageName) { current ->
             current
                 .toDomain()
-                .resolvePendingFromProvenEvent(
+                .settleInstallFromEvent(
                     tag = tag,
                     versionName = versionName,
                     versionCode = versionCode,
@@ -443,7 +443,7 @@ class InstalledAppsRepositoryImpl(
         updateStore.rewriteRow(packageName) { current ->
             val domain = current.toDomain()
             if (isPending) {
-                domain.markPending(
+                domain.stageInstall(
                     releaseId = current.latestReleaseId,
                     assetId = current.latestAssetId,
                     assetDigest = current.latestAssetDigest,
@@ -452,7 +452,7 @@ class InstalledAppsRepositoryImpl(
                     pendingInstallVersionCode = current.latestVersionCode,
                 )
             } else {
-                domain.clearPending()
+                domain.clearInstall()
             }.toEntity()
         }
     }
@@ -633,7 +633,7 @@ class InstalledAppsRepositoryImpl(
         }
     }
 
-    override suspend fun markAwaitingInstall(
+    override suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,
@@ -645,7 +645,7 @@ class InstalledAppsRepositoryImpl(
         versionCode: Long?,
     ) {
         updateStore.writeUpdateState(packageName) {
-            installedAppsDao.markAwaitingInstall(
+            installedAppsDao.stageInstall(
                 packageName = packageName,
                 path = path,
                 version = version,

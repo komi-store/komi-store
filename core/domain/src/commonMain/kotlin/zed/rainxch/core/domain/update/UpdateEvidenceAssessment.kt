@@ -27,7 +27,7 @@ object UpdateEvidenceAssessment {
         }.distinct()
     }
 
-    private fun installedVersionMissing(installed: UpdateVerdict.Installed): Boolean =
+    private fun installedVersionMissing(installed: UpdateVerdict.InstalledRelease): Boolean =
         installed.tag.isNullOrBlank() &&
             installed.versionCode <= 0L &&
             installed.versionName.isNullOrBlank()

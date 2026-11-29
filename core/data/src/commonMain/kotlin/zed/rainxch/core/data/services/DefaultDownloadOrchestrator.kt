@@ -21,7 +21,7 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
-import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -514,7 +514,7 @@ class DefaultDownloadOrchestrator(
             if (apkInfo.packageName != spec.packageName) return false
             installedAppsRepository.updateApp(
                 app
-                    .markPending(
+                    .stageInstall(
                         releaseId = releaseId,
                         assetId = spec.asset.id,
                         assetDigest = spec.asset.digest,
@@ -556,7 +556,7 @@ class DefaultDownloadOrchestrator(
         val releasePublishedAt = parkedReleasePublishedAt(spec)
         val parkedVersionCode = parkedVersionCode(filePath, spec.packageName)
         try {
-            installedAppsRepository.markAwaitingInstall(
+            installedAppsRepository.stageInstall(
                 packageName = spec.packageName,
                 path = filePath,
                 version = spec.releaseTag,

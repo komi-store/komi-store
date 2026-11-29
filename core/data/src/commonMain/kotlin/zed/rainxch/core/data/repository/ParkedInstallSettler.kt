@@ -7,7 +7,7 @@ import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
-import zed.rainxch.core.domain.model.installation.clearPending
+import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.settlePendingFromSystem
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.PackageMonitor
@@ -65,7 +65,7 @@ internal class ParkedInstallSettler(
                     versionName = system.versionName,
                     versionCode = system.versionCode,
                     at = system.lastUpdateTime,
-                ).clearPending()
+                ).clearInstall()
                 .toEntity()
         }
         Logger.i {
@@ -91,7 +91,7 @@ internal class ParkedInstallSettler(
     }
 
     private suspend fun clearDeadPark(app: InstalledAppEntity): InstalledAppEntity {
-        rewriteRow(app.packageName) { current -> current.toDomain().clearPending().toEntity() }
+        rewriteRow(app.packageName) { current -> current.toDomain().clearInstall().toEntity() }
         return dao.getAppByPackage(app.packageName) ?: app
     }
 

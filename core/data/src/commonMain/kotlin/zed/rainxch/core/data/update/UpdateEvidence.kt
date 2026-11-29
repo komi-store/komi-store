@@ -4,7 +4,7 @@ import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.update.UpdateVerdict
@@ -15,13 +15,13 @@ internal fun buildUpdateEvidence(
     app: InstalledAppEntity,
     matchedRelease: GithubRelease,
     matchedAsset: GithubAsset,
-    bound: UpdateVerdict.Bound?,
+    bound: UpdateVerdict.BoundRelease?,
     selfAttestedDigest: String?,
     canReadInstalledFile: Boolean,
 ): UpdateVerdict.Evidence =
     UpdateVerdict.Evidence(
         installed =
-            UpdateVerdict.Installed(
+            UpdateVerdict.InstalledRelease(
                 tag = app.installedVersion,
                 versionCode = app.installedVersionCode,
                 versionName = app.installedVersionName,
@@ -31,7 +31,7 @@ internal fun buildUpdateEvidence(
                 assetName = app.installedAssetName,
             ),
         stored =
-            UpdateVerdict.Stored(
+            UpdateVerdict.StoredRelease(
                 latestTag = app.latestVersion,
                 latestVersionCode = app.latestVersionCode,
                 publishedAt = app.latestReleasePublishedAt,
@@ -42,7 +42,7 @@ internal fun buildUpdateEvidence(
                 latestAssetSize = app.latestAssetSize,
             ),
         matched =
-            UpdateVerdict.Matched(
+            UpdateVerdict.MatchedRelease(
                 tag = matchedRelease.tagName,
                 publishedAt = matchedRelease.publishedAt,
                 isPrerelease = matchedRelease.isPrerelease,
@@ -66,7 +66,7 @@ internal suspend fun selfAttestedDigest(
     app: InstalledAppEntity,
     matchedRelease: GithubRelease,
     matchedAsset: GithubAsset,
-    bound: UpdateVerdict.Bound?,
+    bound: UpdateVerdict.BoundRelease?,
     packageMonitor: PackageMonitor,
     digestVerifier: DigestVerifier,
 ): String? {
@@ -81,7 +81,7 @@ private fun appliesSelfAttestation(
     app: InstalledAppEntity,
     matchedRelease: GithubRelease,
     matchedAsset: GithubAsset,
-    bound: UpdateVerdict.Bound?,
+    bound: UpdateVerdict.BoundRelease?,
 ): Boolean {
     val tagNeedsSelfAttestation =
         VersionMath.isTimestampTrackedTag(matchedRelease.tagName) ||
@@ -99,9 +99,9 @@ internal fun logUpdateCheck(
     logger: KomiStoreLogger,
     app: InstalledAppEntity,
     release: GithubRelease,
-    bound: UpdateVerdict.Bound?,
+    bound: UpdateVerdict.BoundRelease?,
     selfAttestedDigest: String?,
-    outcome: UpdateCheckOutcome,
+    outcome: UpdateCheckResult,
 ) {
     logger.debug(
         "[UPDATE-CHECK] ${app.appName} ${app.packageName} " +

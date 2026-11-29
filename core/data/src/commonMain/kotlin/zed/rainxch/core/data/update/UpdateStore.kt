@@ -9,7 +9,7 @@ import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.UpdateVerdict
 
@@ -32,14 +32,14 @@ internal data class ReleaseMatch(
 internal sealed interface UpdateWrite {
     data class Known(
         val match: ReleaseMatch,
-        val verdict: UpdateVerdict.Result,
-        val outcome: UpdateCheckOutcome,
+        val verdict: UpdateVerdict.Decision,
+        val outcome: UpdateCheckResult,
         val backfilledPublishedAt: String? = null,
         val provenDigest: String? = null,
     ) : UpdateWrite
 
     data class Unverified(
-        val outcome: UpdateCheckOutcome,
+        val outcome: UpdateCheckResult,
     ) : UpdateWrite
 
     // No release in the window matches. It still settles the update flag through the fence.
@@ -100,7 +100,7 @@ internal class UpdateStore(
                         app.packageName,
                         System.currentTimeMillis(),
                         UpdateMetadataCodec.encode(
-                            UpdateCheckOutcome(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
+                            UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
                             current.updateMetadataJson,
                         ),
                     ) > 0
@@ -186,7 +186,7 @@ internal class UpdateStore(
 
     private suspend fun commitUnverified(
         app: InstalledAppEntity,
-        outcome: UpdateCheckOutcome,
+        outcome: UpdateCheckResult,
     ): Boolean =
         installedAppsDao.updateCheckMetadata(
             packageName = app.packageName,

@@ -1,6 +1,6 @@
 package zed.rainxch.core.domain.model.update
 
-data class UpdateCheckOutcome(
+data class UpdateCheckResult(
     val availability: UpdateAvailability,
     val reason: UpdateReason,
 ) {

@@ -4,21 +4,21 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class UpdateCheckOutcomeTest {
+class UpdateCheckResultTest {
     @Test
     fun update_available_is_the_only_available_state() {
         val available =
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability = UpdateAvailability.UpdateAvailable,
                 reason = UpdateReason.VERSION_ADVANCED,
             )
         val upToDate =
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability = UpdateAvailability.UpToDate,
                 reason = UpdateReason.UP_TO_DATE,
             )
         val unknown =
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability = UpdateAvailability.Unknown(emptyList()),
                 reason = UpdateReason.INSUFFICIENT_EVIDENCE,
             )

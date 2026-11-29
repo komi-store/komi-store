@@ -8,7 +8,7 @@ import zed.rainxch.core.data.update.UpdateMetadataCodec
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -107,15 +107,15 @@ class InstalledAppsUpdateCheckWindowTest {
             // The release carries no publish time, so the nightly comparison cannot be proved.
             val nightly = testRelease(id = 200L, tag = "nightly", publishedAt = "")
 
-            val unknown = repo.checkForUpdatesWithReleasesDetailed(PKG, listOf(nightly))
+            val unknown = repo.checkForUpdatesWithReleasesResult(PKG, listOf(nightly))
 
             assertIs<UpdateAvailability.Unknown>(unknown.availability)
             assertEquals(UpdateReason.INSUFFICIENT_EVIDENCE, unknown.reason)
 
-            val stillUnknown = repo.checkForUpdatesWithReleasesDetailed(PKG, emptyList())
+            val stillUnknown = repo.checkForUpdatesWithReleasesResult(PKG, emptyList())
 
             assertIs<UpdateAvailability.Unknown>(stillUnknown.availability)
-            assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateOutcome(PKG)).availability)
+            assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateCheckResult(PKG)).availability)
         }
 
     @Test
@@ -128,7 +128,7 @@ class InstalledAppsUpdateCheckWindowTest {
             // The release carries no publish time, so the nightly comparison cannot be proved.
             val nightly = testRelease(id = 200L, tag = "nightly", publishedAt = "")
 
-            val unknown = repo.checkForUpdatesWithReleasesDetailed(PKG, listOf(nightly))
+            val unknown = repo.checkForUpdatesWithReleasesResult(PKG, listOf(nightly))
 
             assertIs<UpdateAvailability.Unknown>(unknown.availability)
             assertEquals(UpdateReason.INSUFFICIENT_EVIDENCE, unknown.reason)
@@ -137,7 +137,7 @@ class InstalledAppsUpdateCheckWindowTest {
             // outcome of its own. The stored outcome must survive that full-row write.
             repo.updatePendingStatus(PKG, false)
 
-            assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateOutcome(PKG)).availability)
+            assertIs<UpdateAvailability.Unknown>(assertNotNull(repo.getUpdateCheckResult(PKG)).availability)
         }
 
     @Test
@@ -152,11 +152,11 @@ class InstalledAppsUpdateCheckWindowTest {
                 )
 
             assertTrue(updated)
-            assertEquals(UpdateAvailability.UpdateAvailable, assertNotNull(repo.getUpdateOutcome(PKG)).availability)
+            assertEquals(UpdateAvailability.UpdateAvailable, assertNotNull(repo.getUpdateCheckResult(PKG)).availability)
 
             repo.setSkippedReleaseTag(PKG, "2.0.0")
 
-            assertNull(repo.getUpdateOutcome(PKG))
+            assertNull(repo.getUpdateCheckResult(PKG))
             assertNull(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).updateMetadataJson)
         }
 
@@ -419,7 +419,7 @@ class InstalledAppsUpdateCheckWindowTest {
                 verifier.onCompute = null
             }
 
-            val outcome = repo.checkForUpdatesWithReleasesDetailed(PKG, window)
+            val outcome = repo.checkForUpdatesWithReleasesResult(PKG, window)
 
             assertTrue(outcome.isUpdateAvailable, "the newer winner decides")
             val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
@@ -445,7 +445,7 @@ class InstalledAppsUpdateCheckWindowTest {
             // Every hash bumps the fence, so both attempts lose and nothing may be written.
             verifier.onCompute = { repo.setSkippedReleaseTag(PKG, null) }
 
-            val outcome = repo.checkForUpdatesWithReleasesDetailed(PKG, nightlyWindow())
+            val outcome = repo.checkForUpdatesWithReleasesResult(PKG, nightlyWindow())
 
             assertEquals(UpdateAvailability.UpToDate, outcome.availability)
             assertEquals(UpdateReason.UP_TO_DATE, outcome.reason)
@@ -473,7 +473,7 @@ class InstalledAppsUpdateCheckWindowTest {
                 verifier.onCompute = null
             }
 
-            val outcome = repo.checkForUpdatesWithReleasesDetailed(PKG, nightlyWindow())
+            val outcome = repo.checkForUpdatesWithReleasesResult(PKG, nightlyWindow())
 
             assertEquals(UpdateAvailability.UpToDate, outcome.availability)
             assertEquals(UpdateReason.UP_TO_DATE, outcome.reason)
@@ -503,7 +503,7 @@ class InstalledAppsUpdateCheckWindowTest {
                 runBlocking { repo.setIncludePreReleases(PKG, false) }
             }
 
-            val outcome = repo.checkForUpdatesWithReleasesDetailed(PKG, listOf(beta))
+            val outcome = repo.checkForUpdatesWithReleasesResult(PKG, listOf(beta))
 
             assertEquals(UpdateAvailability.UpToDate, outcome.availability)
             assertEquals(UpdateReason.UP_TO_DATE, outcome.reason)
@@ -641,14 +641,14 @@ class InstalledAppsUpdateCheckWindowTest {
     fun the_typed_outcome_can_be_read_back() =
         withRepo { repo, db ->
             val outcome =
-                UpdateCheckOutcome(
+                UpdateCheckResult(
                     availability = UpdateAvailability.UpToDate,
                     reason = UpdateReason.UP_TO_DATE,
                 )
             val app = testApp().copy(updateMetadataJson = UpdateMetadataCodec.encode(outcome))
             db.installedAppDao.insertApp(app)
 
-            assertEquals(outcome, repo.getUpdateOutcome(app.packageName))
+            assertEquals(outcome, repo.getUpdateCheckResult(app.packageName))
         }
 
     private companion object {

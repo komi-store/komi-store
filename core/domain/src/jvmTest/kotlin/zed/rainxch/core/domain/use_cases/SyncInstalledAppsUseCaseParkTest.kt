@@ -427,19 +427,19 @@ class SyncInstalledAppsUseCaseParkTest {
             releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
         ): Boolean = false
 
-        override suspend fun checkForUpdatesDetailed(
+        override suspend fun checkForUpdatesResult(
             packageName: String,
-        ): zed.rainxch.core.domain.model.update.UpdateCheckOutcome =
-            zed.rainxch.core.domain.model.update.UpdateCheckOutcome(
+        ): zed.rainxch.core.domain.model.update.UpdateCheckResult =
+            zed.rainxch.core.domain.model.update.UpdateCheckResult(
                 zed.rainxch.core.domain.model.update.UpdateAvailability.UpToDate,
                 zed.rainxch.core.domain.model.update.UpdateReason.UP_TO_DATE,
             )
 
-        override suspend fun checkForUpdatesWithReleasesDetailed(
+        override suspend fun checkForUpdatesWithReleasesResult(
             packageName: String,
             releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
-        ): zed.rainxch.core.domain.model.update.UpdateCheckOutcome =
-            zed.rainxch.core.domain.model.update.UpdateCheckOutcome(
+        ): zed.rainxch.core.domain.model.update.UpdateCheckResult =
+            zed.rainxch.core.domain.model.update.UpdateCheckResult(
                 zed.rainxch.core.domain.model.update.UpdateAvailability.UpToDate,
                 zed.rainxch.core.domain.model.update.UpdateReason.UP_TO_DATE,
             )
@@ -468,7 +468,7 @@ class SyncInstalledAppsUseCaseParkTest {
             return discardOutcome
         }
 
-        override suspend fun markAwaitingInstall(
+        override suspend fun stageInstall(
             packageName: String,
             path: String,
             version: String?,

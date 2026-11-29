@@ -3,7 +3,7 @@ package zed.rainxch.core.data.update
 import zed.rainxch.core.domain.model.update.EvidenceField
 import zed.rainxch.core.domain.model.update.EvidenceGap
 import zed.rainxch.core.domain.model.update.UpdateAvailability
-import zed.rainxch.core.domain.model.update.UpdateCheckOutcome
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +16,7 @@ class UpdateMetadataCodecTest {
         val previous =
             """{"schemaVersion":1,"availability":"AVAILABLE","reason":"VERSION_ADVANCED","future":"keep"}"""
         val outcome =
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability = UpdateAvailability.UpToDate,
                 reason = UpdateReason.UP_TO_DATE,
             )
@@ -30,7 +30,7 @@ class UpdateMetadataCodecTest {
     @Test
     fun round_trips_an_available_outcome() {
         val outcome =
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability = UpdateAvailability.UpdateAvailable,
                 reason = UpdateReason.VERSION_ADVANCED,
             )
@@ -43,7 +43,7 @@ class UpdateMetadataCodecTest {
     @Test
     fun round_trips_an_unknown_outcome_with_missing_fields() {
         val outcome =
-            UpdateCheckOutcome(
+            UpdateCheckResult(
                 availability =
                     UpdateAvailability.Unknown(
                         listOf(EvidenceGap(EvidenceField.VERSION)),
