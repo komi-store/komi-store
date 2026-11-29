@@ -22,14 +22,16 @@ import java.io.File
 
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-fun initDatabase(): AppDatabase {
+fun initDatabase(): AppDatabase = createDatabaseBootstrap().openBlocking()
+
+internal fun createDatabaseBootstrap(): DatabaseBootstrap {
     val files = JvmDatabaseFileOperations()
     val conversion =
         DatabaseConversion(
             schema = DatabaseSchema.CURRENT,
             inspector = SqliteSchemaInspector(::openJvmReadOnlyConnection),
             files = files,
-            backupRoot = File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path,
+            backupRoot = { File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path },
             importer =
                 DatabaseImport(
                     targetFactory = JvmDatabaseTargetFactory(),
@@ -37,19 +39,17 @@ fun initDatabase(): AppDatabase {
                     files = files,
                 ),
         )
-    val bootstrap =
-        DatabaseBootstrap(
-            scope = databaseStartupScope,
-            databasePath = { File(DesktopAppDataPaths.appDataDir(), "github_store.db").absolutePath },
-            conversion = conversion,
-            openDatabase = { path -> buildDatabase(File(path)) },
-            beforePrepare = {
-                DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-wal")
-                DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-shm")
-                DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db")
-            },
-        )
-    return bootstrap.openBlocking()
+    return DatabaseBootstrap(
+        scope = databaseStartupScope,
+        databasePath = { File(DesktopAppDataPaths.appDataDir(), "github_store.db").absolutePath },
+        conversion = conversion,
+        openDatabase = { path -> buildDatabase(File(path)) },
+        beforePrepare = {
+            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-wal")
+            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-shm")
+            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db")
+        },
+    )
 }
 
 @Suppress("SpreadOperator")

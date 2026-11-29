@@ -21,7 +21,9 @@ import java.io.File
 
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-fun initDatabase(context: Context): AppDatabase {
+fun initDatabase(context: Context): AppDatabase = createDatabaseBootstrap(context).openBlocking()
+
+internal fun createDatabaseBootstrap(context: Context): DatabaseBootstrap {
     val appContext = context.applicationContext
     val files = AndroidDatabaseFileOperations()
     val conversion =
@@ -29,7 +31,7 @@ fun initDatabase(context: Context): AppDatabase {
             schema = DatabaseSchema.CURRENT,
             inspector = SqliteSchemaInspector(::openAndroidReadOnlyConnection),
             files = files,
-            backupRoot = backupRoot(appContext).path,
+            backupRoot = { backupRoot(appContext).path },
             importer =
                 DatabaseImport(
                     targetFactory = AndroidDatabaseTargetFactory(appContext),
@@ -37,14 +39,12 @@ fun initDatabase(context: Context): AppDatabase {
                     files = files,
                 ),
         )
-    val bootstrap =
-        DatabaseBootstrap(
-            scope = databaseStartupScope,
-            databasePath = { appContext.getDatabasePath("github_store.db").absolutePath },
-            conversion = conversion,
-            openDatabase = { path -> buildDatabase(appContext, File(path)) },
-        )
-    return bootstrap.openBlocking()
+    return DatabaseBootstrap(
+        scope = databaseStartupScope,
+        databasePath = { appContext.getDatabasePath("github_store.db").absolutePath },
+        conversion = conversion,
+        openDatabase = { path -> buildDatabase(appContext, File(path)) },
+    )
 }
 
 private fun backupRoot(context: Context): File =

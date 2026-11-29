@@ -66,7 +66,6 @@ fun InstalledApp.toEntity(): InstalledAppEntity =
         pendingInstallVersionCode = pendingInstallVersionCode,
         pendingInstallStartedAt = pendingInstallStartedAt,
         detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
-        updateMetadataJson = updateMetadataJson,
     )
 
 fun InstalledAppEntity.toDomain(): InstalledApp =
@@ -132,5 +131,4 @@ fun InstalledAppEntity.toDomain(): InstalledApp =
         pendingInstallVersionCode = pendingInstallVersionCode,
         pendingInstallStartedAt = pendingInstallStartedAt,
         detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
-        updateMetadataJson = updateMetadataJson,
     )

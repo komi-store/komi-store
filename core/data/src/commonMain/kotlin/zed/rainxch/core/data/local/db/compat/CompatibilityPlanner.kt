@@ -47,6 +47,7 @@ internal object CompatibilityPlanner {
         inventory: SchemaInventory,
         currentVersion: Int,
         contract: TableContract,
+        migratableOlderVersions: Set<Int>? = null,
     ): CompatibilityPlan {
         val missingRequired = missingRequired(inventory, contract)
         return when {
@@ -71,7 +72,7 @@ internal object CompatibilityPlanner {
             }
 
             inventory.userVersion < currentVersion -> {
-                CompatibilityPlan.Older
+                olderVersionPlan(inventory, contract, missingRequired, migratableOlderVersions)
             }
 
             inventory.userVersion == currentVersion -> {
@@ -83,6 +84,18 @@ internal object CompatibilityPlanner {
             }
         }
     }
+
+    private fun olderVersionPlan(
+        inventory: SchemaInventory,
+        contract: TableContract,
+        missingRequired: MissingRequired?,
+        migratableOlderVersions: Set<Int>?,
+    ): CompatibilityPlan =
+        if (migratableOlderVersions == null || inventory.userVersion in migratableOlderVersions) {
+            CompatibilityPlan.Older
+        } else {
+            missingRequired?.toRecreate() ?: importNewer(inventory, contract)
+        }
 
     private fun missingRequired(
         inventory: SchemaInventory,

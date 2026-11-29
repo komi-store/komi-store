@@ -4,9 +4,17 @@ internal class DatabaseConversion(
     private val schema: DatabaseSchema,
     private val inspector: DatabaseFileInspector,
     private val files: DatabaseFileOperations,
-    private val backupRoot: String,
+    private val backupRoot: () -> String,
     private val importer: DatabaseImport,
 ) {
+    constructor(
+        schema: DatabaseSchema,
+        inspector: DatabaseFileInspector,
+        files: DatabaseFileOperations,
+        backupRoot: String,
+        importer: DatabaseImport,
+    ) : this(schema, inspector, files, { backupRoot }, importer)
+
     fun convert(path: String): DatabaseConversionResult =
         if (!files.exists(path)) {
             DatabaseConversionResult.NoConversion(fromVersion = 0)
@@ -26,7 +34,7 @@ internal class DatabaseConversion(
                             DatabaseConversionResult.NoConversion(fromVersion = probe.userVersion)
                         }
 
-                        probe.userVersion in 1 until schema.version -> {
+                        probe.userVersion in schema.migratableFromVersions -> {
                             DatabaseConversionResult.BackedUpForMigration(
                                 fromVersion = probe.userVersion,
                                 backupPath =
@@ -44,7 +52,14 @@ internal class DatabaseConversion(
 
     private fun fullConversion(path: String): DatabaseConversionResult {
         val inventory = inspector.inspect(path)
-        return when (val plan = CompatibilityPlanner.plan(inventory, schema.version, schema.contract)) {
+        val plan =
+            CompatibilityPlanner.plan(
+                inventory,
+                schema.version,
+                schema.contract,
+                schema.migratableFromVersions,
+            )
+        return when (plan) {
             CompatibilityPlan.Fresh,
             CompatibilityPlan.Current,
             -> {
@@ -75,10 +90,25 @@ internal class DatabaseConversion(
     fun recoverAfterOpenFailure(path: String): DatabaseConversionResult {
         val inventory = inspector.inspect(path)
         if (inventory.unreadable) throw unreadableFailure(path, inventory.userVersion)
-        return if (inventory.integrityOk) {
-            DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
-        } else {
-            recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
+        val plan =
+            CompatibilityPlanner.plan(
+                inventory,
+                schema.version,
+                schema.contract,
+                schema.migratableFromVersions,
+            )
+        return when {
+            plan is CompatibilityPlan.Recreate -> {
+                recreate(path, inventory, plan)
+            }
+
+            !inventory.integrityOk -> {
+                recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
+            }
+
+            else -> {
+                DatabaseConversionResult.NoConversion(fromVersion = inventory.userVersion)
+            }
         }
     }
 
@@ -86,7 +116,7 @@ internal class DatabaseConversion(
         path: String,
         fromVersion: Int = 0,
     ): DatabaseConversionBlockedException {
-        val backupPath = files.copyBackup(path, backupRoot)
+        val backupPath = files.copyBackup(path, backupRoot())
         return DatabaseConversionBlockedException(
             fromVersion = fromVersion,
             plan = CompatibilityPlan.Unreadable,
@@ -136,6 +166,8 @@ internal class DatabaseConversion(
             fromVersion = inventory.userVersion,
             backupPath = backupPath,
             reason = plan.reason,
+            missingTable = plan.missingTable,
+            missingColumn = plan.missingColumn,
         )
     }
 
@@ -146,6 +178,6 @@ internal class DatabaseConversion(
         fromVersion: Int,
         plan: CompatibilityPlan,
     ): String =
-        files.copyBackup(path, backupRoot)
+        files.copyBackup(path, backupRoot())
             ?: throw DatabaseConversionBlockedException(fromVersion, plan)
 }

@@ -6,7 +6,8 @@ import org.koin.dsl.module
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
-import zed.rainxch.core.data.local.db.initDatabase
+import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
+import zed.rainxch.core.data.local.db.createDatabaseBootstrap
 import zed.rainxch.core.data.network.DesktopDigestVerifier
 import zed.rainxch.core.data.services.DesktopApkInspector
 import zed.rainxch.core.data.services.DesktopDownloadProgressNotifier
@@ -37,6 +38,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.system.ApkInspector
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.Installer
@@ -92,8 +94,14 @@ actual val corePlatformModule =
             DesktopLocalizationManager()
         }
 
+        single { createDatabaseBootstrap() }
+
+        single<DatabaseRecoverySource> {
+            get<DatabaseBootstrap>()
+        }
+
         single<AppDatabase> {
-            initDatabase()
+            get<DatabaseBootstrap>().openBlocking()
         }
 
         single<DataStore<Preferences>> {

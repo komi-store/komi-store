@@ -24,6 +24,8 @@ internal sealed interface DatabaseConversionResult {
         override val fromVersion: Int,
         val backupPath: String,
         val reason: CompatibilityPlan.Reason,
+        val missingTable: String? = null,
+        val missingColumn: String? = null,
     ) : DatabaseConversionResult
 
     data class ResetAfterFailedImport(

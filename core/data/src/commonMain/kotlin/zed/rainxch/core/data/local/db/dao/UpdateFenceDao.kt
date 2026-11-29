@@ -49,18 +49,13 @@ internal interface UpdateFenceDao {
         packageName: String,
         expectedRevision: Long,
     ): Boolean =
-        if (storedRevision(packageName) == null) {
-            expectedRevision == 0L && createIfMissing(UpdateFenceEntity(packageName, revision = 1)) >= 0L
-        } else {
-            raiseIfMatched(packageName, expectedRevision) > 0
-        }
+        raiseIfMatched(packageName, expectedRevision) > 0 ||
+            (expectedRevision == 0L && createIfMissing(UpdateFenceEntity(packageName, revision = 1)) >= 0L)
 
     // An install fact advances whatever revision the fence holds, and creates the missing row.
     @Transaction
     suspend fun advanceForInstall(packageName: String): Boolean =
-        if (storedRevision(packageName) == null) {
-            createIfMissing(UpdateFenceEntity(packageName, revision = 1)) >= 0L
-        } else {
+        raise(packageName) > 0 ||
+            createIfMissing(UpdateFenceEntity(packageName, revision = 1)) >= 0L ||
             raise(packageName) > 0
-        }
 }

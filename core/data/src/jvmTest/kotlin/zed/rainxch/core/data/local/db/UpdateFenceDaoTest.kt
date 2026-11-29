@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.PACKAGE
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.installedAppRow
+import zed.rainxch.core.data.local.db.entities.UpdateFenceEntity
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,6 +31,15 @@ class UpdateFenceDaoTest {
     @Test
     fun advance_creates_the_fence_at_revision_one() =
         withDatabase { db ->
+            assertTrue(db.updateFenceDao.advance(PACKAGE, expectedRevision = 0))
+            assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
+        }
+
+    @Test
+    fun advancing_a_seeded_zero_revision_fence_moves_it_to_one() =
+        withDatabase { db ->
+            db.updateFenceDao.createIfMissing(UpdateFenceEntity(PACKAGE, revision = 0))
+
             assertTrue(db.updateFenceDao.advance(PACKAGE, expectedRevision = 0))
             assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
         }
@@ -72,6 +82,18 @@ class UpdateFenceDaoTest {
         withDatabase { db ->
             assertTrue(db.updateFenceDao.advanceForInstall(PACKAGE))
             assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
+        }
+
+    @Test
+    fun repeated_install_facts_move_a_missing_fence_from_zero_to_one_to_two() =
+        withDatabase { db ->
+            assertEquals(0L, db.updateFenceDao.revisionOf(PACKAGE))
+
+            assertTrue(db.updateFenceDao.advanceForInstall(PACKAGE))
+            assertEquals(1L, db.updateFenceDao.revisionOf(PACKAGE))
+
+            assertTrue(db.updateFenceDao.advanceForInstall(PACKAGE))
+            assertEquals(2L, db.updateFenceDao.revisionOf(PACKAGE))
         }
 
     @Test

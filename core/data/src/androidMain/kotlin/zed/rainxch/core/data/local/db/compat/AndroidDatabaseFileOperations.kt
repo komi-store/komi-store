@@ -2,95 +2,41 @@ package zed.rainxch.core.data.local.db.compat
 
 import java.io.File
 
-internal class AndroidDatabaseFileOperations : DatabaseFileOperations {
+internal class AndroidDatabaseFileOperations(
+    now: () -> Long = System::currentTimeMillis,
+) : DatabaseFileOperations by LocalDatabaseFileOperations(AndroidFileSystem(), now)
+
+private class AndroidFileSystem : LocalFileSystem {
     override fun exists(path: String): Boolean = File(path).exists()
 
-    @Suppress("TooGenericExceptionCaught")
-    override fun copyBackup(
-        path: String,
-        backupRoot: String,
-    ): String? {
-        val source = File(path)
-        return if (!source.exists()) {
-            null
-        } else {
-            val backupDir = File(backupRoot, "${source.nameWithoutExtension}-${System.currentTimeMillis()}")
-            try {
-                if (backupDir.isDirectory || backupDir.mkdirs()) {
-                    copyGroup(source, backupDir)
-                    backupDir.path
-                } else {
-                    null
-                }
-            } catch (_: Exception) {
-                backupDir.deleteRecursively()
-                null
-            }
-        }
-    }
+    override fun isNonEmptyFile(path: String): Boolean = File(path).let { file -> file.isFile && file.length() > 0L }
 
-    // The WAL sidecars carry pages the main file does not have yet, so the whole set is copied
-    // together.
-    private fun copyGroup(
-        source: File,
-        backupDir: File,
-    ) {
-        source.copyTo(File(backupDir, source.name), overwrite = true)
-        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-            val sidecar = File("${source.path}$suffix")
-            if (sidecar.exists()) {
-                sidecar.copyTo(File(backupDir, "${source.name}$suffix"), overwrite = true)
-            }
-        }
-    }
+    override fun isDirectory(path: String): Boolean = File(path).isDirectory
 
-    override fun delete(path: String) {
-        File(path).delete()
-        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix -> File("$path$suffix").delete() }
-    }
+    override fun listEntries(dirPath: String): List<String> = File(dirPath).list()?.toList().orEmpty()
 
-    @Suppress("TooGenericExceptionCaught")
-    override fun replace(
+    override fun mkdirs(dirPath: String): Boolean = File(dirPath).mkdirs()
+
+    override fun copy(
         fromPath: String,
         toPath: String,
     ) {
-        val source = File(fromPath)
-        if (!source.isFile || source.length() == 0L) {
-            error("Could not replace the database: source is missing or empty")
-        }
-        val target = File(toPath)
-        val previous = File("$toPath.previous")
-        delete(previous.path)
-        if (target.exists() && !target.renameTo(previous)) {
-            error("Could not preserve the current database before replace")
-        }
-        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-            val sidecar = File("$toPath$suffix")
-            if (sidecar.exists()) {
-                sidecar.renameTo(File("${previous.path}$suffix"))
-            }
-        }
-
-        try {
-            if (!source.renameTo(target)) {
-                source.copyTo(target, overwrite = true)
-                source.delete()
-            }
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                val sidecar = File("$fromPath$suffix")
-                if (sidecar.exists()) {
-                    sidecar.copyTo(File("$toPath$suffix"), overwrite = true)
-                    sidecar.delete()
-                }
-            }
-            delete(previous.path)
-        } catch (e: Exception) {
-            delete(toPath)
-            previous.renameTo(target)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                File("${previous.path}$suffix").renameTo(File("$toPath$suffix"))
-            }
-            throw IllegalStateException("Could not replace the imported database", e)
-        }
+        File(fromPath).copyTo(File(toPath), overwrite = true)
     }
+
+    override fun rename(
+        fromPath: String,
+        toPath: String,
+    ): Boolean = File(fromPath).renameTo(File(toPath))
+
+    override fun delete(path: String): Boolean = File(path).delete()
+
+    override fun deleteRecursively(path: String) {
+        File(path).deleteRecursively()
+    }
+
+    override fun childPath(
+        parent: String,
+        child: String,
+    ): String = File(parent, child).path
 }

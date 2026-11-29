@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -50,6 +51,21 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun two_backups_at_the_same_timestamp_keep_both_copies() {
+        val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("first") }
+        val backupRoot = File(tmp.root, "app-backups")
+        val fixedClock = JvmDatabaseFileOperations(now = { 123L })
+
+        val first = assertNotNull(fixedClock.copyBackup(databaseFile.path, backupRoot.path))
+        databaseFile.writeText("second")
+        val second = assertNotNull(fixedClock.copyBackup(databaseFile.path, backupRoot.path))
+
+        assertNotEquals(first, second)
+        assertEquals("first", File(first, "github_store.db").readText())
+        assertEquals("second", File(second, "github_store.db").readText())
+    }
+
+    @Test
     fun delete_removes_the_database_and_its_sidecars() {
         val databaseFile = File(tmp.root, "github_store.db").also { it.writeText("db") }
         val wal = File("${databaseFile.path}-wal").also { it.writeText("wal") }
@@ -72,6 +88,23 @@ class JvmDatabaseFileOperationsTest {
         assertEquals("new", target.readText())
         assertFalse(source.exists())
         assertFalse(File("${target.path}.previous").exists())
+    }
+
+    @Test
+    fun replace_removes_stale_target_sidecars_when_the_source_has_none() {
+        val source = File(tmp.root, "import.db").also { it.writeText("new") }
+        val target = File(tmp.root, "github_store.db").also { it.writeText("old") }
+        File("${target.path}-wal").writeText("stale wal")
+        File("${target.path}-shm").writeText("stale shm")
+
+        operations.replace(source.path, target.path)
+
+        assertEquals("new", target.readText())
+        assertFalse(File("${target.path}-wal").exists())
+        assertFalse(File("${target.path}-shm").exists())
+        assertFalse(File("${target.path}.previous").exists())
+        assertFalse(File("${target.path}.previous-wal").exists())
+        assertFalse(File("${target.path}.previous-shm").exists())
     }
 
     @Test

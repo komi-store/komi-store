@@ -110,6 +110,38 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun migrating_a_pending_row_preserves_a_null_handoff_start_time() {
+        listOf(21, LAST_VERSION_WITH_REVISION).forEach { version ->
+            val file = File(tmp.root, "pending-v$version.db")
+            openAtVersion(file, version).use { connection ->
+                connection.insertRows()
+                connection.execSQL(
+                    "UPDATE installed_apps SET isPendingInstall = 1, installedAt = 1000 " +
+                        "WHERE packageName = '$PACKAGE'",
+                )
+                if (version == LAST_VERSION_WITH_REVISION) {
+                    connection.execSQL(
+                        "UPDATE installed_apps SET pendingInstallStartedAt = NULL " +
+                            "WHERE packageName = '$PACKAGE'",
+                    )
+                }
+            }
+
+            buildDatabase(file).let { db ->
+                try {
+                    runBlocking {
+                        val app = assertNotNull(db.installedAppDao.getAppByPackage(PACKAGE), "v$version")
+                        assertTrue(app.isPendingInstall, "v$version isPendingInstall")
+                        assertNull(app.pendingInstallStartedAt, "v$version pendingInstallStartedAt")
+                    }
+                } finally {
+                    db.close()
+                }
+            }
+        }
+    }
+
+    @Test
     fun a_db25_without_installed_rows_starts_the_fence_empty() {
         val file = File(tmp.root, "v25-empty.db")
         openAtVersion(file, LAST_VERSION_WITH_REVISION).use { }

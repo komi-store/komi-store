@@ -348,6 +348,44 @@ class DatabaseBootstrapTest {
     }
 
     @Test
+    fun a_corrupt_current_version_database_is_backed_up_and_recreated_on_open() {
+        val dbFile = File(tmp.root, "github_store.db")
+        createBrokenCurrentDatabase(dbFile)
+        var opens = 0
+        // Room keeps the native connection that failed schema validation open, and on Windows that
+        // lock survives close, so the first open fails before the live file is opened at all.
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                openDatabase = { path ->
+                    opens += 1
+                    if (opens == 1) error("Room refused to open the corrupt database")
+                    buildDatabase(File(path))
+                },
+            )
+
+        val database = bootstrap.openBlocking()
+        try {
+            val notice = assertNotNull(bootstrap.consumeRecoveryNotice())
+            assertTrue(notice.wasRecreated)
+            assertEquals(CURRENT_SCHEMA_VERSION, notice.fromVersion)
+            assertEquals(onlyBackupDir().path, notice.backupPath)
+            assertNull(bootstrap.consumeRecoveryNotice())
+            runBlocking {
+                assertNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+            }
+        } finally {
+            database.close()
+        }
+
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        assertEquals(
+            CURRENT_SCHEMA_VERSION,
+            inspector.inspect(File(onlyBackupDir(), dbFile.name).path).userVersion,
+        )
+    }
+
+    @Test
     fun a_fresh_install_is_opened_without_a_backup() {
         val dbFile = File(tmp.root, "github_store.db")
 
@@ -415,6 +453,13 @@ class DatabaseBootstrapTest {
             connection.execSQL("CREATE TABLE legacy_marker (value TEXT)")
             connection.execSQL("INSERT INTO legacy_marker VALUES ('kept in backup')")
             connection.execSQL("PRAGMA user_version = ${CURRENT_SCHEMA_VERSION + 1}")
+        }
+    }
+
+    private fun createBrokenCurrentDatabase(dbFile: File) {
+        BundledSQLiteDriver().open(dbFile.path).use { connection ->
+            connection.execSQL("CREATE TABLE broken (id INTEGER)")
+            connection.execSQL("PRAGMA user_version = $CURRENT_SCHEMA_VERSION")
         }
     }
 

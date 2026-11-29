@@ -54,6 +54,66 @@ class DatabaseConversionTest {
     }
 
     @Test
+    fun a_version_without_a_migration_path_is_imported_instead_of_opened_older() {
+        val files = RecordingFiles()
+
+        val result =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(23, validTables()),
+            ).convert(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.Imported(
+                fromVersion = 23,
+                backupPath = TEST_BACKUP,
+                droppedTables = emptySet(),
+                copiedTables = setOf("installed_apps"),
+                skippedTables = emptySet(),
+            ),
+            result,
+        )
+        assertEquals(
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "copy:$TEST_DATABASE->$TEST_DATABASE.import",
+                "replace:$TEST_DATABASE.import->$TEST_DATABASE",
+            ),
+            files.events,
+        )
+    }
+
+    @Test
+    fun a_current_database_never_evaluates_the_lazy_backup_root() {
+        val files = RecordingFiles()
+        val conversion =
+            DatabaseConversion(
+                schema = DatabaseSchema(version = CURRENT, contract = contract),
+                inspector =
+                    object : DatabaseFileInspector {
+                        override fun probe(path: String): DatabaseProbe = DatabaseProbe.Version(CURRENT)
+
+                        override fun inspect(path: String): SchemaInventory = error("current database must not be fully inspected")
+                    },
+                files = files,
+                backupRoot = { error("backupRoot must not be evaluated on the fast path") },
+                importer =
+                    DatabaseImport(
+                        targetFactory = { path -> files.events += "create:$path" },
+                        copier = { _, _, _ -> error("current database must not be copied") },
+                        files = files,
+                    ),
+            )
+
+        val result = conversion.convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), result)
+        assertTrue(files.events.isEmpty())
+    }
+
+    @Test
     fun a_current_database_skips_the_full_inspection_and_backup() {
         val files = RecordingFiles()
         val conversion =
@@ -147,6 +207,8 @@ class DatabaseConversionTest {
                 fromVersion = CURRENT + 1,
                 backupPath = TEST_BACKUP,
                 reason = CompatibilityPlan.Reason.MISSING_REQUIRED_COLUMN,
+                missingTable = "installed_apps",
+                missingColumn = "packageName",
             ),
             result,
         )
