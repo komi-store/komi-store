@@ -74,18 +74,25 @@ internal class UpdateStore(
     ): Boolean =
         inTransaction {
             val app = snapshot.app
-            when {
-                // A deleted package cannot win the fence, and its row must not come back through
-                // an update-metadata write.
-                installedAppsDao.getAppByPackage(app.packageName) == null -> false
+            // A deleted package cannot win the fence, and its row must not come back through
+            // an update-metadata write.
+            if (installedAppsDao.getAppByPackage(app.packageName) == null) return@inTransaction false
+            if (!fenceDao.advance(app.packageName, snapshot.revision)) return@inTransaction false
+            when (write) {
+                is UpdateWrite.Known -> {
+                    commitKnown(app, write, variantReport)
+                }
 
-                !fenceDao.advance(app.packageName, snapshot.revision) -> false
+                is UpdateWrite.Unverified -> {
+                    commitUnverified(app, write.outcome)
+                }
 
-                write is UpdateWrite.Known -> commitKnown(app, write, variantReport)
-
-                write is UpdateWrite.Unverified -> commitUnverified(app, write.outcome)
-
-                else -> installedAppsDao.clearUpdateFlagKeepBaseline(app.packageName, System.currentTimeMillis()) > 0
+                UpdateWrite.Unmatched -> {
+                    installedAppsDao.clearUpdateFlagKeepBaseline(
+                        app.packageName,
+                        System.currentTimeMillis(),
+                    ) > 0
+                }
             }
         }
 
