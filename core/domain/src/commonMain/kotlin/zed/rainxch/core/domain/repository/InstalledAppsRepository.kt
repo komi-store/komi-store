@@ -85,6 +85,21 @@ interface InstalledAppsRepository {
 
     suspend fun updateApp(app: InstalledApp)
 
+    // Install facts that must read and rewrite the row inside one transaction: a caller-side
+    // snapshot can be stale by the time the write lands.
+    suspend fun recordInstallHandoff(
+        packageName: String,
+        startedAt: Long = System.currentTimeMillis(),
+    ) {}
+
+    suspend fun settlePendingInstallFromEvent(
+        packageName: String,
+        tag: String,
+        versionName: String,
+        versionCode: Long,
+        at: Long = System.currentTimeMillis(),
+    ) {}
+
     suspend fun updateInstalledVersion(
         packageName: String,
         installedVersion: String,

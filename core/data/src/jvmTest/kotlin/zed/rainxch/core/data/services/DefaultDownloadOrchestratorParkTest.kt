@@ -97,6 +97,7 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals(null, write.releaseId)
             assertEquals(42L, write.assetId)
             assertEquals(null, write.releasePublishedAt)
+            assertEquals(PARKED_DIGEST, write.assetDigest)
 
             assertTrue(
                 repository.pendingInstallFilePathWrites.isEmpty(),
@@ -227,7 +228,8 @@ class DefaultDownloadOrchestratorParkTest {
         runBlocking {
             val repository = FakeInstalledAppsRepository()
             repository.failAwaitingInstall = IllegalStateException("the row is gone")
-            val orchestrator = orchestrator(repository, scope = this)
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
             orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
             withTimeout(AWAIT_PARK_MS) {
@@ -242,6 +244,7 @@ class DefaultDownloadOrchestratorParkTest {
 
             assertEquals(listOf("net.cozic.joplin" to false), repository.pendingStatusWrites)
             assertEquals(listOf<String?>(null), repository.pendingInstallFilePathWrites)
+            assertEquals(listOf("net.cozic.joplin"), notifier.cleared)
         }
 
     @Test
@@ -466,7 +469,7 @@ class DefaultDownloadOrchestratorParkTest {
             expectedDigest: String,
         ): String? = null
 
-        override suspend fun computeSha256(filePath: String): String? = null
+        override suspend fun computeSha256(filePath: String): String? = PARKED_DIGEST
     }
 
     private object FakeInstaller : Installer {
@@ -550,6 +553,7 @@ class DefaultDownloadOrchestratorParkTest {
 
     private class RecordingPendingInstallNotifier : PendingInstallNotifier {
         val notified = mutableListOf<String>()
+        val cleared = mutableListOf<String>()
 
         override fun notifyPending(
             packageName: String,
@@ -561,7 +565,9 @@ class DefaultDownloadOrchestratorParkTest {
             notified += packageName
         }
 
-        override fun clearPending(packageName: String) = Unit
+        override fun clearPending(packageName: String) {
+            cleared += packageName
+        }
     }
 
     private object FakeSystemInstallSerializer : SystemInstallSerializer {
@@ -589,3 +595,5 @@ class DefaultDownloadOrchestratorParkTest {
         override suspend fun isTokenExpired(): Boolean = false
     }
 }
+
+private const val PARKED_DIGEST = "sha256:parked"

@@ -39,7 +39,26 @@ object UpdateEvidenceAssessment {
         val tracked =
             VersionMath.isTimestampTrackedTag(matched.tag) ||
                 VersionMath.isTimestampTrackedTag(installed.tag)
-        return tracked && matched.publishedAt.isNullOrBlank()
+        val matchedTimestampMissing = tracked && matched.publishedAt.isNullOrBlank()
+        // A rolling tag orders builds by the matched publish time; a plain tag that neither
+        // scheme nor numeric comparison can order has nothing else to stand on.
+        val installedTimestampMissing =
+            !tracked &&
+                installedTimestampRequired(evidence) &&
+                (evidence.bound?.releasePublishedAt ?: installed.publishedAt).isNullOrBlank()
+        return matchedTimestampMissing || installedTimestampMissing
+    }
+
+    private fun installedTimestampRequired(evidence: UpdateVerdict.Evidence): Boolean {
+        val matched = evidence.matched
+        val installed = evidence.installed
+        val comparedByVersion =
+            VersionMath.isExactSameVersion(matched.tag, installed.tag) ||
+                (
+                    VersionMath.detectScheme(matched.tag) != VersionMath.Scheme.Unknown &&
+                        VersionMath.versionsReconcilable(installed.tag, matched.tag)
+                )
+        return !matched.publishedAt.isNullOrBlank() && !comparedByVersion
     }
 
     private fun digestComparisonAvailable(evidence: UpdateVerdict.Evidence): Boolean =

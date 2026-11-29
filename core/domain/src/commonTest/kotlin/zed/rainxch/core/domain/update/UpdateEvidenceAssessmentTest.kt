@@ -76,16 +76,35 @@ class UpdateEvidenceAssessmentTest {
     fun an_unorderable_tag_with_a_timestamp_is_comparable() {
         val gaps =
             UpdateEvidenceAssessment.gaps(
-                evidence(matchedTag = "main", matchedPublishedAt = "2026-11-29T00:00:00Z"),
+                evidence(
+                    matchedTag = "main",
+                    matchedPublishedAt = "2026-11-29T00:00:00Z",
+                    installedPublishedAt = "2026-11-01T00:00:00Z",
+                ),
             )
 
         assertTrue(gaps.isEmpty())
+    }
+
+    @Test
+    fun a_distinct_unorderable_tag_without_an_installed_timestamp_is_a_timestamp_gap() {
+        val gaps =
+            UpdateEvidenceAssessment.gaps(
+                evidence(
+                    installedTag = "release-a",
+                    matchedTag = "release-b",
+                    matchedPublishedAt = "2026-11-29T00:00:00Z",
+                ),
+            )
+
+        assertEquals(listOf(EvidenceGap(EvidenceField.RELEASE_TIMESTAMP)), gaps)
     }
 
     private fun evidence(
         installedTag: String? = "1.0.0",
         installedVersionName: String? = "1.0.0",
         installedVersionCode: Long = 100L,
+        installedPublishedAt: String? = null,
         matchedTag: String = "2.0.0",
         matchedPublishedAt: String? = null,
         matchedAssetDigest: String? = null,
@@ -97,6 +116,7 @@ class UpdateEvidenceAssessmentTest {
                     tag = installedTag,
                     versionCode = installedVersionCode,
                     versionName = installedVersionName,
+                    publishedAt = installedPublishedAt,
                 ),
             stored =
                 UpdateVerdict.Stored(

@@ -4,6 +4,7 @@ import zed.rainxch.core.domain.update.UpdateVerdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -139,11 +140,15 @@ class InstalledAppUpdatesTest {
         assertFalse(legacy.installedAfterBinding(info(updatedAt = Long.MAX_VALUE)))
     }
 
-    private fun info(updatedAt: Long): SystemPackageInfo =
+    private fun info(
+        updatedAt: Long,
+        versionName: String = "2.0.0",
+        versionCode: Long = 200L,
+    ): SystemPackageInfo =
         SystemPackageInfo(
             packageName = "test.app",
-            versionName = "2.0.0",
-            versionCode = 200L,
+            versionName = versionName,
+            versionCode = versionCode,
             isInstalled = true,
             signingFingerprint = null,
             lastUpdateTime = updatedAt,
@@ -164,6 +169,70 @@ class InstalledAppUpdatesTest {
 
         assertEquals("2026-10-01T00:00:00Z", settled.installedReleasePublishedAt)
         assertEquals(null, settled.pendingInstallReleasePublishedAt)
+    }
+
+    @Test
+    fun settling_an_adopted_first_install_without_latest_snapshot_promotes_pending_provenance() {
+        val adopted =
+            testInstalledApp(
+                installedVersion = "",
+                installedVersionName = null,
+                installedVersionCode = 0L,
+                latestVersion = null,
+                latestVersionName = null,
+                latestVersionCode = null,
+                isUpdateAvailable = false,
+                isPendingInstall = true,
+                pendingInstallVersion = "3.0.0",
+                pendingInstallAssetName = "app-3.apk",
+            ).copy(
+                latestAssetUrl = null,
+                pendingInstallVersionCode = 3041L,
+                pendingInstallReleaseId = 99L,
+                pendingInstallAssetId = 88L,
+                pendingInstallAssetDigest = "sha256:abc",
+                pendingInstallStartedAt = 1_000L,
+            )
+
+        val stillRunningTheOldBuild =
+            adopted.pendingInstallResolution(
+                info(updatedAt = 2_000L, versionName = "1.0.0", versionCode = 100L),
+            )
+        assertEquals(PendingInstallResolution.Keep, stillRunningTheOldBuild)
+
+        val reached =
+            adopted.pendingInstallResolution(
+                info(updatedAt = 2_000L, versionName = "3.0.0", versionCode = 3041L),
+            )
+        assertIs<PendingInstallResolution.Reached>(reached)
+
+        val settled = adopted.resolvePendingFromSystem(reached)
+
+        assertEquals(99L, settled.installedReleaseId)
+        assertEquals("sha256:abc", settled.installedAssetDigest)
+        assertEquals("app-3.apk", settled.installedAssetName)
+    }
+
+    @Test
+    fun proven_event_settlement_carries_parked_asset_name() {
+        val parked =
+            app(isPendingInstall = true).copy(
+                pendingInstallReleaseId = 7L,
+                pendingInstallAssetId = 8L,
+                pendingInstallAssetDigest = "sha256:abc",
+                pendingInstallAssetName = "app-2.0.0.apk",
+            )
+
+        val settled =
+            parked.resolvePendingFromProvenEvent(
+                tag = "2.0.0",
+                versionName = "2.0.0",
+                versionCode = 200L,
+                at = 3_000L,
+            )
+
+        assertEquals("app-2.0.0.apk", settled.installedAssetName)
+        assertEquals("https://dl/app-2.0.0.apk", settled.installedAssetUrl)
     }
 
     private fun app(

@@ -23,7 +23,6 @@ import zed.rainxch.core.domain.model.installation.externalInstallUpdateFlag
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.installedAfterBinding
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.resolvePendingFromProvenEvent
 import zed.rainxch.core.domain.model.installation.tagForObservedBuild
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -52,9 +51,6 @@ class PackageEventReceiver() :
     private var explicitSystemInstallSerializer: SystemInstallSerializer? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val eventLocks = ConcurrentHashMap<String, Mutex>()
-
-    private fun lockFor(packageName: String): Mutex = eventLocks.getOrPut(packageName) { Mutex() }
 
     constructor(
         installedAppsRepository: InstalledAppsRepository,
@@ -208,14 +204,12 @@ class PackageEventReceiver() :
         tag: String,
         systemInfo: SystemPackageInfo,
     ) {
-        val settled =
-            app.resolvePendingFromProvenEvent(
-                tag = tag,
-                versionName = systemInfo.versionName,
-                versionCode = systemInfo.versionCode,
-                at = systemInfo.lastUpdateTime ?: System.currentTimeMillis(),
-            )
-        repo.updateApp(settled)
+        repo.settlePendingInstallFromEvent(
+            packageName = packageName,
+            tag = tag,
+            versionName = systemInfo.versionName,
+            versionCode = systemInfo.versionCode,
+        )
         try {
             val disposal = repo.discardParkedInstall(packageName, app.pendingInstallFilePath)
             if (disposal == ParkedInstallDisposal.Retained) {
@@ -426,6 +420,12 @@ class PackageEventReceiver() :
 
     companion object {
         private const val UNLINK_RETRY_DELAY_MS: Long = 1_000
+
+        // The manifest receiver and the dynamically registered one are separate instances in this
+        // process, so per-package serialization only holds when the locks are shared here.
+        private val eventLocks = ConcurrentHashMap<String, Mutex>()
+
+        private fun lockFor(packageName: String): Mutex = eventLocks.getOrPut(packageName) { Mutex() }
 
         fun createIntentFilter(): IntentFilter =
             IntentFilter().apply {

@@ -343,6 +343,30 @@ class InstalledAppsUpdateCheckWindowTest {
     }
 
     @Test
+    fun recording_a_refreshed_release_for_a_pending_row_never_reads_the_device_or_hashes() {
+        val monitor = FakePackageMonitor(onLookup = { error("no device lookup") })
+        val verifier = FakeDigestVerifier(digest = "sha256:same")
+        withRepo(packageMonitor = monitor, digestVerifier = verifier) { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(installed = "1.0.0", installedCode = 100L).copy(
+                    isPendingInstall = true,
+                    pendingInstallFilePath = "/tmp/p.apk",
+                ),
+            )
+            val release = testRelease(id = 200L, tag = "2.0.0", publishedAt = OCT_1)
+
+            val result = repo.recordRefreshedRelease(PKG, release, release.assets.single())
+
+            assertIs<RefreshedReleaseResult.Judged>(result)
+            assertTrue(monitor.lookups.isEmpty(), "the pending row must not reach the device")
+            assertTrue(verifier.computed.isEmpty(), "the pending row must not hash a file")
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertTrue(row.isUpdateAvailable)
+            assertEquals(200L, row.latestReleaseId)
+        }
+    }
+
+    @Test
     fun an_older_generic_window_does_not_regress_the_stored_release() =
         withRepo { repo, db ->
             db.installedAppDao.insertApp(

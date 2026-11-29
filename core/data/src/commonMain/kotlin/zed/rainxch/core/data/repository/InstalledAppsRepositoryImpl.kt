@@ -36,6 +36,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.clearPending
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.resolvePendingFromProvenEvent
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
@@ -207,9 +208,8 @@ class InstalledAppsRepositoryImpl(
         release: GithubRelease,
         asset: GithubAsset,
     ): RefreshedReleaseResult {
-        val stored = installedAppsDao.getAppByPackage(packageName)?.takeIf { it.updateCheckEnabled }
-        val snapshot = stored?.let { settleSnapshot(it) }
-        return if (snapshot == null) {
+        val snapshot = updateStore.snapshot(packageName)
+        return if (snapshot == null || !snapshot.app.updateCheckEnabled) {
             RefreshedReleaseResult.NotTracked
         } else {
             RefreshedReleaseResult.Judged(updateGateway.checkForced(snapshot, release, asset))
@@ -366,6 +366,47 @@ class InstalledAppsRepositoryImpl(
 
     override suspend fun updateApp(app: InstalledApp) {
         updateStore.rewriteRow(app.packageName) { app.toEntity() }
+    }
+
+    override suspend fun recordInstallHandoff(
+        packageName: String,
+        startedAt: Long,
+    ) {
+        updateStore.rewriteRow(packageName) { current ->
+            if (!current.isPendingInstall) {
+                current
+            } else {
+                current
+                    .toDomain()
+                    .markPending(
+                        releaseId = current.pendingInstallReleaseId,
+                        assetId = current.pendingInstallAssetId,
+                        assetDigest = current.pendingInstallAssetDigest,
+                        releasePublishedAt = current.pendingInstallReleasePublishedAt,
+                        startedAt = startedAt,
+                        pendingInstallVersionCode = current.pendingInstallVersionCode,
+                    ).toEntity()
+            }
+        }
+    }
+
+    override suspend fun settlePendingInstallFromEvent(
+        packageName: String,
+        tag: String,
+        versionName: String,
+        versionCode: Long,
+        at: Long,
+    ) {
+        updateStore.rewriteRow(packageName) { current ->
+            current
+                .toDomain()
+                .resolvePendingFromProvenEvent(
+                    tag = tag,
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    at = at,
+                ).toEntity()
+        }
     }
 
     override suspend fun updateInstalledVersion(

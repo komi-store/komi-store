@@ -112,7 +112,7 @@ fun InstalledApp.settlePendingFromSystem(
 fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
     val hasParkedIdentity =
         pendingInstallReleaseId != null || pendingInstallAssetId != null || pendingInstallAssetDigest != null
-    val targetCode = latestVersionCode ?: 0L
+    val targetCode = pendingInstallVersionCode ?: latestVersionCode ?: 0L
     val parkedBuildLanded = hasParkedIdentity && targetCode > 0L && versionCode == targetCode
     val recordedBuildStands = !parkedBuildLanded && versionCode == installedVersionCode
     return copy(
@@ -133,6 +133,18 @@ fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
                 parkedBuildLanded -> pendingInstallAssetDigest
                 recordedBuildStands -> installedAssetDigest
                 else -> null
+            },
+        installedAssetName =
+            if (parkedBuildLanded) {
+                pendingInstallAssetName ?: latestAssetName ?: installedAssetName
+            } else {
+                installedAssetName
+            },
+        installedAssetUrl =
+            if (parkedBuildLanded && latestAssetUrl != null) {
+                latestAssetUrl
+            } else {
+                installedAssetUrl
             },
         installedReleasePublishedAt =
             when {
@@ -191,6 +203,13 @@ fun InstalledApp.resolvePendingFromProvenEvent(
         installedReleaseId = if (parkedIdentity) pendingInstallReleaseId else installedReleaseId,
         installedAssetId = if (parkedIdentity) pendingInstallAssetId else installedAssetId,
         installedAssetDigest = if (parkedIdentity) pendingInstallAssetDigest else installedAssetDigest,
+        installedAssetName =
+            if (parkedIdentity) {
+                pendingInstallAssetName ?: latestAssetName ?: installedAssetName
+            } else {
+                installedAssetName
+            },
+        installedAssetUrl = if (parkedIdentity && latestAssetUrl != null) latestAssetUrl else installedAssetUrl,
         installedReleasePublishedAt =
             if (parkedIdentity) pendingInstallReleasePublishedAt else installedReleasePublishedAt,
         isUpdateAvailable = updateFlagAgainstSnapshot(versionCode, versionName),
@@ -233,7 +252,7 @@ private fun InstalledApp.installReachedTarget(
     versionName: String,
     versionCode: Long,
 ): Boolean {
-    val targetCode = latestVersionCode ?: 0L
+    val targetCode = pendingInstallVersionCode ?: latestVersionCode ?: 0L
     return when {
         parkedBuildAlreadyOnDevice(versionCode) -> {
             true

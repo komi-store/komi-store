@@ -24,7 +24,13 @@ internal data class AwaitingInstallWrite(
     val releaseId: Long?,
     val assetId: Long?,
     val releasePublishedAt: String?,
+    val assetDigest: String?,
     val versionCode: Long?,
+)
+
+internal data class InstallHandoffWrite(
+    val packageName: String,
+    val startedAt: Long,
 )
 
 // The one in-memory installed-apps repository for this module's tests. Every download path writes
@@ -37,6 +43,7 @@ internal class FakeInstalledAppsRepository(
     val savedApps = mutableListOf<InstalledApp>()
     val deletedPackages = mutableListOf<String>()
     val awaitingInstallWrites = mutableListOf<AwaitingInstallWrite>()
+    val installHandoffWrites = mutableListOf<InstallHandoffWrite>()
     val pendingInstallFilePathWrites = mutableListOf<String?>()
     val pendingStatusWrites = mutableListOf<Pair<String, Boolean>>()
     val discardedParks = mutableListOf<String>()
@@ -70,6 +77,7 @@ internal class FakeInstalledAppsRepository(
                 releaseId = releaseId,
                 assetId = assetId,
                 releasePublishedAt = releasePublishedAt,
+                assetDigest = assetDigest,
                 versionCode = versionCode,
             )
         pendingPathVersion = version
@@ -164,6 +172,13 @@ internal class FakeInstalledAppsRepository(
     override suspend fun clearInstallBinding(packageName: String) = Unit
 
     override suspend fun updateApp(app: InstalledApp) = Unit
+
+    override suspend fun recordInstallHandoff(
+        packageName: String,
+        startedAt: Long,
+    ) {
+        installHandoffWrites += InstallHandoffWrite(packageName = packageName, startedAt = startedAt)
+    }
 
     override suspend fun updateInstalledVersion(
         packageName: String,
