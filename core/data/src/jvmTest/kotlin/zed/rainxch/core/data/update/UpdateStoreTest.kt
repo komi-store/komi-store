@@ -270,6 +270,21 @@ class UpdateStoreTest {
             deviceRunsMatchedRelease = false,
         )
 
+    @Test
+    fun marking_a_failed_check_updates_the_time_and_the_fence() =
+        withStore { store, db ->
+            val app = testApp()
+            db.installedAppDao.insertApp(app)
+
+            store.markChecked(app.packageName)
+
+            assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+            assertTrue(
+                (db.installedAppDao.getAppByPackage(app.packageName)?.lastCheckedAt ?: 0L) >
+                    app.lastCheckedAt,
+            )
+        }
+
     private fun releaseMatch(): ReleaseMatch {
         val release = testRelease(id = 200L, tag = "2.0.0", publishedAt = "2026-10-01T00:00:00Z")
         return ReleaseMatch(release, release.assets.single())

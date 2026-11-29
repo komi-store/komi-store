@@ -251,7 +251,7 @@ class InstalledAppsRepositoryImpl(
             throw e
         } catch (e: Exception) {
             logger.error("Failed to check updates for $packageName", e)
-            installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
+            updateStore.markChecked(packageName)
             storedOutcome(false)
         }
     }

@@ -51,6 +51,7 @@ internal sealed interface VariantReport {
     ) : VariantReport
 }
 
+@Suppress("TooManyFunctions")
 internal class UpdateStore(
     private val database: AppDatabase,
 ) {
@@ -128,6 +129,14 @@ internal class UpdateStore(
 
     // Disabling checks throws the stored snapshot away; the fence advance keeps an in-flight check
     // from writing it back.
+    suspend fun markChecked(packageName: String) {
+        inTransaction {
+            if (installedAppsDao.getAppByPackage(packageName) == null) return@inTransaction
+            installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
+            fenceDao.advanceForInstall(packageName)
+        }
+    }
+
     suspend fun clearStoredUpdateState(packageName: String) {
         writeUpdateState(packageName) {
             installedAppsDao.clearUpdateMetadata(packageName, System.currentTimeMillis())

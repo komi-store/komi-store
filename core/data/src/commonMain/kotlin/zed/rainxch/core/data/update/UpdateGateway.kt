@@ -58,7 +58,7 @@ internal class UpdateGateway(
             throw e
         } catch (e: Exception) {
             logger.error("Failed to check updates for ${snapshot.app.packageName}", e)
-            installedAppsDao.updateLastChecked(snapshot.app.packageName, System.currentTimeMillis())
+            store.markChecked(snapshot.app.packageName)
             storedOutcome(snapshot.app)
         }
 
