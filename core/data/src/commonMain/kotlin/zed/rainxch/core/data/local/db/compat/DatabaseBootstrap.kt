@@ -4,10 +4,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.logging.KermitLogger
 
+@Suppress("TooGenericExceptionCaught")
 internal class DatabaseBootstrap(
     private val scope: CoroutineScope,
     private val databasePath: () -> String,
@@ -16,13 +20,33 @@ internal class DatabaseBootstrap(
     private val beforePrepare: () -> Unit = {},
 ) {
     private val logger = KermitLogger.withTag("DatabaseBootstrap")
+    private val _state = MutableStateFlow<DatabaseGateState>(DatabaseGateState.Preparing)
+    val state: StateFlow<DatabaseGateState> = _state.asStateFlow()
 
     private val database: Deferred<AppDatabase> =
         scope.async(start = CoroutineStart.LAZY) {
             beforePrepare()
             val path = databasePath()
-            log(conversion.convert(path))
-            openDatabase(path)
+            try {
+                log(conversion.convert(path))
+                val database =
+                    try {
+                        openDatabase(path)
+                    } catch (failure: Exception) {
+                        val recovery = conversion.recoverAfterOpenFailure(path)
+                        if (recovery is DatabaseConversionResult.NoConversion) throw failure
+                        log(recovery)
+                        openDatabase(path)
+                    }
+                _state.value = DatabaseGateState.Ready(database)
+                database
+            } catch (failure: DatabaseConversionBlockedException) {
+                _state.value = DatabaseGateState.Recoverable(failure)
+                throw failure
+            } catch (failure: Exception) {
+                _state.value = DatabaseGateState.Blocked(failure)
+                throw failure
+            }
         }
 
     // The conversion runs on the supplied startup scope, never on the calling thread. Callers that

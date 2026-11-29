@@ -364,6 +364,16 @@ class DatabaseBootstrapTest {
         assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
     }
 
+    @Test
+    fun gate_reports_preparing_then_ready() {
+        val dbFile = File(tmp.root, "gate.db")
+        val bootstrap = bootstrap(dbFile)
+
+        assertIs<DatabaseGateState.Preparing>(bootstrap.state.value)
+        bootstrap.openBlocking().close()
+        assertIs<DatabaseGateState.Ready>(bootstrap.state.value)
+    }
+
     private fun bootstrap(
         dbFile: File,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
