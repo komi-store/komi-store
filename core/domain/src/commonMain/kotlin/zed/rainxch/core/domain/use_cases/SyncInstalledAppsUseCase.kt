@@ -17,6 +17,7 @@ import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.installedAfterBinding
 import zed.rainxch.core.domain.model.installation.installedAfterPark
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
+import zed.rainxch.core.domain.model.installation.pendingInstallExpired
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.pendingInstallStart
 import zed.rainxch.core.domain.model.installation.resolvePendingFromProvenEvent
@@ -99,8 +100,7 @@ class SyncInstalledAppsUseCase(
                     if (isOnSystem) {
                         toResolvePending.add(app)
                     } else {
-                        val startedAt = app.pendingInstallStartedAt
-                        if (startedAt != null && now - startedAt > PENDING_INSTALL_TIMEOUT_MS) {
+                        if (app.pendingInstallExpired(now, PENDING_INSTALL_TIMEOUT_MS)) {
                             staleCandidates.add(app)
                         }
                     }
