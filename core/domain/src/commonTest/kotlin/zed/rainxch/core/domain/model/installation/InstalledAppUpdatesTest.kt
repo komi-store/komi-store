@@ -686,6 +686,33 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun settleInstallFromSystemClearsFlagWhenTheSettledTagIsTheStoredTag() {
+        val tag = "testbuild-all-prs-20261201"
+        val parked =
+            app(
+                installedVersion = "testbuild-all-prs-20261025u",
+                installedVersionCode = 23L,
+                latestVersion = tag,
+                latestVersionCode = null,
+                latestVersionName = tag,
+                isUpdateAvailable = true,
+                isPendingInstall = true,
+            ).copy(installedVersionName = "1.9.4")
+
+        val result =
+            parked.settleInstallFromSystem(
+                PendingInstallResolution.Reached(
+                    resolvedTag = tag,
+                    versionName = "1.9.4",
+                    versionCode = 23L,
+                ),
+            )
+
+        assertEquals(tag, result.installedVersion)
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
     fun updateFlagIsFalseWhenSnapshotCodeIsZero() {
         val result =
             app(latestVersionCode = 0L).observeExternalInstall(

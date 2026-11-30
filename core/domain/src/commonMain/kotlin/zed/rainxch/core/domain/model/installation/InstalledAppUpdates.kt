@@ -78,16 +78,21 @@ fun InstalledApp.confirmInstall(
 fun InstalledApp.settleInstallFromSystem(
     reached: PendingInstallResolution.Reached,
     at: Long = reached.installedAt ?: System.currentTimeMillis(),
-): InstalledApp =
-    withSettledInstallIdentity(reached.versionCode).copy(
+): InstalledApp {
+    val snapshotCodeIsKnown = latestVersionCode != null && latestVersionCode > 0L
+    val settledTheStoredTag =
+        !snapshotCodeIsKnown &&
+            VersionMath.isExactSameVersion(reached.resolvedTag, latestVersion)
+    return withSettledInstallIdentity(reached.versionCode).copy(
         isPendingInstall = false,
         installedVersion = reached.resolvedTag,
         installedVersionName = reached.versionName,
         installedVersionCode = reached.versionCode,
-        isUpdateAvailable = updateFlagAgainstSnapshot(reached.versionCode, reached.versionName),
+        isUpdateAvailable = !settledTheStoredTag && updateFlagAgainstSnapshot(reached.versionCode, reached.versionName),
         lastUpdatedAt = at,
         boundAt = at,
     )
+}
 
 // The device runs the parked build byte for byte even when the version number did not
 // change (test builds keep one versionCode). Settle the park without asking the tag to prove it.
