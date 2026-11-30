@@ -141,63 +141,62 @@ fun App(
             contentWidth = mainState.contentWidth,
         )
 
-        mainState.databaseRecoveryNotice?.let { notice ->
-            DatabaseRecoveryDialog(
-                notice = notice,
-                onDismiss = { mainViewModel.onAction(MainAction.DismissDatabaseRecovery) },
-            )
-        }
-
-        val rateLimitDialogVisible =
-            mainState.showRateLimitDialog &&
-                mainState.rateLimitInfo != null &&
-                !onAuthScreen &&
-                mainState.databaseRecoveryNotice == null
-
-        if (rateLimitDialogVisible) {
-            RateLimitDialog(
-                rateLimitInfo = mainState.rateLimitInfo!!,
-                isAuthenticated = mainState.isLoggedIn,
-                onDismiss = {
-                    mainViewModel.onAction(MainAction.DismissRateLimitDialog)
-                },
-                onSignIn = {
-                    mainViewModel.onAction(MainAction.DismissRateLimitDialog)
-
-                    navController.navigate(GithubStoreGraph.AuthenticationScreen)
-                },
-            )
-        }
-
-        if (mainState.showSessionExpiredDialog && mainState.databaseRecoveryNotice == null) {
-            SessionExpiredDialog(
-                onDismiss = {
-                    mainViewModel.onAction(MainAction.DismissSessionExpiredDialog)
-                },
-                onSignIn = {
-                    mainViewModel.onAction(MainAction.DismissSessionExpiredDialog)
-                    navController.navigate(GithubStoreGraph.AuthenticationScreen)
-                },
-            )
-        }
-
+        val recoveryNotice = mainState.databaseRecoveryNotice
         val pendingEntry by whatsNewViewModel.pendingEntry.collectAsStateWithLifecycle()
 
-        pendingEntry?.let { entryToShow ->
-            val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
+        when {
+            recoveryNotice != null -> {
+                DatabaseRecoveryDialog(
+                    notice = recoveryNotice,
+                    onDismiss = { mainViewModel.onAction(MainAction.DismissDatabaseRecovery) },
+                )
+            }
 
-            if (onHomeScreen && !mainState.showRateLimitDialog && mainState.databaseRecoveryNotice == null) {
-                val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
-
-                WhatsNewSheet(
-                    entry = entryToShow,
-                    showHistoryAction = hasHistory,
-                    onDismiss = { whatsNewViewModel.markSeen() },
-                    onViewHistory = {
-                        whatsNewViewModel.markSeen()
-                        navController.navigate(GithubStoreGraph.WhatsNewHistoryScreen)
+            mainState.showSessionExpiredDialog -> {
+                SessionExpiredDialog(
+                    onDismiss = {
+                        mainViewModel.onAction(MainAction.DismissSessionExpiredDialog)
+                    },
+                    onSignIn = {
+                        mainViewModel.onAction(MainAction.DismissSessionExpiredDialog)
+                        navController.navigate(GithubStoreGraph.AuthenticationScreen)
                     },
                 )
+            }
+
+            mainState.showRateLimitDialog -> {
+                if (mainState.rateLimitInfo != null && !onAuthScreen) {
+                    RateLimitDialog(
+                        rateLimitInfo = mainState.rateLimitInfo!!,
+                        isAuthenticated = mainState.isLoggedIn,
+                        onDismiss = {
+                            mainViewModel.onAction(MainAction.DismissRateLimitDialog)
+                        },
+                        onSignIn = {
+                            mainViewModel.onAction(MainAction.DismissRateLimitDialog)
+
+                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                        },
+                    )
+                }
+            }
+
+            else -> {
+                pendingEntry?.let { entryToShow ->
+                    if (currentScreen is GithubStoreGraph.ExploreScreen) {
+                        val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
+
+                        WhatsNewSheet(
+                            entry = entryToShow,
+                            showHistoryAction = hasHistory,
+                            onDismiss = { whatsNewViewModel.markSeen() },
+                            onViewHistory = {
+                                whatsNewViewModel.markSeen()
+                                navController.navigate(GithubStoreGraph.WhatsNewHistoryScreen)
+                            },
+                        )
+                    }
+                }
             }
         }
     }

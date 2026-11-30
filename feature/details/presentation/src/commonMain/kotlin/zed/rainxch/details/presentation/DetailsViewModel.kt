@@ -188,8 +188,22 @@ class DetailsViewModel(
     // leaves the selection where they put it.
     private var hasUserPickedRelease = false
 
-    // The newest selection wins; an older write that starts later must not overwrite it.
-    private var recordGeneration = 0L
+    private val selectionWriter =
+        LatestSelectionWriter<DetailsSelection>(
+            scope = viewModelScope,
+            write = { selection ->
+                installedAppsRepository.recordRefreshedRelease(
+                    selection.packageName,
+                    selection.release,
+                    selection.asset,
+                )
+            },
+            onError = { selection, e ->
+                logger.warn(
+                    "recordRefreshedRelease failed for ${selection.packageName}: ${e.message}",
+                )
+            },
+        )
 
     private val _state = MutableStateFlow(RawDetailsState(devicePlatform = platform.toDiscoveryPlatform()))
     val state: StateFlow<DetailsState> =
@@ -669,23 +683,19 @@ class DetailsViewModel(
                     state.copy(
                         primaryAsset = action.release,
                         installedApp = newPrimary,
+                        updateCheckIncomplete = false,
                     )
                 }
-                viewModelScope.launch {
-                    val packageName = (newPrimary ?: _state.value.installedApp)?.packageName
-                    val release = _state.value.selectedRelease
-                    if (packageName == null || release == null) return@launch
-                    try {
-                        installedAppsRepository.recordRefreshedRelease(packageName, release, action.release)
-                        if (newPrimary != null) {
-                            persistPreferredVariantOnPick(action.release)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (t: Throwable) {
-                        logger.warn("Failed to record selection for $packageName: ${t.message}")
-                    }
-                }
+                val packageName = (newPrimary ?: _state.value.installedApp)?.packageName ?: return
+                val release = _state.value.selectedRelease ?: return
+                val saveVariant =
+                    if (newPrimary != null) preparePreferredVariantSave(action.release) else null
+                recordSelectedPair(
+                    packageName = packageName,
+                    release = release,
+                    asset = action.release,
+                    beforeWrite = saveVariant ?: {},
+                )
             }
 
             is DetailsAction.OnSelectInstalledApp -> {
@@ -905,15 +915,16 @@ class DetailsViewModel(
         onAction(DetailsAction.InstallPrimary)
     }
 
-    private fun persistPreferredVariantOnPick(picked: GithubAsset) {
-        val installedApp = _state.value.installedApp ?: return
+    private fun preparePreferredVariantSave(picked: GithubAsset): (suspend () -> Unit)? {
+        val installedApp = _state.value.installedApp
         val installable = _state.value.installableAssets
         val fingerprint =
             AssetVariant.fingerprintFromPickedAsset(
                 pickedAssetName = picked.name,
                 siblingAssetCount = installable.size,
                 releaseTag = _state.value.selectedRelease?.tagName,
-            ) ?: return
+            )
+        if (installedApp == null || fingerprint == null) return null
 
         val serializedTokens = AssetVariant.serializeTokens(fingerprint.tokens)
         val pickedIndex = installable.indexOfFirst { it.id == picked.id }.takeIf { it >= 0 }
@@ -935,45 +946,50 @@ class DetailsViewModel(
                 pickedIndex == installedApp.pickedAssetIndex &&
                 newSiblingCount == installedApp.pickedAssetSiblingCount
 
-        val isFirstPin =
-            currentVariant.isNullOrBlank() &&
-                currentTokens.isNullOrBlank() &&
-                currentGlob.isNullOrBlank()
-
         val shouldSave = !isSameFingerprint || installedApp.preferredVariantStale
-        if (!shouldSave) return
-
-        viewModelScope.launch {
-            try {
-                installedAppsRepository.setPreferredVariant(
-                    packageName = installedApp.packageName,
-                    variant = fingerprint.variant,
-                    tokens = serializedTokens,
-                    glob = fingerprint.glob,
-                    pickedIndex = pickedIndex,
-                    siblingCount = newSiblingCount,
-                )
-                if (isFirstPin) {
-                    val label =
-                        fingerprint.variant
-                            ?: fingerprint.tokens.firstOrNull()
-                            ?: ""
-                    val message =
-                        if (label.isNotEmpty()) {
-                            getString(Res.string.variant_first_pin_toast, label)
-                        } else {
-                            getString(Res.string.variant_first_pin_toast_generic)
-                        }
-                    _events.send(DetailsEvent.OnMessage(message))
+        return if (shouldSave) {
+            {
+                try {
+                    installedAppsRepository.setPreferredVariant(
+                        packageName = installedApp.packageName,
+                        variant = fingerprint.variant,
+                        tokens = serializedTokens,
+                        glob = fingerprint.glob,
+                        pickedIndex = pickedIndex,
+                        siblingCount = newSiblingCount,
+                    )
+                    val firstPinMessage = firstPinVariantMessage(installedApp, fingerprint)
+                    if (firstPinMessage != null) {
+                        _events.send(DetailsEvent.OnMessage(firstPinMessage))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.error(
+                        "Failed to persist preferred variant for " +
+                            "${installedApp.packageName}: ${e.message}",
+                    )
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.error(
-                    "Failed to persist preferred variant for " +
-                        "${installedApp.packageName}: ${e.message}",
-                )
             }
+        } else {
+            null
+        }
+    }
+
+    private suspend fun firstPinVariantMessage(
+        installedApp: InstalledApp,
+        fingerprint: AssetVariant.VariantFingerprint,
+    ): String? {
+        val alreadyPinned =
+            !installedApp.preferredAssetVariant.isNullOrBlank() ||
+                !installedApp.preferredAssetTokens.isNullOrBlank() ||
+                !installedApp.assetGlobPattern.isNullOrBlank()
+        if (alreadyPinned) return null
+        val label = fingerprint.variant ?: fingerprint.tokens.firstOrNull().orEmpty()
+        return if (label.isNotEmpty()) {
+            getString(Res.string.variant_first_pin_toast, label)
+        } else {
+            getString(Res.string.variant_first_pin_toast_generic)
         }
     }
 
@@ -981,19 +997,13 @@ class DetailsViewModel(
         packageName: String,
         release: GithubRelease?,
         asset: GithubAsset?,
+        beforeWrite: suspend () -> Unit = {},
     ) {
         if (release == null || asset == null) return
-        val generation = ++recordGeneration
-        viewModelScope.launch {
-            try {
-                if (generation != recordGeneration) return@launch
-                installedAppsRepository.recordRefreshedRelease(packageName, release, asset)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.warn("recordRefreshedRelease failed for $packageName: ${t.message}")
-            }
-        }
+        selectionWriter.submit(
+            value = DetailsSelection(packageName, release, asset),
+            beforeWrite = beforeWrite,
+        )
     }
 
     private fun unpinPreferredVariant() {
