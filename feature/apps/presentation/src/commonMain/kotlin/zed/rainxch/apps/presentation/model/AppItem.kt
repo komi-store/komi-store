@@ -1,5 +1,9 @@
 package zed.rainxch.apps.presentation.model
 
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import zed.rainxch.core.domain.model.update.EvidenceField
+
 data class AppItem(
     val installedApp: InstalledAppUi,
     val updateState: UpdateState = UpdateState.Idle,
@@ -15,4 +19,13 @@ data class AppItem(
     val isVersionDowngrade: Boolean = false,
     val ratingAverage: Double? = null,
     val ratingCount: Int = 0,
+    val updateCheckIncomplete: Boolean = false,
+    val missingEvidence: ImmutableList<EvidenceField> = persistentListOf(),
 )
+
+val AppItem.showsUpdateCheckIncomplete: Boolean
+    get() =
+        updateCheckIncomplete &&
+            !installedApp.isUpdateAvailable &&
+            installedApp.updateCheckEnabled &&
+            !installedApp.isPendingInstall

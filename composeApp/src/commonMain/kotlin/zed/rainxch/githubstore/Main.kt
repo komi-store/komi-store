@@ -30,6 +30,7 @@ import zed.rainxch.core.presentation.personality.toMangaAccent
 import zed.rainxch.core.presentation.personality.toMangaPaper
 import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
+import zed.rainxch.githubstore.app.components.DatabaseRecoveryDialog
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
 import zed.rainxch.githubstore.app.navigation.AppNavigation
@@ -164,6 +165,13 @@ fun App(
                     mainViewModel.onAction(MainAction.DismissSessionExpiredDialog)
                     navController.navigate(GithubStoreGraph.AuthenticationScreen)
                 },
+            )
+        }
+
+        mainState.databaseRecoveryNotice?.let { notice ->
+            DatabaseRecoveryDialog(
+                notice = notice,
+                onDismiss = { mainViewModel.onAction(MainAction.DismissDatabaseRecovery) },
             )
         }
 

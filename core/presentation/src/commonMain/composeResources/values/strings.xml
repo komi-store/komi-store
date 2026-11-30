@@ -1679,4 +1679,21 @@
     <string name="reviews_moderation_dismissed_done">Reports dismissed</string>
     <string name="reviews_moderation_deleted_done">Review deleted</string>
     <string name="reviews_moderation_banned_done">Author banned from reviews</string>
+
+    <!-- Database recovery -->
+    <string name="database_recovery_title">Database restored</string>
+    <string name="database_recovery_message">The database was migrated from version %1$d.</string>
+    <string name="database_recovery_backup_path">Backup saved to: %1$s</string>
+    <string name="database_recovery_dropped_tables">Dropped tables: %1$s</string>
+    <string name="database_recovery_recreated">The database was recreated. Some data may have been lost.</string>
+    <string name="database_recovery_dismiss">Got it</string>
+
+    <!-- Update evidence -->
+    <string name="update_check_incomplete">Check incomplete</string>
+    <string name="update_check_incomplete_hint">Komi Store couldn\'t prove this app is up to date.</string>
+    <string name="update_evidence_missing">Missing evidence: %1$s</string>
+    <string name="update_evidence_version">Version</string>
+    <string name="update_evidence_release_timestamp">Release timestamp</string>
+    <string name="update_evidence_artifact_digest">Artifact digest</string>
+    <string name="update_evidence_installed_version">Installed version</string>
 </resources>

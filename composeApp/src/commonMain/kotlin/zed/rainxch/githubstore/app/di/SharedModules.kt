@@ -16,6 +16,7 @@ val mainModule: Module =
                 userSessionRepository = get(),
                 logger = get(),
                 localizationManager = get(),
+                databaseRecoverySource = get(),
             )
         }
     }

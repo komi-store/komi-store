@@ -50,6 +50,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
@@ -509,6 +510,12 @@ class DetailsViewModel(
                 }
 
                 maybeAutoTranslate(readmeBody = null, releaseDescription = release.description)
+
+                recordSelectedPair(
+                    packageName = (newInstalledApp ?: _state.value.installedApp)?.packageName ?: return,
+                    release = release,
+                    asset = primary,
+                )
             }
 
             DetailsAction.ToggleVersionPicker -> {
@@ -663,6 +670,12 @@ class DetailsViewModel(
                 if (newPrimary != null) {
                     persistPreferredVariantOnPick(action.release)
                 }
+
+                recordSelectedPair(
+                    packageName = (newPrimary ?: _state.value.installedApp)?.packageName ?: return,
+                    release = _state.value.selectedRelease,
+                    asset = action.release,
+                )
             }
 
             is DetailsAction.OnSelectInstalledApp -> {
@@ -950,6 +963,23 @@ class DetailsViewModel(
                     "Failed to persist preferred variant for " +
                         "${installedApp.packageName}: ${e.message}",
                 )
+            }
+        }
+    }
+
+    private fun recordSelectedPair(
+        packageName: String,
+        release: GithubRelease?,
+        asset: GithubAsset?,
+    ) {
+        if (release == null || asset == null) return
+        viewModelScope.launch {
+            try {
+                installedAppsRepository.recordRefreshedRelease(packageName, release, asset)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                logger.warn("recordRefreshedRelease failed for $packageName: ${t.message}")
             }
         }
     }
@@ -1250,6 +1280,12 @@ class DetailsViewModel(
         }
 
         maybeAutoTranslate(readmeBody = null, releaseDescription = release.description)
+
+        recordSelectedPair(
+            packageName = app.packageName,
+            release = release,
+            asset = primary,
+        )
     }
 
     private fun List<GithubRelease>.firstOwnedBy(
@@ -1301,10 +1337,12 @@ class DetailsViewModel(
                         }
 
                     val insights = computeReleaseInsights(_state.value.allReleases, primary)
+                    val outcome = primary?.let { installedAppsRepository.getUpdateCheckResult(it.packageName) }
                     _state.update {
                         it.copy(
                             installedApp = primary,
                             installedApps = apps,
+                            updateCheckIncomplete = (outcome?.availability as? UpdateAvailability.Unknown) != null,
                             mergedChangelog = insights.mergedChangelog,
                             mergedChangelogBaseTag = insights.mergedChangelogBaseTag,
                             stalledStableSinceDays = insights.stalledStableSinceDays,
@@ -1469,6 +1507,12 @@ class DetailsViewModel(
         }
 
         maybeAutoTranslate(readmeBody = null, releaseDescription = newSelected?.description)
+
+        recordSelectedPair(
+            packageName = (newInstalledApp ?: _state.value.installedApp)?.packageName ?: return,
+            release = newSelected,
+            asset = primary,
+        )
     }
 
     private fun jumpToDeviceBuild() {

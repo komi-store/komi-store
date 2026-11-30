@@ -51,6 +51,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
+import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -241,18 +242,7 @@ class AppsViewModel(
                     val appItems =
                         buildList {
                             apps.forEach { domainApp ->
-                                val app = domainApp.toUi()
-                                val existing =
-                                    _state.value.apps.find {
-                                        it.installedApp.packageName == app.packageName
-                                    }
-                                add(
-                                    app.toAppItem(
-                                        updateState = existing?.updateState ?: UpdateState.Idle,
-                                        downloadProgress = existing?.downloadProgress,
-                                        error = existing?.error,
-                                    ),
-                                )
+                                add(appItemFor(domainApp))
                             }
                         }.sortedWith(appComparator(sortRule))
                             .toImmutableList()
@@ -284,6 +274,27 @@ class AppsViewModel(
 
             autoCheckForUpdatesIfNeeded()
         }
+    }
+
+    private suspend fun appItemFor(domainApp: InstalledApp): AppItem {
+        val app = domainApp.toUi()
+        val outcome = installedAppsRepository.getUpdateCheckResult(app.packageName)
+        val existing =
+            _state.value.apps.find {
+                it.installedApp.packageName == app.packageName
+            }
+        return app.toAppItem(
+            updateState = existing?.updateState ?: UpdateState.Idle,
+            downloadProgress = existing?.downloadProgress,
+            error = existing?.error,
+            updateCheckIncomplete = outcome?.availability is UpdateAvailability.Unknown,
+            missingEvidence =
+                (outcome?.availability as? UpdateAvailability.Unknown)
+                    ?.missing
+                    .orEmpty()
+                    .map { it.field }
+                    .toImmutableList(),
+        )
     }
 
     // Library rows don't come from catalog responses, so their stars come from one summaries call, made
