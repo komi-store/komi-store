@@ -1685,7 +1685,7 @@
     <string name="database_recovery_message">The database was migrated from version %1$d.</string>
     <string name="database_recovery_backup_path">Backup saved to: %1$s</string>
     <string name="database_recovery_dropped_tables">Dropped tables: %1$s</string>
-    <string name="database_recovery_recreated">The database was recreated. Some data may have been lost.</string>
+    <string name="database_recovery_recreated">The database was recreated from version %1$d. Some data may have been lost.</string>
     <string name="database_recovery_dismiss">Got it</string>
 
     <!-- Update evidence -->

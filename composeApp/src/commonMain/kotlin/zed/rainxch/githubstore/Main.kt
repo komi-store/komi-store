@@ -141,7 +141,20 @@ fun App(
             contentWidth = mainState.contentWidth,
         )
 
-        if (mainState.showRateLimitDialog && mainState.rateLimitInfo != null && !onAuthScreen) {
+        mainState.databaseRecoveryNotice?.let { notice ->
+            DatabaseRecoveryDialog(
+                notice = notice,
+                onDismiss = { mainViewModel.onAction(MainAction.DismissDatabaseRecovery) },
+            )
+        }
+
+        val rateLimitDialogVisible =
+            mainState.showRateLimitDialog &&
+                mainState.rateLimitInfo != null &&
+                !onAuthScreen &&
+                mainState.databaseRecoveryNotice == null
+
+        if (rateLimitDialogVisible) {
             RateLimitDialog(
                 rateLimitInfo = mainState.rateLimitInfo!!,
                 isAuthenticated = mainState.isLoggedIn,
@@ -156,7 +169,7 @@ fun App(
             )
         }
 
-        if (mainState.showSessionExpiredDialog) {
+        if (mainState.showSessionExpiredDialog && mainState.databaseRecoveryNotice == null) {
             SessionExpiredDialog(
                 onDismiss = {
                     mainViewModel.onAction(MainAction.DismissSessionExpiredDialog)
@@ -168,19 +181,12 @@ fun App(
             )
         }
 
-        mainState.databaseRecoveryNotice?.let { notice ->
-            DatabaseRecoveryDialog(
-                notice = notice,
-                onDismiss = { mainViewModel.onAction(MainAction.DismissDatabaseRecovery) },
-            )
-        }
-
         val pendingEntry by whatsNewViewModel.pendingEntry.collectAsStateWithLifecycle()
 
         pendingEntry?.let { entryToShow ->
             val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
 
-            if (onHomeScreen && !mainState.showRateLimitDialog) {
+            if (onHomeScreen && !mainState.showRateLimitDialog && mainState.databaseRecoveryNotice == null) {
                 val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
 
                 WhatsNewSheet(

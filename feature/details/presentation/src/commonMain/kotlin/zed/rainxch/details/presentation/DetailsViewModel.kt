@@ -188,6 +188,9 @@ class DetailsViewModel(
     // leaves the selection where they put it.
     private var hasUserPickedRelease = false
 
+    // The newest selection wins; an older write that starts later must not overwrite it.
+    private var recordGeneration = 0L
+
     private val _state = MutableStateFlow(RawDetailsState(devicePlatform = platform.toDiscoveryPlatform()))
     val state: StateFlow<DetailsState> =
         _state
@@ -500,6 +503,7 @@ class DetailsViewModel(
                 _state.update {
                     it.copy(
                         installedApp = newInstalledApp,
+                        updateCheckIncomplete = false,
                         selectedRelease = release,
                         installableAssets = installable,
                         primaryAsset = primary,
@@ -667,15 +671,21 @@ class DetailsViewModel(
                         installedApp = newPrimary,
                     )
                 }
-                if (newPrimary != null) {
-                    persistPreferredVariantOnPick(action.release)
+                viewModelScope.launch {
+                    val packageName = (newPrimary ?: _state.value.installedApp)?.packageName
+                    val release = _state.value.selectedRelease
+                    if (packageName == null || release == null) return@launch
+                    try {
+                        installedAppsRepository.recordRefreshedRelease(packageName, release, action.release)
+                        if (newPrimary != null) {
+                            persistPreferredVariantOnPick(action.release)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        logger.warn("Failed to record selection for $packageName: ${t.message}")
+                    }
                 }
-
-                recordSelectedPair(
-                    packageName = (newPrimary ?: _state.value.installedApp)?.packageName ?: return,
-                    release = _state.value.selectedRelease,
-                    asset = action.release,
-                )
             }
 
             is DetailsAction.OnSelectInstalledApp -> {
@@ -973,8 +983,10 @@ class DetailsViewModel(
         asset: GithubAsset?,
     ) {
         if (release == null || asset == null) return
+        val generation = ++recordGeneration
         viewModelScope.launch {
             try {
+                if (generation != recordGeneration) return@launch
                 installedAppsRepository.recordRefreshedRelease(packageName, release, asset)
             } catch (e: CancellationException) {
                 throw e
@@ -1265,6 +1277,7 @@ class DetailsViewModel(
         _state.update {
             it.copy(
                 installedApp = app,
+                updateCheckIncomplete = false,
                 selectedRelease = release,
                 selectedReleaseCategory = resolvedCategory,
                 installableAssets = installable,
@@ -1498,6 +1511,7 @@ class DetailsViewModel(
         _state.update {
             it.copy(
                 installedApp = newInstalledApp,
+                updateCheckIncomplete = false,
                 selectedReleaseCategory = newCategory,
                 selectedRelease = newSelected,
                 installableAssets = installable,

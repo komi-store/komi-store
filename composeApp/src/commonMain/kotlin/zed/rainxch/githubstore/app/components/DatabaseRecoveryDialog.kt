@@ -53,28 +53,30 @@ fun DatabaseRecoveryDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                KomiText(
-                    text = stringResource(Res.string.database_recovery_message, notice.fromVersion),
-                    role = KomiTextRole.Body,
-                    color = colors.outline,
-                )
-
                 if (notice.wasRecreated) {
                     KomiText(
-                        text = stringResource(Res.string.database_recovery_recreated),
+                        text = stringResource(Res.string.database_recovery_recreated, notice.fromVersion),
                         role = KomiTextRole.Body,
                         color = colors.error,
                     )
-                } else if (notice.droppedTables.isNotEmpty()) {
+                } else {
                     KomiText(
-                        text =
-                            stringResource(
-                                Res.string.database_recovery_dropped_tables,
-                                notice.droppedTables.joinToString(", "),
-                            ),
+                        text = stringResource(Res.string.database_recovery_message, notice.fromVersion),
                         role = KomiTextRole.Body,
-                        color = colors.error,
+                        color = colors.outline,
                     )
+
+                    if (notice.droppedTables.isNotEmpty()) {
+                        KomiText(
+                            text =
+                                stringResource(
+                                    Res.string.database_recovery_dropped_tables,
+                                    notice.droppedTables.joinToString(", "),
+                                ),
+                            role = KomiTextRole.Body,
+                            color = colors.error,
+                        )
+                    }
                 }
 
                 KomiText(
