@@ -97,6 +97,18 @@
                     android:scheme="githubstore" />
             </intent-filter>
 
+            <!-- Store links (market://details?id=...) from launchers and other apps -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="details"
+                    android:scheme="market" />
+            </intent-filter>
+
             <!-- Pending-install notification deep link -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

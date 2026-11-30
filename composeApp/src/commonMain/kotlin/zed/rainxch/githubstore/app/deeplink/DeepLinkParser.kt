@@ -43,6 +43,8 @@ object DeepLinkParser {
 
     private val BASE64URL_RE = Regex("^[A-Za-z0-9_-]+$")
 
+    private val PACKAGE_NAME_RE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+
     fun parse(uri: String): DeepLinkDestination {
         return when {
             uri == "githubstore://home" || uri == "githubstore://home/" -> {
@@ -108,6 +110,14 @@ object DeepLinkParser {
 
             uri == "githubstore://recent" || uri == "githubstore://recent/" -> {
                 DeepLinkDestination.RecentlyViewed
+            }
+
+            uri.startsWith("market://details?") -> {
+                extractQueryParam(uri, "id")
+                    ?.let { urlDecode(it) }
+                    ?.takeIf { PACKAGE_NAME_RE.matches(it) }
+                    ?.let { DeepLinkDestination.MarketDetails(it) }
+                    ?: DeepLinkDestination.None
             }
 
             uri.startsWith("https://github-store.org/app/") -> {

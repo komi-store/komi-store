@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.channels.ReceiveChannel
+import org.koin.compose.koinInject
 import zed.rainxch.auth.presentation.AuthDeepLinkBus
 import zed.rainxch.auth.presentation.AuthDeepLinkEvent
+import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.githubstore.app.deeplink.DeepLinkDestination
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
 import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
@@ -18,6 +20,8 @@ fun HandleDesktopToolbarDeeplinks(
     onDeepLinkConsumed: () -> Unit,
     navController: NavHostController,
 ) {
+    val installedAppsRepository = koinInject<InstalledAppsRepository>()
+
     LaunchedEffect(deepLinkUris) {
         for (uri in deepLinkUris) {
             val currentScreen = navController.currentBackStackEntry.getCurrentScreen()
@@ -126,6 +130,28 @@ fun HandleDesktopToolbarDeeplinks(
                         }
                         launchSingleTop = true
                         restoreState = true
+                    }
+                }
+
+                is DeepLinkDestination.MarketDetails -> {
+                    // Open the app's page if Komi tracks it, otherwise fall back to search
+                    val app = installedAppsRepository.getAppByPackage(destination.packageName)
+                    if (app != null) {
+                        navController.navigate(
+                            GithubStoreGraph.DetailsScreen(
+                                repositoryId = app.repoId,
+                                owner = app.repoOwner,
+                                repo = app.repoName,
+                            ),
+                        )
+                    } else if (currentScreen !is GithubStoreGraph.SearchScreen) {
+                        navController.navigate(GithubStoreGraph.SearchScreen()) {
+                            popUpTo(GithubStoreGraph.ExploreScreen) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 }
 
