@@ -30,6 +30,7 @@ import zed.rainxch.core.data.download.PartialReuse
 import zed.rainxch.core.data.download.ProgressThrottle
 import zed.rainxch.core.data.download.RangeDecision
 import zed.rainxch.core.data.download.RangeRequest
+import zed.rainxch.core.data.network.ForgeAssetAuth
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.model.installation.DownloadProgress
@@ -38,6 +39,7 @@ import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.repository.HostTokenRepository
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -56,6 +58,7 @@ class DesktopDownloader(
     private val files: FileLocationsProvider,
     private val tokenStore: TokenStore,
     private val digestVerifier: DigestVerifier,
+    private val hostTokenRepository: HostTokenRepository? = null,
 ) : Downloader {
     private val activeDownloads = ConcurrentHashMap<String, Call>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
@@ -400,6 +403,11 @@ class DesktopDownloader(
                     header("Authorization", "Bearer $token")
                     if (GithubAssetAuth.isGithubApiHost(url)) {
                         header("Accept", "application/octet-stream")
+                    }
+                } else {
+                    // Private repos on Forgejo/Gitea hosts need the token saved for that host
+                    ForgeAssetAuth.tokenFor(url, hostTokenRepository)?.let {
+                        header("Authorization", "token $it")
                     }
                 }
                 if (rangeHeader != null) header("Range", rangeHeader)
