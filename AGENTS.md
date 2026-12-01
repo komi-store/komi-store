@@ -2,6 +2,10 @@
 
 Open-source app store for apps released on GitHub, Codeberg and other Forgejo forges. Kotlin Multiplatform and Compose Multiplatform: one codebase for Android (min API 26) and Desktop (Windows, macOS, Linux). Package `zed.rainxch.githubstore`.
 
+## Contracts
+
+- `DB-NAMING.md`: mandatory database naming contract. Read it before touching any Room table, column, entity property, codec, DAO, or migration.
+
 ## Map
 
 - `composeApp/`: shared app code and the Desktop entry point: navigation (`GithubStoreGraph`, `AppNavigation`), DI wiring (`ViewModelsModule`, `initKoin`)
@@ -50,7 +54,7 @@ The full rule set, with examples, is `docs/code-style.md`. These apply to almost
 
 - `docs/agents/architecture.md`: layers, navigation, DI, core repositories, adding a feature
 - `docs/agents/checks.md`: CI checks, baselines, warnings as errors, the stability analyzer
-- `docs/agents/db-naming.md`: database tables, columns, time/code/id/key suffixes, codecs, and schema rename rules
+- `DB-NAMING.md`: database tables, columns, time/code/id/key suffixes, codecs, and schema rename rules
 - `docs/agents/sign-in.md`: OAuth handoff, device flow, personal access tokens, the `X-GitHub-Token` header
 - `docs/agents/forges.md`: Codeberg and Forgejo clients, per-host tokens, `RepoIdCodec`
 - `docs/agents/releases-and-assets.md`: how releases, assets and installed apps are matched

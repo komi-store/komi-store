@@ -168,5 +168,5 @@ class FooViewModel(
 
 ## 15. Database naming
 
-- Tables, columns, time, version-code, ID/key, boolean, JSON, codec, and schema-rename rules follow `docs/agents/db-naming.md`. **[review]**
+- Tables, columns, time, version-code, ID/key, boolean, JSON, codec, and schema-rename rules follow `DB-NAMING.md`. **[review]**
 - A column rename before a schema ships is a shape correction; a rename after it ships needs a new DB version and an explicit migration. **[review]**
