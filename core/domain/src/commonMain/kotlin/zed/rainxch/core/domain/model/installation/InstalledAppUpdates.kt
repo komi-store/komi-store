@@ -79,16 +79,33 @@ fun InstalledApp.settleInstallFromSystem(
     reached: PendingInstallResolution.Reached,
     at: Long = reached.installedAt ?: System.currentTimeMillis(),
 ): InstalledApp {
+    val settled = withSettledInstallIdentity(reached.versionCode)
     val snapshotCodeIsKnown = latestVersionCode != null && latestVersionCode > 0L
     val settledTheStoredTag =
         !snapshotCodeIsKnown &&
             VersionMath.isExactSameVersion(reached.resolvedTag, latestVersion)
-    return withSettledInstallIdentity(reached.versionCode).copy(
+    return settled.copy(
         isPendingInstall = false,
         installedVersion = reached.resolvedTag,
         installedVersionName = reached.versionName,
         installedVersionCode = reached.versionCode,
-        isUpdateAvailable = !settledTheStoredTag && updateFlagAgainstSnapshot(reached.versionCode, reached.versionName),
+        isUpdateAvailable =
+            if (settledTheStoredTag) {
+                // A rolling tag keeps one tag across builds, so only the asset identity can
+                // tell the stored build apart. The row records no installed size.
+                VersionMath.assetBuildChanged(
+                    matchedReleaseId = latestReleaseId,
+                    matchedAssetId = latestAssetId,
+                    matchedDigest = latestAssetDigest,
+                    matchedSize = latestAssetSize,
+                    storedReleaseId = settled.installedReleaseId,
+                    storedAssetId = settled.installedAssetId,
+                    storedDigest = settled.installedAssetDigest,
+                    storedSize = null,
+                )
+            } else {
+                updateFlagAgainstSnapshot(reached.versionCode, reached.versionName)
+            },
         lastUpdatedAt = at,
         boundAt = at,
     )

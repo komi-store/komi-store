@@ -260,6 +260,47 @@ class InstalledAppUpdatesTest {
             skippedReleaseTag = skippedReleaseTag,
         )
 
+    private fun parkedRollingTagBuild(
+        snapshotCode: Long? = null,
+        snapshotReleaseId: Long? = 7_001L,
+        snapshotAssetId: Long? = 7_002L,
+        snapshotDigest: String? = "sha256:nightly",
+        storedReleaseId: Long? = 7_001L,
+        storedAssetId: Long? = 7_002L,
+        storedDigest: String? = "sha256:nightly",
+    ): InstalledApp =
+        app(
+            installedVersion = "testbuild-all-prs-20261025u",
+            installedVersionCode = 23L,
+            latestVersion = "testbuild-all-prs-20261201",
+            latestVersionCode = snapshotCode,
+            isUpdateAvailable = true,
+            isPendingInstall = true,
+        ).copy(
+            installedVersionName = "1.9.4",
+            installedReleaseId = storedReleaseId,
+            installedAssetId = storedAssetId,
+            installedAssetDigest = storedDigest,
+            latestReleaseId = snapshotReleaseId,
+            latestAssetId = snapshotAssetId,
+            latestAssetDigest = snapshotDigest,
+            pendingInstallVersion = "testbuild-all-prs-20261201",
+            pendingInstallVersionCode = 23L,
+            pendingInstallReleaseId = storedReleaseId,
+            pendingInstallAssetId = storedAssetId,
+            pendingInstallAssetDigest = storedDigest,
+        )
+
+    private fun settleRollingTagPark(parked: InstalledApp): InstalledApp {
+        val reached =
+            parked.pendingInstallResolution(
+                info(updatedAt = 3_000L, versionName = "1.9.4", versionCode = 23L),
+            )
+        return parked.settleInstallFromSystem(
+            assertIs<PendingInstallResolution.Reached>(reached),
+        )
+    }
+
     @Test
     fun a_matching_code_does_not_relabel_a_different_installed_build() {
         val app =
@@ -686,30 +727,46 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun settleInstallFromSystemClearsFlagWhenTheSettledTagIsTheStoredTag() {
-        val tag = "testbuild-all-prs-20261201"
-        val parked =
-            app(
-                installedVersion = "testbuild-all-prs-20261025u",
-                installedVersionCode = 23L,
-                latestVersion = tag,
-                latestVersionCode = null,
-                latestVersionName = tag,
-                isUpdateAvailable = true,
-                isPendingInstall = true,
-            ).copy(installedVersionName = "1.9.4")
+    fun settling_the_installed_stored_tag_without_a_build_change_clears_the_flag() {
+        val settled = settleRollingTagPark(parkedRollingTagBuild())
 
-        val result =
-            parked.settleInstallFromSystem(
-                PendingInstallResolution.Reached(
-                    resolvedTag = tag,
-                    versionName = "1.9.4",
-                    versionCode = 23L,
-                ),
+        assertEquals("testbuild-all-prs-20261201", settled.installedVersion)
+        assertEquals(7_001L, settled.installedReleaseId)
+        assertEquals(7_002L, settled.installedAssetId)
+        assertEquals("sha256:nightly", settled.installedAssetDigest)
+        assertFalse(settled.isUpdateAvailable)
+    }
+
+    @Test
+    fun settling_the_stored_tag_with_a_new_digest_keeps_the_flag() {
+        val settled =
+            settleRollingTagPark(
+                parkedRollingTagBuild(snapshotDigest = "sha256:rebuilt"),
             )
 
-        assertEquals(tag, result.installedVersion)
-        assertFalse(result.isUpdateAvailable)
+        assertEquals("sha256:nightly", settled.installedAssetDigest)
+        assertTrue(settled.isUpdateAvailable)
+    }
+
+    @Test
+    fun settling_the_stored_tag_trusts_the_digest_over_the_asset_id() {
+        val settled =
+            settleRollingTagPark(
+                parkedRollingTagBuild(snapshotAssetId = 9_001L),
+            )
+
+        assertEquals(7_002L, settled.installedAssetId)
+        assertFalse(settled.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_zero_snapshot_code_still_counts_as_unknown_when_settling() {
+        val settled =
+            settleRollingTagPark(
+                parkedRollingTagBuild(snapshotCode = 0L),
+            )
+
+        assertFalse(settled.isUpdateAvailable)
     }
 
     @Test
