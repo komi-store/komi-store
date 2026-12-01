@@ -66,7 +66,7 @@ interface InstalledAppDao {
         latestVersionName = :latestVersionName,
         latestVersionCode = :latestVersionCode,
         latestReleasePublishedAt = :latestReleasePublishedAt,
-        updateMetadataJson = :updateMetadataJson
+        updateCheckMetadataJson = :updateCheckMetadataJson
     WHERE packageName = :packageName
 """,
     )
@@ -86,20 +86,20 @@ interface InstalledAppDao {
         latestVersionName: String?,
         latestVersionCode: Long?,
         latestReleasePublishedAt: String?,
-        updateMetadataJson: String?,
+        updateCheckMetadataJson: String?,
     ): Int
 
     @Query(
         """
         UPDATE installed_apps
-           SET updateMetadataJson = :updateMetadataJson,
+           SET updateCheckMetadataJson = :updateCheckMetadataJson,
                lastCheckedAt = :timestamp
          WHERE packageName = :packageName
         """,
     )
     suspend fun updateCheckMetadata(
         packageName: String,
-        updateMetadataJson: String,
+        updateCheckMetadataJson: String,
         timestamp: Long,
     ): Int
 
@@ -178,7 +178,7 @@ interface InstalledAppDao {
         """
         UPDATE installed_apps
            SET isUpdateAvailable = 0,
-               updateMetadataJson = :updateMetadataJson,
+               updateCheckMetadataJson = :updateCheckMetadataJson,
                lastCheckedAt = :timestamp
          WHERE packageName = :packageName
         """,
@@ -186,7 +186,7 @@ interface InstalledAppDao {
     suspend fun clearUpdateFlagKeepBaseline(
         packageName: String,
         timestamp: Long,
-        updateMetadataJson: String,
+        updateCheckMetadataJson: String,
     ): Int
 
     @Query(
@@ -194,7 +194,7 @@ interface InstalledAppDao {
         UPDATE installed_apps
            SET skippedReleaseTag = :tag,
                isUpdateAvailable = CASE WHEN :tag IS NULL THEN isUpdateAvailable ELSE 0 END,
-               updateMetadataJson = CASE WHEN :tag IS NULL THEN updateMetadataJson ELSE NULL END
+               updateCheckMetadataJson = CASE WHEN :tag IS NULL THEN updateCheckMetadataJson ELSE NULL END
          WHERE packageName = :packageName
         """,
     )
@@ -219,7 +219,7 @@ interface InstalledAppDao {
                installedVersionName = :installedVersionName,
                installedVersionCode = :installedVersionCode,
                isUpdateAvailable = :isUpdateAvailable,
-               updateMetadataJson = CASE WHEN :isUpdateAvailable = isUpdateAvailable THEN updateMetadataJson ELSE NULL END
+               updateCheckMetadataJson = CASE WHEN :isUpdateAvailable = isUpdateAvailable THEN updateCheckMetadataJson ELSE NULL END
          WHERE packageName = :packageName
         """,
     )
@@ -386,7 +386,7 @@ interface InstalledAppDao {
                latestReleasePublishedAt = NULL,
                releaseNotes = NULL,
                lastCheckedAt = :timestamp,
-               updateMetadataJson = NULL
+               updateCheckMetadataJson = NULL
          WHERE packageName = :packageName
         """,
     )

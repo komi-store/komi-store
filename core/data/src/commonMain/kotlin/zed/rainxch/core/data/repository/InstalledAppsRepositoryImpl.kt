@@ -18,8 +18,8 @@ import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.mappers.toUpdateCheckWindow
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.data.update.UpdateGateway
-import zed.rainxch.core.data.update.UpdateMetadataCodec
 import zed.rainxch.core.data.update.UpdateSnapshot
 import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.data.update.storedResult
@@ -170,8 +170,8 @@ class InstalledAppsRepositoryImpl(
     override suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? =
         installedAppsDao
             .getAppByPackage(packageName)
-            ?.updateMetadataJson
-            ?.let(UpdateMetadataCodec::decode)
+            ?.updateCheckMetadataJson
+            ?.let(UpdateCheckMetadataCodec::decode)
 
     override suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdatesResult(packageName).isUpdateAvailable
 

@@ -376,7 +376,7 @@ internal fun windowRegressesStoredRelease(
 }
 
 internal fun storedResult(app: InstalledAppEntity): UpdateCheckResult =
-    app.updateMetadataJson?.let(UpdateMetadataCodec::decode)
+    app.updateCheckMetadataJson?.let(UpdateCheckMetadataCodec::decode)
         ?: UpdateCheckResult(
             availability =
                 if (app.isUpdateAvailable) {

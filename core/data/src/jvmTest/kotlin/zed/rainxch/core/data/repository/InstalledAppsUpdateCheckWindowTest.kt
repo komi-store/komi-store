@@ -4,7 +4,7 @@ import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.mappers.toDomain
-import zed.rainxch.core.data.update.UpdateMetadataCodec
+import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
@@ -157,7 +157,7 @@ class InstalledAppsUpdateCheckWindowTest {
             repo.setSkippedReleaseTag(PKG, "2.0.0")
 
             assertNull(repo.getUpdateCheckResult(PKG))
-            assertNull(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).updateMetadataJson)
+            assertNull(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).updateCheckMetadataJson)
         }
 
     @Test
@@ -645,7 +645,7 @@ class InstalledAppsUpdateCheckWindowTest {
                     availability = UpdateAvailability.UpToDate,
                     reason = UpdateReason.UP_TO_DATE,
                 )
-            val app = testApp().copy(updateMetadataJson = UpdateMetadataCodec.encode(outcome))
+            val app = testApp().copy(updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(outcome))
             db.installedAppDao.insertApp(app)
 
             assertEquals(outcome, repo.getUpdateCheckResult(app.packageName))

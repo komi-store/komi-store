@@ -57,7 +57,7 @@ class UpdateStoreTest {
             assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
             assertTrue(row.isUpdateAvailable)
             assertEquals("2.0.0", row.latestVersion)
-            assertEquals(outcome, UpdateMetadataCodec.decode(assertNotNull(row.updateMetadataJson)))
+            assertEquals(outcome, UpdateCheckMetadataCodec.decode(assertNotNull(row.updateCheckMetadataJson)))
         }
 
     @Test
@@ -135,7 +135,7 @@ class UpdateStoreTest {
             assertEquals("sha256:old", row.latestAssetDigest)
             assertEquals("1.5.0", row.skippedReleaseTag)
             assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
-            assertEquals(outcome, UpdateMetadataCodec.decode(assertNotNull(row.updateMetadataJson)))
+            assertEquals(outcome, UpdateCheckMetadataCodec.decode(assertNotNull(row.updateCheckMetadataJson)))
         }
 
     @Test

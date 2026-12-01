@@ -99,9 +99,9 @@ internal class UpdateStore(
                     installedAppsDao.clearUpdateFlagKeepBaseline(
                         app.packageName,
                         System.currentTimeMillis(),
-                        UpdateMetadataCodec.encode(
+                        UpdateCheckMetadataCodec.encode(
                             UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
-                            current.updateMetadataJson,
+                            current.updateCheckMetadataJson,
                         ),
                     ) > 0
                 }
@@ -144,11 +144,11 @@ internal class UpdateStore(
             } else {
                 val next = transform(current)
                 val metadata =
-                    next.updateMetadataJson ?: current.updateMetadataJson.takeIf {
+                    next.updateCheckMetadataJson ?: current.updateCheckMetadataJson.takeIf {
                         current.isUpdateAvailable == next.isUpdateAvailable &&
                             current.installedVersion == next.installedVersion
                     }
-                installedAppsDao.updateApp(next.copy(updateMetadataJson = metadata))
+                installedAppsDao.updateApp(next.copy(updateCheckMetadataJson = metadata))
                 fenceDao.advanceForInstall(packageName)
                 true
             }
@@ -166,7 +166,7 @@ internal class UpdateStore(
 
     suspend fun clearStoredUpdateState(packageName: String) {
         writeUpdateState(packageName) {
-            installedAppsDao.clearUpdateMetadata(packageName, System.currentTimeMillis())
+            installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
         }
     }
 
@@ -190,7 +190,7 @@ internal class UpdateStore(
     ): Boolean =
         installedAppsDao.updateCheckMetadata(
             packageName = app.packageName,
-            updateMetadataJson = UpdateMetadataCodec.encode(outcome, app.updateMetadataJson),
+            updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(outcome, app.updateCheckMetadataJson),
             timestamp = System.currentTimeMillis(),
         ) > 0
 
@@ -223,7 +223,7 @@ internal class UpdateStore(
                 latestVersionName = matchedRelease.tagName,
                 latestVersionCode = latestVersionCode,
                 latestReleasePublishedAt = matchedRelease.publishedAt,
-                updateMetadataJson = UpdateMetadataCodec.encode(write.outcome, app.updateMetadataJson),
+                updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(write.outcome, app.updateCheckMetadataJson),
             )
         if (written == 0) return false
 

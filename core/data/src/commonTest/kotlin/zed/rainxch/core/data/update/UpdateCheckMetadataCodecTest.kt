@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class UpdateMetadataCodecTest {
+class UpdateCheckMetadataCodecTest {
     @Test
     fun rewriting_preserves_fields_from_a_newer_schema() {
         val previous =
@@ -21,10 +21,10 @@ class UpdateMetadataCodecTest {
                 reason = UpdateReason.UP_TO_DATE,
             )
 
-        val rewritten = UpdateMetadataCodec.encode(outcome, previous)
+        val rewritten = UpdateCheckMetadataCodec.encode(outcome, previous)
 
         assertTrue(rewritten.contains("\"future\":\"keep\""))
-        assertEquals(outcome, UpdateMetadataCodec.decode(rewritten))
+        assertEquals(outcome, UpdateCheckMetadataCodec.decode(rewritten))
     }
 
     @Test
@@ -35,7 +35,7 @@ class UpdateMetadataCodecTest {
                 reason = UpdateReason.VERSION_ADVANCED,
             )
 
-        val decoded = UpdateMetadataCodec.decode(UpdateMetadataCodec.encode(outcome))
+        val decoded = UpdateCheckMetadataCodec.decode(UpdateCheckMetadataCodec.encode(outcome))
 
         assertEquals(outcome, decoded)
     }
@@ -51,8 +51,8 @@ class UpdateMetadataCodecTest {
                 reason = UpdateReason.INSUFFICIENT_EVIDENCE,
             )
 
-        val encoded = UpdateMetadataCodec.encode(outcome)
-        val decoded = assertNotNull(UpdateMetadataCodec.decode(encoded))
+        val encoded = UpdateCheckMetadataCodec.encode(outcome)
+        val decoded = assertNotNull(UpdateCheckMetadataCodec.decode(encoded))
 
         assertEquals(outcome, decoded)
         assertEquals(listOf(EvidenceGap(EvidenceField.VERSION)), decoded.missing)
@@ -60,6 +60,6 @@ class UpdateMetadataCodecTest {
 
     @Test
     fun rejects_unknown_stored_values() {
-        assertEquals(null, UpdateMetadataCodec.decode("""{"schemaVersion":1,"availability":"BROKEN","reason":"UP_TO_DATE"}"""))
+        assertEquals(null, UpdateCheckMetadataCodec.decode("""{"schemaVersion":1,"availability":"BROKEN","reason":"UP_TO_DATE"}"""))
     }
 }

@@ -11,18 +11,18 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 
-private const val UPDATE_METADATA_SCHEMA_VERSION = 1
+private const val UPDATE_CHECK_METADATA_SCHEMA_VERSION = 1
 private val PERSISTED_KEYS = setOf("schemaVersion", "availability", "reason", "missing")
 
 @Serializable
 private data class PersistedUpdateResult(
-    val schemaVersion: Int = UPDATE_METADATA_SCHEMA_VERSION,
+    val schemaVersion: Int = UPDATE_CHECK_METADATA_SCHEMA_VERSION,
     val availability: String,
     val reason: String,
     val missing: List<String> = emptyList(),
 )
 
-internal object UpdateMetadataCodec {
+internal object UpdateCheckMetadataCodec {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun encode(
