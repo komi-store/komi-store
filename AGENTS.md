@@ -4,7 +4,7 @@ Open-source app store for apps released on GitHub, Codeberg and other Forgejo fo
 
 ## Contracts
 
-- `DB-NAMING.md`: mandatory database naming contract. Read it before touching any Room table, column, entity property, codec, DAO, or migration.
+- `DB-NAMING.md`: mandatory database naming and schema-management contract. Read it before touching any Room table, column, entity property, codec, DAO, or migration.
 
 ## Map
 
@@ -54,7 +54,7 @@ The full rule set, with examples, is `docs/code-style.md`. These apply to almost
 
 - `docs/agents/architecture.md`: layers, navigation, DI, core repositories, adding a feature
 - `docs/agents/checks.md`: CI checks, baselines, warnings as errors, the stability analyzer
-- `DB-NAMING.md`: database tables, columns, time/code/id/key suffixes, codecs, and schema rename rules
+- `DB-NAMING.md`: mandatory database contract: naming, schema lifecycle, compatibility, exception registry, change workflow, and rename rules
 - `docs/agents/sign-in.md`: OAuth handoff, device flow, personal access tokens, the `X-GitHub-Token` header
 - `docs/agents/forges.md`: Codeberg and Forgejo clients, per-host tokens, `RepoIdCodec`
 - `docs/agents/releases-and-assets.md`: how releases, assets and installed apps are matched
