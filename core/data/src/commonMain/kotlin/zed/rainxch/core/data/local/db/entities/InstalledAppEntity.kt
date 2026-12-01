@@ -88,5 +88,5 @@ data class InstalledAppEntity(
     @ColumnInfo(defaultValue = "1")
     val detectAssetRebuildsInRelease: Boolean = true,
     @ColumnInfo(defaultValue = "NULL")
-    val updateMetadataJson: String? = null,
+    val updateCheckMetadataJson: String? = null,
 )

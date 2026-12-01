@@ -12,6 +12,7 @@ import zed.rainxch.core.data.local.db.DatabaseTestFixtures.REPO_ID
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.insertRows
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.openAtVersion
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.setStoredRevision
+import zed.rainxch.core.data.local.db.compat.JvmDatabaseTargetFactory
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.openJvmConnection
 import zed.rainxch.core.domain.model.installation.InstallSource
@@ -31,6 +32,17 @@ class AppDatabaseMigrationTest {
     private val exportedVersions = DatabaseTestFixtures.exportedVersions
 
     private val latestVersion = exportedVersions.last()
+
+    // A fresh DB26 is the declared shape, so equality also proves that a migrated table carries no
+    // leftover column from an earlier schema.
+    private val declaredInstalledAppColumns: Set<String> by lazy {
+        val file = File(tmp.root, "fresh-v$latestVersion.db")
+        JvmDatabaseTargetFactory().create(file.path)
+        SqliteSchemaInspector(::openJvmConnection)
+            .inspect(file.path)
+            .tables
+            .getValue("installed_apps")
+    }
 
     private companion object {
         // The old revision column arrived with DB23, so the exported DB25 carries it.
@@ -65,7 +77,7 @@ class AppDatabaseMigrationTest {
                             assertNull(app.pendingInstallStartedAt, "v$version pendingInstallStartedAt")
                             assertNull(app.pendingInstallVersionCode, "v$version pendingInstallVersionCode")
                             assertTrue(app.detectAssetRebuildsInRelease, "v$version detectAssetRebuildsInRelease")
-                            assertNull(app.updateMetadataJson, "v$version updateMetadataJson")
+                            assertNull(app.updateCheckMetadataJson, "v$version updateCheckMetadataJson")
 
                             val favourite = assertNotNull(db.favoriteRepoDao.getFavoriteById(REPO_ID), "v$version")
                             assertEquals("repo", favourite.repoName, "v$version")
@@ -85,8 +97,18 @@ class AppDatabaseMigrationTest {
 
             val schema = SqliteSchemaInspector(::openJvmConnection).inspect(file.path)
             assertTrue("update_fences" in schema.tables, "v$version update_fences table")
+            val installedAppColumns = schema.tables.getValue("installed_apps")
+            assertTrue(
+                "updateCheckMetadataJson" in installedAppColumns,
+                "v$version installed_apps lacks updateCheckMetadataJson",
+            )
+            assertEquals(
+                declaredInstalledAppColumns,
+                installedAppColumns,
+                "v$version installed_apps columns",
+            )
             assertFalse(
-                "updateStateRevision" in schema.tables.getValue("installed_apps"),
+                "updateStateRevision" in installedAppColumns,
                 "v$version installed_apps still carries updateStateRevision",
             )
         }
@@ -101,7 +123,7 @@ class AppDatabaseMigrationTest {
             try {
                 runBlocking {
                     assertEquals(0L, db.updateFenceDao.revisionOf(PACKAGE))
-                    assertNull(db.installedAppDao.getAppByPackage(PACKAGE)!!.updateMetadataJson)
+                    assertNull(db.installedAppDao.getAppByPackage(PACKAGE)!!.updateCheckMetadataJson)
                 }
             } finally {
                 db.close()

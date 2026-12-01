@@ -17,7 +17,7 @@ class JvmDatabaseTargetFactoryTest {
             assertEquals(26, inventory.userVersion)
             assertTrue(inventory.integrityOk)
             assertTrue(inventory.tables.containsKey("installed_apps"))
-            assertTrue(inventory.tables.getValue("installed_apps").contains("updateMetadataJson"))
+            assertTrue(inventory.tables.getValue("installed_apps").contains("updateCheckMetadataJson"))
             assertTrue(inventory.tables.getValue("update_fences").contains("revision"))
         } finally {
             dir.deleteRecursively()

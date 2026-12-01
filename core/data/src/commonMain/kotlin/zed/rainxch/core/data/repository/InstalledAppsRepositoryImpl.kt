@@ -541,7 +541,7 @@ class InstalledAppsRepositoryImpl(
                 }
             }
         } else {
-            installedAppsDao.clearUpdateMetadata(packageName, System.currentTimeMillis())
+            installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
         }
     }
 

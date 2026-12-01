@@ -25,7 +25,7 @@ val MIGRATION_21_26 =
                 "ALTER TABLE installed_apps ADD COLUMN detectAssetRebuildsInRelease INTEGER NOT NULL DEFAULT 1",
             )
             connection.execSQL(
-                "ALTER TABLE installed_apps ADD COLUMN updateMetadataJson TEXT DEFAULT NULL",
+                "ALTER TABLE installed_apps ADD COLUMN updateCheckMetadataJson TEXT DEFAULT NULL",
             )
             connection.createUpdateFencesTable()
         }

@@ -331,7 +331,7 @@ interface InstalledAppDao {
          WHERE packageName = :packageName
         """,
     )
-    suspend fun clearUpdateMetadata(
+    suspend fun clearUpdateCheckMetadata(
         packageName: String,
         timestamp: Long,
     )
