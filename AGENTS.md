@@ -50,6 +50,7 @@ The full rule set, with examples, is `docs/code-style.md`. These apply to almost
 
 - `docs/agents/architecture.md`: layers, navigation, DI, core repositories, adding a feature
 - `docs/agents/checks.md`: CI checks, baselines, warnings as errors, the stability analyzer
+- `docs/agents/db-naming.md`: database tables, columns, time/code/id/key suffixes, codecs, and schema rename rules
 - `docs/agents/sign-in.md`: OAuth handoff, device flow, personal access tokens, the `X-GitHub-Token` header
 - `docs/agents/forges.md`: Codeberg and Forgejo clients, per-host tokens, `RepoIdCodec`
 - `docs/agents/releases-and-assets.md`: how releases, assets and installed apps are matched
