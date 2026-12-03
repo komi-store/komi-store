@@ -648,6 +648,10 @@ class AppsViewModel(
                 toggleUpdateCheck(action.packageName, action.enabled)
             }
 
+            is AppsAction.OnToggleDetectAssetRebuildsInRelease -> {
+                toggleDetectAssetRebuildsInRelease(action.packageName, action.enabled)
+            }
+
             is AppsAction.OnSkipReleaseTag -> {
                 skipReleaseTag(action.packageName, action.tag)
             }
@@ -902,6 +906,29 @@ class AppsViewModel(
                 throw e
             } catch (e: Exception) {
                 logger.error("Failed to toggle update check for $packageName: ${e.message}")
+            }
+        }
+    }
+
+    private fun toggleDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        viewModelScope.launch {
+            try {
+                installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
+                _state.update { current ->
+                    current.copy(
+                        advancedSettingsApp =
+                            current.advancedSettingsApp
+                                ?.takeIf { it.packageName == packageName }
+                                ?.copy(detectAssetRebuildsInRelease = enabled),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to toggle asset rebuild detection for $packageName: ${e.message}")
             }
         }
     }

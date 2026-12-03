@@ -809,6 +809,8 @@
     <string name="fallback_older_releases_description">Walk back through past releases until one matches the filter. Required for monorepos where the latest release belongs to a sibling app.</string>
     <string name="advanced_settings_title">Advanced filter</string>
     <string name="advanced_settings_description">Configure how this app is matched in the repository. Use these settings when the repo ships multiple apps.</string>
+    <string name="advanced_detect_asset_rebuilds_title">Detect rebuilt assets</string>
+    <string name="advanced_detect_asset_rebuilds_description">Treat a changed asset in the same release as an update, even when the tag and publish time did not move.</string>
     <string name="advanced_settings_open">Open advanced filter</string>
     <string name="advanced_save">Save</string>
     <string name="advanced_preview_title">Preview</string>

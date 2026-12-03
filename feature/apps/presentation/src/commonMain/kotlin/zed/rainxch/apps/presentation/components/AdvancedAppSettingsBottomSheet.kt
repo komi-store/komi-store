@@ -151,6 +151,39 @@ fun AdvancedAppSettingsBottomSheet(
                 )
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    KomiText(
+                        text = stringResource(Res.string.advanced_detect_asset_rebuilds_title),
+                        role = KomiTextRole.Label,
+                        color = colors.onSurface,
+                    )
+
+                    KomiText(
+                        text = stringResource(Res.string.advanced_detect_asset_rebuilds_description),
+                        role = KomiTextRole.Body,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                KomiSwitch(
+                    checked = app.detectAssetRebuildsInRelease,
+                    onCheckedChange = {
+                        onAction(
+                            AppsAction.OnToggleDetectAssetRebuildsInRelease(
+                                packageName = app.packageName,
+                                enabled = it,
+                            ),
+                        )
+                    },
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
 
             KomiHorizontalDivider(
