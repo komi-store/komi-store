@@ -222,21 +222,21 @@ object UpdateVerdict {
             bound?.assetDigest != null &&
                 matched.assetDigest != null &&
                 bound.assetDigest != matched.assetDigest
-        val sameReleaseIdentity =
-            matched.releaseId != null &&
-                (
-                    matched.releaseId == installed.releaseId ||
-                        matched.releaseId == stored.latestReleaseId
-                )
+        // The stored latest release is an observation, not proof of what the device installed.
+        val sameInstalledRelease =
+            matched.releaseId != null && matched.releaseId == installed.releaseId
         val sameReleaseAssetAdvanced =
-            sameReleaseIdentity &&
+            sameInstalledRelease &&
                 matched.assetId != null &&
-                installed.assetId != null &&
-                matched.assetId > installed.assetId
-        // Off keeps the former tag plus publish-time comparison only: no bytes-without-time,
-        // no asset identity and no filename ordering.
-        val rebuildWithoutNewPublishTime =
-            detectAssetRebuilds && (installedDigestDiffers || sameReleaseAssetAdvanced)
+                bound?.assetId != null &&
+                matched.assetId > bound.assetId
+        val sameReleaseTrackedRebuild =
+            detectAssetRebuilds &&
+                sameTag &&
+                bound != null &&
+                installedBytesDiffer &&
+                sameInstalledRelease &&
+                (installedDigestDiffers || sameReleaseAssetAdvanced)
         val assetVersionOrder =
             if (detectAssetRebuilds && sameTag) {
                 orderAssetVersions(installed.assetName, matched.assetName)
@@ -245,14 +245,13 @@ object UpdateVerdict {
             }
         val sameTagFilenameRegressed = assetVersionOrder != null && assetVersionOrder < 0
         val sameTagFilenameAdvanced = assetVersionOrder != null && assetVersionOrder > 0
+        // The old timestamp route keeps its filename regression guard. Only the proven
+        // same-release route is promoted ahead of the filename fallback.
         val sameTagRebuild =
             sameTag &&
                 bound != null &&
                 installedBytesDiffer &&
-                (
-                    VersionMath.isPublishedAtAfter(matched.publishedAt, bound.releasePublishedAt) ||
-                        rebuildWithoutNewPublishTime
-                )
+                VersionMath.isPublishedAtAfter(matched.publishedAt, bound.releasePublishedAt)
 
         val isUpdateAvailable =
             when {
@@ -264,8 +263,8 @@ object UpdateVerdict {
                     false
                 }
 
-                selfAttestedSameFile != null -> {
-                    !selfAttestedSameFile
+                selfAttestedSameFile == true -> {
+                    false
                 }
 
                 // Equal bytes outrank every rebuild signal, including a filename that says the
@@ -274,14 +273,24 @@ object UpdateVerdict {
                     false
                 }
 
-                // A changed asset identity or digest is the primary rebuild proof. A filename
-                // that moved backwards must not hide bytes that the verdict already proved new.
+                // Proven same-release rebuild: the asset identity or digest moved while the
+                // installed release and tag stayed put. A filename that moved backwards must not
+                // hide bytes the verdict already proved new.
+                sameReleaseTrackedRebuild -> {
+                    true
+                }
+
+                // Keep the legacy timestamp route behind its filename regression guard.
+                sameTagFilenameRegressed -> {
+                    false
+                }
+
                 sameTagRebuild -> {
                     true
                 }
 
-                sameTagFilenameRegressed -> {
-                    false
+                selfAttestedSameFile == false && detectAssetRebuilds -> {
+                    true
                 }
 
                 sameTagFilenameAdvanced -> {

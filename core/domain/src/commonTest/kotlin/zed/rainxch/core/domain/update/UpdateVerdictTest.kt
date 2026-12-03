@@ -319,10 +319,58 @@ class UpdateVerdictTest {
     }
 
     @Test
+    fun fongmi_changed_bytes_report_but_filename_only_renames_do_not() {
+        val rebuilt =
+            decide(
+                installedTag = "module",
+                installedReleaseId = 406516802L,
+                installedAssetId = 762263546L,
+                installedAssetName = "runtime-quickjs-1.0.7-arm64-v8a.apk",
+                matchedTag = "module",
+                matchedPublishedAt = "2026-10-08T07:07:40Z",
+                matchedReleaseId = 406516802L,
+                matchedAssetId = 826564966L,
+                matchedAssetDigest = "sha256:new",
+                matchedAssetName = "runtime-quickjs-1.1.3-arm64-v8a.apk",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 762263546L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-08T07:07:40Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+        val renamedOnly =
+            decide(
+                installedTag = "module",
+                installedReleaseId = 406516802L,
+                installedAssetId = 699101042L,
+                installedAssetName = "runtime-nodejs-1.0.5-arm64-v8a.apk",
+                matchedTag = "module",
+                matchedPublishedAt = "2026-10-08T07:07:40Z",
+                matchedReleaseId = 406516802L,
+                matchedAssetId = 699101042L,
+                matchedAssetDigest = "sha256:same",
+                matchedAssetName = "runtime-nodejs-1.0.7-arm64-v8a.apk",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 699101042L,
+                        assetDigest = "sha256:same",
+                        releasePublishedAt = "2026-10-08T07:07:40Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+
+        assertTrue(rebuilt.isUpdateAvailable)
+        assertFalse(renamedOnly.isUpdateAvailable)
+    }
+
+    @Test
     fun digest_change_outranks_a_regressed_filename() {
         val result =
             decide(
                 installedTag = "2.0.5",
+                installedReleaseId = 100L,
                 installedAssetName = "app-2.0.6.apk",
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-10-01T00:00:00Z",
@@ -339,6 +387,29 @@ class UpdateVerdictTest {
                 detectAssetRebuildsInRelease = true,
             )
         assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_stored_latest_release_is_not_proof_of_the_installed_release() {
+        val result =
+            decide(
+                installedTag = "2.0.5",
+                installedReleaseId = 99L,
+                matchedTag = "2.0.5",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                storedReleaseId = 100L,
+                matchedReleaseId = 100L,
+                matchedAssetId = 900L,
+                matchedAssetDigest = "sha256:new",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+        assertFalse(result.isUpdateAvailable)
     }
 
     @Test
@@ -430,9 +501,11 @@ class UpdateVerdictTest {
         val result =
             decide(
                 installedTag = "1.0.6",
+                installedReleaseId = 100L,
                 installedAssetName = "app-arm64-v8a.apk",
                 matchedTag = "1.0.6",
                 matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedReleaseId = 100L,
                 matchedAssetName = "runtime-1.0.6-arm64-v8a.apk",
                 matchedAssetDigest = "sha256:new",
                 bound =
