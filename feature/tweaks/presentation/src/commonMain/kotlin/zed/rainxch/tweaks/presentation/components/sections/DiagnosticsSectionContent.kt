@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -108,6 +110,8 @@ private fun Capacity(
     onCapacityChange: (String) -> Unit,
     onCapacityCommit: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var wasFocused by remember { mutableStateOf(false) }
         KomiTextField(
@@ -117,13 +121,19 @@ private fun Capacity(
                 Modifier
                     .fillMaxWidth()
                     .onFocusChanged { focusState ->
-                        if (wasFocused && !focusState.isFocused) onCapacityCommit()
+                        if (wasFocused && !focusState.isFocused) {
+                            keyboardController?.hide()
+                            onCapacityCommit()
+                        }
                         wasFocused = focusState.isFocused
                     },
             label = stringResource(Res.string.tweaks_diagnostics_capacity_title),
             error = if (state.capacityError) stringResource(Res.string.tweaks_diagnostics_capacity_error) else null,
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-            onCommit = onCapacityCommit,
+            onCommit = {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            },
             trailing = {
                 KomiText(
                     text = "MiB",
