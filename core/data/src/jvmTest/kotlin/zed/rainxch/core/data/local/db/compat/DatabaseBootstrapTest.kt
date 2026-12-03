@@ -14,6 +14,10 @@ import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.insertRows
 import zed.rainxch.core.data.local.db.buildDatabase
+import zed.rainxch.core.domain.diagnostics.DbMigrationOutcome
+import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.test.Test
@@ -63,6 +67,31 @@ class DatabaseBootstrapTest {
         assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
         assertEquals(25, inspector.inspect(File(backupDir, dbFile.name).path).userVersion)
     }
+
+    @Test
+    fun reports_upgrade_only_after_the_database_is_open() =
+        runBlocking {
+            val dbFile = File(tmp.root, "github_store.db")
+            DatabaseTestFixtures.openAtVersion(dbFile, 25).use { it.insertRows() }
+            val events = mutableListOf<DiagnosticEvent>()
+
+            val database =
+                bootstrap(
+                    dbFile = dbFile,
+                    reporter = DiagnosticReporter { events += it },
+                ).openBlocking()
+            try {
+                assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+            } finally {
+                database.close()
+            }
+
+            val migration = assertIs<DbMigrationOutcome>(events.single())
+            assertEquals("db.migrationOutcome", migration.eventName)
+            assertEquals("upgraded", migration.outcome)
+            assertEquals(25, migration.sourceVersion)
+            assertEquals(CURRENT_SCHEMA_VERSION, migration.targetVersion)
+        }
 
     @Test
     fun a_newer_additive_database_is_salvaged_into_the_current_schema() {
@@ -424,6 +453,7 @@ class DatabaseBootstrapTest {
                 files = files,
             ),
         openDatabase: (String) -> AppDatabase = { path -> buildDatabase(File(path)) },
+        reporter: DiagnosticReporter = NoOpDiagnosticReporter,
     ): DatabaseBootstrap =
         DatabaseBootstrap(
             scope = scope,
@@ -437,6 +467,7 @@ class DatabaseBootstrapTest {
                     salvage = salvage,
                 ),
             openDatabase = openDatabase,
+            reporter = reporter,
         )
 
     private fun createCompatibleNewerDatabase(dbFile: File) {

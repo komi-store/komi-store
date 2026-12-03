@@ -18,11 +18,13 @@ import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
 import zed.rainxch.core.data.local.db.compat.openJvmConnection
 import zed.rainxch.core.data.local.db.compat.openJvmReadOnlyConnection
 import zed.rainxch.core.data.local.db.migrations.MIGRATIONS
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import java.io.File
 
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-internal fun createDatabaseBootstrap(): DatabaseBootstrap {
+internal fun createDatabaseBootstrap(reporter: DiagnosticReporter = NoOpDiagnosticReporter): DatabaseBootstrap {
     val files = JvmDatabaseFileOperations()
     val conversion =
         DatabaseConversion(
@@ -47,6 +49,7 @@ internal fun createDatabaseBootstrap(): DatabaseBootstrap {
             DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-shm")
             DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db")
         },
+        reporter = reporter,
     )
 }
 

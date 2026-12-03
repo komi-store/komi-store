@@ -96,7 +96,7 @@ interface InstalledAppDao {
     suspend fun updateUpdateCheckEnabled(
         packageName: String,
         enabled: Boolean,
-    )
+    ): Int
 
     @Query(
         """
@@ -334,5 +334,5 @@ interface InstalledAppDao {
     suspend fun clearUpdateCheckMetadata(
         packageName: String,
         timestamp: Long,
-    )
+    ): Int
 }

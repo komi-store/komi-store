@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.CoroutineScope
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
+import zed.rainxch.core.data.diagnostics.AndroidDiagnosticSink
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
@@ -38,6 +39,9 @@ import zed.rainxch.core.data.utils.AndroidAppLauncher
 import zed.rainxch.core.data.utils.AndroidBrowserHelper
 import zed.rainxch.core.data.utils.AndroidClipboardHelper
 import zed.rainxch.core.data.utils.AndroidShareManager
+import zed.rainxch.core.domain.diagnostics.DiagnosticCaptureController
+import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
@@ -174,7 +178,20 @@ actual val corePlatformModule =
             AndroidLocalizationManager()
         }
 
-        single { createDatabaseBootstrap(androidContext()) }
+        single { AndroidDiagnosticSink(androidContext()) }
+
+        single {
+            DiagnosticRecorder(
+                sink = get<AndroidDiagnosticSink>(),
+                scope = get<CoroutineScope>(),
+            )
+        }
+
+        single<DiagnosticReporter> { get<DiagnosticRecorder>() }
+
+        single<DiagnosticCaptureController> { get<DiagnosticRecorder>() }
+
+        single { createDatabaseBootstrap(androidContext(), get()) }
 
         single<DatabaseRecoverySource> {
             get<DatabaseBootstrap>()

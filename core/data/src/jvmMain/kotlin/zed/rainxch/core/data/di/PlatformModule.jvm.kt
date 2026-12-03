@@ -2,7 +2,10 @@ package zed.rainxch.core.data.di
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import kotlinx.coroutines.CoroutineScope
 import org.koin.dsl.module
+import zed.rainxch.core.data.diagnostics.DesktopDiagnosticSessionController
+import zed.rainxch.core.data.diagnostics.JvmDiagnosticSink
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
@@ -28,8 +31,10 @@ import zed.rainxch.core.data.utils.DesktopAppLauncher
 import zed.rainxch.core.data.utils.DesktopBrowserHelper
 import zed.rainxch.core.data.utils.DesktopClipboardHelper
 import zed.rainxch.core.data.utils.DesktopShareManager
+import zed.rainxch.core.domain.diagnostics.DiagnosticCaptureController
+import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
-import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticSessionController
 import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
@@ -94,7 +99,20 @@ actual val corePlatformModule =
             DesktopLocalizationManager()
         }
 
-        single { createDatabaseBootstrap() }
+        single { JvmDiagnosticSink() }
+
+        single {
+            DiagnosticRecorder(
+                sink = get<JvmDiagnosticSink>(),
+                scope = get<CoroutineScope>(),
+            )
+        }
+
+        single<DiagnosticReporter> { get<DiagnosticRecorder>() }
+
+        single<DiagnosticCaptureController> { get<DiagnosticRecorder>() }
+
+        single { createDatabaseBootstrap(get()) }
 
         single<DatabaseRecoverySource> {
             get<DatabaseBootstrap>()
@@ -179,7 +197,10 @@ actual val corePlatformModule =
         }
 
         single<DiagnosticSessionController> {
-            NoOpDiagnosticSessionController
+            DesktopDiagnosticSessionController(
+                recorder = get(),
+                appVersionInfo = get(),
+            )
         }
 
         single<InstallerStatusProvider> {

@@ -21,6 +21,10 @@ import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.mappers.toUpdateCheckWindow
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -40,6 +44,7 @@ import zed.rainxch.core.domain.utils.TrackedReleaseResolver
 import zed.rainxch.core.domain.utils.UpdateVerdict
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 class InstalledAppsRepositoryImpl(
     private val database: AppDatabase,
@@ -51,6 +56,7 @@ class InstalledAppsRepositoryImpl(
     private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry,
     private val packageMonitor: PackageMonitor,
     private val digestVerifier: DigestVerifier,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : InstalledAppsRepository {
     private val parkedInstallSettler =
         ParkedInstallSettler(
@@ -529,7 +535,14 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         enabled: Boolean,
     ) {
-        installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
+        val operationId = newDiagnosticOperationId()
+        val updated = installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
+        reportDbWrite(
+            operationId = operationId,
+            stage = "setUpdateCheckEnabled",
+            writeKind = "updateCheckEnabled",
+            affectedRows = updated,
+        )
         if (enabled) {
             try {
                 checkForUpdates(packageName)
@@ -541,8 +554,35 @@ class InstalledAppsRepositoryImpl(
                 }
             }
         } else {
-            installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
+            val cleared = installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
+            reportDbWrite(
+                operationId = operationId,
+                stage = "clearUpdateCheckMetadata",
+                writeKind = "clearUpdateCheckMetadata",
+                affectedRows = cleared,
+            )
         }
+    }
+
+    private fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(16)
+
+    private fun reportDbWrite(
+        operationId: String,
+        stage: String,
+        writeKind: String,
+        affectedRows: Int,
+    ) {
+        diagnosticReporter.report(
+            DbWriteOutcome(
+                outcome = if (affectedRows > 0) "committed" else "noWrite",
+                severity = DiagnosticSeverity.INFO,
+                writeKind = writeKind,
+                commitStatus = if (affectedRows > 0) "committed" else "noWrite",
+                operationId = operationId,
+                affectedRows = affectedRows.toLong(),
+                stage = stage,
+            ),
+        )
     }
 
     override suspend fun setAssetFilter(

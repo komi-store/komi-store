@@ -11,7 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.logging.KermitLogger
+import zed.rainxch.core.domain.diagnostics.DbMigrationOutcome
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
+import kotlin.random.Random
 
 @Suppress("TooGenericExceptionCaught")
 internal class DatabaseBootstrap(
@@ -20,6 +25,7 @@ internal class DatabaseBootstrap(
     private val conversion: DatabaseConversion,
     private val openDatabase: (String) -> AppDatabase,
     private val beforePrepare: () -> Unit = {},
+    private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : DatabaseRecoverySource {
     private val logger = KermitLogger.withTag("DatabaseBootstrap")
     private val _state = MutableStateFlow<DatabaseGateState>(DatabaseGateState.Preparing)
@@ -33,26 +39,47 @@ internal class DatabaseBootstrap(
         scope.async(start = CoroutineStart.LAZY) {
             beforePrepare()
             val path = databasePath()
+            val operationId = Random.nextLong().toULong().toString(16)
+            var conversionResult: DatabaseConversionResult? = null
+            var reported = false
             try {
-                val conversionResult = conversion.convert(path)
-                log(conversionResult)
-                if (conversionResult.isRecovery()) recordRecovery(conversionResult)
+                val converted = conversion.convert(path)
+                conversionResult = converted
+                log(converted)
+                if (converted.isRecovery()) recordRecovery(converted)
                 val database =
                     try {
                         openAndVerify(path)
                     } catch (failure: Exception) {
                         val recovery = conversion.recoverAfterOpenFailure(path)
-                        if (recovery is DatabaseConversionResult.NoConversion) throw failure
+                        if (recovery is DatabaseConversionResult.NoConversion) {
+                            reportMigration(converted, operationId, opened = false)
+                            reported = true
+                            throw failure
+                        }
+                        conversionResult = recovery
                         log(recovery)
                         if (recovery.isRecovery()) recordRecovery(recovery)
                         openAndVerify(path)
                     }
+                if (!reported) {
+                    reportMigration(conversionResult, operationId, opened = true)
+                    reported = true
+                }
                 _state.value = DatabaseGateState.Ready(database)
                 database
             } catch (failure: DatabaseConversionBlockedException) {
+                if (!reported) {
+                    reportBlockedMigration(failure, operationId)
+                    reported = true
+                }
                 _state.value = DatabaseGateState.Recoverable(failure)
                 throw failure
             } catch (failure: Exception) {
+                if (!reported) {
+                    reportFailedMigration(failure, operationId)
+                    reported = true
+                }
                 _state.value = DatabaseGateState.Blocked(failure)
                 throw failure
             }
@@ -133,6 +160,114 @@ internal class DatabaseBootstrap(
                 error("Only a recovery result can become a notice")
             }
         }
+
+    private fun reportMigration(
+        result: DatabaseConversionResult?,
+        operationId: String,
+        opened: Boolean,
+    ) {
+        if (result == null || result is DatabaseConversionResult.NoConversion) return
+        when (result) {
+            is DatabaseConversionResult.BackedUpForUpgrade -> {
+                reporter.report(
+                    DbMigrationOutcome(
+                        outcome = if (opened) "upgraded" else "failed",
+                        severity = if (opened) DiagnosticSeverity.INFO else DiagnosticSeverity.ERROR,
+                        migrationKind = "upgrade",
+                        targetVersion = DatabaseSchema.CURRENT.version,
+                        sourceVersion = result.sourceVersion,
+                        backupAvailable = true,
+                        operationId = operationId,
+                        reasonCode = if (opened) null else "openFailed",
+                    ),
+                )
+            }
+
+            is DatabaseConversionResult.SalvagedFromNewer -> {
+                reporter.report(
+                    DbMigrationOutcome(
+                        outcome = if (opened) "salvaged" else "failed",
+                        severity = if (opened) DiagnosticSeverity.WARN else DiagnosticSeverity.ERROR,
+                        migrationKind = "salvage",
+                        targetVersion = DatabaseSchema.CURRENT.version,
+                        sourceVersion = result.sourceVersion,
+                        backupAvailable = true,
+                        copiedTables = result.copiedTables.size,
+                        skippedTables = result.skippedTables.size,
+                        droppedTables = result.droppedTables.size,
+                        operationId = operationId,
+                        reasonCode = if (opened) null else "openFailed",
+                    ),
+                )
+            }
+
+            is DatabaseConversionResult.Recreated -> {
+                reporter.report(
+                    DbMigrationOutcome(
+                        outcome = if (opened) "recreated" else "failed",
+                        severity = if (opened) DiagnosticSeverity.WARN else DiagnosticSeverity.ERROR,
+                        migrationKind = "recreate",
+                        targetVersion = DatabaseSchema.CURRENT.version,
+                        sourceVersion = result.sourceVersion,
+                        backupAvailable = true,
+                        operationId = operationId,
+                        reasonCode = if (opened) result.reason.name else "openFailed",
+                    ),
+                )
+            }
+
+            is DatabaseConversionResult.ResetAfterFailedSalvage -> {
+                reporter.report(
+                    DbMigrationOutcome(
+                        outcome = "failed",
+                        severity = DiagnosticSeverity.ERROR,
+                        migrationKind = "salvageReset",
+                        targetVersion = DatabaseSchema.CURRENT.version,
+                        sourceVersion = result.sourceVersion,
+                        backupAvailable = true,
+                        operationId = operationId,
+                        reasonCode = "salvageFailed",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun reportBlockedMigration(
+        failure: DatabaseConversionBlockedException,
+        operationId: String,
+    ) {
+        reporter.report(
+            DbMigrationOutcome(
+                outcome = "blocked",
+                severity = DiagnosticSeverity.ERROR,
+                migrationKind = "blocked",
+                targetVersion = DatabaseSchema.CURRENT.version,
+                sourceVersion = failure.sourceVersion,
+                backupAvailable = failure.backupPath != null,
+                operationId = operationId,
+                reasonCode = failure.reason.name,
+            ),
+        )
+    }
+
+    private fun reportFailedMigration(
+        failure: Exception,
+        operationId: String,
+    ) {
+        reporter.report(
+            DbMigrationOutcome(
+                outcome = "failed",
+                severity = DiagnosticSeverity.ERROR,
+                migrationKind = "openFailed",
+                targetVersion = DatabaseSchema.CURRENT.version,
+                sourceVersion = null,
+                backupAvailable = false,
+                operationId = operationId,
+                reasonCode = failure::class.simpleName ?: "unknown",
+            ),
+        )
+    }
 
     private fun log(result: DatabaseConversionResult) {
         when (result) {

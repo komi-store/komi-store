@@ -17,11 +17,16 @@ import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
 import zed.rainxch.core.data.local.db.compat.openAndroidReadOnlyConnection
 import zed.rainxch.core.data.local.db.compat.openAndroidReadWriteConnection
 import zed.rainxch.core.data.local.db.migrations.MIGRATIONS
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import java.io.File
 
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-internal fun createDatabaseBootstrap(context: Context): DatabaseBootstrap {
+internal fun createDatabaseBootstrap(
+    context: Context,
+    reporter: DiagnosticReporter = NoOpDiagnosticReporter,
+): DatabaseBootstrap {
     val appContext = context.applicationContext
     val files = AndroidDatabaseFileOperations()
     val conversion =
@@ -42,6 +47,7 @@ internal fun createDatabaseBootstrap(context: Context): DatabaseBootstrap {
         databasePath = { appContext.getDatabasePath("github_store.db").absolutePath },
         conversion = conversion,
         openDatabase = { path -> buildDatabase(appContext, File(path)) },
+        reporter = reporter,
     )
 }
 
