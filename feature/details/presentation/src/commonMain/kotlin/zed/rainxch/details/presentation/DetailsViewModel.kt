@@ -32,6 +32,10 @@ import kotlinx.datetime.format
 import kotlinx.datetime.format.char
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.UiUpdateIndicator
+import zed.rainxch.core.domain.diagnostics.projectUpdateIndicator
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -166,6 +170,7 @@ class DetailsViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     private val packageNameParam: String? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
@@ -180,6 +185,7 @@ class DetailsViewModel(
         }
 
     private var currentAssetName: String? = null
+    private var publishedUpdateIndicator: String? = null
     private var aboutTranslationJob: Job? = null
     private var whatsNewTranslationJob: Job? = null
     private var reviewsJob: Job? = null
@@ -1373,8 +1379,34 @@ class DetailsViewModel(
                                 insights.latestStableHasInstallableAsset,
                         )
                     }
+                    reportUpdateIndicator(primary, outcome)
                 }
         }
+    }
+
+    private fun reportUpdateIndicator(
+        app: InstalledApp?,
+        outcome: zed.rainxch.core.domain.model.update.UpdateCheckResult?,
+    ) {
+        if (app == null) return
+        val indicator =
+            projectUpdateIndicator(
+                isPendingInstall = app.isPendingInstall,
+                updateCheckEnabled = app.updateCheckEnabled,
+                isUpdateAvailable = app.isUpdateAvailable,
+                updateCheckIncomplete = outcome?.availability is UpdateAvailability.Unknown,
+            )
+        if (publishedUpdateIndicator == "${indicator.outcome}|${indicator.checkState}") return
+        publishedUpdateIndicator = "${indicator.outcome}|${indicator.checkState}"
+        diagnosticReporter.report(
+            UiUpdateIndicator(
+                outcome = indicator.outcome,
+                surface = "details",
+                source = "persistedSnapshot",
+                checkState = indicator.checkState,
+                operationId = null,
+            ),
+        )
     }
 
     private fun installViaExternalApp() {

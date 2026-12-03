@@ -43,6 +43,10 @@ import zed.rainxch.apps.presentation.model.UpdateAllProgress
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.model.VariantOption
 import zed.rainxch.apps.presentation.model.VariantPickerError
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.UiUpdateIndicator
+import zed.rainxch.core.domain.diagnostics.projectUpdateIndicator
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -91,6 +95,7 @@ class AppsViewModel(
     private val systemInstallSerializer: SystemInstallSerializer,
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : ViewModel() {
     companion object {
         private const val BANNER_THRESHOLD = 1
@@ -117,6 +122,8 @@ class AppsViewModel(
     private val orchestratedStages = mutableMapOf<String, OrchestratorStage>()
 
     private var orchestratorSnapshot: Map<String, OrchestratedDownload> = emptyMap()
+
+    private val publishedIndicators = mutableMapOf<String, String>()
 
     private val _state = MutableStateFlow(AppsState())
     val state =
@@ -798,6 +805,33 @@ class AppsViewModel(
                 filteredApps = computeFilteredApps(current.apps, current.searchQuery, current.sortRule),
             )
         }
+        reportUpdateIndicators(_state.value.apps)
+    }
+
+    private fun reportUpdateIndicators(apps: List<AppItem>) {
+        for (item in apps) {
+            val app = item.installedApp
+            val indicator =
+                projectUpdateIndicator(
+                    isPendingInstall = app.isPendingInstall,
+                    updateCheckEnabled = app.updateCheckEnabled,
+                    isUpdateAvailable = app.isUpdateAvailable,
+                    updateCheckIncomplete = item.updateCheckIncomplete,
+                )
+            val previous = publishedIndicators[app.packageName]
+            if (previous == "${indicator.outcome}|${indicator.checkState}") continue
+            publishedIndicators[app.packageName] = "${indicator.outcome}|${indicator.checkState}"
+            diagnosticReporter.report(
+                UiUpdateIndicator(
+                    outcome = indicator.outcome,
+                    surface = "library",
+                    source = "persistedSnapshot",
+                    checkState = indicator.checkState,
+                    operationId = null,
+                ),
+            )
+        }
+        publishedIndicators.keys.retainAll(apps.mapTo(mutableSetOf()) { it.installedApp.packageName })
     }
 
     private fun computeFilteredApps(
