@@ -25,6 +25,7 @@ import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safeGetFlow
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -482,6 +483,42 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_ANNOUNCEMENTS_LAST_FETCHED_AT, epochMillis)
     }
 
+    override fun getDiagnosticVisibleLevels(): Flow<Set<DiagnosticSeverity>> =
+        gatedGetFlow(K_DIAG_VISIBLE_LEVELS, "").map { stored ->
+            when {
+                stored.isBlank() -> {
+                    DEFAULT_DIAGNOSTIC_VISIBLE_LEVELS
+                }
+
+                stored == DIAGNOSTIC_VISIBLE_NONE -> {
+                    emptySet()
+                }
+
+                else -> {
+                    stored
+                        .split(',')
+                        .mapNotNull { name -> DiagnosticSeverity.entries.firstOrNull { it.name == name } }
+                        .toSet()
+                }
+            }
+        }
+
+    override suspend fun setDiagnosticVisibleLevels(levels: Set<DiagnosticSeverity>) {
+        migrationDeferred.await()
+        ksafe.safePut(
+            K_DIAG_VISIBLE_LEVELS,
+            if (levels.isEmpty()) DIAGNOSTIC_VISIBLE_NONE else levels.joinToString(",") { it.name },
+        )
+    }
+
+    override fun getDiagnosticCapacityMiB(): Flow<Long> =
+        gatedGetFlow(K_DIAG_CAPACITY_MIB, 0L).map { if (it >= MIN_DIAGNOSTIC_CAPACITY_MIB) it else DEFAULT_DIAGNOSTIC_CAPACITY_MIB }
+
+    override suspend fun setDiagnosticCapacityMiB(mebibytes: Long) {
+        migrationDeferred.await()
+        ksafe.safePut(K_DIAG_CAPACITY_MIB, mebibytes)
+    }
+
     override fun getAppsSortRule(): Flow<String?> = gatedGetFlow<String?>(K_APPS_SORT_RULE, null)
 
     override suspend fun setAppsSortRule(name: String) {
@@ -616,6 +653,12 @@ class TweaksRepositoryImpl(
         private const val K_ANNOUNCEMENTS_ACKNOWLEDGED_IDS = "announcements_acknowledged_ids"
         private const val K_ANNOUNCEMENTS_MUTED_CATEGORIES = "announcements_muted_categories"
         private const val K_ANNOUNCEMENTS_LAST_FETCHED_AT = "announcements_last_fetched_at"
+        private const val K_DIAG_VISIBLE_LEVELS = "diagnostic_visible_levels"
+        private const val K_DIAG_CAPACITY_MIB = "diagnostic_capacity_mib"
+        private const val DIAGNOSTIC_VISIBLE_NONE = "NONE"
+        private const val MIN_DIAGNOSTIC_CAPACITY_MIB = 4L
+        private const val DEFAULT_DIAGNOSTIC_CAPACITY_MIB = MIN_DIAGNOSTIC_CAPACITY_MIB
+        private val DEFAULT_DIAGNOSTIC_VISIBLE_LEVELS = setOf(DiagnosticSeverity.WARN, DiagnosticSeverity.ERROR)
         private const val K_APPS_SORT_RULE = "apps_sort_rule"
         private const val K_STARRED_SORT_RULE = "starred_sort_rule"
         private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"

@@ -1556,6 +1556,20 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">Developer &amp; diagnostics</string>
+    <string name="tweaks_diagnostics_display_title">Show levels</string>
+    <string name="tweaks_diagnostics_display_hint">Hidden levels are still recorded.</string>
+    <string name="tweaks_diagnostics_capacity_title">Total cache (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">Enter a whole number of at least 4 MiB.</string>
+    <string name="tweaks_diagnostics_records_title">Recent records</string>
+    <string name="tweaks_diagnostics_empty_hidden">No levels selected.</string>
+    <string name="tweaks_diagnostics_empty_filtered">No matching records.</string>
+    <string name="tweaks_diagnostics_clear_title">Clear diagnostic history</string>
+    <string name="tweaks_diagnostics_clear_action">Clear</string>
+    <string name="tweaks_diagnostics_clear_confirm">Clear all four levels? This cannot be undone.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">Clear all</string>
+    <string name="tweaks_diagnostics_cancel">Cancel</string>
+    <string name="tweaks_diagnostics_export_current">Export current view</string>
+    <string name="tweaks_diagnostics_export_all">Export all retained</string>
     <string name="tweaks_diagnostics_share_title">Share diagnostic logs</string>
     <string name="tweaks_diagnostics_share_body">Combines the session log, the latest crash report and device details into one text file.</string>
     <string name="tweaks_diagnostics_share_action">Share</string>

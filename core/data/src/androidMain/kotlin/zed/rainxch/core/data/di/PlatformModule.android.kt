@@ -39,7 +39,7 @@ import zed.rainxch.core.data.utils.AndroidAppLauncher
 import zed.rainxch.core.data.utils.AndroidBrowserHelper
 import zed.rainxch.core.data.utils.AndroidClipboardHelper
 import zed.rainxch.core.data.utils.AndroidShareManager
-import zed.rainxch.core.domain.diagnostics.DiagnosticCaptureController
+import zed.rainxch.core.domain.diagnostics.DiagnosticManagement
 import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.helpers.AppLauncher
@@ -189,7 +189,7 @@ actual val corePlatformModule =
 
         single<DiagnosticReporter> { get<DiagnosticRecorder>() }
 
-        single<DiagnosticCaptureController> { get<DiagnosticRecorder>() }
+        single<DiagnosticManagement> { get<DiagnosticRecorder>() }
 
         single { createDatabaseBootstrap(androidContext(), get()) }
 

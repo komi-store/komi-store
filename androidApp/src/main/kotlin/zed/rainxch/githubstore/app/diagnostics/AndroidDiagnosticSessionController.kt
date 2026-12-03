@@ -1,6 +1,7 @@
 package zed.rainxch.githubstore.app.diagnostics
 
 import android.os.Build
+import zed.rainxch.core.domain.diagnostics.DiagnosticExportScope
 import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 import zed.rainxch.core.domain.system.AppVersionInfo
@@ -12,8 +13,9 @@ internal class AndroidDiagnosticSessionController(
     private val appVersionInfo: AppVersionInfo,
 ) : DiagnosticSessionController {
     override suspend fun buildShareBundle(): String? {
-        val export = recorder.buildExport()
-        if (export.records.isBlank()) return null
+        val export = recorder.prepareExport(DiagnosticExportScope.ALL_RETAINED)
+        if (export.content.isBlank()) return null
+        val status = recorder.status.value
         return buildString {
             appendLine("Komi Store diagnostic bundle")
             appendLine("generated: ${OffsetDateTime.now().format(TIMESTAMP_FORMAT)}")
@@ -21,11 +23,12 @@ internal class AndroidDiagnosticSessionController(
             appendLine("package: zed.rainxch.githubstore")
             appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("os: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("captureLevel: ${export.captureLevel.name}")
-            appendLine("droppedEvents: ${export.droppedEvents}")
-            appendLine("writeFailures: ${export.writeFailures}")
+            appendLine("capacityMiB: ${export.capacity.displayMiB()}")
+            appendLine("levelCounts: ${export.levelCounts}")
+            appendLine("droppedEvents: ${status.levels.values.sumOf { it.droppedEvents }}")
+            appendLine("writeFailures: ${status.levels.values.sumOf { it.writeFailures }}")
             appendLine()
-            append(export.records)
+            append(export.content)
         }
     }
 

@@ -1,123 +1,217 @@
 package zed.rainxch.core.domain.diagnostics
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 import kotlin.time.Clock
 
 interface DiagnosticSink {
-    suspend fun append(record: String)
+    suspend fun append(
+        level: DiagnosticSeverity,
+        record: String,
+        maxBytes: Long,
+    )
 
-    suspend fun read(): String
+    suspend fun read(level: DiagnosticSeverity): String
+
+    suspend fun usedBytes(level: DiagnosticSeverity): Long
+
+    suspend fun trim(
+        level: DiagnosticSeverity,
+        maxBytes: Long,
+    )
+
+    suspend fun clear()
 }
 
-data class DiagnosticExport(
-    val records: String,
-    val captureLevel: DiagnosticSeverity,
-    val droppedEvents: Long,
-    val writeFailures: Long,
-)
-
+@Suppress("TooManyFunctions", "LoopWithTooManyJumpStatements")
 class DiagnosticRecorder(
     private val sink: DiagnosticSink,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : DiagnosticReporter,
-    DiagnosticCaptureController {
+    DiagnosticManagement {
     private val processSessionId = Random.nextLong().toULong().toString(16)
-    private val queue = Channel<QueueItem>(capacity = QUEUE_CAPACITY)
-    private val capture = MutableStateFlow(Capture(level = DiagnosticSeverity.WARN, expiresAtEpochMs = Long.MAX_VALUE))
-    private val _level = MutableStateFlow(DiagnosticSeverity.WARN)
-    private val droppedEvents = MutableStateFlow(0L)
-    private val writeFailures = MutableStateFlow(0L)
-    private var sequence = 0L
+    private val queues: Map<DiagnosticSeverity, Channel<QueuedEvent>> =
+        DiagnosticSeverity.entries.associateWith { Channel(capacity = QUEUE_CAPACITY) }
+    private val capacity = MutableStateFlow(DiagnosticCapacity.DEFAULT)
+    private val dropped = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
+    private val failures = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
+    private val usedBytes = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
+    private val _status = MutableStateFlow(statusSnapshot(DiagnosticCapacity.DEFAULT))
+    private var generation = 0L
+    private var recordOrder = now() * ORDER_PER_MILLISECOND
+    private var writeTick = 0
 
-    override val level: StateFlow<DiagnosticSeverity> = _level.asStateFlow()
+    override val status: StateFlow<DiagnosticStatus> = _status.asStateFlow()
 
     init {
         scope.launch {
-            for (item in queue) {
-                when (item) {
-                    is QueueItem.Event -> {
-                        val record = render(item)
-                        try {
-                            sink.append(record)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            writeFailures.update { it + 1 }
-                        }
-                    }
-
-                    is QueueItem.Flush -> {
-                        item.done.complete(Unit)
-                    }
+            var nextLevel = 0
+            while (isActive) {
+                var handled = false
+                for (offset in LEVELS.indices) {
+                    val level = LEVELS[(nextLevel + offset) % LEVELS.size]
+                    val queued = queues.getValue(level).tryReceive().getOrNull() ?: continue
+                    if (queued.generation != generation) continue
+                    write(level, queued)
+                    nextLevel = (LEVELS.indexOf(level) + 1) % LEVELS.size
+                    handled = true
+                    break
                 }
+                if (!handled) delay(IDLE_DELAY_MS)
             }
         }
     }
 
     override fun report(event: DiagnosticEvent) {
-        if (event.severity.rank < activeLevel().rank) return
-        val queued = QueueItem.Event(event = event, reportedAt = Clock.System.now().toString())
-        if (!queue.trySend(queued).isSuccess) {
-            droppedEvents.update { it + 1 }
+        val queued = QueuedEvent(event = event, reportedAt = Clock.System.now().toString(), generation = generation)
+        if (!queues.getValue(event.severity).trySend(queued).isSuccess) {
+            dropped.update { counts -> counts + (event.severity to ((counts[event.severity] ?: 0L) + 1L)) }
         }
     }
 
-    override fun setTemporaryLevel(
-        level: DiagnosticSeverity,
-        durationMs: Long,
-    ) {
-        require(durationMs > 0) { "durationMs must be positive" }
-        val expiresAt = now() + durationMs
-        capture.value = Capture(level = level, expiresAtEpochMs = expiresAt)
-        _level.value = level
-    }
-
-    suspend fun buildExport(): DiagnosticExport {
-        val done = CompletableDeferred<Unit>()
-        queue.send(QueueItem.Flush(done))
-        done.await()
-        return DiagnosticExport(
-            records = sink.read(),
-            captureLevel = activeLevel(),
-            droppedEvents = droppedEvents.value,
-            writeFailures = writeFailures.value,
+    override suspend fun query(
+        filter: DiagnosticFilter,
+        cursor: String?,
+        limit: Int,
+    ): DiagnosticPage {
+        if (filter.levels.isEmpty()) return DiagnosticPage(emptyList(), null, false)
+        refreshStatus()
+        val records =
+            filter.levels
+                .flatMap { level -> readLevel(level, filter) }
+                .sortedByDescending { it.recordOrder }
+        val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val pageSize = limit.coerceIn(1, DiagnosticManagement.MAX_PAGE_SIZE)
+        val page = records.drop(offset).take(pageSize)
+        val next = offset + page.size
+        return DiagnosticPage(
+            records = page,
+            nextCursor = if (next < records.size) next.toString() else null,
+            hasMore = next < records.size,
         )
     }
 
-    fun expireTemporaryLevel() {
-        capture.value = Capture(level = DiagnosticSeverity.WARN, expiresAtEpochMs = Long.MAX_VALUE)
-        _level.value = DiagnosticSeverity.WARN
-    }
-
-    private fun activeLevel(): DiagnosticSeverity {
-        val current = capture.value
-        return if (current.expiresAtEpochMs != Long.MAX_VALUE && now() >= current.expiresAtEpochMs) {
-            expireTemporaryLevel()
-            DiagnosticSeverity.WARN
-        } else {
-            current.level
+    override suspend fun setRetentionCapacity(capacity: DiagnosticCapacity): Boolean {
+        this.capacity.value = capacity
+        DiagnosticSeverity.entries.forEach { level ->
+            sink.trim(level, capacity.budget(level))
         }
+        refreshStatus()
+        return true
     }
 
-    private fun render(queued: QueueItem.Event): String {
+    override suspend fun clearHistory(): Boolean {
+        generation += 1
+        queues.values.forEach { queue ->
+            while (queue.tryReceive().isSuccess) {
+                // Discard events from the previous generation.
+            }
+        }
+        sink.clear()
+        refreshStatus()
+        return true
+    }
+
+    override suspend fun prepareExport(
+        scope: DiagnosticExportScope,
+        filter: DiagnosticFilter,
+    ): DiagnosticExport {
+        refreshStatus()
+        val levels =
+            if (scope == DiagnosticExportScope.ALL_RETAINED) {
+                DiagnosticSeverity.entries.toSet()
+            } else {
+                filter.levels
+            }
+        val effectiveFilter = if (scope == DiagnosticExportScope.ALL_RETAINED) filter.copy(levels = levels) else filter
+        val records = levels.flatMap { level -> readLevel(level, effectiveFilter) }.sortedByDescending { it.recordOrder }
+        return DiagnosticExport(
+            content = records.joinToString("\n") { it.line },
+            scope = scope,
+            levelCounts = records.groupingBy { it.level }.eachCount(),
+            capacity = capacity.value,
+        )
+    }
+
+    fun observeCapacity(): StateFlow<DiagnosticCapacity> = capacity.asStateFlow()
+
+    private suspend fun write(
+        level: DiagnosticSeverity,
+        queued: QueuedEvent,
+    ) {
+        val order = recordOrder++
+        val record = render(level, queued, order)
+        try {
+            sink.append(level, record, capacity.value.budget(level))
+            usedBytes.update { bytes -> bytes + (level to ((bytes[level] ?: 0L) + record.encodeToByteArray().size + 1L)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failures.update { counts -> counts + (level to ((counts[level] ?: 0L) + 1L)) }
+        }
+        writeTick += 1
+        if (writeTick % STATUS_REFRESH_EVERY == 0) refreshStatus()
+    }
+
+    private suspend fun readLevel(
+        level: DiagnosticSeverity,
+        filter: DiagnosticFilter,
+    ): List<DiagnosticRecord> {
+        val content = sink.read(level)
+        if (content.isBlank()) return emptyList()
+        return content
+            .lineSequence()
+            .mapNotNull { line -> line.toRecord(level, filter) }
+            .toList()
+    }
+
+    private suspend fun refreshStatus() {
+        val used = DiagnosticSeverity.entries.associateWith { sink.usedBytes(it) }
+        usedBytes.value = used
+        _status.value = statusSnapshot(capacity.value, used)
+    }
+
+    private fun statusSnapshot(
+        capacity: DiagnosticCapacity,
+        used: Map<DiagnosticSeverity, Long> = emptyMap(),
+    ): DiagnosticStatus =
+        DiagnosticStatus(
+            capacity = capacity,
+            levels =
+                DiagnosticSeverity.entries.associateWith { level ->
+                    DiagnosticLevelStatus(
+                        usedBytes = used[level] ?: 0L,
+                        budgetBytes = capacity.budget(level),
+                        droppedEvents = dropped.value[level] ?: 0L,
+                        writeFailures = failures.value[level] ?: 0L,
+                    )
+                },
+            historyGeneration = generation,
+        )
+
+    private fun render(
+        level: DiagnosticSeverity,
+        queued: QueuedEvent,
+        order: Long,
+    ): String {
         val event = queued.event
         val fields =
             buildList {
                 add("\"schemaVersion\":$SCHEMA_VERSION")
                 add("\"event\":${event.eventName.jsonString()}")
-                add("\"severity\":${event.severity.name.jsonString()}")
+                add("\"severity\":${level.name.jsonString()}")
                 add("\"component\":${event.component.wireName.jsonString()}")
                 add("\"outcome\":${event.outcome.jsonString()}")
                 event.reasonCode?.let { add("\"reasonCode\":${it.jsonString()}") }
@@ -126,34 +220,56 @@ class DiagnosticRecorder(
                 event.stage?.let { add("\"stage\":${it.jsonString()}") }
                 event.attemptId?.let { add("\"attemptId\":${it.jsonString()}") }
                 add("\"processSessionId\":${processSessionId.jsonString()}")
-                add("\"sequence\":$sequence")
+                add("\"sequence\":$order")
+                add("\"recordOrder\":$order")
                 add("\"timestamp\":${queued.reportedAt.jsonString()}")
                 add("\"data\":${event.data.toJsonObject()}")
             }
-        sequence += 1
         return DiagnosticLogRedactor.redact(fields.joinToString(prefix = "{", postfix = "}", separator = ","))
     }
 
-    private data class Capture(
-        val level: DiagnosticSeverity,
-        val expiresAtEpochMs: Long,
+    private data class QueuedEvent(
+        val event: DiagnosticEvent,
+        val reportedAt: String,
+        val generation: Long,
     )
-
-    private sealed interface QueueItem {
-        data class Event(
-            val event: DiagnosticEvent,
-            val reportedAt: String,
-        ) : QueueItem
-
-        data class Flush(
-            val done: CompletableDeferred<Unit>,
-        ) : QueueItem
-    }
 
     private companion object {
         const val SCHEMA_VERSION = 1
-        const val QUEUE_CAPACITY = 256
+        const val QUEUE_CAPACITY = 64
+        const val IDLE_DELAY_MS = 1L
+        const val STATUS_REFRESH_EVERY = 16
+        const val ORDER_PER_MILLISECOND = 1_000L
+        val LEVELS = listOf(DiagnosticSeverity.ERROR, DiagnosticSeverity.WARN, DiagnosticSeverity.INFO, DiagnosticSeverity.DEBUG)
     }
+}
+
+@Suppress("ReturnCount")
+private fun String.toRecord(
+    level: DiagnosticSeverity,
+    filter: DiagnosticFilter,
+): DiagnosticRecord? {
+    val order =
+        RECORD_ORDER
+            .find(this)
+            ?.groupValues
+            ?.get(1)
+            ?.toLongOrNull() ?: return null
+    val eventName = EVENT_NAME.find(this)?.groupValues?.get(1)
+    val component = COMPONENT.find(this)?.groupValues?.get(1)
+    val operationId = OPERATION_ID.find(this)?.groupValues?.get(1)
+    val timestamp = TIMESTAMP.find(this)?.groupValues?.get(1)
+    if (filter.component != null && filter.component != component) return null
+    if (filter.eventName != null && filter.eventName != eventName) return null
+    if (filter.operationId != null && filter.operationId != operationId) return null
+    return DiagnosticRecord(
+        level = level,
+        recordOrder = order,
+        line = this,
+        timestamp = timestamp,
+        eventName = eventName,
+        operationId = operationId,
+    )
 }
 
 private fun Map<String, String>.toJsonObject(): String =
@@ -211,3 +327,9 @@ private fun String.jsonString(): String {
         }
     return escaped
 }
+
+private val RECORD_ORDER = Regex("\"recordOrder\":(\\d+)")
+private val EVENT_NAME = Regex("\"event\":\"([^\"]+)\"")
+private val COMPONENT = Regex("\"component\":\"([^\"]+)\"")
+private val OPERATION_ID = Regex("\"operationId\":\"([^\"]+)\"")
+private val TIMESTAMP = Regex("\"timestamp\":\"([^\"]+)\"")
