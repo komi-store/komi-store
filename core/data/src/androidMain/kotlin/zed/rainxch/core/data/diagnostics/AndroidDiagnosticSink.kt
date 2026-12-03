@@ -56,6 +56,8 @@ class AndroidDiagnosticSink(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 DiagnosticSeverity.entries.forEach { file(it).delete() }
+                File(directory.parentFile, "events.jsonl").delete()
+                Unit
             }
         }
 
