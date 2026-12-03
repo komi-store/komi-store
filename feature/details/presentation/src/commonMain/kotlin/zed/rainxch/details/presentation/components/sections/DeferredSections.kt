@@ -20,27 +20,35 @@ import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.details.presentation.SectionsLoad
+import zed.rainxch.details.presentation.SectionsLoadPhase
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_body
 import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_load
 import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_title
+import zed.rainxch.githubstore.core.presentation.res.failed_to_load_details
+import zed.rainxch.githubstore.core.presentation.res.retry
 
 fun LazyListScope.deferredSections(
-    isLoading: Boolean,
+    load: SectionsLoad,
     onLoad: () -> Unit,
 ) {
     item(key = "details-deferred-sections") {
-        DeferredSectionsCard(isLoading = isLoading, onLoad = onLoad)
+        DeferredSectionsCard(load = load, onLoad = onLoad)
     }
 }
 
 @Composable
 private fun DeferredSectionsCard(
-    isLoading: Boolean,
+    load: SectionsLoad,
     onLoad: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPersonality.current.colors
+    val loading = load.phase == SectionsLoadPhase.Loading
+    val failed =
+        load.phase == SectionsLoadPhase.Failed ||
+            (load.phase == SectionsLoadPhase.Loaded && load.readmeFailed)
     KomiSurface(
         modifier = modifier.fillMaxWidth(),
         elevation = KomiSurfaceElevation.Flat,
@@ -63,15 +71,21 @@ private fun DeferredSectionsCard(
                 color = colors.onSurface,
             )
             KomiText(
-                text = stringResource(Res.string.details_sections_deferred_body),
+                text =
+                    stringResource(
+                        if (failed) Res.string.failed_to_load_details else Res.string.details_sections_deferred_body,
+                    ),
                 role = KomiTextRole.Body,
                 color = colors.onSurfaceVariant,
             )
             KomiButton(
-                label = stringResource(Res.string.details_sections_deferred_load),
+                label =
+                    stringResource(
+                        if (failed) Res.string.retry else Res.string.details_sections_deferred_load,
+                    ),
                 onClick = onLoad,
-                enabled = !isLoading,
-                loading = isLoading,
+                enabled = !loading,
+                loading = loading,
             )
         }
     }

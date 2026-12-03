@@ -184,31 +184,32 @@ class DetailsViewModel(
     private var reviewsJob: Job? = null
 
     // Fixed on the first load so the page cannot start fetching after a later setting change.
-    private var sectionsGate: DeferredSectionsGate? = null
+    private var autoLoadSections: Boolean? = null
 
     // Set once the user picks a release, asset, channel or installed app; an update check then
     // leaves the selection where they put it.
     private var hasUserPickedRelease = false
 
     private val _state = MutableStateFlow(RawDetailsState(devicePlatform = platform.toDiscoveryPlatform()))
+    private val sectionsLoadState = MutableStateFlow(SectionsLoad())
     val state: StateFlow<DetailsState> =
-        _state
-            .onStart {
-                if (!hasLoadedInitialData) {
-                    loadInitial()
-                    observeApkInspectCoachmark()
-                    observeChannelChipCoachmark()
-                    observeCurrentUserForBadge()
-                    observeShowAllPlatforms()
+        combine(_state, sectionsLoadState) { raw, sections ->
+            raw.toView().copy(sectionsLoad = sections)
+        }.onStart {
+            if (!hasLoadedInitialData) {
+                loadInitial()
+                observeApkInspectCoachmark()
+                observeChannelChipCoachmark()
+                observeCurrentUserForBadge()
+                observeShowAllPlatforms()
 
-                    hasLoadedInitialData = true
-                }
-            }.map { it.toView() }
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5000),
-                DetailsState(),
-            )
+                hasLoadedInitialData = true
+            }
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            DetailsState(),
+        )
 
     private val _events = Channel<DetailsEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -337,10 +338,18 @@ class DetailsViewModel(
             }
 
             DetailsAction.Refresh -> {
-                if (_state.value.sectionsDeferred || _state.value.isLoadingDeferredSections) {
-                    loadDeferredSections()
-                } else {
-                    refresh()
+                val sections = sectionsLoadState.value
+                when {
+                    sections.phase == SectionsLoadPhase.Loading -> {
+                    }
+
+                    sections.phase != SectionsLoadPhase.Loaded || sections.readmeFailed -> {
+                        loadDeferredSections()
+                    }
+
+                    else -> {
+                        refresh()
+                    }
                 }
             }
 
@@ -2800,9 +2809,14 @@ class DetailsViewModel(
         viewModelScope.launch {
             try {
                 rateLimited.set(false)
-                val gate = sectionsGateForSession()
+                val autoLoad = shouldAutoLoadSections()
 
-                _state.value = _state.value.copy(isLoading = true, errorMessage = null)
+                _state.value =
+                    _state.value.copy(
+                        isLoading = true,
+                        errorMessage = null,
+                    )
+                sectionsLoadState.value = if (autoLoad) SectionsLoad().begin() else SectionsLoad()
 
                 val syncResult = syncInstalledAppsUseCase()
                 if (syncResult.isFailure) {
@@ -2879,7 +2893,7 @@ class DetailsViewModel(
 
                 val allReleasesDeferred =
                     async {
-                        if (gate.isDeferred) return@async ReleasesRead()
+                        if (!autoLoad) return@async ReleasesRead()
                         readReleases(repo)
                     }
 
@@ -2903,7 +2917,7 @@ class DetailsViewModel(
 
                 val readmeDeferred =
                     async {
-                        if (gate.isDeferred) return@async null
+                        if (!autoLoad) return@async ReadmeRead.Empty
                         readReadme(repo)
                     }
 
@@ -2968,12 +2982,20 @@ class DetailsViewModel(
                         ?: pickPrimaryInstalledApp(allInstalledApps, null, emptyList())
 
                 if (rateLimited.get()) {
+                    sectionsLoadState.value =
+                        if (autoLoad) {
+                            SectionsLoad().finish(
+                                releasesFailed = true,
+                                readmeFailed = readme is ReadmeRead.Failed,
+                            )
+                        } else {
+                            SectionsLoad()
+                        }
                     _state.value =
                         _state.value.copy(
                             isLoading = false,
                             errorMessage = null,
                             releasesLoadFailed = true,
-                            sectionsDeferred = gate.isDeferred,
                         )
                     return@launch
                 }
@@ -2984,6 +3006,15 @@ class DetailsViewModel(
 
                 logger.debug("Loaded repo: ${repo.name}, installedApp: ${sections.installedApp?.packageName}")
 
+                sectionsLoadState.value =
+                    if (autoLoad) {
+                        SectionsLoad().finish(
+                            releasesFailed = releasesRead.failed,
+                            readmeFailed = readme is ReadmeRead.Failed,
+                        )
+                    } else {
+                        SectionsLoad()
+                    }
                 _state.value =
                     _state.value.copy(
                         isLoading = false,
@@ -2998,9 +3029,8 @@ class DetailsViewModel(
                         selectedRelease = sections.selectedRelease,
                         selectedReleaseCategory = sections.selectedReleaseCategory,
                         stats = stats,
-                        readmeMarkdown = readme?.first,
-                        readmeLanguage = readme?.second,
-                        sectionsDeferred = gate.isDeferred,
+                        readmeMarkdown = readme.markdown,
+                        readmeLanguage = readme.language,
                         installableAssets = sections.installableAssets,
                         primaryAsset = sections.primaryAsset,
                         userProfile = userProfile,
@@ -3027,7 +3057,7 @@ class DetailsViewModel(
                 loadReviewsPreview(repo)
 
                 maybeAutoTranslate(
-                    readmeBody = readme?.first,
+                    readmeBody = readme.markdown,
                     releaseDescription = sections.selectedRelease?.description,
                 )
             } catch (e: RateLimitException) {
@@ -3064,9 +3094,9 @@ class DetailsViewModel(
         }
     }
 
-    private suspend fun sectionsGateForSession(): DeferredSectionsGate {
-        sectionsGate?.let { return it }
-        val autoLoad =
+    private suspend fun shouldAutoLoadSections(): Boolean {
+        autoLoadSections?.let { return it }
+        val enabled =
             try {
                 tweaksRepository.getDetailAutoLoadSections().first()
             } catch (e: CancellationException) {
@@ -3075,7 +3105,8 @@ class DetailsViewModel(
                 logger.warn("Could not read the detail sections setting: ${t.message}")
                 true
             }
-        return DeferredSectionsGate(autoLoad).also { sectionsGate = it }
+        autoLoadSections = enabled
+        return enabled
     }
 
     private suspend fun readReleases(repo: GithubRepoSummary): ReleasesRead =
@@ -3111,21 +3142,27 @@ class DetailsViewModel(
             ReleasesRead(failed = true)
         }
 
-    private suspend fun readReadme(repo: GithubRepoSummary): Triple<String, String?, String>? =
+    private suspend fun readReadme(repo: GithubRepoSummary): ReadmeRead =
         try {
-            detailsRepository.getReadme(
-                owner = repo.owner.login,
-                repo = repo.name,
-                defaultBranch = repo.defaultBranch,
-                sourceHost = sourceHostParam,
-            )
+            val readme =
+                detailsRepository.getReadme(
+                    owner = repo.owner.login,
+                    repo = repo.name,
+                    defaultBranch = repo.defaultBranch,
+                    sourceHost = sourceHostParam,
+                )
+            if (readme == null) {
+                ReadmeRead.Empty
+            } else {
+                ReadmeRead.Loaded(readme.first, readme.second)
+            }
         } catch (_: RateLimitException) {
             rateLimited.set(true)
-            null
+            ReadmeRead.Failed
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            null
+            ReadmeRead.Failed
         }
 
     private fun resolveReleaseSections(
@@ -3185,65 +3222,92 @@ class DetailsViewModel(
 
     private fun loadDeferredSections() {
         val repo = _state.value.repository ?: return
-        val gate = sectionsGate ?: return
-        if (canRequestDeferredSections(gate)) {
-            startDeferredSectionsLoad(repo)
-        }
+        if (!sectionsLoadState.value.canStart) return
+        startDeferredSectionsLoad(repo)
     }
 
-    private fun canRequestDeferredSections(gate: DeferredSectionsGate): Boolean =
-        !_state.value.isLoadingDeferredSections && gate.requestLoad()
-
     private fun startDeferredSectionsLoad(repo: GithubRepoSummary) {
-        _state.update { it.copy(isLoadingDeferredSections = true) }
+        sectionsLoadState.value = sectionsLoadState.value.begin()
         viewModelScope.launch {
             try {
                 rateLimited.set(false)
                 val releasesRead = readReleases(repo)
                 val readme = readReadme(repo)
                 val sections =
-                    resolveReleaseSections(
-                        releases = releasesRead.releases,
-                        allInstalledApps = _state.value.installedApps,
-                        installedApp = _state.value.installedApp,
-                    )
-                _state.update {
-                    it.copy(
-                        installedApp = sections.installedApp,
-                        allReleases = releasesRead.releases,
-                        releasePlatforms = platformsByRelease(releasesRead.releases),
-                        deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
-                        releaseLines = releaseLines(releasesRead.releases),
-                        releasesLoadFailed = releasesRead.failed,
-                        selectedRelease = sections.selectedRelease,
-                        selectedReleaseCategory = sections.selectedReleaseCategory,
-                        installableAssets = sections.installableAssets,
-                        primaryAsset = sections.primaryAsset,
-                        stalledStableSinceDays = sections.insights.stalledStableSinceDays,
-                        mergedChangelog = sections.insights.mergedChangelog,
-                        mergedChangelogBaseTag = sections.insights.mergedChangelogBaseTag,
-                        latestStableHasInstallableAsset =
-                            sections.insights.latestStableHasInstallableAsset,
-                        readmeMarkdown = readme?.first,
-                        readmeLanguage = readme?.second,
-                    )
+                    if (releasesRead.failed) {
+                        null
+                    } else {
+                        resolveReleaseSections(
+                            releases = releasesRead.releases,
+                            allInstalledApps = _state.value.installedApps,
+                            installedApp = _state.value.installedApp,
+                        )
+                    }
+                sectionsLoadState.value = SectionsLoad().finish(releasesRead.failed, readme is ReadmeRead.Failed)
+                _state.update { current ->
+                    current.withDeferredSections(releasesRead, sections, readme)
                 }
                 if (releasesRead.fromCache) {
                     revalidateReleases()
                 }
-                maybeAutoTranslate(
-                    readmeBody = readme?.first,
-                    releaseDescription = sections.selectedRelease?.description,
-                )
+                if (sections != null) {
+                    maybeAutoTranslate(
+                        readmeBody = readme.markdown,
+                        releaseDescription = sections.selectedRelease?.description,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 logger.warn("Deferred sections load failed: ${t.message}")
+                sectionsLoadState.update { it.copy(phase = SectionsLoadPhase.Failed) }
                 _state.update { it.copy(releasesLoadFailed = true) }
-            } finally {
-                _state.update { it.copy(isLoadingDeferredSections = false, sectionsDeferred = false) }
             }
         }
+    }
+
+    private fun RawDetailsState.withDeferredSections(
+        releasesRead: ReleasesRead,
+        sections: ReleaseSections?,
+        readme: ReadmeRead,
+    ): RawDetailsState {
+        val markdown =
+            when (readme) {
+                is ReadmeRead.Loaded -> readme.body
+                ReadmeRead.Empty -> null
+                ReadmeRead.Failed -> readmeMarkdown
+            }
+        val language =
+            when (readme) {
+                is ReadmeRead.Loaded -> readme.language
+                ReadmeRead.Empty -> null
+                ReadmeRead.Failed -> readmeLanguage
+            }
+        if (sections == null) {
+            return copy(
+                releasesLoadFailed = releasesRead.failed,
+                readmeMarkdown = markdown,
+                readmeLanguage = language,
+            )
+        }
+        return copy(
+            installedApp = sections.installedApp,
+            allReleases = releasesRead.releases,
+            releasePlatforms = platformsByRelease(releasesRead.releases),
+            deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
+            releaseLines = releaseLines(releasesRead.releases),
+            releasesLoadFailed = releasesRead.failed,
+            selectedRelease = sections.selectedRelease,
+            selectedReleaseCategory = sections.selectedReleaseCategory,
+            installableAssets = sections.installableAssets,
+            primaryAsset = sections.primaryAsset,
+            stalledStableSinceDays = sections.insights.stalledStableSinceDays,
+            mergedChangelog = sections.insights.mergedChangelog,
+            mergedChangelogBaseTag = sections.insights.mergedChangelogBaseTag,
+            latestStableHasInstallableAsset = sections.insights.latestStableHasInstallableAsset,
+            readmeMarkdown = markdown,
+            readmeLanguage = language,
+        )
     }
 
     @OptIn(ExperimentalTime::class)
@@ -3669,3 +3733,20 @@ class DetailsViewModel(
         const val NO_ORCHESTRATOR_KEY = ""
     }
 }
+
+private sealed interface ReadmeRead {
+    data class Loaded(
+        val body: String,
+        val language: String?,
+    ) : ReadmeRead
+
+    data object Empty : ReadmeRead
+
+    data object Failed : ReadmeRead
+}
+
+private val ReadmeRead.markdown: String?
+    get() = (this as? ReadmeRead.Loaded)?.body
+
+private val ReadmeRead.language: String?
+    get() = (this as? ReadmeRead.Loaded)?.language

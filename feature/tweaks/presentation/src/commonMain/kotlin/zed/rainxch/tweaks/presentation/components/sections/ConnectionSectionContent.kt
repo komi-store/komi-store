@@ -20,6 +20,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiSegmented
 import zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem
+import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.proxy_host
@@ -40,10 +41,13 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_scope_dow
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_scope_translation_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_test
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_use_main
+import zed.rainxch.githubstore.core.presentation.res.tweaks_detail_auto_load_sections_description
+import zed.rainxch.githubstore.core.presentation.res.tweaks_detail_auto_load_sections_title
 import zed.rainxch.tweaks.presentation.TweaksAction
 import zed.rainxch.tweaks.presentation.TweaksState
 import zed.rainxch.tweaks.presentation.components.shell.SettingsExpandableRow
 import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
+import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 import zed.rainxch.tweaks.presentation.connection.PasteProxyUrlSheet
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
@@ -55,6 +59,20 @@ fun connectionSectionContent(
     modifier: Modifier = Modifier,
 ) {
     val master = state.masterProxyForm
+
+    SettingsGroup {
+        SettingsRow(
+            title = stringResource(Res.string.tweaks_detail_auto_load_sections_title),
+            subtitle = stringResource(Res.string.tweaks_detail_auto_load_sections_description),
+            last = true,
+            trailing = {
+                KomiSwitch(
+                    checked = state.isDetailAutoLoadSectionsEnabled,
+                    onCheckedChange = { onAction(TweaksAction.OnDetailAutoLoadSectionsToggled(it)) },
+                )
+            },
+        )
+    }
 
     SettingsGroup(modifier = modifier) {
         SettingsExpandableRow(

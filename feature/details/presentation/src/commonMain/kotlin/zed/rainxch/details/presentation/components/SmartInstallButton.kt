@@ -55,6 +55,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.details.presentation.DetailsAction
 import zed.rainxch.details.presentation.DetailsState
+import zed.rainxch.details.presentation.SectionsLoadPhase
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DownloadStage
 import zed.rainxch.details.presentation.utils.extractArchitectureFromName
@@ -155,8 +156,8 @@ fun SmartInstallButton(
     val showUpdateAffordance = isUpdateAvailable && selectedIsLatestRelease
 
     val deferredLoadPending =
-        primaryAsset == null && (state.sectionsDeferred || state.isLoadingDeferredSections)
-    val deferredLoadReady = deferredLoadPending && !state.isLoadingDeferredSections
+        primaryAsset == null && state.sectionsLoad.phase != SectionsLoadPhase.Loaded
+    val deferredLoadReady = deferredLoadPending && state.sectionsLoad.phase != SectionsLoadPhase.Loading
     val enabled =
         remember(primaryAsset, isDownloading, isInstalling, deferredLoadReady) {
             (primaryAsset != null || deferredLoadReady) && !isDownloading && !isInstalling

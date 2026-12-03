@@ -672,9 +672,9 @@ fun DetailsScreen(
                             onAction = onAction,
                         )
 
-                        if (state.sectionsDeferred) {
+                        if (state.sectionsLoad.showsCard) {
                             deferredSections(
-                                isLoading = state.isLoadingDeferredSections,
+                                load = state.sectionsLoad,
                                 onLoad = { onAction(DetailsAction.LoadDeferredSections) },
                             )
                         }

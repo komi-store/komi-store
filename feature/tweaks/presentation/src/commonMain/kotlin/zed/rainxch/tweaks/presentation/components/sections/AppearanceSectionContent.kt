@@ -137,18 +137,6 @@ fun appearanceSectionContent(
             },
         )
 
-        SettingsRow(
-            title = stringResource(Res.string.tweaks_detail_auto_load_sections_title),
-            subtitle = stringResource(Res.string.tweaks_detail_auto_load_sections_description),
-            last = !desktop && displayModes.isEmpty(),
-            trailing = {
-                KomiSwitch(
-                    checked = state.isDetailAutoLoadSectionsEnabled,
-                    onCheckedChange = { onAction(TweaksAction.OnDetailAutoLoadSectionsToggled(it)) },
-                )
-            },
-        )
-
         if (displayModes.isNotEmpty()) {
             val displayModeEntries =
                 (
