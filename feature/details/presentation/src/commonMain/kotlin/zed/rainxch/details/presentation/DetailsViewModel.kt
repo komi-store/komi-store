@@ -140,6 +140,7 @@ import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 // The backend serves a copy up to an hour old, so re-reading a younger list can't return anything newer.
 private const val RELEASES_REVALIDATE_MIN_AGE_MS = 60L * 60L * 1000L
 
+@Suppress("LongParameterList")
 class DetailsViewModel(
     private val repositoryId: Long,
     private val ownerParam: String,

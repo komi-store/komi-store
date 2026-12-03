@@ -81,6 +81,7 @@ import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 
+@Suppress("LongParameterList")
 class AppsViewModel(
     private val appsRepository: AppsRepository,
     private val installer: Installer,
