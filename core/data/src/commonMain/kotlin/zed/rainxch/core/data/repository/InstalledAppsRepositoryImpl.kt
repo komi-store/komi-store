@@ -51,7 +51,7 @@ import zed.rainxch.core.domain.utils.ResolvedRelease
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "LargeClass")
 class InstalledAppsRepositoryImpl(
     private val database: AppDatabase,
     private val installedAppsDao: InstalledAppDao,

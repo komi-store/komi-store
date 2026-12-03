@@ -85,6 +85,7 @@ internal class UpdateStore(
 
     // The compare-and-set and the row write are one transaction: a check that read an older
     // revision leaves the row to the winner instead of overwriting it.
+    @Suppress("LongMethod", "TooGenericExceptionCaught")
     suspend fun commit(
         snapshot: UpdateSnapshot,
         write: UpdateWrite,
@@ -178,6 +179,7 @@ internal class UpdateStore(
         return applied
     }
 
+    @Suppress("LongParameterList")
     private fun reportWrite(
         operationId: String,
         attemptId: String,

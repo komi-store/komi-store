@@ -30,6 +30,7 @@ import zed.rainxch.core.domain.utils.TrackedReleaseResolver
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
 
+@Suppress("TooManyFunctions")
 internal class UpdateGateway(
     private val installedAppsDao: InstalledAppDao,
     private val packageMonitor: PackageMonitor,
