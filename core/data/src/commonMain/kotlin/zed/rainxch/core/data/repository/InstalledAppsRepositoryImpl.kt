@@ -93,6 +93,7 @@ class InstalledAppsRepositoryImpl(
 
     private companion object {
         const val RELEASE_WINDOW = 50
+        const val HEX_RADIX = 16
     }
 
     override suspend fun <R> executeInTransaction(block: suspend () -> R): R =
@@ -509,7 +510,7 @@ class InstalledAppsRepositoryImpl(
         }
     }
 
-    private fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(16)
+    private fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
 
     private fun reportDbWrite(
         operationId: String,
