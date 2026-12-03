@@ -70,7 +70,6 @@ class InstalledAppsRepositoryImpl(
 
     private companion object {
         const val RELEASE_WINDOW = 50
-        const val HEX_RADIX = 16
     }
 
     override suspend fun <R> executeInTransaction(block: suspend () -> R): R =
