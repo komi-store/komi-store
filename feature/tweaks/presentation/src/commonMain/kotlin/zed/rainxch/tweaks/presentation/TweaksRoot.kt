@@ -261,7 +261,7 @@ fun TweaksRoot(
                     )
                     appSection(onOpenFeedback = { viewModel.onAction(TweaksAction.OnFeedbackClick) })
                     if (isAndroid()) {
-                        diagnosticsSection(onAction = viewModel::onAction)
+                        diagnosticsSection()
                     }
 
                     tweaksKicker(TweaksDecorSlot.Footer)?.let { footer ->
