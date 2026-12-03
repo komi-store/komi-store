@@ -319,6 +319,29 @@ class UpdateVerdictTest {
     }
 
     @Test
+    fun digest_change_outranks_a_regressed_filename() {
+        val result =
+            decide(
+                installedTag = "2.0.5",
+                installedAssetName = "app-2.0.6.apk",
+                matchedTag = "2.0.5",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedReleaseId = 100L,
+                matchedAssetId = 900L,
+                matchedAssetDigest = "sha256:new",
+                matchedAssetName = "app-2.0.5.apk",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
     fun detection_on_reports_a_newer_asset_id_in_the_same_release() {
         val result =
             decide(

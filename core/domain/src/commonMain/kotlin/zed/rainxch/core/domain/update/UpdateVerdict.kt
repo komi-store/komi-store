@@ -274,12 +274,14 @@ object UpdateVerdict {
                     false
                 }
 
-                sameTagFilenameRegressed -> {
-                    false
-                }
-
+                // A changed asset identity or digest is the primary rebuild proof. A filename
+                // that moved backwards must not hide bytes that the verdict already proved new.
                 sameTagRebuild -> {
                     true
+                }
+
+                sameTagFilenameRegressed -> {
+                    false
                 }
 
                 sameTagFilenameAdvanced -> {

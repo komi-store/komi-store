@@ -139,7 +139,7 @@ interface InstalledAppsRepository {
     suspend fun setDetectAssetRebuildsInRelease(
         packageName: String,
         enabled: Boolean,
-    ) {}
+    )
 
     suspend fun setPreferredVariant(
         packageName: String,
