@@ -5,6 +5,7 @@ Open-source app store for apps released on GitHub, Codeberg and other Forgejo fo
 ## Contracts
 
 - `DB-NAMING.md`: mandatory database naming and schema-management contract. Read it before touching any Room table, column, entity property, codec, DAO, or migration.
+- `DIAGNOSTICS.md`: read before instrumenting behavior, changing diagnostic recording/export, or modifying the update stack's decision, persistence, or UI publication boundaries.
 
 ## Map
 
