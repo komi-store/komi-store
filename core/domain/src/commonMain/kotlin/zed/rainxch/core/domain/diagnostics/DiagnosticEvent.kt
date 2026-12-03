@@ -1,5 +1,6 @@
 package zed.rainxch.core.domain.diagnostics
 
+@Suppress("MagicNumber")
 enum class DiagnosticSeverity(
     val rank: Int,
 ) {

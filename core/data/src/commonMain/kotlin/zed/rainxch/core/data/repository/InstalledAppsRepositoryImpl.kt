@@ -21,9 +21,7 @@ import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.mappers.toUpdateCheckWindow
 import zed.rainxch.core.data.network.GitHubClientProvider
-import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
-import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstallSource
@@ -44,8 +42,8 @@ import zed.rainxch.core.domain.utils.TrackedReleaseResolver
 import zed.rainxch.core.domain.utils.UpdateVerdict
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.random.Random
 
+@Suppress("LongParameterList")
 class InstalledAppsRepositoryImpl(
     private val database: AppDatabase,
     private val installedAppsDao: InstalledAppDao,
@@ -538,6 +536,7 @@ class InstalledAppsRepositoryImpl(
         val operationId = newDiagnosticOperationId()
         val updated = installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
         reportDbWrite(
+            reporter = diagnosticReporter,
             operationId = operationId,
             stage = "setUpdateCheckEnabled",
             writeKind = "updateCheckEnabled",
@@ -556,33 +555,13 @@ class InstalledAppsRepositoryImpl(
         } else {
             val cleared = installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
             reportDbWrite(
+                reporter = diagnosticReporter,
                 operationId = operationId,
                 stage = "clearUpdateCheckMetadata",
                 writeKind = "clearUpdateCheckMetadata",
                 affectedRows = cleared,
             )
         }
-    }
-
-    private fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(16)
-
-    private fun reportDbWrite(
-        operationId: String,
-        stage: String,
-        writeKind: String,
-        affectedRows: Int,
-    ) {
-        diagnosticReporter.report(
-            DbWriteOutcome(
-                outcome = if (affectedRows > 0) "committed" else "noWrite",
-                severity = DiagnosticSeverity.INFO,
-                writeKind = writeKind,
-                commitStatus = if (affectedRows > 0) "committed" else "noWrite",
-                operationId = operationId,
-                affectedRows = affectedRows.toLong(),
-                stage = stage,
-            ),
-        )
     }
 
     override suspend fun setAssetFilter(

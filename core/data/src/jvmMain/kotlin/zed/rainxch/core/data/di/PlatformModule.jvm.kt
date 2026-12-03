@@ -31,7 +31,7 @@ import zed.rainxch.core.data.utils.DesktopAppLauncher
 import zed.rainxch.core.data.utils.DesktopBrowserHelper
 import zed.rainxch.core.data.utils.DesktopClipboardHelper
 import zed.rainxch.core.data.utils.DesktopShareManager
-import zed.rainxch.core.domain.diagnostics.DiagnosticCaptureController
+import zed.rainxch.core.domain.diagnostics.DiagnosticManagement
 import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
@@ -110,7 +110,7 @@ actual val corePlatformModule =
 
         single<DiagnosticReporter> { get<DiagnosticRecorder>() }
 
-        single<DiagnosticCaptureController> { get<DiagnosticRecorder>() }
+        single<DiagnosticManagement> { get<DiagnosticRecorder>() }
 
         single { createDatabaseBootstrap(get()) }
 
