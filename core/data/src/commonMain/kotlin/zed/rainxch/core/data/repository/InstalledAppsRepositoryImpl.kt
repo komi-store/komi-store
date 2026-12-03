@@ -65,7 +65,7 @@ class InstalledAppsRepositoryImpl(
     private val logger: KomiStoreLogger,
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : InstalledAppsRepository {
-    private val updateStore = UpdateStore(database)
+    private val updateStore = UpdateStore(database, diagnosticReporter)
 
     private val parkedInstallSettler =
         ParkedInstallSettler(
@@ -84,6 +84,7 @@ class InstalledAppsRepositoryImpl(
             installer = installer,
             store = updateStore,
             logger = logger.withTag("UpdateGateway"),
+            reporter = diagnosticReporter,
         )
 
     private val checkAllMutex = Mutex()
@@ -176,7 +177,11 @@ class InstalledAppsRepositoryImpl(
     override suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdatesResult(packageName).isUpdateAvailable
 
     override suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult =
-        checkEnabledApp(packageName, recordUnmatched = true) { app ->
+        checkEnabledApp(
+            packageName = packageName,
+            recordUnmatched = true,
+            operationId = newDiagnosticOperationId(),
+        ) { app ->
             fetchReleaseWindow(
                 owner = app.repoOwner,
                 repo = app.repoName,
@@ -194,7 +199,11 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         releases: List<GithubRelease>,
     ): UpdateCheckResult =
-        checkEnabledApp(packageName, recordUnmatched = false) { app ->
+        checkEnabledApp(
+            packageName = packageName,
+            recordUnmatched = false,
+            operationId = newDiagnosticOperationId(),
+        ) { app ->
             releases.toUpdateCheckWindow(
                 includePreReleases = app.includePreReleases,
                 limit = RELEASE_WINDOW,
@@ -212,7 +221,14 @@ class InstalledAppsRepositoryImpl(
         return if (snapshot == null || !snapshot.app.updateCheckEnabled) {
             RefreshedReleaseResult.NotTracked
         } else {
-            RefreshedReleaseResult.Judged(updateGateway.checkForced(snapshot, release, asset))
+            RefreshedReleaseResult.Judged(
+                updateGateway.checkForced(
+                    snapshot = snapshot,
+                    release = release,
+                    asset = asset,
+                    operationId = newDiagnosticOperationId(),
+                ),
+            )
         }
     }
 
@@ -235,13 +251,14 @@ class InstalledAppsRepositoryImpl(
     private suspend fun checkEnabledApp(
         packageName: String,
         recordUnmatched: Boolean,
+        operationId: String,
         window: suspend (InstalledAppEntity) -> List<GithubRelease>,
     ): UpdateCheckResult {
         val stored = installedAppsDao.getAppByPackage(packageName)
         return when {
             stored == null -> UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
             !stored.updateCheckEnabled -> UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
-            else -> checkStoredApp(stored, packageName, recordUnmatched, window)
+            else -> checkStoredApp(stored, packageName, recordUnmatched, operationId, window)
         }
     }
 
@@ -249,12 +266,13 @@ class InstalledAppsRepositoryImpl(
         stored: InstalledAppEntity,
         packageName: String,
         recordUnmatched: Boolean,
+        operationId: String,
         window: suspend (InstalledAppEntity) -> List<GithubRelease>,
     ): UpdateCheckResult {
         val snapshot = settleSnapshot(stored) ?: return UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
         return try {
             val releases = window(snapshot.app)
-            updateGateway.check(snapshot, releases, recordUnmatched)
+            updateGateway.check(snapshot, releases, recordUnmatched, operationId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

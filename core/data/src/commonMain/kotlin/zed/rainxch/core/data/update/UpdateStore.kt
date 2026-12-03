@@ -6,6 +6,11 @@ import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.adoptMatchedTag
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
+import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.UpdateApplyOutcome
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.update.UpdateAvailability
@@ -46,6 +51,13 @@ internal sealed interface UpdateWrite {
     data object Unmatched : UpdateWrite
 }
 
+private fun UpdateWrite.kind(): String =
+    when (this) {
+        is UpdateWrite.Known -> "updateKnown"
+        is UpdateWrite.Unverified -> "updateUnverified"
+        UpdateWrite.Unmatched -> "updateUnmatched"
+    }
+
 // A window check reports the preferred-variant staleness it observed. A forced selection names
 // its own release and asset, so it says nothing about the preferred variant and leaves it alone.
 internal sealed interface VariantReport {
@@ -59,6 +71,7 @@ internal sealed interface VariantReport {
 @Suppress("TooManyFunctions")
 internal class UpdateStore(
     private val database: AppDatabase,
+    private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) {
     private val installedAppsDao: InstalledAppDao = database.installedAppDao
     private val fenceDao = database.updateFenceDao
@@ -76,37 +89,142 @@ internal class UpdateStore(
         snapshot: UpdateSnapshot,
         write: UpdateWrite,
         variantReport: VariantReport,
-    ): Boolean =
-        inTransaction {
-            val app = snapshot.app
-            // A deleted package cannot win the fence, and its row must not come back through
-            // an update-metadata write.
-            val current = installedAppsDao.getAppByPackage(app.packageName) ?: return@inTransaction false
-            // Checks switched off after the snapshot was read are the user's decision: an
-            // in-flight check must not write its observation back over it.
-            if (!current.updateCheckEnabled) return@inTransaction false
-            if (!fenceDao.advance(app.packageName, snapshot.revision)) return@inTransaction false
-            when (write) {
-                is UpdateWrite.Known -> {
-                    commitKnown(app, write, variantReport)
-                }
+        operationId: String = "test-operation",
+        attemptId: String = "1",
+        stage: String = "commit",
+    ): Boolean {
+        val writeKind = write.kind()
+        var commitStatus = "unknown"
+        var reasonCode: String? = null
+        val applied =
+            try {
+                inTransaction {
+                    val app = snapshot.app
+                    // A deleted package cannot win the fence, and its row must not come back through
+                    // an update-metadata write.
+                    val current = installedAppsDao.getAppByPackage(app.packageName)
+                    if (current == null) {
+                        commitStatus = "rowMissing"
+                        reasonCode = "rowMissing"
+                        return@inTransaction false
+                    }
+                    // Checks switched off after the snapshot was read are the user's decision: an
+                    // in-flight check must not write its observation back over it.
+                    if (!current.updateCheckEnabled) {
+                        commitStatus = "checkDisabled"
+                        reasonCode = "checkDisabled"
+                        return@inTransaction false
+                    }
+                    if (!fenceDao.advance(app.packageName, snapshot.revision)) {
+                        commitStatus = "casMiss"
+                        reasonCode = "casMiss"
+                        return@inTransaction false
+                    }
+                    val wrote =
+                        when (write) {
+                            is UpdateWrite.Known -> {
+                                commitKnown(app, write, variantReport)
+                            }
 
-                is UpdateWrite.Unverified -> {
-                    commitUnverified(app, write.outcome)
-                }
+                            is UpdateWrite.Unverified -> {
+                                commitUnverified(app, write.outcome)
+                            }
 
-                UpdateWrite.Unmatched -> {
-                    installedAppsDao.clearUpdateFlagKeepBaseline(
-                        app.packageName,
-                        System.currentTimeMillis(),
-                        UpdateCheckMetadataCodec.encode(
-                            UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
-                            current.updateCheckMetadataJson,
-                        ),
-                    ) > 0
+                            UpdateWrite.Unmatched -> {
+                                installedAppsDao.clearUpdateFlagKeepBaseline(
+                                    app.packageName,
+                                    System.currentTimeMillis(),
+                                    UpdateCheckMetadataCodec.encode(
+                                        UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
+                                        current.updateCheckMetadataJson,
+                                    ),
+                                ) > 0
+                            }
+                        }
+                    if (wrote) {
+                        commitStatus = "committed"
+                    } else {
+                        commitStatus = "noWrite"
+                        reasonCode = "rowWriteMiss"
+                    }
+                    wrote
                 }
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportWrite(
+                    operationId = operationId,
+                    attemptId = attemptId,
+                    stage = stage,
+                    writeKind = writeKind,
+                    commitStatus = "failed",
+                    reasonCode = e::class.simpleName,
+                    applied = false,
+                    severity = DiagnosticSeverity.ERROR,
+                )
+                throw e
             }
-        }
+
+        reportWrite(
+            operationId = operationId,
+            attemptId = attemptId,
+            stage = stage,
+            writeKind = writeKind,
+            commitStatus = commitStatus,
+            reasonCode = reasonCode,
+            applied = applied,
+            severity = DiagnosticSeverity.INFO,
+        )
+        return applied
+    }
+
+    private fun reportWrite(
+        operationId: String,
+        attemptId: String,
+        stage: String,
+        writeKind: String,
+        commitStatus: String,
+        reasonCode: String?,
+        applied: Boolean,
+        severity: DiagnosticSeverity,
+    ) {
+        reporter.report(
+            DbWriteOutcome(
+                outcome =
+                    when {
+                        severity == DiagnosticSeverity.ERROR -> "failed"
+                        applied -> "committed"
+                        else -> "noWrite"
+                    },
+                severity = severity,
+                writeKind = writeKind,
+                commitStatus = commitStatus,
+                operationId = operationId,
+                reasonCode = reasonCode,
+                affectedRows = if (applied) 1L else 0L,
+                stage = stage,
+                attemptId = attemptId,
+            ),
+        )
+        reporter.report(
+            UpdateApplyOutcome(
+                outcome =
+                    when {
+                        severity == DiagnosticSeverity.ERROR -> "failed"
+                        applied -> "applied"
+                        commitStatus == "casMiss" -> "superseded"
+                        else -> "notApplied"
+                    },
+                severity = severity,
+                applyKind = writeKind,
+                writeStatus = commitStatus,
+                operationId = operationId,
+                stage = stage,
+                attemptId = attemptId,
+                reasonCode = reasonCode,
+            ),
+        )
+    }
 
     // Every write that changes the stored update state advances the fence as an install fact, so
     // an in-flight check loses its compare-and-set instead of overwriting the observation.

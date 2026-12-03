@@ -6,6 +6,10 @@ import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.repository.ResolvedInstalledBinding
 import zed.rainxch.core.data.repository.resolveInstalledBinding
 import zed.rainxch.core.data.repository.storedInstalledBinding
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.UpdateDecision
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
@@ -33,6 +37,7 @@ internal class UpdateGateway(
     private val installer: Installer,
     private val store: UpdateStore,
     private val logger: KomiStoreLogger,
+    private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) {
     private companion object {
         // A lost compare-and-set is retried once, and only from a freshly read row and decision.
@@ -44,6 +49,7 @@ internal class UpdateGateway(
         snapshot: UpdateSnapshot,
         releases: List<GithubRelease>,
         recordUnmatched: Boolean,
+        operationId: String,
     ): UpdateCheckResult =
         try {
             attempt(
@@ -53,6 +59,8 @@ internal class UpdateGateway(
                         releases = releases,
                         recordUnmatched = recordUnmatched,
                         forced = null,
+                        operationId = operationId,
+                        attemptId = "1",
                     ),
                 attemptsLeft = ATTEMPTS,
             )
@@ -71,6 +79,7 @@ internal class UpdateGateway(
         snapshot: UpdateSnapshot,
         release: GithubRelease,
         asset: GithubAsset,
+        operationId: String,
     ): UpdateCheckResult =
         try {
             attempt(
@@ -80,6 +89,8 @@ internal class UpdateGateway(
                         releases = listOf(release),
                         recordUnmatched = false,
                         forced = Selection.Found(release, asset, VariantReport.Keep),
+                        operationId = operationId,
+                        attemptId = "1",
                     ),
                 attemptsLeft = ATTEMPTS,
             )
@@ -101,7 +112,7 @@ internal class UpdateGateway(
             }
 
             Selection.Clear -> {
-                settleUnmatched(input.snapshot)
+                settleUnmatched(input)
             }
 
             is Selection.Found -> {
@@ -124,6 +135,7 @@ internal class UpdateGateway(
         attemptsLeft: Int,
     ): UpdateCheckResult {
         val judgement = judge(input, selected)
+        reportDecision(input, judgement, stage = "decision")
         val write =
             if (judgement.gaps.isEmpty()) {
                 UpdateWrite.Known(
@@ -136,7 +148,18 @@ internal class UpdateGateway(
             } else {
                 UpdateWrite.Unverified(judgement.outcome)
             }
-        if (store.commit(input.snapshot, write, selected.variantReport)) return judgement.outcome
+        if (
+            store.commit(
+                snapshot = input.snapshot,
+                write = write,
+                variantReport = selected.variantReport,
+                operationId = input.operationId,
+                attemptId = input.attemptId,
+                stage = "decision",
+            )
+        ) {
+            return judgement.outcome
+        }
         return resolveLostCommit(input, attemptsLeft, judgement.outcome)
     }
 
@@ -219,15 +242,66 @@ internal class UpdateGateway(
 
     // A window without a matching release still settles the update flag, but only under the
     // revision it read. A lost compare-and-set reports the winner instead of clearing it.
-    private suspend fun settleUnmatched(snapshot: UpdateSnapshot): UpdateCheckResult {
-        val applied = store.commit(snapshot, UpdateWrite.Unmatched, VariantReport.Keep)
+    private suspend fun settleUnmatched(input: Attempt): UpdateCheckResult {
+        reporter.report(
+            UpdateDecision(
+                outcome = "noUpdate",
+                severity = DiagnosticSeverity.INFO,
+                decisionKind = "unmatched",
+                evidenceCategory = "noMatchingRelease",
+                comparisonResult = "windowWithoutMatch",
+                operationId = input.operationId,
+                stage = "unmatched",
+                attemptId = input.attemptId,
+                reasonCode = "intentionalClear",
+            ),
+        )
+        val applied =
+            store.commit(
+                snapshot = input.snapshot,
+                write = UpdateWrite.Unmatched,
+                variantReport = VariantReport.Keep,
+                operationId = input.operationId,
+                attemptId = input.attemptId,
+                stage = "unmatched",
+            )
         if (applied) {
             return UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
         }
         return store
-            .snapshot(snapshot.app.packageName)
+            .snapshot(input.snapshot.app.packageName)
             ?.let { fresh -> storedResult(fresh.app) }
             ?: UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+    }
+
+    private fun reportDecision(
+        input: Attempt,
+        judgement: CheckEvaluation,
+        stage: String,
+    ) {
+        val gaps = judgement.gaps
+        val decisionKind =
+            when {
+                gaps.isNotEmpty() -> "insufficientEvidence"
+                judgement.outcome.isUpdateAvailable -> "updateAvailable"
+                else -> "noUpdate"
+            }
+        reporter.report(
+            UpdateDecision(
+                outcome = decisionKind,
+                severity = DiagnosticSeverity.INFO,
+                decisionKind = decisionKind,
+                evidenceCategory = if (gaps.isEmpty()) "complete" else gaps.joinToString("+") { it.field.name },
+                comparisonResult =
+                    "codesMatch=${judgement.verdict.codesAlreadyMatch}," +
+                        "deviceRunsMatched=${judgement.verdict.deviceRunsMatchedRelease}," +
+                        "skipBecameStale=${judgement.verdict.skipBecameStale}",
+                operationId = input.operationId,
+                stage = stage,
+                attemptId = input.attemptId,
+                reasonCode = judgement.outcome.reason.name,
+            ),
+        )
     }
 
     private suspend fun select(
@@ -320,6 +394,8 @@ internal class UpdateGateway(
         val releases: List<GithubRelease>,
         val recordUnmatched: Boolean,
         val forced: Selection.Found?,
+        val operationId: String,
+        val attemptId: String,
     ) {
         val canReadInstalledFile: Boolean get() = forced == null
 
@@ -334,6 +410,7 @@ internal class UpdateGateway(
                     } else {
                         releases
                     },
+                attemptId = "$attemptId-retry",
             )
     }
 
