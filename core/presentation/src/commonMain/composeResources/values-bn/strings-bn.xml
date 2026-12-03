@@ -1632,4 +1632,10 @@
     <string name="reviews_moderation_dismissed_done">রিপোর্ট খারিজ করা হয়েছে</string>
     <string name="reviews_moderation_deleted_done">রিভিউ মুছে ফেলা হয়েছে</string>
     <string name="reviews_moderation_banned_done">লেখককে রিভিউ থেকে নিষিদ্ধ করা হয়েছে</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README ও রিলিজ নোট</string>
+    <string name="tweaks_detail_auto_load_sections_description">বিস্তারিত পৃষ্ঠা খোলার সময় স্বয়ংক্রিয়ভাবে লোড হয়। বন্ধ থাকলে কনটেন্ট লোড করুন চাপার পরেই এগুলো আনা ও বিশ্লেষণ করা হয়।</string>
+    <string name="details_sections_deferred_title">README ও রিলিজ নোট</string>
+    <string name="details_sections_deferred_body">এখনও লোড হয়নি। কনটেন্ট লোড করুন এই রিপোজিটরির জন্য এনে দেখাবে।</string>
+    <string name="details_sections_deferred_load">কনটেন্ট লোড করুন</string>
 </resources>

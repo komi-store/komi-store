@@ -1598,4 +1598,10 @@
     <string name="reviews_moderation_dismissed_done">举报已驳回</string>
     <string name="reviews_moderation_deleted_done">评价已删除</string>
     <string name="reviews_moderation_banned_done">已禁止该作者参与评价</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README 和发行说明</string>
+    <string name="tweaks_detail_auto_load_sections_description">打开详情页时自动加载。关闭后，只有点按加载内容才会获取并解析它们。</string>
+    <string name="details_sections_deferred_title">README 和发行说明</string>
+    <string name="details_sections_deferred_body">尚未加载。点按加载内容即可获取并显示此仓库的内容。</string>
+    <string name="details_sections_deferred_load">加载内容</string>
 </resources>

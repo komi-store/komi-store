@@ -123,7 +123,6 @@ fun appearanceSectionContent(
         // How Explore, Top Charts and Search lay out repositories.
         SettingsRow(
             title = stringResource(Res.string.repo_layout_title),
-            last = !desktop && displayModes.isEmpty(),
             trailing = {
                 KomiSegmented(
                     selected = state.isRepoGridLayout,

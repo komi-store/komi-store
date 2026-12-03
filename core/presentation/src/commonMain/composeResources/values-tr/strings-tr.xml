@@ -1643,4 +1643,10 @@
     <string name="reviews_moderation_dismissed_done">Raporlar yok sayıldı</string>
     <string name="reviews_moderation_deleted_done">Yorum silindi</string>
     <string name="reviews_moderation_banned_done">Yazar yorumlardan engellendi</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README ve sürüm notları</string>
+    <string name="tweaks_detail_auto_load_sections_description">Ayrıntı sayfası açıldığında otomatik yüklenir. Kapalıyken yalnızca İçeriği yükle düğmesine basınca getirilip ayrıştırılır.</string>
+    <string name="details_sections_deferred_title">README ve sürüm notları</string>
+    <string name="details_sections_deferred_body">Henüz yüklenmedi. İçeriği yükle, bu depo için bunları getirip gösterir.</string>
+    <string name="details_sections_deferred_load">İçeriği yükle</string>
 </resources>

@@ -31,6 +31,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.DetailsAction
 import zed.rainxch.details.presentation.DetailsState
+import zed.rainxch.details.presentation.SectionsLoadPhase
 import zed.rainxch.details.presentation.components.AppHeader
 import zed.rainxch.details.presentation.components.InspectApkButton
 import zed.rainxch.details.presentation.components.LinkedRepoBanner
@@ -99,6 +100,7 @@ fun LazyListScope.header(
     val releasesStatus: ReleasesStatus? =
         when {
             state.repository == null -> null
+            state.sectionsLoad.phase != SectionsLoadPhase.Loaded -> null
             state.releasesLoadFailed -> ReleasesStatus.FAILED
             state.isRetryingReleases -> ReleasesStatus.RETRYING
             !state.isLoading && state.allReleases.isEmpty() -> ReleasesStatus.EMPTY
