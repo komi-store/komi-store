@@ -18,7 +18,7 @@ import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import kotlin.random.Random
 
-@Suppress("TooGenericExceptionCaught")
+@Suppress("TooGenericExceptionCaught", "TooManyFunctions")
 internal class DatabaseBootstrap(
     private val scope: CoroutineScope,
     private val databasePath: () -> String,
@@ -39,7 +39,7 @@ internal class DatabaseBootstrap(
         scope.async(start = CoroutineStart.LAZY) {
             beforePrepare()
             val path = databasePath()
-            val operationId = Random.nextLong().toULong().toString(16)
+            val operationId = Random.nextLong().toULong().toString(HEX_RADIX)
             var conversionResult: DatabaseConversionResult? = null
             var reported = false
             try {
@@ -161,6 +161,7 @@ internal class DatabaseBootstrap(
             }
         }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun reportMigration(
         result: DatabaseConversionResult?,
         operationId: String,
@@ -267,6 +268,10 @@ internal class DatabaseBootstrap(
                 reasonCode = failure::class.simpleName ?: "unknown",
             ),
         )
+    }
+
+    private companion object {
+        const val HEX_RADIX = 16
     }
 
     private fun log(result: DatabaseConversionResult) {

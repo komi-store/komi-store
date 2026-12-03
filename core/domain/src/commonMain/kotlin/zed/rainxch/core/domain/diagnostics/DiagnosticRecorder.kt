@@ -159,6 +159,10 @@ class DiagnosticRecorder(
 private fun Map<String, String>.toJsonObject(): String =
     entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (name, value) -> "${name.jsonString()}:${value.jsonString()}" }
 
+private const val HEX_RADIX = 16
+private const val JSON_CONTROL_MAX = 0x20
+private const val UNICODE_WIDTH = 4
+
 private fun String.jsonString(): String {
     val escaped =
         buildString(length + 2) {
@@ -194,9 +198,9 @@ private fun String.jsonString(): String {
                     }
 
                     else -> {
-                        if (character.code < 0x20) {
+                        if (character.code < JSON_CONTROL_MAX) {
                             append("\\u")
-                            append(character.code.toString(16).padStart(4, '0'))
+                            append(character.code.toString(HEX_RADIX).padStart(UNICODE_WIDTH, '0'))
                         } else {
                             append(character)
                         }
