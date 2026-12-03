@@ -676,6 +676,7 @@ class AppsViewModel(
                         advancedPreviewTag = null,
                         advancedPreviewMessage = null,
                         advancedSavingFilter = false,
+                        advancedRebuildSaving = false,
                     )
                 }
                 advancedPreviewJob?.cancel()
@@ -914,21 +915,29 @@ class AppsViewModel(
         packageName: String,
         enabled: Boolean,
     ) {
+        if (_state.value.advancedRebuildSaving) return
+        _state.update { it.copy(advancedRebuildSaving = true) }
         viewModelScope.launch {
             try {
                 installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
                 _state.update { current ->
+                    val app = current.advancedSettingsApp
                     current.copy(
+                        advancedRebuildSaving = false,
                         advancedSettingsApp =
-                            current.advancedSettingsApp
-                                ?.takeIf { it.packageName == packageName }
-                                ?.copy(detectAssetRebuildsInRelease = enabled),
+                            if (app?.packageName == packageName) {
+                                app.copy(detectAssetRebuildsInRelease = enabled)
+                            } else {
+                                app
+                            },
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                _state.update { it.copy(advancedRebuildSaving = false) }
                 logger.error("Failed to toggle asset rebuild detection for $packageName: ${e.message}")
+                _events.send(AppsEvent.ShowError(getString(Res.string.apps_detect_asset_rebuilds_error)))
             }
         }
     }
@@ -980,6 +989,7 @@ class AppsViewModel(
                 advancedPreviewTag = null,
                 advancedPreviewMessage = null,
                 advancedSavingFilter = false,
+                advancedRebuildSaving = false,
             )
         }
         refreshAdvancedPreview()

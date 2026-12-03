@@ -181,6 +181,7 @@ fun AdvancedAppSettingsBottomSheet(
                             ),
                         )
                     },
+                    enabled = !state.advancedRebuildSaving,
                 )
             }
 

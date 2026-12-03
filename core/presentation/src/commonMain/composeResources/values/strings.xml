@@ -811,6 +811,7 @@
     <string name="advanced_settings_description">Configure how this app is matched in the repository. Use these settings when the repo ships multiple apps.</string>
     <string name="advanced_detect_asset_rebuilds_title">Detect rebuilt assets</string>
     <string name="advanced_detect_asset_rebuilds_description">Treat a changed asset in the same release as an update, even when the tag and publish time did not move.</string>
+    <string name="apps_detect_asset_rebuilds_error">Couldn\'t save the rebuild detection setting</string>
     <string name="advanced_settings_open">Open advanced filter</string>
     <string name="advanced_save">Save</string>
     <string name="advanced_preview_title">Preview</string>

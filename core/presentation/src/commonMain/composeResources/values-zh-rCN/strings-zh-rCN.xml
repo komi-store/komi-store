@@ -539,6 +539,7 @@
     <string name="advanced_settings_description">配置此应用在仓库中的匹配方式。当仓库包含多个应用时使用这些设置。</string>
     <string name="advanced_detect_asset_rebuilds_title">检测 Release 内重建</string>
     <string name="advanced_detect_asset_rebuilds_description">同一个 Release 的安装包发生变化时仍视为更新，即使 tag 和发布时间没有变化。</string>
+    <string name="apps_detect_asset_rebuilds_error">无法保存重建检测设置</string>
     <string name="advanced_settings_open">打开高级过滤器</string>
     <string name="advanced_save">保存</string>
     <string name="advanced_preview_title">预览</string>
