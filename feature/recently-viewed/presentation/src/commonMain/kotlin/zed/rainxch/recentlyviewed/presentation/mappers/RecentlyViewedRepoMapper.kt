@@ -14,7 +14,7 @@ fun SeenRepo.toRecentlyViewedRepoUi(install: LibraryInstall?): RecentlyViewedRep
         repoDescription = repoDescription,
         repoUrl = repoUrl,
         platforms = platforms.toImmutableList(),
-        latestVersion = latestVersion,
+        latestVersion = latestReleaseTag,
         stars = stargazersCount,
         installedPackageName = install?.packageName,
         status = install?.status,
