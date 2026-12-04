@@ -18,6 +18,23 @@ interface SeenRepoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SeenRepoEntity)
 
+    @Query(
+        """
+        UPDATE seen_repos
+           SET stargazersCount = COALESCE(:stargazersCount, stargazersCount),
+               platformNames = COALESCE(:platformNames, platformNames),
+               latestReleaseTag = COALESCE(:latestReleaseTag, latestReleaseTag)
+         WHERE repoId = :repoId AND visitKey = :visitKey
+        """,
+    )
+    suspend fun enrich(
+        repoId: Long,
+        visitKey: String,
+        stargazersCount: Int?,
+        platformNames: String?,
+        latestReleaseTag: String?,
+    ): Int
+
     @Query("DELETE FROM seen_repos WHERE repoId = :repoId")
     suspend fun deleteById(repoId: Long)
 

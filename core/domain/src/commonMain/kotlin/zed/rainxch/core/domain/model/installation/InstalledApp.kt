@@ -58,6 +58,10 @@ data class InstalledApp(
     val pendingInstallReleasePublishedAt: String? = null,
     val skippedReleaseTag: String? = null,
     val sourceHost: String? = null,
+    val boundAt: Long? = null,
+    val pendingInstallVersionCode: Long? = null,
+    val pendingInstallStartedAt: Long? = null,
+    val detectAssetRebuildsInRelease: Boolean = true,
 )
 
 fun InstalledApp?.isReallyInstalled(): Boolean = this != null && !this.isPendingInstall

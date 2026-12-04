@@ -5,10 +5,12 @@ import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.CoroutineScope
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
+import zed.rainxch.core.data.diagnostics.AndroidDiagnosticSink
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
-import zed.rainxch.core.data.local.db.initDatabase
+import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
+import zed.rainxch.core.data.local.db.createDatabaseBootstrap
 import zed.rainxch.core.data.network.AndroidDigestVerifier
 import zed.rainxch.core.data.services.AndroidApkInspector
 import zed.rainxch.core.data.services.AndroidDownloadProgressNotifier
@@ -37,6 +39,9 @@ import zed.rainxch.core.data.utils.AndroidAppLauncher
 import zed.rainxch.core.data.utils.AndroidBrowserHelper
 import zed.rainxch.core.data.utils.AndroidClipboardHelper
 import zed.rainxch.core.data.utils.AndroidShareManager
+import zed.rainxch.core.domain.diagnostics.DiagnosticCaptureController
+import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
@@ -45,6 +50,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.system.ApkInspector
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 import zed.rainxch.core.domain.system.ExternalAppScanner
@@ -172,8 +178,27 @@ actual val corePlatformModule =
             AndroidLocalizationManager()
         }
 
+        single { AndroidDiagnosticSink(androidContext()) }
+
+        single {
+            DiagnosticRecorder(
+                sink = get<AndroidDiagnosticSink>(),
+                scope = get<CoroutineScope>(),
+            )
+        }
+
+        single<DiagnosticReporter> { get<DiagnosticRecorder>() }
+
+        single<DiagnosticCaptureController> { get<DiagnosticRecorder>() }
+
+        single { createDatabaseBootstrap(androidContext(), get()) }
+
+        single<DatabaseRecoverySource> {
+            get<DatabaseBootstrap>()
+        }
+
         single<AppDatabase> {
-            initDatabase(androidContext())
+            get<DatabaseBootstrap>().openBlocking()
         }
 
         single<DataStore<Preferences>> {

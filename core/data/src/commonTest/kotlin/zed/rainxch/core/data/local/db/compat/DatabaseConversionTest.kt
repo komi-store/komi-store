@@ -1,0 +1,386 @@
+package zed.rainxch.core.data.local.db.compat
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class DatabaseConversionTest {
+    private val contract =
+        TableContract(
+            required = mapOf("installed_apps" to setOf("packageName")),
+        )
+
+    @Test
+    fun a_missing_file_needs_no_conversion() {
+        val files = RecordingFiles(exists = false)
+
+        val result = conversion(files = files, inventory = null).convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.NoConversion(sourceVersion = 0), result)
+        assertTrue(files.events.isEmpty())
+    }
+
+    @Test
+    fun a_current_schema_is_opened_without_a_backup() {
+        val files = RecordingFiles()
+
+        val result = conversion(files = files, inventory = currentInventory()).convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.NoConversion(sourceVersion = CURRENT), result)
+        assertTrue(files.events.isEmpty())
+    }
+
+    @Test
+    fun an_older_schema_is_backed_up_for_room_migrations() {
+        val files = RecordingFiles()
+
+        val result =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(21, validTables()),
+            ).convert(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.BackedUpForUpgrade(
+                sourceVersion = 21,
+                backupPath = TEST_BACKUP,
+            ),
+            result,
+        )
+        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+    }
+
+    @Test
+    fun a_version_without_a_migration_path_is_salvaged_instead_of_upgraded() {
+        val files = RecordingFiles()
+
+        val result =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(23, validTables()),
+            ).convert(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = 23,
+                backupPath = TEST_BACKUP,
+                droppedTables = emptySet(),
+                copiedTables = setOf("installed_apps"),
+                skippedTables = emptySet(),
+            ),
+            result,
+        )
+        assertEquals(
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "copy:$TEST_DATABASE->$TEST_DATABASE.import",
+                "replace:$TEST_DATABASE.import->$TEST_DATABASE",
+            ),
+            files.events,
+        )
+    }
+
+    @Test
+    fun a_current_database_never_evaluates_the_lazy_backup_root() {
+        val files = RecordingFiles()
+        val conversion =
+            DatabaseConversion(
+                schema = DatabaseSchema(version = CURRENT, contract = contract),
+                inspector =
+                    object : DatabaseFileInspector {
+                        override fun probe(path: String): DatabaseProbe = DatabaseProbe.Version(CURRENT)
+
+                        override fun inspect(path: String): SchemaInventory = error("current database must not be fully inspected")
+                    },
+                files = files,
+                backupRoot = { error("backupRoot must not be evaluated on the fast path") },
+                salvage =
+                    DatabaseSalvage(
+                        targetFactory = { path -> files.events += "create:$path" },
+                        copier = { _, _, _ -> error("current database must not be copied") },
+                        files = files,
+                    ),
+            )
+
+        val result = conversion.convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), result)
+        assertTrue(files.events.isEmpty())
+    }
+
+    @Test
+    fun a_current_database_skips_the_full_inspection_and_backup() {
+        val files = RecordingFiles()
+        val conversion =
+            DatabaseConversion(
+                schema = DatabaseSchema(version = CURRENT, contract = contract),
+                inspector =
+                    object : DatabaseFileInspector {
+                        override fun probe(path: String): DatabaseProbe = DatabaseProbe.Version(CURRENT)
+
+                        override fun inspect(path: String): SchemaInventory = error("current database must not be fully inspected")
+                    },
+                files = files,
+                backupRoot = TEST_BACKUP_ROOT,
+                salvage =
+                    DatabaseSalvage(
+                        targetFactory = { path -> files.events += "create:$path" },
+                        copier = { _, _, _ -> error("current database must not be copied") },
+                        files = files,
+                    ),
+            )
+
+        val result = conversion.convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), result)
+        assertTrue(files.events.isEmpty())
+    }
+
+    @Test
+    fun a_newer_additive_schema_is_salvaged_after_the_backup() {
+        val files = RecordingFiles()
+
+        val result =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(CURRENT + 1, validTables()),
+            ).convert(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = CURRENT + 1,
+                backupPath = TEST_BACKUP,
+                droppedTables = emptySet(),
+                copiedTables = setOf("installed_apps"),
+                skippedTables = emptySet(),
+            ),
+            result,
+        )
+        assertEquals(
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "copy:$TEST_DATABASE->$TEST_DATABASE.import",
+                "replace:$TEST_DATABASE.import->$TEST_DATABASE",
+            ),
+            files.events,
+        )
+    }
+
+    @Test
+    fun a_failed_salvage_starts_fresh_and_keeps_the_backup() {
+        val files = RecordingFiles()
+
+        val result =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(CURRENT + 1, validTables()),
+                copier = { _, _, _ -> error("copy failed") },
+            ).convert(TEST_DATABASE)
+
+        val failed = assertIs<DatabaseConversionResult.ResetAfterFailedSalvage>(result)
+        assertEquals(CURRENT + 1, failed.sourceVersion)
+        assertEquals(TEST_BACKUP, failed.backupPath)
+        assertEquals("copy failed", failed.cause.message)
+        assertTrue("delete:$TEST_DATABASE" in files.events)
+        assertTrue(files.events.none { event -> event.startsWith("replace:") })
+    }
+
+    @Test
+    fun an_incompatible_newer_schema_is_backed_up_and_recreated() {
+        val files = RecordingFiles()
+
+        val result =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(CURRENT + 1, mapOf("installed_apps" to setOf("otherColumn"))),
+            ).convert(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.Recreated(
+                sourceVersion = CURRENT + 1,
+                backupPath = TEST_BACKUP,
+                reason = CompatibilityPlan.Reason.MISSING_REQUIRED_COLUMN,
+                missingTable = "installed_apps",
+                missingColumn = "packageName",
+            ),
+            result,
+        )
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            files.events,
+        )
+    }
+
+    @Test
+    fun an_unreadable_database_is_backed_up_before_blocking() {
+        val files = RecordingFiles()
+
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                conversion(
+                    files = files,
+                    inventory =
+                        SchemaInventory(
+                            userVersion = 0,
+                            tables = emptyMap(),
+                            integrityOk = false,
+                            unreadable = true,
+                        ),
+                ).convert(TEST_DATABASE)
+            }
+
+        assertEquals(
+            DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
+            failure.reason,
+        )
+        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+        assertNotNull(failure.backupPath)
+    }
+
+    @Test
+    fun a_failed_backup_leaves_the_live_database_untouched() {
+        val files = RecordingFiles(backupResult = null)
+
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                conversion(
+                    files = files,
+                    inventory =
+                        SchemaInventory(CURRENT + 1, mapOf("installed_apps" to setOf("otherColumn"))),
+                ).convert(TEST_DATABASE)
+            }
+
+        assertEquals(CURRENT + 1, failure.sourceVersion)
+        assertIs<CompatibilityPlan.Recreate>(failure.plan)
+        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+    }
+
+    @Test
+    fun a_failed_backup_blocks_a_salvage_before_the_target_is_created() {
+        val files = RecordingFiles(backupResult = null)
+
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                conversion(
+                    files = files,
+                    inventory = SchemaInventory(CURRENT + 1, validTables()),
+                ).convert(TEST_DATABASE)
+            }
+
+        assertIs<CompatibilityPlan.SalvageFromNewer>(failure.plan)
+        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+    }
+
+    @Test
+    fun a_failed_open_of_a_corrupt_current_database_recreates_it() {
+        val files = RecordingFiles()
+        val conversion =
+            conversion(
+                files = files,
+                inventory =
+                    SchemaInventory(
+                        userVersion = CURRENT,
+                        tables = emptyMap(),
+                        integrityOk = false,
+                    ),
+            )
+
+        val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
+
+        assertIs<DatabaseConversionResult.Recreated>(result)
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            files.events,
+        )
+    }
+
+    @Test
+    fun a_current_database_rejected_by_room_is_backed_up_and_recreated_with_open_failed() {
+        val files = RecordingFiles()
+        val conversion = conversion(files = files, inventory = currentInventory())
+
+        val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.Recreated(
+                sourceVersion = CURRENT,
+                backupPath = TEST_BACKUP,
+                reason = CompatibilityPlan.Reason.OPEN_FAILED,
+            ),
+            result,
+        )
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            files.events,
+        )
+    }
+
+    @Test
+    fun an_older_database_rejected_by_room_is_backed_up_and_salvaged() {
+        val files = RecordingFiles()
+        val conversion = conversion(files = files, inventory = SchemaInventory(21, validTables()))
+
+        val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
+
+        assertEquals(
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = 21,
+                backupPath = TEST_BACKUP,
+                droppedTables = emptySet(),
+                copiedTables = setOf("installed_apps"),
+                skippedTables = emptySet(),
+            ),
+            result,
+        )
+        assertEquals(
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "copy:$TEST_DATABASE->$TEST_DATABASE.import",
+                "replace:$TEST_DATABASE.import->$TEST_DATABASE",
+            ),
+            files.events,
+        )
+    }
+
+    private fun conversion(
+        files: RecordingFiles,
+        inventory: SchemaInventory?,
+        copier: DatabaseTableCopier =
+            DatabaseTableCopier { source, target, tables ->
+                files.events += "copy:$source->$target"
+                TableCopyResult(copiedTables = tables, skippedTables = emptySet())
+            },
+    ): DatabaseConversion =
+        DatabaseConversion(
+            schema = DatabaseSchema(version = CURRENT, contract = contract),
+            inspector =
+                DatabaseFileInspector.inspectOnly {
+                    inventory ?: error("inspector must not be called for a missing file")
+                },
+            files = files,
+            backupRoot = TEST_BACKUP_ROOT,
+            salvage =
+                DatabaseSalvage(
+                    targetFactory = { path -> files.events += "create:$path" },
+                    copier = copier,
+                    files = files,
+                ),
+        )
+
+    private fun validTables(): Map<String, Set<String>> = mapOf("installed_apps" to setOf("packageName"))
+
+    private fun currentInventory(): SchemaInventory = SchemaInventory(CURRENT, validTables())
+
+    private companion object {
+        const val CURRENT = 26
+    }
+}
