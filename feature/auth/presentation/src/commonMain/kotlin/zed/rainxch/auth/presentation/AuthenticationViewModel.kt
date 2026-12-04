@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.auth.domain.repository.AuthException
 import zed.rainxch.auth.domain.repository.AuthPath
 import zed.rainxch.auth.domain.repository.AuthenticationRepository
 import zed.rainxch.auth.domain.repository.DevicePollResult
@@ -50,10 +51,18 @@ class AuthenticationViewModel(
     private var pollingJob: Job? = null
     private var patSubmissionJob: Job? = null
     private var webAuthWatchdogJob: Job? = null
-    private var pollingIntervalMs: Long = DEFAULT_POLL_INTERVAL_SEC * 1000L
     private var authPath: AuthPath = AuthPath.Backend
+    private var pollGeneration: Long = 0L
+    private var pollInFlightGeneration: Long? = null
 
-    private var lastPollStartedAtMs: Long = 0L
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
+
+    private val pollPolicy =
+        DevicePollPolicy(
+            minIntervalSec = MIN_DEVICE_POLL_INTERVAL_SEC,
+            rateLimitCooldownMs = AUTH_RATE_LIMIT_COOLDOWN_MS,
+            nowMs = { nowMs() },
+        )
 
     private val _state: MutableStateFlow<AuthenticationState> =
         MutableStateFlow(AuthenticationState())
@@ -448,35 +457,36 @@ class AuthenticationViewModel(
     }
 
     private fun tryPollIfReady() {
-        val loginState = _state.value.loginState
-        if (loginState !is AuthLoginState.DevicePrompt) return
-        if (_state.value.isPolling) return
-
-        if (pollingJob?.isActive == true) return
-
-        logger.debug("Resume poll: background loop was dead, restarting")
-        startPolling(loginState.start.deviceCode)
-        pollOnce(loginState.start.deviceCode)
+        pollNow("resume")
     }
 
     private fun forcePollNow() {
-        val loginState = _state.value.loginState
-        if (loginState !is AuthLoginState.DevicePrompt) return
-        val deviceCode = loginState.start.deviceCode
+        pollNow("manual")
+    }
 
-        val sinceLast = System.currentTimeMillis() - lastPollStartedAtMs
-        if (sinceLast < MIN_MANUAL_POLL_SPACING_MS) {
-            logger.debug("Manual poll suppressed — only ${sinceLast}ms since last poll")
+    private fun pollNow(reason: String) {
+        val loginState = _state.value.loginState
+        val busy = _state.value.isPolling || pollInFlightGeneration != null
+        if (loginState !is AuthLoginState.DevicePrompt || busy || !pollPolicy.canStartPoll()) {
+            logger.debug("Poll request ($reason) deferred by policy")
             return
         }
 
-        logger.debug("Manual poll requested (pollingJobActive=${pollingJob?.isActive})")
-
-        startPolling(deviceCode, resetInterval = false)
-        pollOnce(deviceCode)
+        val generation = pollGeneration
+        logger.debug("Poll request accepted ($reason)")
+        pollingJob?.cancel()
+        startPolling(loginState.start.deviceCode, generation)
+        pollOnce(loginState.start.deviceCode, generation)
     }
 
     private fun startLogin() {
+        if (pollPolicy.isRateLimited()) {
+            _state.update { it.copy(loginState = AuthLoginState.Error(AuthError.RateLimited)) }
+            return
+        }
+        pollGeneration++
+        countdownJob?.cancel()
+        pollingJob?.cancel()
         viewModelScope.launch {
             try {
                 val flowStart =
@@ -486,6 +496,7 @@ class AuthenticationViewModel(
 
                 val start = flowStart.start
                 authPath = flowStart.path
+                pollPolicy.begin(start.intervalSec)
                 logger.debug("Device flow started via path=$authPath")
 
                 val startUi = start.toUi()
@@ -536,42 +547,57 @@ class AuthenticationViewModel(
 
     private fun startPolling(
         deviceCode: String,
-        resetInterval: Boolean = true,
+        generation: Long = pollGeneration,
     ) {
         pollingJob?.cancel()
-        if (resetInterval) {
-            val loginState = _state.value.loginState
-            val intervalSec =
-                (loginState as? AuthLoginState.DevicePrompt)?.start?.intervalSec
-                    ?: DEFAULT_POLL_INTERVAL_SEC
-
-            pollingIntervalMs = (intervalSec * 1000).toLong() + 1000L
-        }
         pollingJob =
             viewModelScope.launch {
-                while (isActive) {
-                    delay(pollingIntervalMs.milliseconds)
-                    doPoll(deviceCode)
+                while (isActive && generation == pollGeneration) {
+                    delay(pollPolicy.currentIntervalMs.milliseconds)
+                    if (!isActive || generation != pollGeneration) return@launch
+                    pollOnce(deviceCode, generation)
                 }
             }
     }
 
-    private fun pollOnce(deviceCode: String) {
-        lastPollStartedAtMs = System.currentTimeMillis()
+    private fun pollOnce(
+        deviceCode: String,
+        generation: Long,
+    ) {
+        if (generation != pollGeneration ||
+            pollInFlightGeneration != null ||
+            !pollPolicy.tryStartPoll()
+        ) {
+            return
+        }
+
+        pollInFlightGeneration = generation
         viewModelScope.launch {
-            doPoll(deviceCode)
+            try {
+                doPoll(deviceCode, generation)
+            } finally {
+                if (pollInFlightGeneration == generation) {
+                    pollInFlightGeneration = null
+                    pollPolicy.finishPoll()
+                }
+            }
         }
     }
 
-    private suspend fun doPoll(deviceCode: String) {
-        lastPollStartedAtMs = System.currentTimeMillis()
+    private suspend fun doPoll(
+        deviceCode: String,
+        generation: Long,
+    ) {
+        if (generation != pollGeneration) return
         _state.update { it.copy(isPolling = true) }
         try {
-            logger.debug("Polling device token (code=${deviceCode.take(8)}..., interval=${pollingIntervalMs}ms, path=$authPath)")
+            logger.debug("Polling device token (interval=${pollPolicy.currentIntervalMs}ms, path=$authPath)")
             val outcome =
                 withContext(Dispatchers.IO) {
                     authenticationRepository.pollDeviceTokenOnce(deviceCode, authPath)
                 }
+
+            if (generation != pollGeneration) return
 
             if (outcome.path != authPath) {
                 val isLegalEscalation =
@@ -587,61 +613,63 @@ class AuthenticationViewModel(
                 }
             }
 
-            when (val result = outcome.result) {
-                is DevicePollResult.Success -> {
-                    logger.debug("Poll success — token received, navigating")
-                    pollingJob?.cancel()
-                    countdownJob?.cancel()
-                    clearSavedState()
-                    _state.update {
-                        it.copy(loginState = AuthLoginState.LoggedIn, isPolling = false)
-                    }
-                    _events.trySend(AuthenticationEvents.OnNavigateToMain)
-                }
-
-                is DevicePollResult.Pending -> {
-                    logger.debug("Poll result: still pending")
-                    _state.update { it.copy(isPolling = false, pollIntervalSec = 0) }
-                }
-
-                is DevicePollResult.SlowDown -> {
-                    val bumped = (pollingIntervalMs + 5000L).coerceAtMost(MAX_POLL_INTERVAL_MS)
-                    val clamped =
-                        bumped == MAX_POLL_INTERVAL_MS && pollingIntervalMs >= MAX_POLL_INTERVAL_MS
-                    pollingIntervalMs = bumped
-                    logger.debug(
-                        if (clamped) {
-                            "Poll result: slow_down — interval already at cap ${MAX_POLL_INTERVAL_MS}ms"
-                        } else {
-                            "Poll result: slow_down — increased interval to ${pollingIntervalMs}ms"
-                        },
-                    )
-                    _state.update {
-                        it.copy(
-                            isPolling = false,
-                            pollIntervalSec = (pollingIntervalMs / 1000).toInt(),
-                        )
-                    }
-                }
-
-                is DevicePollResult.Failed -> {
-                    logger.debug("Poll failed terminally: ${result.error.message}")
-                    pollingJob?.cancel()
-                    countdownJob?.cancel()
-                    clearSavedState()
-                    _state.update {
-                        it.copy(
-                            loginState = AuthLoginState.Error(result.error.toAuthError()),
-                            isPolling = false,
-                        )
-                    }
-                }
-            }
+            handlePollResult(outcome.result)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            _state.update { it.copy(isPolling = false) }
+            if (generation == pollGeneration) {
+                _state.update { it.copy(isPolling = false) }
+            }
             logger.debug("Unexpected poll error: ${t.message}")
+        }
+    }
+
+    private fun handlePollResult(result: DevicePollResult) {
+        when (result) {
+            is DevicePollResult.Success -> {
+                logger.debug("Poll success — token received, navigating")
+                pollPolicy.onSuccess()
+                pollingJob?.cancel()
+                countdownJob?.cancel()
+                clearSavedState()
+                _state.update {
+                    it.copy(loginState = AuthLoginState.LoggedIn, isPolling = false)
+                }
+                _events.trySend(AuthenticationEvents.OnNavigateToMain)
+            }
+
+            is DevicePollResult.Pending -> {
+                logger.debug("Poll result: still pending")
+                _state.update { it.copy(isPolling = false, pollIntervalSec = 0) }
+            }
+
+            is DevicePollResult.SlowDown -> {
+                pollPolicy.onSlowDown()
+                val intervalMs = pollPolicy.currentIntervalMs
+                logger.debug("Poll result: slow_down — interval is now ${intervalMs}ms")
+                _state.update {
+                    it.copy(
+                        isPolling = false,
+                        pollIntervalSec = (intervalMs / 1000).toInt(),
+                    )
+                }
+            }
+
+            is DevicePollResult.Failed -> {
+                logger.debug("Poll failed terminally: ${result.error.message}")
+                if (result.error is AuthException.RateLimited) {
+                    pollPolicy.onRateLimited()
+                }
+                pollingJob?.cancel()
+                countdownJob?.cancel()
+                clearSavedState()
+                _state.update {
+                    it.copy(
+                        loginState = AuthLoginState.Error(result.error.toAuthError()),
+                        isPolling = false,
+                    )
+                }
+            }
         }
     }
 
@@ -688,6 +716,8 @@ class AuthenticationViewModel(
         }
 
         authPath = restoredPath
+        pollPolicy.begin(intervalSec)
+        pollGeneration++
         logger.debug("Restored auth session on path=$authPath")
 
         val startUi =
@@ -706,11 +736,11 @@ class AuthenticationViewModel(
 
         startCountdown(remainingSec)
         startPolling(deviceCode)
-        pollOnce(deviceCode)
     }
 
     override fun onCleared() {
         super.onCleared()
+        pollGeneration++
         countdownJob?.cancel()
         pollingJob?.cancel()
     }
@@ -722,6 +752,7 @@ class AuthenticationViewModel(
                     start.verificationUriComplete
                         ?: buildPrefilledUrl(start.verificationUri, start.userCode)
                 browserHelper.openUrl(url)
+                tryPollIfReady()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -755,6 +786,7 @@ class AuthenticationViewModel(
                         copied = true,
                     )
                 }
+                tryPollIfReady()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -792,11 +824,8 @@ class AuthenticationViewModel(
         // deep-link callback as a genuine delivery failure (the Windows
         // browser-handler case from GitHub-Store#730) and surface a retry.
         private const val WEB_AUTH_TIMEOUT_MS = 660_000L
-        private const val DEFAULT_POLL_INTERVAL_SEC = 5
-
-        private const val MIN_MANUAL_POLL_SPACING_MS = 2_000L
-
-        private const val MAX_POLL_INTERVAL_MS = 15_000L
+        private const val MIN_DEVICE_POLL_INTERVAL_SEC = 20
+        private const val AUTH_RATE_LIMIT_COOLDOWN_MS = 60_000L
 
         private const val PAT_SETTINGS_URL = "https://github.com/settings/tokens/new"
 
