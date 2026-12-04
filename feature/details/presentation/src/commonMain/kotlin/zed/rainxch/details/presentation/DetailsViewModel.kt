@@ -182,6 +182,8 @@ class DetailsViewModel(
     private var aboutTranslationJob: Job? = null
     private var whatsNewTranslationJob: Job? = null
     private var reviewsJob: Job? = null
+    private var loadJob: Job? = null
+    private var loadGeneration: Long = 0L
 
     // Fixed on the first load so the page cannot start fetching after a later setting change.
     private var autoLoadSections: Boolean? = null
@@ -2790,6 +2792,8 @@ class DetailsViewModel(
     override fun onCleared() {
         super.onCleared()
 
+        loadGeneration++
+        loadJob?.cancel()
         currentDownloadJob?.cancel()
 
         val packageKey = orchestratorKey()
@@ -2806,188 +2810,185 @@ class DetailsViewModel(
 
     @OptIn(ExperimentalTime::class)
     private fun loadInitial() {
-        viewModelScope.launch {
-            try {
-                rateLimited.set(false)
-                val autoLoad = shouldAutoLoadSections()
+        loadJob?.cancel()
+        val generation = ++loadGeneration
+        loadJob =
+            viewModelScope.launch {
+                try {
+                    rateLimited.set(false)
+                    val autoLoad = shouldAutoLoadSections()
 
-                _state.value =
-                    _state.value.copy(
-                        isLoading = true,
-                        errorMessage = null,
-                    )
-                sectionsLoadState.value = if (autoLoad) SectionsLoad().begin() else SectionsLoad()
+                    _state.value =
+                        _state.value.copy(
+                            isLoading = true,
+                            errorMessage = null,
+                        )
+                    sectionsLoadState.value = if (autoLoad) SectionsLoad().begin() else SectionsLoad()
 
-                val syncResult = syncInstalledAppsUseCase()
-                if (syncResult.isFailure) {
-                    logger.warn("Sync had issues but continuing: ${syncResult.exceptionOrNull()?.message}")
-                }
-
-                val repo =
-                    when {
-                        sourceHostParam != null -> {
-                            if (ownerParam.isBlank() || repoParam.isBlank()) {
-                                error("Foreign-source Details opened without owner/repo for host=$sourceHostParam")
-                            }
-                            detailsRepository.getRepositoryByOwnerAndName(
-                                owner = ownerParam,
-                                name = repoParam,
-                                sourceHost = sourceHostParam,
-                            )
-                        }
-
-                        ownerParam.isNotEmpty() && repoParam.isNotEmpty() -> {
-                            detailsRepository.getRepositoryByOwnerAndName(
-                                owner = ownerParam,
-                                name = repoParam,
-                                sourceHost = null,
-                            )
-                        }
-
-                        else -> {
-                            detailsRepository.getRepositoryById(repositoryId)
-                        }
+                    val syncResult = syncInstalledAppsUseCase()
+                    if (syncResult.isFailure) {
+                        logger.warn("Sync had issues but continuing: ${syncResult.exceptionOrNull()?.message}")
                     }
-                launch { seenReposRepository.markAsSeen(repo) }
+                    if (generation != loadGeneration) return@launch
 
-                val isFavoriteDeferred =
-                    async {
-                        try {
-                            favouritesRepository.isFavoriteSync(repo.id)
-                        } catch (_: RateLimitException) {
-                            rateLimited.set(true)
-                            null
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            logger.error("Failed to load if repo is favourite: ${t.localizedMessage}")
-                            false
-                        }
-                    }
-                val isStarredDeferred =
-                    async {
-                        try {
-                            starredRepository.isStarred(repo.id)
-                        } catch (_: RateLimitException) {
-                            rateLimited.set(true)
-                            null
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            logger.error("Failed to load if repo is starred: ${t.localizedMessage}")
-                            false
-                        }
-                    }
-                val isFavorite = isFavoriteDeferred.await()
-                val isStarred = isStarredDeferred.await()
-
-                val owner = repo.owner.login
-                val name = repo.name
-
-                _state.value =
-                    _state.value.copy(
-                        repository = repo,
-                        isFavourite = isFavorite == true,
-                        isStarred = isStarred == true,
-                    )
-
-                val allReleasesDeferred =
-                    async {
-                        if (!autoLoad) return@async ReleasesRead()
-                        readReleases(repo)
-                    }
-
-                val statsDeferred =
-                    async {
-                        try {
-                            detailsRepository.getRepoStats(
-                                owner = owner,
-                                repo = name,
-                                sourceHost = sourceHostParam,
-                            )
-                        } catch (_: RateLimitException) {
-                            rateLimited.set(true)
-                            null
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                            null
-                        }
-                    }
-
-                val readmeDeferred =
-                    async {
-                        if (!autoLoad) return@async ReadmeRead.Empty
-                        readReadme(repo)
-                    }
-
-                val userProfileDeferred =
-                    async {
-                        if (sourceHostParam != null) return@async null
-                        try {
-                            detailsRepository.getUserProfile(owner)
-                        } catch (_: RateLimitException) {
-                            rateLimited.set(true)
-                            null
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            logger.warn("Failed to load user profile: ${t.message}")
-                            null
-                        }
-                    }
-
-                val installedAppsDeferred =
-                    async {
-                        try {
-                            val dbApps = installedAppsRepository.getAppsByRepoId(repo.id)
-
-                            dbApps.map { dbApp ->
-                                if (dbApp.isPendingInstall &&
-                                    packageMonitor.isPackageInstalled(dbApp.packageName)
-                                ) {
-                                    installedAppsRepository.updatePendingStatus(
-                                        dbApp.packageName,
-                                        false,
-                                    )
-                                    installedAppsRepository.getAppByPackage(dbApp.packageName)
-                                        ?: dbApp
-                                } else {
-                                    dbApp
+                    val repo =
+                        when {
+                            sourceHostParam != null -> {
+                                if (ownerParam.isBlank() || repoParam.isBlank()) {
+                                    error("Foreign-source Details opened without owner/repo for host=$sourceHostParam")
                                 }
+                                detailsRepository.getRepositoryByOwnerAndName(
+                                    owner = ownerParam,
+                                    name = repoParam,
+                                    sourceHost = sourceHostParam,
+                                )
                             }
-                        } catch (_: RateLimitException) {
-                            rateLimited.set(true)
-                            emptyList()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            logger.error("Failed to load installed apps: ${t.message}")
-                            emptyList()
+
+                            ownerParam.isNotEmpty() && repoParam.isNotEmpty() -> {
+                                detailsRepository.getRepositoryByOwnerAndName(
+                                    owner = ownerParam,
+                                    name = repoParam,
+                                    sourceHost = null,
+                                )
+                            }
+
+                            else -> {
+                                detailsRepository.getRepositoryById(repositoryId)
+                            }
                         }
-                    }
+                    launch { seenReposRepository.markAsSeen(repo) }
+                    if (generation != loadGeneration) return@launch
+                    _state.value = _state.value.copy(repository = repo, isLoading = true)
 
-                val isObtainiumEnabled = platform == Platform.ANDROID
-                val isAppManagerEnabled = platform == Platform.ANDROID
+                    val isFavoriteDeferred =
+                        async {
+                            try {
+                                favouritesRepository.isFavoriteSync(repo.id)
+                            } catch (_: RateLimitException) {
+                                rateLimited.set(true)
+                                null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                logger.error("Failed to load if repo is favourite: ${t.localizedMessage}")
+                                false
+                            }
+                        }
+                    val isStarredDeferred =
+                        async {
+                            try {
+                                starredRepository.isStarred(repo.id)
+                            } catch (_: RateLimitException) {
+                                rateLimited.set(true)
+                                null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                logger.error("Failed to load if repo is starred: ${t.localizedMessage}")
+                                false
+                            }
+                        }
+                    val owner = repo.owner.login
+                    val name = repo.name
 
-                val releasesRead = allReleasesDeferred.await()
-                val stats = statsDeferred.await()
-                val readme = readmeDeferred.await()
-                val userProfile = userProfileDeferred.await()
-                val allInstalledApps = installedAppsDeferred.await()
-                val installedApp =
-                    packageNameParam
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { pkg -> allInstalledApps.firstOrNull { it.packageName == pkg } }
-                        ?: pickPrimaryInstalledApp(allInstalledApps, null, emptyList())
+                    _state.value = _state.value.copy(repository = repo, isLoading = true)
 
-                if (rateLimited.get()) {
+                    val allReleasesDeferred =
+                        async {
+                            if (!autoLoad) return@async ReleasesRead()
+                            readReleases(repo)
+                        }
+
+                    val statsDeferred =
+                        async {
+                            try {
+                                detailsRepository.getRepoStats(
+                                    owner = owner,
+                                    repo = name,
+                                    sourceHost = sourceHostParam,
+                                )
+                            } catch (_: RateLimitException) {
+                                rateLimited.set(true)
+                                null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+
+                    val readmeDeferred =
+                        async {
+                            if (!autoLoad) return@async ReadmeRead.Empty
+                            readReadme(repo)
+                        }
+
+                    val userProfileDeferred =
+                        async {
+                            if (sourceHostParam != null) return@async null
+                            try {
+                                detailsRepository.getUserProfile(owner)
+                            } catch (_: RateLimitException) {
+                                rateLimited.set(true)
+                                null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                logger.warn("Failed to load user profile: ${t.message}")
+                                null
+                            }
+                        }
+
+                    val installedAppsDeferred =
+                        async {
+                            try {
+                                val dbApps = installedAppsRepository.getAppsByRepoId(repo.id)
+
+                                dbApps.map { dbApp ->
+                                    if (dbApp.isPendingInstall &&
+                                        packageMonitor.isPackageInstalled(dbApp.packageName)
+                                    ) {
+                                        installedAppsRepository.updatePendingStatus(
+                                            dbApp.packageName,
+                                            false,
+                                        )
+                                        installedAppsRepository.getAppByPackage(dbApp.packageName)
+                                            ?: dbApp
+                                    } else {
+                                        dbApp
+                                    }
+                                }
+                            } catch (_: RateLimitException) {
+                                rateLimited.set(true)
+                                emptyList()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                logger.error("Failed to load installed apps: ${t.message}")
+                                emptyList()
+                            }
+                        }
+
+                    val isObtainiumEnabled = platform == Platform.ANDROID
+                    val isAppManagerEnabled = platform == Platform.ANDROID
+
+                    val allInstalledApps = installedAppsDeferred.await()
+                    val releasesRead = allReleasesDeferred.await()
+                    if (generation != loadGeneration) return@launch
+                    val installedApp =
+                        packageNameParam
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { pkg -> allInstalledApps.firstOrNull { it.packageName == pkg } }
+                            ?: pickPrimaryInstalledApp(allInstalledApps, null, emptyList())
+                    val sections = resolveReleaseSections(releasesRead.releases, allInstalledApps, installedApp)
+                    val isObtainiumAvailable = installer.isObtainiumInstalled()
+                    val isAppManagerAvailable = installer.isAppManagerInstalled()
+
+                    logger.debug("Loaded repo: ${repo.name}, installedApp: ${sections.installedApp?.packageName}")
+
                     sectionsLoadState.value =
                         if (autoLoad) {
-                            SectionsLoad().finish(
-                                releasesFailed = true,
-                                readmeFailed = readme is ReadmeRead.Failed,
-                            )
+                            SectionsLoad().finish(releasesFailed = releasesRead.failed, readmeFailed = false)
                         } else {
                             SectionsLoad()
                         }
@@ -2995,103 +2996,104 @@ class DetailsViewModel(
                         _state.value.copy(
                             isLoading = false,
                             errorMessage = null,
-                            releasesLoadFailed = true,
+                            repository = repo,
+                            allReleases = releasesRead.releases,
+                            releasePlatforms = platformsByRelease(releasesRead.releases),
+                            deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
+                            releaseLines = releaseLines(releasesRead.releases),
+                            releasesLoadFailed = releasesRead.failed,
+                            isRetryingReleases = false,
+                            selectedRelease = sections.selectedRelease,
+                            selectedReleaseCategory = sections.selectedReleaseCategory,
+                            installableAssets = sections.installableAssets,
+                            primaryAsset = sections.primaryAsset,
+                            systemArchitecture = installer.detectSystemArchitecture(),
+                            isObtainiumAvailable = isObtainiumAvailable,
+                            isObtainiumEnabled = isObtainiumEnabled,
+                            isAppManagerAvailable = isAppManagerAvailable,
+                            isAppManagerEnabled = isAppManagerEnabled,
+                            installedApp = sections.installedApp,
+                            deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
+                            isComingFromUpdate = isComingFromUpdate,
+                            stalledStableSinceDays = sections.insights.stalledStableSinceDays,
+                            mergedChangelog = sections.insights.mergedChangelog,
+                            mergedChangelogBaseTag = sections.insights.mergedChangelogBaseTag,
+                            latestStableHasInstallableAsset =
+                                sections.insights.latestStableHasInstallableAsset,
                         )
-                    return@launch
-                }
 
-                val sections = resolveReleaseSections(releasesRead.releases, allInstalledApps, installedApp)
-                val isObtainiumAvailable = installer.isObtainiumInstalled()
-                val isAppManagerAvailable = installer.isAppManagerInstalled()
+                    if (releasesRead.fromCache) {
+                        revalidateReleases()
+                    }
 
-                logger.debug("Loaded repo: ${repo.name}, installedApp: ${sections.installedApp?.packageName}")
+                    observeInstalledApp(repo.id)
 
-                sectionsLoadState.value =
-                    if (autoLoad) {
-                        SectionsLoad().finish(
-                            releasesFailed = releasesRead.failed,
-                            readmeFailed = readme is ReadmeRead.Failed,
+                    val isFavorite = isFavoriteDeferred.await()
+                    val isStarred = isStarredDeferred.await()
+                    if (generation != loadGeneration) return@launch
+                    _state.update {
+                        it.copy(
+                            isFavourite = isFavorite == true,
+                            isStarred = isStarred == true,
                         )
-                    } else {
-                        SectionsLoad()
                     }
-                _state.value =
-                    _state.value.copy(
-                        isLoading = false,
-                        errorMessage = null,
-                        repository = repo,
-                        allReleases = releasesRead.releases,
-                        releasePlatforms = platformsByRelease(releasesRead.releases),
-                        deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
-                        releaseLines = releaseLines(releasesRead.releases),
-                        releasesLoadFailed = releasesRead.failed,
-                        isRetryingReleases = false,
-                        selectedRelease = sections.selectedRelease,
-                        selectedReleaseCategory = sections.selectedReleaseCategory,
-                        stats = stats,
-                        readmeMarkdown = readme.markdown,
-                        readmeLanguage = readme.language,
-                        installableAssets = sections.installableAssets,
-                        primaryAsset = sections.primaryAsset,
-                        userProfile = userProfile,
-                        systemArchitecture = installer.detectSystemArchitecture(),
-                        isObtainiumAvailable = isObtainiumAvailable,
-                        isObtainiumEnabled = isObtainiumEnabled,
-                        isAppManagerAvailable = isAppManagerAvailable,
-                        isAppManagerEnabled = isAppManagerEnabled,
-                        installedApp = sections.installedApp,
-                        deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
-                        isComingFromUpdate = isComingFromUpdate,
-                        stalledStableSinceDays = sections.insights.stalledStableSinceDays,
-                        mergedChangelog = sections.insights.mergedChangelog,
-                        mergedChangelogBaseTag = sections.insights.mergedChangelogBaseTag,
-                        latestStableHasInstallableAsset =
-                            sections.insights.latestStableHasInstallableAsset,
-                    )
 
-                if (releasesRead.fromCache) {
-                    revalidateReleases()
+                    val stats = statsDeferred.await()
+                    val readme = readmeDeferred.await()
+                    val userProfile = userProfileDeferred.await()
+                    if (generation != loadGeneration) return@launch
+                    if (readme is ReadmeRead.Failed) {
+                        sectionsLoadState.update { it.copy(readmeFailed = true) }
+                    }
+                    _state.update {
+                        it.copy(
+                            stats = stats,
+                            readmeMarkdown = readme.markdown,
+                            readmeLanguage = readme.language,
+                            userProfile = userProfile,
+                        )
+                    }
+
+                    loadReviewsPreview(repo)
+
+                    maybeAutoTranslate(
+                        readmeBody = readme.markdown,
+                        releaseDescription = sections.selectedRelease?.description,
+                    )
+                } catch (e: RateLimitException) {
+                    if (generation != loadGeneration) return@launch
+                    logger.error("Rate limited: ${e.message}")
+                    val seconds = e.rateLimitInfo.timeUntilReset().inWholeSeconds
+                    val signedIn = userSessionRepository.isCurrentlyUserLoggedIn()
+                    val base =
+                        if (seconds > 0L) {
+                            getString(Res.string.rate_limit_exceeded_retry_in, seconds.toInt())
+                        } else {
+                            getString(Res.string.rate_limit_exceeded)
+                        }
+                    val message =
+                        if (!signedIn) {
+                            base + " " + getString(Res.string.rate_limit_exceeded_signin_hint)
+                        } else {
+                            base
+                        }
+                    _state.value =
+                        _state.value.copy(
+                            isLoading = false,
+                            errorMessage = message,
+                        )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    if (generation != loadGeneration) return@launch
+                    logger.error("Details load failed: ${t.message}")
+                    _state.value =
+                        _state.value.copy(
+                            isLoading = false,
+                            errorMessage = t.message ?: getString(Res.string.failed_to_load_details),
+                        )
                 }
-
-                observeInstalledApp(repo.id)
-                loadReviewsPreview(repo)
-
-                maybeAutoTranslate(
-                    readmeBody = readme.markdown,
-                    releaseDescription = sections.selectedRelease?.description,
-                )
-            } catch (e: RateLimitException) {
-                logger.error("Rate limited: ${e.message}")
-                val seconds = e.rateLimitInfo.timeUntilReset().inWholeSeconds
-                val signedIn = userSessionRepository.isCurrentlyUserLoggedIn()
-                val base =
-                    if (seconds > 0L) {
-                        getString(Res.string.rate_limit_exceeded_retry_in, seconds.toInt())
-                    } else {
-                        getString(Res.string.rate_limit_exceeded)
-                    }
-                val message =
-                    if (!signedIn) {
-                        base + " " + getString(Res.string.rate_limit_exceeded_signin_hint)
-                    } else {
-                        base
-                    }
-                _state.value =
-                    _state.value.copy(
-                        isLoading = false,
-                        errorMessage = message,
-                    )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.error("Details load failed: ${t.message}")
-                _state.value =
-                    _state.value.copy(
-                        isLoading = false,
-                        errorMessage = t.message ?: getString(Res.string.failed_to_load_details),
-                    )
             }
-        }
     }
 
     private suspend fun shouldAutoLoadSections(): Boolean {
