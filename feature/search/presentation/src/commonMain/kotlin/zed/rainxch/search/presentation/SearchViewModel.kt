@@ -27,6 +27,7 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.model.repository.SeenRepoSnapshot
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.BrowseFilterStore
 import zed.rainxch.core.domain.repository.FavouritesRepository
@@ -845,16 +846,13 @@ class SearchViewModel(
                 viewModelScope.launch {
                     try {
                         seenReposRepository.markAsSeen(
-                            repoId = repo.id,
-                            repoName = repo.name,
-                            repoOwner = repo.owner.login,
-                            repoOwnerAvatarUrl = repo.owner.avatarUrl,
-                            repoDescription = repo.description,
-                            primaryLanguage = repo.language,
-                            repoUrl = repo.htmlUrl,
-                            stargazersCount = repo.stargazersCount,
-                            platforms = repo.availablePlatforms,
-                            latestReleaseTag = repo.latestReleaseTag,
+                            repo = repo,
+                            snapshot =
+                                SeenRepoSnapshot(
+                                    stargazersCount = repo.stargazersCount,
+                                    platforms = repo.availablePlatforms,
+                                    latestReleaseTag = repo.latestReleaseTag,
+                                ),
                         )
                     } catch (e: CancellationException) {
                         throw e
