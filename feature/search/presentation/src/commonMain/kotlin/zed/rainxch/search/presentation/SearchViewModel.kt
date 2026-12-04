@@ -854,8 +854,7 @@ class SearchViewModel(
                             repoUrl = repo.htmlUrl,
                             stargazersCount = repo.stargazersCount,
                             platforms = repo.availablePlatforms,
-                            latestVersion = repo.latestReleaseTag,
-                            sourceHost = repo.sourceHost,
+                            latestReleaseTag = repo.latestReleaseTag,
                         )
                     } catch (e: CancellationException) {
                         throw e

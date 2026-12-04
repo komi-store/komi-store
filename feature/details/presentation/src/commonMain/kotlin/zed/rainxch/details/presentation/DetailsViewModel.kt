@@ -1808,7 +1808,6 @@ class DetailsViewModel(
                                 ?.let { _state.value.releasePlatforms[it.id] }
                                 ?.toList()
                                 ?.ifEmpty { null } ?: repo.availablePlatforms,
-                        sourceHost = repo.sourceHost,
                     )
 
                 favouritesRepository.toggleFavorite(favoriteRepo)

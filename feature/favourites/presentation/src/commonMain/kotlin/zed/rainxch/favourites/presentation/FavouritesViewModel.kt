@@ -159,7 +159,6 @@ class FavouritesViewModel(
                             lastSyncedAt = Clock.System.now().toEpochMilliseconds(),
                             stargazersCount = repo.stars,
                             platforms = repo.platforms,
-                            sourceHost = repo.sourceHost,
                         )
 
                     favouritesRepository.toggleFavorite(favoriteRepo)
