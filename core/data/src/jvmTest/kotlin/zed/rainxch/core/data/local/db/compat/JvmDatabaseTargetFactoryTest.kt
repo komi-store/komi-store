@@ -14,7 +14,7 @@ class JvmDatabaseTargetFactoryTest {
             JvmDatabaseTargetFactory().create(target.path)
 
             val inventory = SqliteSchemaInspector(::openJvmConnection).inspect(target.path)
-            assertEquals(26, inventory.userVersion)
+            assertEquals(CURRENT_SCHEMA_VERSION, inventory.userVersion)
             assertTrue(inventory.integrityOk)
             assertTrue(inventory.tables.containsKey("installed_apps"))
             assertTrue(inventory.tables.getValue("installed_apps").contains("updateCheckMetadataJson"))

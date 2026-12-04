@@ -61,7 +61,7 @@ class AppDatabaseMigrationTest {
             val file = File(tmp.root, "v$version.db")
             openAtVersion(file, version).use { connection ->
                 connection.insertRows()
-                if (version >= REVISION_COLUMN_VERSION) {
+                if (version >= REVISION_COLUMN_VERSION && version <= LAST_VERSION_WITH_REVISION) {
                     connection.setStoredRevision(SEEDED_REVISION)
                 }
             }
@@ -92,7 +92,12 @@ class AppDatabaseMigrationTest {
                     }
                 }
 
-            val expectedFence = if (version >= REVISION_COLUMN_VERSION) SEEDED_REVISION else 0L
+            val expectedFence =
+                if (version >= REVISION_COLUMN_VERSION && version <= LAST_VERSION_WITH_REVISION) {
+                    SEEDED_REVISION
+                } else {
+                    0L
+                }
             assertEquals(expectedFence, fenceRevision, "v$version fence revision")
 
             val schema = SqliteSchemaInspector(::openJvmConnection).inspect(file.path)

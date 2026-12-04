@@ -40,7 +40,7 @@ import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
         HiddenRepoEntity::class,
         UpdateFenceEntity::class,
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 18, to = 19)],
 )

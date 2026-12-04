@@ -45,6 +45,5 @@ val MIGRATION_25_26 =
                     "ALTER TABLE installed_apps ADD COLUMN pendingInstallStartedAt INTEGER DEFAULT NULL",
                 )
             }
-            connection.addLibrarySnapshotColumns()
         }
     }

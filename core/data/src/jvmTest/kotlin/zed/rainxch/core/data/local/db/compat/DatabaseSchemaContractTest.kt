@@ -52,13 +52,13 @@ class DatabaseSchemaContractTest {
                     table to columns
                 }
 
-        val declared = DB26_CONTRACT.required.keys + DB26_CONTRACT.optional.keys
+        val declared = DB27_CONTRACT.required.keys + DB27_CONTRACT.optional.keys
         assertTrue(
             exported.keys.all { it in declared },
             "Undeclared DB26 tables: ${exported.keys - declared}",
         )
 
-        DB26_CONTRACT.required.forEach { (table, columns) ->
+        DB27_CONTRACT.required.forEach { (table, columns) ->
             val actual = exported[table]
             assertTrue(actual != null, "Missing required table: $table")
             assertTrue(
@@ -66,7 +66,7 @@ class DatabaseSchemaContractTest {
                 "Missing required columns in $table: ${columns - actual}",
             )
         }
-        DB26_CONTRACT.optional.forEach { (table, columns) ->
+        DB27_CONTRACT.optional.forEach { (table, columns) ->
             val actual = exported[table]
             assertTrue(actual != null, "Missing optional table: $table")
             assertTrue(

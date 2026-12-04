@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.local.db.compat
 
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,63 @@ class DatabaseBootstrapTest {
 
         assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
         assertEquals(25, inspector.inspect(File(backupDir, dbFile.name).path).userVersion)
+    }
+
+    @Test
+    fun a_published_db26_is_backed_up_before_room_migrates_it_to_27() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, 26).use { connection ->
+            connection.insertRows()
+            connection.execSQL("INSERT INTO update_fences (packageName, revision) VALUES ('${DatabaseTestFixtures.PACKAGE}', 5)")
+        }
+
+        var backupAtOpen: File? = null
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                openDatabase = { path ->
+                    backupAtOpen = onlyBackupDir()
+                    buildDatabase(File(path))
+                },
+            )
+        val database = bootstrap.openBlocking()
+        try {
+            runBlocking {
+                val app = assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                assertEquals("1.0.0", app.installedVersion)
+                assertEquals(5L, database.updateFenceDao.revisionOf(DatabaseTestFixtures.PACKAGE))
+            }
+        } finally {
+            database.close()
+        }
+
+        val backupDir = assertNotNull(backupAtOpen, "the backup must exist before Room is built")
+        assertEquals(26, inspector.inspect(File(backupDir, dbFile.name).path).userVersion)
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        assertNull(bootstrap.consumeRecovery(), "a published DB26 is a normal upgrade, not a recovery")
+    }
+
+    @Test
+    fun a_db26_carried_over_with_snapshot_columns_is_migrated_without_recreate() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, 26).use { connection ->
+            connection.insertRows()
+            connection.addSnapshotColumns()
+        }
+
+        val bootstrap = bootstrap(dbFile = dbFile)
+        val database = bootstrap.openBlocking()
+        try {
+            runBlocking {
+                val app = assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                assertEquals("1.0.0", app.installedVersion)
+            }
+        } finally {
+            database.close()
+        }
+
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        assertNull(bootstrap.consumeRecovery(), "the add-if-missing migration must not recreate")
     }
 
     @Test
@@ -492,6 +550,16 @@ class DatabaseBootstrapTest {
             connection.execSQL("CREATE TABLE broken (id INTEGER)")
             connection.execSQL("PRAGMA user_version = $CURRENT_SCHEMA_VERSION")
         }
+    }
+
+    private fun SQLiteConnection.addSnapshotColumns() {
+        execSQL("ALTER TABLE seen_repos ADD COLUMN stargazersCount INTEGER DEFAULT NULL")
+        execSQL("ALTER TABLE seen_repos ADD COLUMN platformNames TEXT DEFAULT NULL")
+        execSQL("ALTER TABLE seen_repos ADD COLUMN latestReleaseTag TEXT DEFAULT NULL")
+        execSQL("ALTER TABLE seen_repos ADD COLUMN visitKey TEXT DEFAULT NULL")
+        execSQL("ALTER TABLE favorite_repos ADD COLUMN stargazersCount INTEGER DEFAULT NULL")
+        execSQL("ALTER TABLE favorite_repos ADD COLUMN platformNames TEXT DEFAULT NULL")
+        execSQL("ALTER TABLE starred_repos ADD COLUMN platformNames TEXT DEFAULT NULL")
     }
 
     private fun backupDirs(): List<File> = backupRoot.listFiles()?.toList().orEmpty()

@@ -28,6 +28,5 @@ val MIGRATION_21_26 =
                 "ALTER TABLE installed_apps ADD COLUMN updateCheckMetadataJson TEXT DEFAULT NULL",
             )
             connection.createUpdateFencesTable()
-            connection.addLibrarySnapshotColumns()
         }
     }
