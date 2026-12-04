@@ -3451,18 +3451,49 @@ class DetailsViewModel(
         }
     }
 
+    private suspend fun syncShownApp(
+        installed: InstalledApp,
+        apps: List<InstalledApp>,
+        freshReleases: List<GithubRelease>,
+        shownRelease: GithubRelease?,
+        shownAsset: GithubAsset?,
+    ) {
+        if (shownRelease != null && shownAsset != null) {
+            installedAppsRepository.recordRefreshedRelease(
+                packageName = installed.packageName,
+                release = shownRelease,
+                asset = shownAsset,
+            )
+        } else {
+            installedAppsRepository.checkForUpdatesWithReleases(
+                packageName = installed.packageName,
+                releases = freshReleases,
+            )
+        }
+        apps
+            .filterNot { it.packageName == installed.packageName }
+            .forEach { app ->
+                installedAppsRepository.checkForUpdatesWithReleases(
+                    packageName = app.packageName,
+                    releases = freshReleases,
+                )
+            }
+    }
+
     // Best-effort: a failed sync must not fail the refresh that read these releases.
     private suspend fun syncLibraryUpdateState(freshReleases: List<GithubRelease>) {
         val installed = _state.value.installedApp ?: return
+        val shownRelease = _state.value.selectedRelease
+        val shownAsset = _state.value.primaryAsset
         try {
-            installedAppsRepository
-                .getAppsByRepoId(installed.repoId)
-                .forEach { app ->
-                    installedAppsRepository.checkForUpdatesWithReleases(
-                        packageName = app.packageName,
-                        releases = freshReleases,
-                    )
-                }
+            val apps = installedAppsRepository.getAppsByRepoId(installed.repoId)
+            syncShownApp(
+                installed = installed,
+                apps = apps,
+                freshReleases = freshReleases,
+                shownRelease = shownRelease,
+                shownAsset = shownAsset,
+            )
             // observeInstalledApp already hands the UI the rewritten row. What it does not move is
             // the selected release, so open the new update target as loadInitial would.
             val refreshed = installedAppsRepository.getAppByPackage(installed.packageName)
