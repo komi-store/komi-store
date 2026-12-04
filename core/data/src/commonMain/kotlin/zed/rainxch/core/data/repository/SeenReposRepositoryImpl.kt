@@ -22,12 +22,12 @@ class SeenReposRepositoryImpl(
             entities.map { it.toDomain() }
         }
 
-    override suspend fun markAsSeen(repo: GithubRepoSummary): String = insertSeen(repo, SeenRepoSnapshot())
+    override suspend fun markAsSeen(repo: GithubRepoSummary): String = seenRepoDao.insertSeen(repo, SeenRepoSnapshot())
 
     override suspend fun markAsSeen(
         repo: GithubRepoSummary,
         snapshot: SeenRepoSnapshot,
-    ): String = insertSeen(repo, snapshot)
+    ): String = seenRepoDao.insertSeen(repo, snapshot)
 
     override suspend fun markAsSeen(
         repoId: Long,
@@ -37,10 +37,9 @@ class SeenReposRepositoryImpl(
         repoDescription: String?,
         primaryLanguage: String?,
         repoUrl: String,
-    ): String {
-        val visitKey = "${System.currentTimeMillis()}-${Random.nextLong()}"
-        seenRepoDao.insert(
-            SeenRepoEntity(
+    ): String =
+        seenRepoDao.insertSeen(
+            SeenRepo(
                 repoId = repoId,
                 repoName = repoName,
                 repoOwner = repoOwner,
@@ -49,56 +48,10 @@ class SeenReposRepositoryImpl(
                 primaryLanguage = primaryLanguage,
                 repoUrl = repoUrl,
                 seenAt = System.currentTimeMillis(),
-                visitKey = visitKey,
             ),
         )
-        return visitKey
-    }
 
-    override suspend fun markAsSeen(repo: SeenRepo): String {
-        val visitKey = "${System.currentTimeMillis()}-${Random.nextLong()}"
-        seenRepoDao.insert(
-            SeenRepoEntity(
-                repoId = repo.repoId,
-                repoName = repo.repoName,
-                repoOwner = repo.repoOwner,
-                repoOwnerAvatarUrl = repo.repoOwnerAvatarUrl,
-                repoDescription = repo.repoDescription,
-                primaryLanguage = repo.primaryLanguage,
-                repoUrl = repo.repoUrl,
-                seenAt = System.currentTimeMillis(),
-                stargazersCount = repo.stargazersCount,
-                platformNames = RepoPlatformNamesCodec.encode(repo.platforms),
-                latestReleaseTag = repo.latestReleaseTag,
-                visitKey = visitKey,
-            ),
-        )
-        return visitKey
-    }
-
-    private suspend fun insertSeen(
-        repo: GithubRepoSummary,
-        snapshot: SeenRepoSnapshot,
-    ): String {
-        val visitKey = "${System.currentTimeMillis()}-${Random.nextLong()}"
-        seenRepoDao.insert(
-            SeenRepoEntity(
-                repoId = repo.id,
-                repoName = repo.name,
-                repoOwner = repo.owner.login,
-                repoOwnerAvatarUrl = repo.owner.avatarUrl,
-                repoDescription = repo.description,
-                primaryLanguage = repo.language,
-                repoUrl = repo.htmlUrl,
-                seenAt = System.currentTimeMillis(),
-                stargazersCount = snapshot.stargazersCount,
-                platformNames = RepoPlatformNamesCodec.encode(snapshot.platforms),
-                latestReleaseTag = snapshot.latestReleaseTag,
-                visitKey = visitKey,
-            ),
-        )
-        return visitKey
-    }
+    override suspend fun markAsSeen(repo: SeenRepo): String = seenRepoDao.insertSeen(repo)
 
     override suspend fun enrichSeenRepo(
         repoId: Long,
@@ -138,3 +91,50 @@ class SeenReposRepositoryImpl(
             latestReleaseTag = latestReleaseTag,
         )
 }
+
+private suspend fun SeenRepoDao.insertSeen(
+    repo: GithubRepoSummary,
+    snapshot: SeenRepoSnapshot,
+): String {
+    val visitKey = newVisitKey()
+    insert(
+        SeenRepoEntity(
+            repoId = repo.id,
+            repoName = repo.name,
+            repoOwner = repo.owner.login,
+            repoOwnerAvatarUrl = repo.owner.avatarUrl,
+            repoDescription = repo.description,
+            primaryLanguage = repo.language,
+            repoUrl = repo.htmlUrl,
+            seenAt = System.currentTimeMillis(),
+            stargazersCount = snapshot.stargazersCount,
+            platformNames = RepoPlatformNamesCodec.encode(snapshot.platforms),
+            latestReleaseTag = snapshot.latestReleaseTag,
+            visitKey = visitKey,
+        ),
+    )
+    return visitKey
+}
+
+private suspend fun SeenRepoDao.insertSeen(repo: SeenRepo): String {
+    val visitKey = newVisitKey()
+    insert(
+        SeenRepoEntity(
+            repoId = repo.repoId,
+            repoName = repo.repoName,
+            repoOwner = repo.repoOwner,
+            repoOwnerAvatarUrl = repo.repoOwnerAvatarUrl,
+            repoDescription = repo.repoDescription,
+            primaryLanguage = repo.primaryLanguage,
+            repoUrl = repo.repoUrl,
+            seenAt = System.currentTimeMillis(),
+            stargazersCount = repo.stargazersCount,
+            platformNames = RepoPlatformNamesCodec.encode(repo.platforms),
+            latestReleaseTag = repo.latestReleaseTag,
+            visitKey = visitKey,
+        ),
+    )
+    return visitKey
+}
+
+private fun newVisitKey(): String = "${System.currentTimeMillis()}-${Random.nextLong()}"
