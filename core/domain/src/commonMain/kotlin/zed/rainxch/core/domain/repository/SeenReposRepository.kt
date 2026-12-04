@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.SeenRepo
+import zed.rainxch.core.domain.model.repository.SeenRepoSnapshot
 
 interface SeenReposRepository {
     fun getAllSeenRepoIds(): Flow<Set<Long>>
@@ -13,16 +14,8 @@ interface SeenReposRepository {
     suspend fun markAsSeen(repo: GithubRepoSummary): String
 
     suspend fun markAsSeen(
-        repoId: Long,
-        repoName: String,
-        repoOwner: String,
-        repoOwnerAvatarUrl: String,
-        repoDescription: String?,
-        primaryLanguage: String?,
-        repoUrl: String,
-        stargazersCount: Int? = null,
-        platforms: List<DiscoveryPlatform> = emptyList(),
-        latestReleaseTag: String? = null,
+        repo: GithubRepoSummary,
+        snapshot: SeenRepoSnapshot,
     ): String
 
     suspend fun enrichSeenRepo(
