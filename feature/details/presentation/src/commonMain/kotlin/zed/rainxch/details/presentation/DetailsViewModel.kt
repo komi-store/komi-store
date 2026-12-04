@@ -189,6 +189,7 @@ class DetailsViewModel(
     private var releaseTaskSequence: Long = 0L
     private var activeReleaseTask: Long? = null
     private var activeReleaseJob: Job? = null
+    private var revalidateJob: Job? = null
     private var initialSnapshotReady = false
     private var initialFieldsReady = false
     private var favouriteTouched = false
@@ -1088,6 +1089,7 @@ class DetailsViewModel(
         val repo = _state.value.repository
         if (_state.value.isRetryingReleases || repo == null) return
         val task = beginReleaseTask() ?: return
+        revalidateJob?.cancel()
         val token = ++releaseWindowToken
         val job =
             viewModelScope.launch {
@@ -2859,6 +2861,7 @@ class DetailsViewModel(
 
     @OptIn(ExperimentalTime::class)
     private fun loadInitial() {
+        revalidateJob?.cancel()
         activeReleaseJob?.cancel()
         activeReleaseTask = null
         _state.update { it.copy(isRefreshing = false, isRetryingReleases = false) }
@@ -3299,6 +3302,7 @@ class DetailsViewModel(
 
     private fun startDeferredSectionsLoad(repo: GithubRepoSummary) {
         val task = beginReleaseTask() ?: return
+        revalidateJob?.cancel()
         sectionsLoadState.value = sectionsLoadState.value.begin()
         val token = ++releaseWindowToken
         val readmeToken = ++readmeAttemptToken
@@ -3395,45 +3399,51 @@ class DetailsViewModel(
     }
 
     @OptIn(ExperimentalTime::class)
-    private fun revalidateReleases() {
+    private fun revalidateReleases(generation: Long = loadGeneration) {
         val repo = _state.value.repository ?: return
         val token = releaseWindowToken
-        viewModelScope.launch {
-            try {
-                val cached =
-                    detailsRepository.getCachedReleases(
-                        owner = repo.owner.login,
-                        repo = repo.name,
-                        sourceHost = sourceHostParam,
-                    ) ?: return@launch
-                val ageMs = System.now().toEpochMilliseconds() - cached.cachedAtEpochMs
-                if (ageMs < RELEASES_REVALIDATE_MIN_AGE_MS) return@launch
+        revalidateJob?.cancel()
+        val job =
+            viewModelScope.launch {
+                try {
+                    val cached =
+                        detailsRepository.getCachedReleases(
+                            owner = repo.owner.login,
+                            repo = repo.name,
+                            sourceHost = sourceHostParam,
+                        ) ?: return@launch
+                    val ageMs = System.now().toEpochMilliseconds() - cached.cachedAtEpochMs
+                    if (ageMs < RELEASES_REVALIDATE_MIN_AGE_MS) return@launch
 
-                val freshReleases =
-                    detailsRepository.getAllReleases(
-                        owner = repo.owner.login,
-                        repo = repo.name,
-                        defaultBranch = repo.defaultBranch,
-                        sourceHost = sourceHostParam,
-                        bypassCache = true,
-                    )
-                if (freshReleases.isEmpty()) return@launch
-                if (token != releaseWindowToken) return@launch
+                    val freshReleases =
+                        detailsRepository.getAllReleases(
+                            owner = repo.owner.login,
+                            repo = repo.name,
+                            defaultBranch = repo.defaultBranch,
+                            sourceHost = sourceHostParam,
+                            bypassCache = true,
+                        )
+                    if (freshReleases.isEmpty()) return@launch
+                    if (token != releaseWindowToken || generation != loadGeneration) return@launch
 
-                val previousSelectedId = _state.value.selectedRelease?.id
-                _state.update { it.withFreshReleases(freshReleases) }
-                if (_state.value.selectedRelease?.id != previousSelectedId) {
-                    whatsNewTranslationJob?.cancel()
-                    maybeAutoTranslate(
-                        readmeBody = null,
-                        releaseDescription = _state.value.selectedRelease?.description,
-                    )
+                    val previousSelectedId = _state.value.selectedRelease?.id
+                    _state.update { it.withFreshReleases(freshReleases) }
+                    if (_state.value.selectedRelease?.id != previousSelectedId) {
+                        whatsNewTranslationJob?.cancel()
+                        maybeAutoTranslate(
+                            readmeBody = null,
+                            releaseDescription = _state.value.selectedRelease?.description,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.debug("Release re-read failed for ${repo.name}: ${t.message}")
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.debug("Release re-read failed for ${repo.name}: ${t.message}")
             }
+        revalidateJob = job
+        job.invokeOnCompletion {
+            if (revalidateJob === job) revalidateJob = null
         }
     }
 
@@ -3486,6 +3496,7 @@ class DetailsViewModel(
         val cooledDown =
             _state.value.refreshCooldownUntilEpochMs?.let { it > nowMs } == true
         val task = beginReleaseTask() ?: return
+        revalidateJob?.cancel()
         val token = ++releaseWindowToken
 
         _state.update { it.copy(isRefreshing = true) }
