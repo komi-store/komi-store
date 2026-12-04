@@ -1611,4 +1611,11 @@
     <string name="reviews_moderation_dismissed_done">Reportes descartados</string>
     <string name="reviews_moderation_deleted_done">Reseña eliminada</string>
     <string name="reviews_moderation_banned_done">Autor bloqueado en las reseñas</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">Base de datos restaurada</string>
+    <string name="database_recovery_message">La base de datos se recuperó de la versión %1$d.</string>
+    <string name="database_recovery_backup_path">Copia de seguridad guardada en: %1$s</string>
+    <string name="database_recovery_dropped_tables">Tablas descartadas: %1$s</string>
+    <string name="database_recovery_recreated">La base de datos se recreó desde la versión %1$d. Es posible que se hayan perdido datos.</string>
+    <string name="database_recovery_dismiss">Entendido</string>
 </resources>
