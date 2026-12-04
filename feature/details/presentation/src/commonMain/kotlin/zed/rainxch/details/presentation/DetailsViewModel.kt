@@ -184,6 +184,10 @@ class DetailsViewModel(
     private var reviewsJob: Job? = null
     private var loadJob: Job? = null
     private var loadGeneration: Long = 0L
+    private var initialSnapshotReady = false
+    private var initialFieldsReady = false
+    private var favouriteTouched = false
+    private var starredTouched = false
 
     // Fixed on the first load so the page cannot start fetching after a later setting change.
     private var autoLoadSections: Boolean? = null
@@ -340,6 +344,7 @@ class DetailsViewModel(
             }
 
             DetailsAction.Refresh -> {
+                if (!initialFieldsReady) return
                 val sections = sectionsLoadState.value
                 when {
                     sections.phase == SectionsLoadPhase.Loading -> {
@@ -1720,6 +1725,8 @@ class DetailsViewModel(
     }
 
     private fun toggleFavourite() {
+        if (!initialFieldsReady) return
+        favouriteTouched = true
         viewModelScope.launch {
             try {
                 val repo = _state.value.repository ?: return@launch
@@ -1768,6 +1775,8 @@ class DetailsViewModel(
     }
 
     private fun toggleStar() {
+        if (!initialFieldsReady) return
+        starredTouched = true
         viewModelScope.launch {
             val repo = _state.value.repository ?: return@launch
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
@@ -2816,6 +2825,8 @@ class DetailsViewModel(
             viewModelScope.launch {
                 try {
                     rateLimited.set(false)
+                    initialSnapshotReady = false
+                    initialFieldsReady = false
                     val autoLoad = shouldAutoLoadSections()
 
                     _state.value =
@@ -3022,6 +3033,7 @@ class DetailsViewModel(
                                 sections.insights.latestStableHasInstallableAsset,
                         )
 
+                    initialSnapshotReady = true
                     if (releasesRead.fromCache) {
                         revalidateReleases()
                     }
@@ -3033,8 +3045,8 @@ class DetailsViewModel(
                     if (generation != loadGeneration) return@launch
                     _state.update {
                         it.copy(
-                            isFavourite = isFavorite == true,
-                            isStarred = isStarred == true,
+                            isFavourite = if (favouriteTouched) it.isFavourite else isFavorite ?: it.isFavourite,
+                            isStarred = if (starredTouched) it.isStarred else isStarred ?: it.isStarred,
                         )
                     }
 
@@ -3053,6 +3065,7 @@ class DetailsViewModel(
                             userProfile = userProfile,
                         )
                     }
+                    initialFieldsReady = true
 
                     loadReviewsPreview(repo)
 
@@ -3077,6 +3090,7 @@ class DetailsViewModel(
                         } else {
                             base
                         }
+                    if (generation != loadGeneration) return@launch
                     _state.value =
                         _state.value.copy(
                             isLoading = false,
@@ -3223,8 +3237,8 @@ class DetailsViewModel(
     }
 
     private fun loadDeferredSections() {
-        val repo = _state.value.repository ?: return
-        if (!sectionsLoadState.value.canStart) return
+        val repo = _state.value.repository
+        if (!initialSnapshotReady || repo == null || !sectionsLoadState.value.canStart) return
         startDeferredSectionsLoad(repo)
     }
 
