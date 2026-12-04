@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Clock.System
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.helpers.ShareManager
@@ -25,7 +26,6 @@ import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FeedCategory
-import zed.rainxch.core.domain.model.repository.SeenRepoSnapshot
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.BrowseFilterStore
 import zed.rainxch.core.domain.repository.FavouritesRepository
@@ -35,6 +35,7 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.presentation.model.toSeenRepo
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -179,13 +180,7 @@ class FeedViewModel(
                     val repo = action.repo
                     try {
                         seenReposRepository.markAsSeen(
-                            repo = repo,
-                            snapshot =
-                                SeenRepoSnapshot(
-                                    stargazersCount = repo.stargazersCount,
-                                    platforms = repo.availablePlatforms,
-                                    latestReleaseTag = repo.latestReleaseTag,
-                                ),
+                            repo.toSeenRepo(System.now().toEpochMilliseconds()),
                         )
                     } catch (e: CancellationException) {
                         throw e
