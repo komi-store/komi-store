@@ -17,6 +17,11 @@ fun List<InstalledApp>.installsByRepo(): Map<Long, LibraryInstall> =
         .mapValues { (_, apps) ->
             LibraryInstall(
                 packageName = apps.first().packageName,
-                status = if (apps.any { it.isUpdateAvailable }) KomiLibraryStatus.Update else KomiLibraryStatus.Installed,
+                status =
+                    if (apps.any { it.isUpdateAvailable && it.updateCheckEnabled }) {
+                        KomiLibraryStatus.Update
+                    } else {
+                        KomiLibraryStatus.Installed
+                    },
             )
         }

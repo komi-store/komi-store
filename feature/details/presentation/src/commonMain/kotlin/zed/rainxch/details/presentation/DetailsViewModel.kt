@@ -3151,21 +3151,6 @@ class DetailsViewModel(
 
                 val insights = computeReleaseInsights(allReleases, installedApp)
                 val releasePlatformsById = platformsByRelease(allReleases)
-                // The repo as first read can lack its platforms and newest tag; the history row gets
-                // them from the releases.
-                val newestStable = allReleases.firstOrNull { !it.isEffectivelyPreRelease() }
-                launch {
-                    seenReposRepository.markAsSeen(
-                        repo.copy(
-                            availablePlatforms =
-                                newestStable
-                                    ?.let { releasePlatformsById[it.id] }
-                                    ?.toList()
-                                    ?.ifEmpty { null } ?: repo.availablePlatforms,
-                            latestReleaseTag = newestStable?.tagName ?: repo.latestReleaseTag,
-                        ),
-                    )
-                }
 
                 _state.value =
                     _state.value.copy(
