@@ -29,6 +29,27 @@ class SeenReposRepositoryImpl(
         snapshot: SeenRepoSnapshot,
     ): String = insertSeen(repo, snapshot)
 
+    override suspend fun markAsSeen(repo: SeenRepo): String {
+        val visitKey = "${System.currentTimeMillis()}-${Random.nextLong()}"
+        seenRepoDao.insert(
+            SeenRepoEntity(
+                repoId = repo.repoId,
+                repoName = repo.repoName,
+                repoOwner = repo.repoOwner,
+                repoOwnerAvatarUrl = repo.repoOwnerAvatarUrl,
+                repoDescription = repo.repoDescription,
+                primaryLanguage = repo.primaryLanguage,
+                repoUrl = repo.repoUrl,
+                seenAt = System.currentTimeMillis(),
+                stargazersCount = repo.stargazersCount,
+                platformNames = RepoPlatformNamesCodec.encode(repo.platforms),
+                latestReleaseTag = repo.latestReleaseTag,
+                visitKey = visitKey,
+            ),
+        )
+        return visitKey
+    }
+
     private suspend fun insertSeen(
         repo: GithubRepoSummary,
         snapshot: SeenRepoSnapshot,

@@ -18,6 +18,8 @@ interface SeenReposRepository {
         snapshot: SeenRepoSnapshot,
     ): String
 
+    suspend fun markAsSeen(repo: SeenRepo): String
+
     suspend fun enrichSeenRepo(
         repoId: Long,
         visitKey: String,
