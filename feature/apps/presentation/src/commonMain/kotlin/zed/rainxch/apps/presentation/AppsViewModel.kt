@@ -43,6 +43,10 @@ import zed.rainxch.apps.presentation.model.UpdateAllProgress
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.model.VariantOption
 import zed.rainxch.apps.presentation.model.VariantPickerError
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.UiUpdateIndicator
+import zed.rainxch.core.domain.diagnostics.projectUpdateIndicator
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -51,6 +55,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
+import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -76,6 +81,7 @@ import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 
+@Suppress("LongParameterList")
 class AppsViewModel(
     private val appsRepository: AppsRepository,
     private val installer: Installer,
@@ -90,6 +96,7 @@ class AppsViewModel(
     private val systemInstallSerializer: SystemInstallSerializer,
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : ViewModel() {
     companion object {
         private const val BANNER_THRESHOLD = 1
@@ -116,6 +123,8 @@ class AppsViewModel(
     private val orchestratedStages = mutableMapOf<String, OrchestratorStage>()
 
     private var orchestratorSnapshot: Map<String, OrchestratedDownload> = emptyMap()
+
+    private val publishedIndicators = mutableMapOf<String, String>()
 
     private val _state = MutableStateFlow(AppsState())
     val state =
@@ -241,18 +250,7 @@ class AppsViewModel(
                     val appItems =
                         buildList {
                             apps.forEach { domainApp ->
-                                val app = domainApp.toUi()
-                                val existing =
-                                    _state.value.apps.find {
-                                        it.installedApp.packageName == app.packageName
-                                    }
-                                add(
-                                    app.toAppItem(
-                                        updateState = existing?.updateState ?: UpdateState.Idle,
-                                        downloadProgress = existing?.downloadProgress,
-                                        error = existing?.error,
-                                    ),
-                                )
+                                add(appItemFor(domainApp))
                             }
                         }.sortedWith(appComparator(sortRule))
                             .toImmutableList()
@@ -284,6 +282,27 @@ class AppsViewModel(
 
             autoCheckForUpdatesIfNeeded()
         }
+    }
+
+    private suspend fun appItemFor(domainApp: InstalledApp): AppItem {
+        val app = domainApp.toUi()
+        val outcome = installedAppsRepository.getUpdateCheckResult(app.packageName)
+        val existing =
+            _state.value.apps.find {
+                it.installedApp.packageName == app.packageName
+            }
+        return app.toAppItem(
+            updateState = existing?.updateState ?: UpdateState.Idle,
+            downloadProgress = existing?.downloadProgress,
+            error = existing?.error,
+            updateCheckIncomplete = outcome?.availability is UpdateAvailability.Unknown,
+            missingEvidence =
+                (outcome?.availability as? UpdateAvailability.Unknown)
+                    ?.missing
+                    .orEmpty()
+                    .map { it.field }
+                    .toImmutableList(),
+        )
     }
 
     // Library rows don't come from catalog responses, so their stars come from one summaries call, made
@@ -629,6 +648,10 @@ class AppsViewModel(
                 toggleUpdateCheck(action.packageName, action.enabled)
             }
 
+            is AppsAction.OnToggleDetectAssetRebuildsInRelease -> {
+                toggleDetectAssetRebuildsInRelease(action.packageName, action.enabled)
+            }
+
             is AppsAction.OnSkipReleaseTag -> {
                 skipReleaseTag(action.packageName, action.tag)
             }
@@ -653,6 +676,7 @@ class AppsViewModel(
                         advancedPreviewTag = null,
                         advancedPreviewMessage = null,
                         advancedSavingFilter = false,
+                        advancedRebuildSaving = false,
                     )
                 }
                 advancedPreviewJob?.cancel()
@@ -787,6 +811,33 @@ class AppsViewModel(
                 filteredApps = computeFilteredApps(current.apps, current.searchQuery, current.sortRule),
             )
         }
+        reportUpdateIndicators(_state.value.apps)
+    }
+
+    private fun reportUpdateIndicators(apps: List<AppItem>) {
+        for (item in apps) {
+            val app = item.installedApp
+            val indicator =
+                projectUpdateIndicator(
+                    isPendingInstall = app.isPendingInstall,
+                    updateCheckEnabled = app.updateCheckEnabled,
+                    isUpdateAvailable = app.isUpdateAvailable,
+                    updateCheckIncomplete = item.updateCheckIncomplete,
+                )
+            val previous = publishedIndicators[app.packageName]
+            if (previous == "${indicator.outcome}|${indicator.checkState}") continue
+            publishedIndicators[app.packageName] = "${indicator.outcome}|${indicator.checkState}"
+            diagnosticReporter.report(
+                UiUpdateIndicator(
+                    outcome = indicator.outcome,
+                    surface = "library",
+                    source = "persistedSnapshot",
+                    checkState = indicator.checkState,
+                    operationId = null,
+                ),
+            )
+        }
+        publishedIndicators.keys.retainAll(apps.mapTo(mutableSetOf()) { it.installedApp.packageName })
     }
 
     private fun computeFilteredApps(
@@ -860,6 +911,37 @@ class AppsViewModel(
         }
     }
 
+    private fun toggleDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        if (_state.value.advancedRebuildSaving) return
+        _state.update { it.copy(advancedRebuildSaving = true) }
+        viewModelScope.launch {
+            try {
+                installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
+                _state.update { current ->
+                    val app = current.advancedSettingsApp
+                    current.copy(
+                        advancedRebuildSaving = false,
+                        advancedSettingsApp =
+                            if (app?.packageName == packageName) {
+                                app.copy(detectAssetRebuildsInRelease = enabled)
+                            } else {
+                                app
+                            },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(advancedRebuildSaving = false) }
+                logger.error("Failed to toggle asset rebuild detection for $packageName: ${e.message}")
+                _events.send(AppsEvent.ShowError(getString(Res.string.apps_detect_asset_rebuilds_error)))
+            }
+        }
+    }
+
     private fun skipReleaseTag(
         packageName: String,
         tag: String,
@@ -907,6 +989,7 @@ class AppsViewModel(
                 advancedPreviewTag = null,
                 advancedPreviewMessage = null,
                 advancedSavingFilter = false,
+                advancedRebuildSaving = false,
             )
         }
         refreshAdvancedPreview()

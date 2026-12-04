@@ -1632,4 +1632,11 @@
     <string name="reviews_moderation_dismissed_done">রিপোর্ট খারিজ করা হয়েছে</string>
     <string name="reviews_moderation_deleted_done">রিভিউ মুছে ফেলা হয়েছে</string>
     <string name="reviews_moderation_banned_done">লেখককে রিভিউ থেকে নিষিদ্ধ করা হয়েছে</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">ডেটাবেস পুনরুদ্ধার হয়েছে</string>
+    <string name="database_recovery_message">ডেটাবেস সংস্করণ %1$d থেকে পুনরুদ্ধার করা হয়েছে।</string>
+    <string name="database_recovery_backup_path">ব্যাকআপ সংরক্ষিত হয়েছে: %1$s</string>
+    <string name="database_recovery_dropped_tables">বাদ দেওয়া টেবিল: %1$s</string>
+    <string name="database_recovery_recreated">ডেটাবেস সংস্করণ %1$d থেকে পুনরায় তৈরি করা হয়েছে। কিছু ডেটা হারিয়ে যেতে পারে।</string>
+    <string name="database_recovery_dismiss">বুঝেছি</string>
 </resources>

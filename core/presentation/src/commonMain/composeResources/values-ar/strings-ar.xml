@@ -1693,4 +1693,11 @@
     <string name="reviews_moderation_dismissed_done">تم رفض البلاغات</string>
     <string name="reviews_moderation_deleted_done">تم حذف المراجعة</string>
     <string name="reviews_moderation_banned_done">تم حظر الكاتب من المراجعات</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">تمت استعادة قاعدة البيانات</string>
+    <string name="database_recovery_message">تمت استعادة قاعدة البيانات من الإصدار %1$d.</string>
+    <string name="database_recovery_backup_path">تم حفظ النسخة الاحتياطية في: %1$s</string>
+    <string name="database_recovery_dropped_tables">الجداول المحذوفة: %1$s</string>
+    <string name="database_recovery_recreated">أُعيد إنشاء قاعدة البيانات من الإصدار %1$d. قد تكون بعض البيانات قد فُقدت.</string>
+    <string name="database_recovery_dismiss">حسنًا</string>
 </resources>
