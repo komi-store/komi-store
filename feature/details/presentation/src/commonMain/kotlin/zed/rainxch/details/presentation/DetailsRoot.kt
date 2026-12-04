@@ -73,7 +73,6 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
-import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
 import zed.rainxch.core.presentation.components.refresh.KomiPullToRefresh
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -92,6 +91,7 @@ import zed.rainxch.details.presentation.components.ApkInspectSheet
 import zed.rainxch.details.presentation.components.PlatformHandoffSheet
 import zed.rainxch.details.presentation.components.sections.about
 import zed.rainxch.details.presentation.components.sections.deferredSections
+import zed.rainxch.details.presentation.components.sections.detailsSkeleton
 import zed.rainxch.details.presentation.components.sections.header
 import zed.rainxch.details.presentation.components.sections.logs
 import zed.rainxch.details.presentation.components.sections.releaseChannel
@@ -573,17 +573,6 @@ fun DetailsScreen(
         },
         toastState = toastState
     ) { innerPadding ->
-        if (state.isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                KomiLoadingIndicator()
-            }
-
-            return@KomiScaffold
-        }
-
         if (state.errorMessage != null) {
             ErrorState(state.errorMessage, onAction)
 
@@ -654,7 +643,10 @@ fun DetailsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        header(
+                        if (state.repository == null) {
+                            detailsSkeleton()
+                        } else {
+                            header(
                             state = state,
                             onAction = onAction,
                         )
@@ -714,6 +706,7 @@ fun DetailsScreen(
 
                         if (state.installLogs.isNotEmpty()) {
                             logs(state)
+                        }
                         }
                     }
                 }
