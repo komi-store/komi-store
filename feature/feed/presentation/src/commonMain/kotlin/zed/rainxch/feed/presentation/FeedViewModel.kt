@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Clock.System
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.helpers.ShareManager
@@ -42,6 +41,7 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.feed_failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.link_copied_to_clipboard
+import kotlin.time.Clock.System
 
 class FeedViewModel(
     private val feedRepository: FeedRepository,
