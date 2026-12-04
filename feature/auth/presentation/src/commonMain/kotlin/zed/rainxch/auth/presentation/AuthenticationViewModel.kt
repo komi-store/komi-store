@@ -33,7 +33,6 @@ import zed.rainxch.auth.presentation.model.GithubDeviceStartUi
 import zed.rainxch.auth.presentation.model.PatError
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
-import zed.rainxch.core.domain.isAndroid
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.net.URLEncoder
@@ -60,7 +59,7 @@ class AuthenticationViewModel(
 
     private val pollPolicy =
         DevicePollPolicy(
-            minIntervalSec = if (isAndroid()) ANDROID_MIN_POLL_INTERVAL_SEC else DESKTOP_MIN_POLL_INTERVAL_SEC,
+            minIntervalSec = MIN_DEVICE_POLL_INTERVAL_SEC,
             rateLimitCooldownMs = AUTH_RATE_LIMIT_COOLDOWN_MS,
             nowMs = { nowMs() },
         )
@@ -825,8 +824,7 @@ class AuthenticationViewModel(
         // deep-link callback as a genuine delivery failure (the Windows
         // browser-handler case from GitHub-Store#730) and surface a retry.
         private const val WEB_AUTH_TIMEOUT_MS = 660_000L
-        private const val ANDROID_MIN_POLL_INTERVAL_SEC = 5
-        private const val DESKTOP_MIN_POLL_INTERVAL_SEC = 20
+        private const val MIN_DEVICE_POLL_INTERVAL_SEC = 20
         private const val AUTH_RATE_LIMIT_COOLDOWN_MS = 60_000L
 
         private const val PAT_SETTINGS_URL = "https://github.com/settings/tokens/new"

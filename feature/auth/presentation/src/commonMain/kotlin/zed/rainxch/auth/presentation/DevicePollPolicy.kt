@@ -41,7 +41,9 @@ internal class DevicePollPolicy(
     }
 
     fun onSlowDown() {
-        intervalMs = (intervalMs + SLOW_DOWN_STEP_MS).coerceAtMost(MAX_INTERVAL_MS)
+        if (intervalMs < MAX_INTERVAL_MS) {
+            intervalMs = (intervalMs + SLOW_DOWN_STEP_MS).coerceAtMost(MAX_INTERVAL_MS)
+        }
     }
 
     fun onRateLimited() {
