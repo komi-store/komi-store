@@ -323,19 +323,32 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun an_older_database_rejected_by_room_is_backed_up_before_blocking() {
+    fun an_older_database_rejected_by_room_is_backed_up_and_salvaged() {
         val files = RecordingFiles()
         val conversion = conversion(files = files, inventory = SchemaInventory(21, validTables()))
 
-        val failure =
-            assertFailsWith<DatabaseConversionBlockedException> {
-                conversion.recoverAfterOpenFailure(TEST_DATABASE)
-            }
+        val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
 
-        assertEquals(21, failure.sourceVersion)
-        assertEquals(CompatibilityPlan.UpgradeFromOlder, failure.plan)
-        assertEquals(TEST_BACKUP, failure.backupPath)
-        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
+        assertEquals(
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = 21,
+                backupPath = TEST_BACKUP,
+                droppedTables = emptySet(),
+                copiedTables = setOf("installed_apps"),
+                skippedTables = emptySet(),
+            ),
+            result,
+        )
+        assertEquals(
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "copy:$TEST_DATABASE->$TEST_DATABASE.import",
+                "replace:$TEST_DATABASE.import->$TEST_DATABASE",
+            ),
+            files.events,
+        )
     }
 
     private fun conversion(

@@ -111,11 +111,7 @@ internal class DatabaseConversion(
             }
 
             CompatibilityPlan.UpgradeFromOlder -> {
-                throw DatabaseConversionBlockedException(
-                    sourceVersion = inventory.userVersion,
-                    plan = plan,
-                    backupPath = files.copyBackup(path, backupRoot()),
-                )
+                salvageAfterOpenFailure(path, inventory)
             }
 
             else -> {
@@ -139,6 +135,39 @@ internal class DatabaseConversion(
             reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
             backupPath = backupPath,
         )
+    }
+
+    private fun salvageAfterOpenFailure(
+        path: String,
+        inventory: SchemaInventory,
+    ): DatabaseConversionResult {
+        val plan = CompatibilityPlan.UpgradeFromOlder
+        val backupPath = backup(path, inventory.userVersion, plan)
+        val tables =
+            inventory.tables.keys.intersect(
+                schema.contract.required.keys + schema.contract.optional.keys,
+            )
+        return when (val outcome = salvage.salvage(path, tables)) {
+            is DatabaseSalvageOutcome.Salvaged -> {
+                DatabaseConversionResult.SalvagedFromNewer(
+                    sourceVersion = inventory.userVersion,
+                    backupPath = backupPath,
+                    droppedTables = emptySet(),
+                    copiedTables = outcome.copied.copiedTables,
+                    skippedTables = outcome.copied.skippedTables,
+                )
+            }
+
+            is DatabaseSalvageOutcome.Failed -> {
+                throw DatabaseConversionBlockedException(
+                    sourceVersion = inventory.userVersion,
+                    plan = plan,
+                    reason = DatabaseConversionBlockedException.Reason.OPEN_FAILED_AFTER_BACKUP,
+                    backupPath = backupPath,
+                    cause = outcome.cause,
+                )
+            }
+        }
     }
 
     private fun salvageTables(

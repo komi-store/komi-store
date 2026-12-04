@@ -127,6 +127,43 @@ class DatabaseBootstrapTest {
     }
 
     @Test
+    fun a_db26_that_fails_to_open_is_salvaged_into_db27() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, 26).use { connection ->
+            connection.insertRows()
+            connection.execSQL("ALTER TABLE installed_apps DROP COLUMN repoDescription")
+        }
+
+        var openedOnce = false
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                openDatabase = { path ->
+                    if (!openedOnce) {
+                        openedOnce = true
+                        error("Room rejected the source schema")
+                    }
+                    buildDatabase(File(path))
+                },
+            )
+        val database = bootstrap.openBlocking()
+        try {
+            runBlocking {
+                val app = assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                assertEquals("1.0.0", app.installedVersion)
+            }
+        } finally {
+            database.close()
+        }
+
+        assertIs<DatabaseConversionResult.SalvagedFromNewer>(bootstrap.consumeRecovery())
+        val sourceBackup =
+            backupDirs().first { dir -> inspector.inspect(File(dir, dbFile.name).path).userVersion == 26 }
+        assertEquals(26, inspector.inspect(File(sourceBackup, dbFile.name).path).userVersion)
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+    }
+
+    @Test
     fun reports_upgrade_only_after_the_database_is_open() =
         runBlocking {
             val dbFile = File(tmp.root, "github_store.db")
