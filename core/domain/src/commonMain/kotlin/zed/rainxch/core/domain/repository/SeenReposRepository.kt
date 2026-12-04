@@ -2,6 +2,7 @@ package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
+import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.SeenRepo
 
 interface SeenReposRepository {
@@ -9,7 +10,7 @@ interface SeenReposRepository {
 
     fun getAllSeenRepos(): Flow<List<SeenRepo>>
 
-    suspend fun markAsSeen(repo: GithubRepoSummary)
+    suspend fun markAsSeen(repo: GithubRepoSummary): String
 
     suspend fun markAsSeen(
         repoId: Long,
@@ -19,7 +20,15 @@ interface SeenReposRepository {
         repoDescription: String?,
         primaryLanguage: String?,
         repoUrl: String,
-    )
+    ): String
+
+    suspend fun enrichSeenRepo(
+        repoId: Long,
+        visitKey: String,
+        stargazersCount: Int?,
+        platforms: List<DiscoveryPlatform>,
+        latestReleaseTag: String?,
+    ): Boolean
 
     suspend fun removeFromHistory(repoId: Long)
 

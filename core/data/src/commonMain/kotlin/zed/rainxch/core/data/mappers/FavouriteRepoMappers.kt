@@ -18,6 +18,8 @@ fun FavoriteRepo.toEntity(): FavoriteRepoEntity =
         latestReleaseUrl = latestReleaseUrl,
         addedAt = addedAt,
         lastSyncedAt = lastSyncedAt,
+        stargazersCount = stargazersCount,
+        platformNames = RepoPlatformNamesCodec.encode(platforms),
     )
 
 fun FavoriteRepoEntity.toDomain(): FavoriteRepo =
@@ -35,4 +37,6 @@ fun FavoriteRepoEntity.toDomain(): FavoriteRepo =
         latestReleaseUrl = latestReleaseUrl,
         addedAt = addedAt,
         lastSyncedAt = lastSyncedAt,
+        stargazersCount = stargazersCount,
+        platforms = RepoPlatformNamesCodec.decode(platformNames),
     )
