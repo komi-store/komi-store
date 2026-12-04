@@ -188,6 +188,7 @@ class DetailsViewModel(
     private var readmeAttemptToken: Long = 0L
     private var releaseTaskSequence: Long = 0L
     private var activeReleaseTask: Long? = null
+    private var activeReleaseJob: Job? = null
     private var initialSnapshotReady = false
     private var initialFieldsReady = false
     private var favouriteTouched = false
@@ -1163,6 +1164,7 @@ class DetailsViewModel(
                     }
                 }
             }
+        activeReleaseJob = job
         job.invokeOnCompletion { endReleaseTask(task) }
     }
 
@@ -2857,6 +2859,10 @@ class DetailsViewModel(
 
     @OptIn(ExperimentalTime::class)
     private fun loadInitial() {
+        activeReleaseJob?.cancel()
+        activeReleaseTask = null
+        _state.update { it.copy(isRefreshing = false, isRetryingReleases = false) }
+        val task = beginReleaseTask() ?: return
         loadJob?.cancel()
         val generation = ++loadGeneration
         loadJob =
@@ -3152,6 +3158,11 @@ class DetailsViewModel(
                         )
                 }
             }
+        activeReleaseJob = loadJob
+        loadJob?.invokeOnCompletion {
+            endReleaseTask(task)
+            if (activeReleaseJob === loadJob) activeReleaseJob = null
+        }
     }
 
     private suspend fun shouldAutoLoadSections(): Boolean {
@@ -3330,6 +3341,7 @@ class DetailsViewModel(
                     _state.update { it.copy(releasesLoadFailed = true) }
                 }
             }
+        activeReleaseJob = job
         job.invokeOnCompletion {
             endReleaseTask(task)
             if (token == releaseWindowToken && sectionsLoadState.value.phase == SectionsLoadPhase.Loading) {
@@ -3617,6 +3629,7 @@ class DetailsViewModel(
                     )
                 }
             }
+        activeReleaseJob = job
         job.invokeOnCompletion { endReleaseTask(task) }
     }
 
