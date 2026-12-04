@@ -40,6 +40,9 @@ class SeenReposRepositoryImpl(
         repoDescription: String?,
         primaryLanguage: String?,
         repoUrl: String,
+        stargazersCount: Int?,
+        platforms: List<DiscoveryPlatform>,
+        latestReleaseTag: String?,
     ): String {
         val visitKey = "${System.currentTimeMillis()}-${Random.nextLong()}"
         seenRepoDao.insert(
@@ -52,6 +55,9 @@ class SeenReposRepositoryImpl(
                 primaryLanguage = primaryLanguage,
                 repoUrl = repoUrl,
                 seenAt = System.currentTimeMillis(),
+                stargazersCount = stargazersCount,
+                platformNames = RepoPlatformNamesCodec.encode(platforms),
+                latestReleaseTag = latestReleaseTag,
                 visitKey = visitKey,
             ),
         )

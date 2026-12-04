@@ -20,6 +20,9 @@ interface SeenReposRepository {
         repoDescription: String?,
         primaryLanguage: String?,
         repoUrl: String,
+        stargazersCount: Int? = null,
+        platforms: List<DiscoveryPlatform> = emptyList(),
+        latestReleaseTag: String? = null,
     ): String
 
     suspend fun enrichSeenRepo(
