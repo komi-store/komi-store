@@ -186,8 +186,7 @@ class DetailsViewModel(
     private var loadGeneration: Long = 0L
     private var releaseWindowToken: Long = 0L
     private var readmeAttemptToken: Long = 0L
-    private var releaseTaskSequence: Long = 0L
-    private var activeReleaseTask: Long? = null
+    private val releaseWindowGate = ReleaseWindowGate()
     private var activeReleaseJob: Job? = null
     private var revalidateJob: Job? = null
     private var initialSnapshotReady = false
@@ -1074,15 +1073,10 @@ class DetailsViewModel(
         }
     }
 
-    private fun beginReleaseTask(): Long? {
-        if (activeReleaseTask != null) return null
-        val token = ++releaseTaskSequence
-        activeReleaseTask = token
-        return token
-    }
+    private fun beginReleaseTask(): Long? = releaseWindowGate.tryAcquire()
 
     private fun endReleaseTask(token: Long) {
-        if (activeReleaseTask == token) activeReleaseTask = null
+        releaseWindowGate.release(token)
     }
 
     private fun retryReleases() {
@@ -2863,7 +2857,7 @@ class DetailsViewModel(
     private fun loadInitial() {
         revalidateJob?.cancel()
         activeReleaseJob?.cancel()
-        activeReleaseTask = null
+        releaseWindowGate.reset()
         _state.update { it.copy(isRefreshing = false, isRetryingReleases = false) }
         val task = beginReleaseTask() ?: return
         loadJob?.cancel()
