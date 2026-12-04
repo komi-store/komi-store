@@ -185,6 +185,7 @@ class DetailsViewModel(
     private var loadJob: Job? = null
     private var loadGeneration: Long = 0L
     private var releaseWindowToken: Long = 0L
+    private var readmeAttemptToken: Long = 0L
     private var initialSnapshotReady = false
     private var initialFieldsReady = false
     private var favouriteTouched = false
@@ -2950,6 +2951,7 @@ class DetailsViewModel(
                             }
                         }
 
+                    val readmeToken = ++readmeAttemptToken
                     val readmeDeferred =
                         async {
                             if (!autoLoad) return@async ReadmeRead.Empty
@@ -3077,14 +3079,15 @@ class DetailsViewModel(
                     val readme = readmeDeferred.await()
                     val userProfile = userProfileDeferred.await()
                     if (generation != loadGeneration) return@launch
-                    if (readme is ReadmeRead.Failed) {
+                    val readmeOwned = autoLoad && readmeToken == readmeAttemptToken
+                    if (readmeOwned && readme is ReadmeRead.Failed) {
                         sectionsLoadState.update { it.copy(readmeFailed = true) }
                     }
                     _state.update {
                         it.copy(
                             stats = stats,
-                            readmeMarkdown = readme.markdown,
-                            readmeLanguage = readme.language,
+                            readmeMarkdown = if (readmeOwned) readme.markdown else it.readmeMarkdown,
+                            readmeLanguage = if (readmeOwned) readme.language else it.readmeLanguage,
                             userProfile = userProfile,
                         )
                     }
@@ -3092,10 +3095,12 @@ class DetailsViewModel(
 
                     loadReviewsPreview(repo)
 
-                    maybeAutoTranslate(
-                        readmeBody = readme.markdown,
-                        releaseDescription = sections.selectedRelease?.description,
-                    )
+                    if (readmeOwned) {
+                        maybeAutoTranslate(
+                            readmeBody = readme.markdown,
+                            releaseDescription = sections.selectedRelease?.description,
+                        )
+                    }
                 } catch (e: RateLimitException) {
                     if (generation != loadGeneration) return@launch
                     logger.error("Rate limited: ${e.message}")
@@ -3268,12 +3273,13 @@ class DetailsViewModel(
     private fun startDeferredSectionsLoad(repo: GithubRepoSummary) {
         sectionsLoadState.value = sectionsLoadState.value.begin()
         val token = ++releaseWindowToken
+        val readmeToken = ++readmeAttemptToken
         viewModelScope.launch {
             try {
                 rateLimited.set(false)
                 val releasesRead = readReleases(repo)
                 val readme = readReadme(repo)
-                if (token != releaseWindowToken) return@launch
+                if (token != releaseWindowToken || readmeToken != readmeAttemptToken) return@launch
                 val sections =
                     if (releasesRead.failed) {
                         null
