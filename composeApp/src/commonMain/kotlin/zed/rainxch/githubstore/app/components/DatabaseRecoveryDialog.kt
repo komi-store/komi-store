@@ -2,6 +2,7 @@ package zed.rainxch.githubstore.app.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.runtime.Composable
@@ -81,8 +82,9 @@ fun DatabaseRecoveryDialog(
 
                 KomiText(
                     text = stringResource(Res.string.database_recovery_backup_path, notice.backupPath),
+                    modifier = Modifier.fillMaxWidth(),
                     role = KomiTextRole.Body,
-                    color = colors.outline,
+                    color = colors.onSurface,
                 )
             }
         },
