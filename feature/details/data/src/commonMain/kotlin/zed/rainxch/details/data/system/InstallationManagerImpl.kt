@@ -91,6 +91,8 @@ class InstallationManagerImpl(
                 runCatching { tweaksRepository.getIncludePreReleases().first() }
                     .getOrDefault(false)
 
+            val now = System.now().toEpochMilliseconds()
+            val pending = params.isPendingInstall
             val installedApp =
                 InstalledApp(
                     packageName = apkInfo.packageName,
@@ -114,15 +116,16 @@ class InstallationManagerImpl(
                     latestAssetSize = null,
                     appName = apkInfo.appName,
                     installSource = InstallSource.THIS_APP,
-                    installedAt = System.now().toEpochMilliseconds(),
-                    lastCheckedAt = System.now().toEpochMilliseconds(),
-                    lastUpdatedAt = System.now().toEpochMilliseconds(),
+                    installedAt = now,
+                    lastCheckedAt = now,
+                    lastUpdatedAt = now,
                     isUpdateAvailable = false,
                     updateCheckEnabled = true,
                     releaseNotes = "",
                     systemArchitecture = installer.detectSystemArchitecture().name,
                     fileExtension = params.assetName.substringAfterLast('.', ""),
-                    isPendingInstall = params.isPendingInstall,
+                    isPendingInstall = pending,
+                    boundAt = if (pending) null else now,
                     installedVersionName = apkInfo.versionName,
                     installedVersionCode = apkInfo.versionCode,
                     latestVersionName = null,
@@ -142,6 +145,13 @@ class InstallationManagerImpl(
                         params.releaseTag.takeIf { params.pendingInstallFilePath != null },
                     pendingInstallAssetName =
                         params.assetName.takeIf { params.pendingInstallFilePath != null },
+                    pendingInstallReleaseId = params.releaseId.takeIf { pending },
+                    pendingInstallAssetId = params.assetId.takeIf { pending },
+                    pendingInstallAssetDigest = params.assetDigest.takeIf { pending },
+                    pendingInstallReleasePublishedAt =
+                        params.releasePublishedAt.takeIf { pending },
+                    pendingInstallStartedAt = now.takeIf { pending },
+                    pendingInstallVersionCode = apkInfo.versionCode.takeIf { pending },
                     sourceHost = params.sourceHost,
                 )
 

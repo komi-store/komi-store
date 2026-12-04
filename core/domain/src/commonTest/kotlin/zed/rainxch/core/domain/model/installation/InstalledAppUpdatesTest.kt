@@ -1,9 +1,11 @@
 package zed.rainxch.core.domain.model.installation
 
-import zed.rainxch.core.domain.utils.UpdateVerdict
+import zed.rainxch.core.domain.update.UpdateVerdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class InstalledAppUpdatesTest {
@@ -18,7 +20,7 @@ class InstalledAppUpdatesTest {
         val settled =
             parked
                 .settlePendingFromSystem(versionName = "1.0.0", versionCode = 100L)
-                .clearPending()
+                .clearInstall()
 
         assertFalse(settled.isPendingInstall)
         assertEquals(null, settled.pendingInstallFilePath)
@@ -45,6 +47,114 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun mark_pending_records_the_installer_handoff_metadata() {
+        val result =
+            app().stageInstall(
+                releaseId = 7L,
+                assetId = 8L,
+                assetDigest = "sha256:abc",
+                startedAt = 1_234L,
+                pendingInstallVersionCode = 200L,
+            )
+
+        assertEquals(1_234L, result.pendingInstallStartedAt)
+        assertEquals(200L, result.pendingInstallVersionCode)
+    }
+
+    @Test
+    fun a_confirmed_install_binds_the_row_and_clears_the_park_start() {
+        val parked =
+            app().copy(
+                isPendingInstall = true,
+                pendingInstallStartedAt = 1_000L,
+            )
+
+        val result =
+            parked.confirmInstall(
+                tag = "2.0.0",
+                assetName = "app-2.0.0.apk",
+                assetUrl = "https://dl/app-2.0.0.apk",
+                versionName = "2.0.0",
+                versionCode = 200L,
+                signingFingerprint = null,
+                at = 5_000L,
+            )
+
+        assertNull(result.pendingInstallStartedAt)
+        assertEquals(5_000L, result.boundAt)
+    }
+
+    @Test
+    fun a_pending_confirmation_does_not_bind_the_row_yet() {
+        val result =
+            app().confirmInstall(
+                tag = "2.0.0",
+                assetName = "app-2.0.0.apk",
+                assetUrl = "https://dl/app-2.0.0.apk",
+                versionName = "2.0.0",
+                versionCode = 200L,
+                signingFingerprint = null,
+                at = 5_000L,
+                isPending = true,
+            )
+
+        assertNull(result.boundAt)
+    }
+
+    @Test
+    fun a_system_settlement_binds_at_the_system_install_time() {
+        val parked =
+            app().copy(
+                isPendingInstall = true,
+                pendingInstallStartedAt = 1_000L,
+            )
+
+        val result =
+            parked.settleInstallFromSystem(
+                PendingInstallResolution.Reached(
+                    resolvedTag = "2.0.0",
+                    versionName = "2.0.0",
+                    versionCode = 200L,
+                    installedAt = 4_000L,
+                ),
+            )
+
+        assertEquals(4_000L, result.boundAt)
+        assertEquals(4_000L, result.lastUpdatedAt)
+        assertNull(result.pendingInstallStartedAt)
+    }
+
+    @Test
+    fun a_system_timestamp_after_the_park_proves_the_install() {
+        val parked = app().copy(pendingInstallStartedAt = 1_000L)
+
+        assertTrue(parked.isInstalledAfterPark(info(updatedAt = 1_000L)))
+        assertFalse(parked.isInstalledAfterPark(info(updatedAt = 999L)))
+        assertFalse(parked.isInstalledAfterPark(null))
+    }
+
+    @Test
+    fun a_legacy_null_binding_is_not_invalidated_by_a_timestamp() {
+        val legacy = app().copy(boundAt = null)
+
+        assertFalse(legacy.isInstalledAfterBinding(info(updatedAt = Long.MAX_VALUE)))
+    }
+
+    private fun info(
+        updatedAt: Long,
+        versionName: String = "2.0.0",
+        versionCode: Long = 200L,
+    ): SystemPackageInfo =
+        SystemPackageInfo(
+            packageName = "test.app",
+            versionName = versionName,
+            versionCode = versionCode,
+            isInstalled = true,
+            signingFingerprint = null,
+            lastUpdateTime = updatedAt,
+        )
+
+    @Test
     fun a_settled_identity_adopts_the_parked_release_timestamp() {
         val parked =
             app(latestVersionCode = 200L).copy(
@@ -59,6 +169,70 @@ class InstalledAppUpdatesTest {
 
         assertEquals("2026-10-01T00:00:00Z", settled.installedReleasePublishedAt)
         assertEquals(null, settled.pendingInstallReleasePublishedAt)
+    }
+
+    @Test
+    fun settling_an_adopted_first_install_without_latest_snapshot_promotes_pending_provenance() {
+        val adopted =
+            testInstalledApp(
+                installedVersion = "",
+                installedVersionName = null,
+                installedVersionCode = 0L,
+                latestVersion = null,
+                latestVersionName = null,
+                latestVersionCode = null,
+                isUpdateAvailable = false,
+                isPendingInstall = true,
+                pendingInstallVersion = "3.0.0",
+                pendingInstallAssetName = "app-3.apk",
+            ).copy(
+                latestAssetUrl = null,
+                pendingInstallVersionCode = 3041L,
+                pendingInstallReleaseId = 99L,
+                pendingInstallAssetId = 88L,
+                pendingInstallAssetDigest = "sha256:abc",
+                pendingInstallStartedAt = 1_000L,
+            )
+
+        val stillRunningTheOldBuild =
+            adopted.pendingInstallResolution(
+                info(updatedAt = 2_000L, versionName = "1.0.0", versionCode = 100L),
+            )
+        assertEquals(PendingInstallResolution.Keep, stillRunningTheOldBuild)
+
+        val reached =
+            adopted.pendingInstallResolution(
+                info(updatedAt = 2_000L, versionName = "3.0.0", versionCode = 3041L),
+            )
+        assertIs<PendingInstallResolution.Reached>(reached)
+
+        val settled = adopted.settleInstallFromSystem(reached)
+
+        assertEquals(99L, settled.installedReleaseId)
+        assertEquals("sha256:abc", settled.installedAssetDigest)
+        assertEquals("app-3.apk", settled.installedAssetName)
+    }
+
+    @Test
+    fun proven_event_settlement_carries_parked_asset_name() {
+        val parked =
+            app(isPendingInstall = true).copy(
+                pendingInstallReleaseId = 7L,
+                pendingInstallAssetId = 8L,
+                pendingInstallAssetDigest = "sha256:abc",
+                pendingInstallAssetName = "app-2.0.0.apk",
+            )
+
+        val settled =
+            parked.settleInstallFromEvent(
+                tag = "2.0.0",
+                versionName = "2.0.0",
+                versionCode = 200L,
+                at = 3_000L,
+            )
+
+        assertEquals("app-2.0.0.apk", settled.installedAssetName)
+        assertEquals("https://dl/app-2.0.0.apk", settled.installedAssetUrl)
     }
 
     private fun app(
@@ -85,6 +259,62 @@ class InstalledAppUpdatesTest {
             latestReleasePublishedAt = "2026-08-01T00:00:00Z",
             skippedReleaseTag = skippedReleaseTag,
         )
+
+    private fun parkedRollingTagBuild(
+        snapshotCode: Long? = null,
+        snapshotReleaseId: Long? = 7_001L,
+        snapshotAssetId: Long? = 7_002L,
+        snapshotDigest: String? = "sha256:nightly",
+        storedReleaseId: Long? = 7_001L,
+        storedAssetId: Long? = 7_002L,
+        storedDigest: String? = "sha256:nightly",
+    ): InstalledApp =
+        app(
+            installedVersion = "testbuild-all-prs-20261025u",
+            installedVersionCode = 23L,
+            latestVersion = "testbuild-all-prs-20261201",
+            latestVersionCode = snapshotCode,
+            isUpdateAvailable = true,
+            isPendingInstall = true,
+        ).copy(
+            installedVersionName = "1.9.4",
+            installedReleaseId = storedReleaseId,
+            installedAssetId = storedAssetId,
+            installedAssetDigest = storedDigest,
+            latestReleaseId = snapshotReleaseId,
+            latestAssetId = snapshotAssetId,
+            latestAssetDigest = snapshotDigest,
+            pendingInstallVersion = "testbuild-all-prs-20261201",
+            pendingInstallVersionCode = 23L,
+            pendingInstallReleaseId = storedReleaseId,
+            pendingInstallAssetId = storedAssetId,
+            pendingInstallAssetDigest = storedDigest,
+        )
+
+    private fun settleRollingTagPark(parked: InstalledApp): InstalledApp {
+        val reached =
+            parked.pendingInstallResolution(
+                info(updatedAt = 3_000L, versionName = "1.9.4", versionCode = 23L),
+            )
+        return parked.settleInstallFromSystem(
+            assertIs<PendingInstallResolution.Reached>(reached),
+        )
+    }
+
+    @Test
+    fun a_matching_code_does_not_relabel_a_different_installed_build() {
+        val app =
+            app().copy(
+                installedVersion = "1.0.0",
+                installedVersionCode = 100L,
+                installedAssetDigest = "sha256:installed",
+                latestVersion = "2.0.0",
+                latestVersionCode = 200L,
+                latestAssetDigest = "sha256:latest",
+            )
+
+        assertEquals("1.0.0", app.tagForObservedBuild("2.0.0", 200L))
+    }
 
     @Test
     fun confirmInstallWritesInstallZone() {
@@ -278,25 +508,27 @@ class InstalledAppUpdatesTest {
 
         val verdict =
             UpdateVerdict.decide(
-                installed =
-                    UpdateVerdict.Installed(
-                        tag = afterInstall.installedVersion,
-                        versionCode = afterInstall.installedVersionCode,
-                    ),
-                stored =
-                    UpdateVerdict.Stored(
-                        latestTag = afterInstall.latestVersion,
-                        latestVersionCode = afterInstall.latestVersionCode,
-                        publishedAt = "2026-09-01T00:00:00Z",
-                        wasUpdateAvailable = afterInstall.isUpdateAvailable,
-                    ),
-                matched =
-                    UpdateVerdict.Matched(
-                        tag = "nightly",
-                        publishedAt = "2026-09-01T00:00:00Z",
-                        isPrerelease = true,
-                    ),
-                skippedTag = null,
+                UpdateVerdict.Evidence(
+                    installed =
+                        UpdateVerdict.InstalledRelease(
+                            tag = afterInstall.installedVersion,
+                            versionCode = afterInstall.installedVersionCode,
+                        ),
+                    stored =
+                        UpdateVerdict.StoredRelease(
+                            latestTag = afterInstall.latestVersion,
+                            latestVersionCode = afterInstall.latestVersionCode,
+                            publishedAt = "2026-09-01T00:00:00Z",
+                            wasUpdateAvailable = afterInstall.isUpdateAvailable,
+                        ),
+                    matched =
+                        UpdateVerdict.MatchedRelease(
+                            tag = "nightly",
+                            publishedAt = "2026-09-01T00:00:00Z",
+                            isPrerelease = true,
+                        ),
+                    skippedTag = null,
+                ),
             )
 
         assertFalse(verdict.isUpdateAvailable)
@@ -306,22 +538,24 @@ class InstalledAppUpdatesTest {
     fun anUninstalledNightlyStaysOfferedAcrossScans() {
         val verdict =
             UpdateVerdict.decide(
-                installed =
-                    UpdateVerdict.Installed(tag = "nightly", versionCode = 400L),
-                stored =
-                    UpdateVerdict.Stored(
-                        latestTag = "nightly",
-                        latestVersionCode = 500L,
-                        publishedAt = "2026-09-01T00:00:00Z",
-                        wasUpdateAvailable = true,
-                    ),
-                matched =
-                    UpdateVerdict.Matched(
-                        tag = "nightly",
-                        publishedAt = "2026-09-01T00:00:00Z",
-                        isPrerelease = true,
-                    ),
-                skippedTag = null,
+                UpdateVerdict.Evidence(
+                    installed =
+                        UpdateVerdict.InstalledRelease(tag = "nightly", versionCode = 400L),
+                    stored =
+                        UpdateVerdict.StoredRelease(
+                            latestTag = "nightly",
+                            latestVersionCode = 500L,
+                            publishedAt = "2026-09-01T00:00:00Z",
+                            wasUpdateAvailable = true,
+                        ),
+                    matched =
+                        UpdateVerdict.MatchedRelease(
+                            tag = "nightly",
+                            publishedAt = "2026-09-01T00:00:00Z",
+                            isPrerelease = true,
+                        ),
+                    skippedTag = null,
+                ),
             )
 
         assertTrue(verdict.isUpdateAvailable)
@@ -396,9 +630,9 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemAdoptsTagAndClearsPending() {
+    fun settleInstallFromSystemAdoptsTagAndClearsPending() {
         val result =
-            app(isPendingInstall = true).resolvePendingFromSystem(
+            app(isPendingInstall = true).settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.0.0",
@@ -414,14 +648,14 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemDropsTheBindingWhenTheInstallDidNotLand() {
+    fun settleInstallFromSystemDropsTheBindingWhenTheInstallDidNotLand() {
         val result =
             app(latestVersionCode = 300L)
                 .copy(
                     installedReleaseId = 7001L,
                     installedAssetId = 7002L,
                     installedAssetDigest = "sha256:x",
-                ).resolvePendingFromSystem(
+                ).settleInstallFromSystem(
                     PendingInstallResolution.Reached(
                         resolvedTag = "2.0.0",
                         versionName = "2.0.0",
@@ -434,11 +668,11 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemKeepsTheBindingWhenThereWasNoTarget() {
+    fun settleInstallFromSystemKeepsTheBindingWhenThereWasNoTarget() {
         val result =
             app(latestVersionCode = null)
                 .copy(installedReleaseId = 7001L)
-                .resolvePendingFromSystem(
+                .settleInstallFromSystem(
                     PendingInstallResolution.Reached(
                         resolvedTag = "1.0.0",
                         versionName = "1.0.0",
@@ -449,14 +683,14 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemKeepsTheBindingWhenTheInstallLanded() {
+    fun settleInstallFromSystemKeepsTheBindingWhenTheInstallLanded() {
         val result =
             app(installedVersionCode = 200L, latestVersionCode = 200L)
                 .copy(
                     installedReleaseId = 7001L,
                     installedAssetId = 7002L,
                     installedAssetDigest = "sha256:x",
-                ).resolvePendingFromSystem(
+                ).settleInstallFromSystem(
                     PendingInstallResolution.Reached(
                         resolvedTag = "2.0.0",
                         versionName = "2.0.0",
@@ -467,9 +701,9 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemKeepsUpdateFlagWhenSnapshotNewer() {
+    fun settleInstallFromSystemKeepsUpdateFlagWhenSnapshotNewer() {
         val result =
-            app(latestVersionCode = 300L).resolvePendingFromSystem(
+            app(latestVersionCode = 300L).settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.0.0",
@@ -482,7 +716,7 @@ class InstalledAppUpdatesTest {
     @Test
     fun updateFlagIsFalseWhenSnapshotCodeIsNull() {
         val result =
-            app(latestVersionCode = null).resolvePendingFromSystem(
+            app(latestVersionCode = null).settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.0.0",
@@ -490,6 +724,49 @@ class InstalledAppUpdatesTest {
                 ),
             )
         assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun settling_the_installed_stored_tag_without_a_build_change_clears_the_flag() {
+        val settled = settleRollingTagPark(parkedRollingTagBuild())
+
+        assertEquals("testbuild-all-prs-20261201", settled.installedVersion)
+        assertEquals(7_001L, settled.installedReleaseId)
+        assertEquals(7_002L, settled.installedAssetId)
+        assertEquals("sha256:nightly", settled.installedAssetDigest)
+        assertFalse(settled.isUpdateAvailable)
+    }
+
+    @Test
+    fun settling_the_stored_tag_with_a_new_digest_keeps_the_flag() {
+        val settled =
+            settleRollingTagPark(
+                parkedRollingTagBuild(snapshotDigest = "sha256:rebuilt"),
+            )
+
+        assertEquals("sha256:nightly", settled.installedAssetDigest)
+        assertTrue(settled.isUpdateAvailable)
+    }
+
+    @Test
+    fun settling_the_stored_tag_trusts_the_digest_over_the_asset_id() {
+        val settled =
+            settleRollingTagPark(
+                parkedRollingTagBuild(snapshotAssetId = 9_001L),
+            )
+
+        assertEquals(7_002L, settled.installedAssetId)
+        assertFalse(settled.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_zero_snapshot_code_still_counts_as_unknown_when_settling() {
+        val settled =
+            settleRollingTagPark(
+                parkedRollingTagBuild(snapshotCode = 0L),
+            )
+
+        assertFalse(settled.isUpdateAvailable)
     }
 
     @Test
@@ -549,6 +826,34 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun external_install_clears_asset_name_url_and_bound_timestamp() {
+        val bound =
+            app().copy(
+                installedReleaseId = 7001L,
+                installedAssetId = 7002L,
+                installedAssetDigest = "sha256:abc",
+                installedReleasePublishedAt = "2026-08-01T00:00:00Z",
+                installedAssetName = "app-1.0.0.apk",
+                installedAssetUrl = "https://dl/app-1.0.0.apk",
+                boundAt = 2_000L,
+            )
+
+        val observed =
+            bound.observeExternalInstall(
+                versionName = "1.5.0",
+                versionCode = 150L,
+            )
+
+        assertNull(observed.installedAssetName)
+        assertNull(observed.installedAssetUrl)
+        assertNull(observed.boundAt)
+        assertNull(observed.installedReleaseId)
+        assertNull(observed.installedAssetId)
+        assertNull(observed.installedAssetDigest)
+        assertNull(observed.installedReleasePublishedAt)
+    }
+
+    @Test
     fun scanAfterAdoptedExternalUpdateIsQuiet() {
         val observed =
             app(latestVersionCode = null).observeExternalInstall(
@@ -557,16 +862,18 @@ class InstalledAppUpdatesTest {
             )
         val verdict =
             UpdateVerdict.decide(
-                installed = UpdateVerdict.Installed(observed.installedVersion, observed.installedVersionCode),
-                stored =
-                    UpdateVerdict.Stored(
-                        latestTag = observed.latestVersion,
-                        latestVersionCode = observed.latestVersionCode,
-                        publishedAt = "2026-09-01T00:00:00Z",
-                        wasUpdateAvailable = observed.isUpdateAvailable,
-                    ),
-                matched = UpdateVerdict.Matched(tag = "2.0.0", publishedAt = "2026-09-01T00:00:00Z", isPrerelease = false),
-                skippedTag = null,
+                UpdateVerdict.Evidence(
+                    installed = UpdateVerdict.InstalledRelease(observed.installedVersion, observed.installedVersionCode),
+                    stored =
+                        UpdateVerdict.StoredRelease(
+                            latestTag = observed.latestVersion,
+                            latestVersionCode = observed.latestVersionCode,
+                            publishedAt = "2026-09-01T00:00:00Z",
+                            wasUpdateAvailable = observed.isUpdateAvailable,
+                        ),
+                    matched = UpdateVerdict.MatchedRelease(tag = "2.0.0", publishedAt = "2026-09-01T00:00:00Z", isPrerelease = false),
+                    skippedTag = null,
+                ),
             )
         assertFalse(verdict.isUpdateAvailable)
     }
@@ -584,7 +891,7 @@ class InstalledAppUpdatesTest {
     @Test
     fun markAndClearPendingTouchOnlyPendingFlag() {
         val marked =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
                 assetDigest = "sha256:aaa",
@@ -592,7 +899,7 @@ class InstalledAppUpdatesTest {
         assertTrue(marked.isPendingInstall)
         assertEquals("/data/parked.apk", marked.pendingInstallFilePath)
 
-        val cleared = app(isPendingInstall = true).clearPending()
+        val cleared = app(isPendingInstall = true).clearInstall()
         assertFalse(cleared.isPendingInstall)
     }
 
@@ -620,7 +927,7 @@ class InstalledAppUpdatesTest {
     fun chainedPreInstallHandoffCombinesBothZones() {
         val result =
             app()
-                .markPending(
+                .stageInstall(
                     releaseId = 7001L,
                     assetId = 7002L,
                     assetDigest = "sha256:aaa",
@@ -687,14 +994,14 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemAdoptsTheParkedTagWhenTheInstallReachedTarget() {
+    fun settleInstallFromSystemAdoptsTheParkedTagWhenTheInstallReachedTarget() {
         val result =
             app(
                 installedVersion = "1.0.0",
                 latestVersion = "3.0.0",
                 latestVersionCode = 300L,
                 isPendingInstall = true,
-            ).resolvePendingFromSystem(
+            ).settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "1.5.0",
@@ -706,14 +1013,14 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun resolvePendingFromSystemAdoptsTheParkedTagWhenTheNameMovedWithoutACode() {
+    fun settleInstallFromSystemAdoptsTheParkedTagWhenTheNameMovedWithoutACode() {
         val result =
             app(
                 installedVersion = "1.0.0",
                 latestVersion = "2.0.0",
                 latestVersionCode = null,
                 isPendingInstall = true,
-            ).resolvePendingFromSystem(
+            ).settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.0.0",
@@ -731,16 +1038,18 @@ class InstalledAppUpdatesTest {
 
         val preFix =
             UpdateVerdict.decide(
-                installed = UpdateVerdict.Installed("1.0.0", 200L),
-                stored =
-                    UpdateVerdict.Stored(
-                        latestTag = "2.0.0",
-                        latestVersionCode = null,
-                        publishedAt = "2026-08-01T00:00:00Z",
-                        wasUpdateAvailable = false,
-                    ),
-                matched = UpdateVerdict.Matched("2.0.0", "2026-08-01T00:00:00Z", false),
-                skippedTag = null,
+                UpdateVerdict.Evidence(
+                    installed = UpdateVerdict.InstalledRelease("1.0.0", 200L),
+                    stored =
+                        UpdateVerdict.StoredRelease(
+                            latestTag = "2.0.0",
+                            latestVersionCode = null,
+                            publishedAt = "2026-08-01T00:00:00Z",
+                            wasUpdateAvailable = false,
+                        ),
+                    matched = UpdateVerdict.MatchedRelease("2.0.0", "2026-08-01T00:00:00Z", false),
+                    skippedTag = null,
+                ),
             )
         assertTrue(preFix.isUpdateAvailable)
 

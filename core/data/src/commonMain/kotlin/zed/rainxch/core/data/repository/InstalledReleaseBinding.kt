@@ -1,14 +1,35 @@
 package zed.rainxch.core.data.repository
 
-import zed.rainxch.core.data.local.db.dao.InstalledAppDao
-import zed.rainxch.core.data.local.db.dao.resolveInstalledReleasePublishedAt
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.PackageMonitor
-import zed.rainxch.core.domain.utils.UpdateVerdict
+import zed.rainxch.core.domain.update.UpdateVerdict
 import zed.rainxch.core.domain.utils.VersionMath
+
+// The stored identity alone, for a judgement that cannot read the installed file. A forced refresh
+// must never hash the APK, so the binding it compares is exactly what the row already recorded.
+internal fun storedInstalledBinding(app: InstalledAppEntity): UpdateVerdict.BoundRelease? =
+    if (app.installedAssetId == null && app.installedAssetDigest == null) {
+        null
+    } else {
+        UpdateVerdict.BoundRelease(
+            assetId = app.installedAssetId,
+            assetDigest = app.installedAssetDigest,
+            releasePublishedAt = VersionMath.publishedAtOrNull(app.installedReleasePublishedAt),
+        )
+    }
+
+// What judging the installed evidence decided, without writing anything. The bindings are what the
+// verdict compares, and the two provenance fields are the repairs a winning commit may write under
+// its own compare-and-set. Nothing here touches the row: a judgement that writes before it wins the
+// fence would let a check that loses the compare-and-set overwrite the newer winner.
+internal data class ResolvedInstalledBinding(
+    val bound: UpdateVerdict.BoundRelease?,
+    val backfilledPublishedAt: String? = null,
+    val confirmedDigest: String? = null,
+)
 
 // The verdict compares the installed build with the matched release. The stored identity is
 // preferred, the fetched window covers deletes/rotation, and a legacy row without a digest gets
@@ -19,12 +40,14 @@ internal suspend fun resolveInstalledBinding(
     releases: List<GithubRelease>,
     matchedRelease: GithubRelease,
     matchedAsset: GithubAsset,
-    dao: InstalledAppDao,
     packageMonitor: PackageMonitor,
     verifier: DigestVerifier,
-): UpdateVerdict.Bound? {
-    if (app.installedAssetId == null && app.installedAssetDigest == null) return null
-    val installedPublishedAt = dao.resolveInstalledReleasePublishedAt(app, releases)
+): ResolvedInstalledBinding {
+    if (app.installedAssetId == null && app.installedAssetDigest == null) {
+        return ResolvedInstalledBinding(null)
+    }
+    val fromWindow = app.installedReleaseId?.let { id -> releases.firstOrNull { it.id == id }?.publishedAt }
+    val installedPublishedAt = fromWindow ?: VersionMath.publishedAtOrNull(app.installedReleasePublishedAt)
     val confirmedDigest =
         confirmInstalledDigest(
             app = app,
@@ -35,15 +58,15 @@ internal suspend fun resolveInstalledBinding(
             packageMonitor = packageMonitor,
             verifier = verifier,
         )
-    if (confirmedDigest != null && confirmedDigest == matchedAsset.digest) {
-        // The installed bytes are the release's bytes: bind them once so later checks compare
-        // digests instead of hashing the APK again.
-        dao.setInstalledAssetDigest(app.packageName, confirmedDigest)
-    }
-    return UpdateVerdict.Bound(
-        assetId = app.installedAssetId,
-        assetDigest = app.installedAssetDigest ?: confirmedDigest,
-        releasePublishedAt = installedPublishedAt,
+    return ResolvedInstalledBinding(
+        bound =
+            UpdateVerdict.BoundRelease(
+                assetId = app.installedAssetId,
+                assetDigest = app.installedAssetDigest ?: confirmedDigest,
+                releasePublishedAt = installedPublishedAt,
+            ),
+        backfilledPublishedAt = fromWindow?.takeIf { it != app.installedReleasePublishedAt },
+        confirmedDigest = confirmedDigest?.takeIf { it == matchedAsset.digest },
     )
 }
 
