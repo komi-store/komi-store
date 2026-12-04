@@ -184,6 +184,7 @@ class DetailsViewModel(
     private var reviewsJob: Job? = null
     private var loadJob: Job? = null
     private var loadGeneration: Long = 0L
+    private var releaseWindowToken: Long = 0L
     private var initialSnapshotReady = false
     private var initialFieldsReady = false
     private var favouriteTouched = false
@@ -1071,6 +1072,7 @@ class DetailsViewModel(
     private fun retryReleases() {
         val repo = _state.value.repository ?: return
         if (_state.value.isRetryingReleases) return
+        val token = ++releaseWindowToken
         viewModelScope.launch {
             val prevCategory = _state.value.selectedReleaseCategory
             _state.update { it.copy(isRetryingReleases = true, releasesLoadFailed = false) }
@@ -1082,22 +1084,12 @@ class DetailsViewModel(
                         defaultBranch = repo.defaultBranch,
                         sourceHost = sourceHostParam,
                     )
+                if (token != releaseWindowToken) return@launch
 
-                val deviceBuildIds = deviceBuildReleaseIds(releases)
-                val byPrevCategory =
-                    releases.filter { it.id in deviceBuildIds }.firstInCategory(prevCategory)
-                        ?: releases.firstInCategory(prevCategory)
-                val selected =
-                    byPrevCategory
-                        ?: releases.firstOrNull { !it.isEffectivelyPreRelease() }
-                        ?: releases.firstOrNull()
-
-                val resolvedCategory =
-                    when {
-                        byPrevCategory != null -> prevCategory
-                        selected?.isEffectivelyPreRelease() == true -> ReleaseCategory.PRE_RELEASE
-                        else -> ReleaseCategory.STABLE
-                    }
+                val choice = chooseRetryRelease(releases, prevCategory)
+                val deviceBuildIds = choice.deviceBuildIds
+                val selected = choice.selected
+                val resolvedCategory = choice.category
                 val (installable, primary) =
                     recomputeAssetsForRelease(selected, _state.value.installedApp)
                 val newInstalledApp =
@@ -1134,12 +1126,14 @@ class DetailsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: RateLimitException) {
+                if (token != releaseWindowToken) return@launch
                 _state.update {
                     it.copy(isRetryingReleases = false, releasesLoadFailed = true)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                if (token != releaseWindowToken) return@launch
                 logger.warn("Retry failed to load releases: ${t.message}")
                 viewModelScope.launch {
                     _events.send(
@@ -1153,6 +1147,33 @@ class DetailsViewModel(
                 }
             }
         }
+    }
+
+    private data class RetryReleaseChoice(
+        val selected: GithubRelease?,
+        val category: ReleaseCategory,
+        val deviceBuildIds: ImmutableSet<Long>,
+    )
+
+    private fun chooseRetryRelease(
+        releases: List<GithubRelease>,
+        previousCategory: ReleaseCategory,
+    ): RetryReleaseChoice {
+        val deviceBuildIds = deviceBuildReleaseIds(releases)
+        val byPreviousCategory =
+            releases.filter { it.id in deviceBuildIds }.firstInCategory(previousCategory)
+                ?: releases.firstInCategory(previousCategory)
+        val selected =
+            byPreviousCategory
+                ?: releases.firstOrNull { !it.isEffectivelyPreRelease() }
+                ?: releases.firstOrNull()
+        val category =
+            when {
+                byPreviousCategory != null -> previousCategory
+                selected?.isEffectivelyPreRelease() == true -> ReleaseCategory.PRE_RELEASE
+                else -> ReleaseCategory.STABLE
+            }
+        return RetryReleaseChoice(selected, category, deviceBuildIds)
     }
 
     private fun List<GithubRelease>.firstInCategory(category: ReleaseCategory): GithubRelease? =
@@ -2828,6 +2849,7 @@ class DetailsViewModel(
                     initialSnapshotReady = false
                     initialFieldsReady = false
                     val autoLoad = shouldAutoLoadSections()
+                    val releaseToken = ++releaseWindowToken
 
                     _state.value =
                         _state.value.copy(
@@ -2986,6 +3008,7 @@ class DetailsViewModel(
                     val allInstalledApps = installedAppsDeferred.await()
                     val releasesRead = allReleasesDeferred.await()
                     if (generation != loadGeneration) return@launch
+                    if (releaseToken != releaseWindowToken) return@launch
                     val installedApp =
                         packageNameParam
                             ?.takeIf { it.isNotBlank() }
@@ -3244,11 +3267,13 @@ class DetailsViewModel(
 
     private fun startDeferredSectionsLoad(repo: GithubRepoSummary) {
         sectionsLoadState.value = sectionsLoadState.value.begin()
+        val token = ++releaseWindowToken
         viewModelScope.launch {
             try {
                 rateLimited.set(false)
                 val releasesRead = readReleases(repo)
                 val readme = readReadme(repo)
+                if (token != releaseWindowToken) return@launch
                 val sections =
                     if (releasesRead.failed) {
                         null
@@ -3329,6 +3354,7 @@ class DetailsViewModel(
     @OptIn(ExperimentalTime::class)
     private fun revalidateReleases() {
         val repo = _state.value.repository ?: return
+        val token = releaseWindowToken
         viewModelScope.launch {
             try {
                 val cached =
@@ -3349,6 +3375,7 @@ class DetailsViewModel(
                         bypassCache = true,
                     )
                 if (freshReleases.isEmpty()) return@launch
+                if (token != releaseWindowToken) return@launch
 
                 val previousSelectedId = _state.value.selectedRelease?.id
                 _state.update { it.withFreshReleases(freshReleases) }
@@ -3415,6 +3442,7 @@ class DetailsViewModel(
         val nowMs = System.now().toEpochMilliseconds()
         val cooledDown =
             _state.value.refreshCooldownUntilEpochMs?.let { it > nowMs } == true
+        val token = ++releaseWindowToken
 
         _state.update { it.copy(isRefreshing = true) }
         viewModelScope.launch {
@@ -3490,6 +3518,7 @@ class DetailsViewModel(
                     }
                 val freshReleases = releasesDeferred.await()
                 val freshStats = statsDeferred.await()
+                if (token != releaseWindowToken) return@launch
 
                 if (freshReleases == null) {
                     _events.send(DetailsEvent.OnRefreshError(kind = RefreshError.UPSTREAM))
@@ -3519,6 +3548,7 @@ class DetailsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RefreshException) {
+                if (token != releaseWindowToken) return@launch
                 logger.warn("Refresh failed (${e.kind}): ${e.message}")
                 val cooldownUntil =
                     e.retryAfterSeconds?.let { sec ->
@@ -3546,6 +3576,7 @@ class DetailsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                if (token != releaseWindowToken) return@launch
                 logger.error("Refresh failed: ${t.message}")
                 _state.update { it.copy(isRefreshing = false) }
                 _events.send(
