@@ -740,23 +740,7 @@ private fun DetailsActions(
     state: DetailsState,
     onAction: (DetailsAction) -> Unit,
 ) {
-    val cooldownUntilMs = state.refreshCooldownUntilEpochMs
-    var nowMs by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
-
-    LaunchedEffect(cooldownUntilMs) {
-        if (cooldownUntilMs == null) return@LaunchedEffect
-        while (Clock.System.now().toEpochMilliseconds() < cooldownUntilMs) {
-            nowMs = Clock.System.now().toEpochMilliseconds()
-            delay(500L.milliseconds)
-        }
-        nowMs = Clock.System.now().toEpochMilliseconds()
-    }
-
-    val cooldownSeconds = cooldownUntilMs?.let { until ->
-        ((until - nowMs + 999) / 1000).coerceAtLeast(0L).toInt()
-    } ?: 0
-    val cooldownActive = cooldownSeconds > 0
-    val refreshDisabled = cooldownActive || state.isRefreshing
+    val refreshDisabled = state.isRefreshing
 
     val openLabel = stringResource(Res.string.open_repository)
     val starLabel = stringResource(
@@ -766,11 +750,7 @@ private fun DetailsActions(
         if (state.isFavourite) Res.string.remove_from_favourites else Res.string.add_to_favourites,
     )
     val shareLabel = stringResource(Res.string.share_repository)
-    val refreshLabel = if (cooldownActive) {
-        stringResource(Res.string.details_refresh_cooldown, cooldownSeconds)
-    } else {
-        stringResource(Res.string.details_refresh)
-    }
+    val refreshLabel = stringResource(Res.string.details_refresh)
 
     val items = buildList {
         add(

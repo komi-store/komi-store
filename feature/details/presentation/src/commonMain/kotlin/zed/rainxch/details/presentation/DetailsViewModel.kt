@@ -535,12 +535,6 @@ class DetailsViewModel(
                 }
 
                 maybeAutoTranslate(readmeBody = null, releaseDescription = release.description)
-
-                recordSelectedPair(
-                    packageName = (newInstalledApp ?: _state.value.installedApp)?.packageName ?: return,
-                    release = release,
-                    asset = primary,
-                )
             }
 
             DetailsAction.ToggleVersionPicker -> {
@@ -693,16 +687,6 @@ class DetailsViewModel(
                         updateCheckIncomplete = false,
                     )
                 }
-                val packageName = (newPrimary ?: _state.value.installedApp)?.packageName ?: return
-                val release = _state.value.selectedRelease ?: return
-                val saveVariant =
-                    if (newPrimary != null) preparePreferredVariantSave(action.release) else null
-                recordSelectedPair(
-                    packageName = packageName,
-                    release = release,
-                    asset = action.release,
-                    beforeWrite = saveVariant ?: {},
-                )
             }
 
             is DetailsAction.OnSelectInstalledApp -> {
@@ -922,6 +906,7 @@ class DetailsViewModel(
         onAction(DetailsAction.InstallPrimary)
     }
 
+    @Suppress("UnusedPrivateMember")
     private fun preparePreferredVariantSave(picked: GithubAsset): (suspend () -> Unit)? {
         val installedApp = _state.value.installedApp
         val installable = _state.value.installableAssets
@@ -1000,6 +985,7 @@ class DetailsViewModel(
         }
     }
 
+    @Suppress("UnusedPrivateMember")
     private fun recordSelectedPair(
         packageName: String,
         release: GithubRelease?,
@@ -1310,12 +1296,6 @@ class DetailsViewModel(
         }
 
         maybeAutoTranslate(readmeBody = null, releaseDescription = release.description)
-
-        recordSelectedPair(
-            packageName = app.packageName,
-            release = release,
-            asset = primary,
-        )
     }
 
     private fun List<GithubRelease>.firstOwnedBy(
@@ -1564,12 +1544,6 @@ class DetailsViewModel(
         }
 
         maybeAutoTranslate(readmeBody = null, releaseDescription = newSelected?.description)
-
-        recordSelectedPair(
-            packageName = (newInstalledApp ?: _state.value.installedApp)?.packageName ?: return,
-            release = newSelected,
-            asset = primary,
-        )
     }
 
     private fun jumpToDeviceBuild() {
@@ -3411,7 +3385,7 @@ class DetailsViewModel(
 
                 freshReleases
                     ?.takeIf { it.isNotEmpty() }
-                    ?.let { syncLibraryUpdateState(it) }
+                    ?.let { syncLibraryUpdateState(repo.id, it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RefreshException) {
@@ -3452,58 +3426,74 @@ class DetailsViewModel(
     }
 
     // Best-effort: a failed sync must not fail the refresh that read these releases.
-    private suspend fun syncLibraryUpdateState(freshReleases: List<GithubRelease>) {
-        val installed = _state.value.installedApp ?: return
+    private suspend fun syncLibraryUpdateState(
+        repoId: Long,
+        freshReleases: List<GithubRelease>,
+    ) {
+        val pageInstalled = _state.value.installedApp
         try {
-            installedAppsRepository
-                .getAppsByRepoId(installed.repoId)
-                .forEach { app ->
-                    installedAppsRepository.checkForUpdatesWithReleases(
-                        packageName = app.packageName,
-                        releases = freshReleases,
-                    )
-                }
-            // observeInstalledApp already hands the UI the rewritten row. What it does not move is
-            // the selected release, so open the new update target as loadInitial would.
-            val refreshed = installedAppsRepository.getAppByPackage(installed.packageName)
-            val updateStateChanged =
-                refreshed != null &&
-                    (
-                        refreshed.isUpdateAvailable != installed.isUpdateAvailable ||
-                            refreshed.latestVersion != installed.latestVersion ||
-                            refreshed.latestReleaseId != installed.latestReleaseId
-                    )
-            val updateTarget =
-                _state.value.allReleases
-                    .takeIf { updateStateChanged && !hasUserPickedRelease }
-                    ?.updateTargetOf(refreshed)
-                    ?.takeIf { it.id != _state.value.selectedRelease?.id }
-            if (refreshed != null && updateTarget != null) {
-                val anchor = refreshed.installedAssetName ?: refreshed.latestAssetName ?: refreshed.pendingInstallAssetName
-                val (assets, primary) = recomputeAssetsForRelease(updateTarget, refreshed, anchor)
-                val category =
-                    if (updateTarget.isEffectivelyPreRelease()) {
-                        ReleaseCategory.PRE_RELEASE
-                    } else {
-                        ReleaseCategory.STABLE
-                    }
-                whatsNewTranslationJob?.cancel()
-                _state.update { state ->
-                    state.copy(
-                        installedApp = refreshed,
-                        selectedRelease = updateTarget,
-                        selectedReleaseCategory = category,
-                        installableAssets = assets,
-                        primaryAsset = primary,
-                        whatsNewTranslation = TranslationState(),
-                        whatsNewMeasuredHeightPx = null,
-                    )
-                }
-            }
+            checkTrackedPackages(repoId, freshReleases)
+            if (pageInstalled != null) relocateToUpdatedTarget(pageInstalled)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             logger.warn("Refresh: library update sync failed: ${t.message}")
+        }
+    }
+
+    private suspend fun checkTrackedPackages(
+        repoId: Long,
+        freshReleases: List<GithubRelease>,
+    ) {
+        installedAppsRepository
+            .getAppsByRepoId(repoId)
+            .forEach { app ->
+                try {
+                    installedAppsRepository.checkForUpdatesWithReleases(
+                        packageName = app.packageName,
+                        releases = freshReleases,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.warn("Refresh: library update check failed for ${app.packageName}: ${t.message}")
+                }
+            }
+    }
+
+    private suspend fun relocateToUpdatedTarget(pageInstalled: InstalledApp) {
+        // observeInstalledApp already hands the UI the rewritten row. What it does not move is
+        // the selected release, so open the new update target as loadInitial would.
+        val refreshed = installedAppsRepository.getAppByPackage(pageInstalled.packageName) ?: return
+        val updateStateChanged =
+            refreshed.isUpdateAvailable != pageInstalled.isUpdateAvailable ||
+                refreshed.latestVersion != pageInstalled.latestVersion ||
+                refreshed.latestReleaseId != pageInstalled.latestReleaseId
+        val updateTarget =
+            _state.value.allReleases
+                .takeIf { updateStateChanged && !hasUserPickedRelease }
+                ?.updateTargetOf(refreshed)
+                ?.takeIf { it.id != _state.value.selectedRelease?.id }
+                ?: return
+        val anchor = refreshed.installedAssetName ?: refreshed.latestAssetName ?: refreshed.pendingInstallAssetName
+        val (assets, primary) = recomputeAssetsForRelease(updateTarget, refreshed, anchor)
+        val category =
+            if (updateTarget.isEffectivelyPreRelease()) {
+                ReleaseCategory.PRE_RELEASE
+            } else {
+                ReleaseCategory.STABLE
+            }
+        whatsNewTranslationJob?.cancel()
+        _state.update { state ->
+            state.copy(
+                installedApp = refreshed,
+                selectedRelease = updateTarget,
+                selectedReleaseCategory = category,
+                installableAssets = assets,
+                primaryAsset = primary,
+                whatsNewTranslation = TranslationState(),
+                whatsNewMeasuredHeightPx = null,
+            )
         }
     }
 
