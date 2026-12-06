@@ -10,9 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 
 private const val TAG = "InstalledAppIcon"
+private val MaxIconSize = 96.dp
 
 @Composable
 actual fun InstalledAppIcon(
@@ -23,10 +26,11 @@ actual fun InstalledAppIcon(
     avatarFallbackUrl: String?,
 ) {
     val packageManager = LocalContext.current.packageManager
+    val iconSizePx = with(LocalDensity.current) { MaxIconSize.roundToPx() }
     val iconBitmap =
-        remember(packageName, apkFilePath, packageManager) {
-            resolveInstalledIcon(packageManager, packageName)
-                ?: apkFilePath?.let { resolveApkIcon(packageManager, it) }
+        remember(packageName, apkFilePath, packageManager, iconSizePx) {
+            resolveInstalledIcon(packageManager, packageName, iconSizePx)
+                ?: apkFilePath?.let { resolveApkIcon(packageManager, it, iconSizePx) }
         }
 
     if (iconBitmap != null) {
@@ -43,11 +47,12 @@ actual fun InstalledAppIcon(
 internal fun resolveInstalledIcon(
     packageManager: PackageManager,
     packageName: String,
+    sizePx: Int,
 ): ImageBitmap? =
     try {
         packageManager
             .getApplicationIcon(packageName)
-            .toBitmap()
+            .toBitmap(sizePx, sizePx)
             .asImageBitmap()
     } catch (t: Throwable) {
         Log.w(TAG, "failed to load installed icon for $packageName", t)
@@ -57,6 +62,7 @@ internal fun resolveInstalledIcon(
 private fun resolveApkIcon(
     packageManager: PackageManager,
     apkFilePath: String,
+    sizePx: Int,
 ): ImageBitmap? =
     try {
         val info = getPackageArchiveInfoCompat(packageManager, apkFilePath)
@@ -65,7 +71,7 @@ private fun resolveApkIcon(
         appInfo.publicSourceDir = apkFilePath
         appInfo
             .loadIcon(packageManager)
-            ?.toBitmap()
+            ?.toBitmap(sizePx, sizePx)
             ?.asImageBitmap()
     } catch (t: Throwable) {
         Log.w(TAG, "failed to load icon from APK at $apkFilePath", t)
