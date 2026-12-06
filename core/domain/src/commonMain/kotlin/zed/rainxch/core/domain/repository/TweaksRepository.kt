@@ -1,6 +1,7 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -191,6 +192,14 @@ interface TweaksRepository {
     fun getAnnouncementsLastFetchedAt(): Flow<Long>
 
     suspend fun setAnnouncementsLastFetchedAt(epochMillis: Long)
+
+    fun getDiagnosticVisibleLevels(): Flow<Set<DiagnosticSeverity>>
+
+    suspend fun setDiagnosticVisibleLevels(levels: Set<DiagnosticSeverity>)
+
+    fun getDiagnosticCapacityMiB(): Flow<Long>
+
+    suspend fun setDiagnosticCapacityMiB(mebibytes: Long)
 
     fun getAppsSortRule(): Flow<String?>
 

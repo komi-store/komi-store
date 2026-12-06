@@ -1479,6 +1479,21 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">开发者与诊断</string>
+    <string name="tweaks_diagnostics_display_title">显示级别</string>
+    <string name="tweaks_diagnostics_display_hint">隐藏的级别仍会记录。</string>
+    <string name="tweaks_diagnostics_capacity_title">总缓存（MiB）</string>
+    <string name="tweaks_diagnostics_capacity_error">请输入不小于 4 的整数 MiB。</string>
+    <string name="tweaks_diagnostics_storage_title">日志文件（log.txt）</string>
+    <string name="tweaks_diagnostics_records_title">最近记录</string>
+    <string name="tweaks_diagnostics_empty_hidden">没有选择要显示的级别。</string>
+    <string name="tweaks_diagnostics_empty_filtered">没有匹配的记录。</string>
+    <string name="tweaks_diagnostics_clear_title">清除诊断历史</string>
+    <string name="tweaks_diagnostics_clear_action">清除</string>
+    <string name="tweaks_diagnostics_clear_confirm">清除诊断日志？此操作无法撤销。</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">全部清除</string>
+    <string name="tweaks_diagnostics_cancel">取消</string>
+    <string name="tweaks_diagnostics_export_current">导出当前视图</string>
+    <string name="tweaks_diagnostics_export_all">导出全部留存</string>
     <string name="tweaks_diagnostics_share_title">分享诊断日志</string>
     <string name="tweaks_diagnostics_share_body">将会话日志、最近的崩溃报告和设备信息合并为一个文本文件。</string>
     <string name="tweaks_diagnostics_share_action">分享</string>

@@ -32,6 +32,7 @@ import zed.rainxch.search.presentation.SearchViewModel
 import zed.rainxch.starred.presentation.StarredReposViewModel
 import zed.rainxch.tweaks.presentation.TweaksViewModel
 import zed.rainxch.tweaks.presentation.appinfo.AppInfoViewModel
+import zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsViewModel
 import zed.rainxch.tweaks.presentation.feedback.FeedbackViewModel
 import zed.rainxch.tweaks.presentation.hidden.HiddenRepositoriesViewModel
 import zed.rainxch.tweaks.presentation.hosttokens.HostTokensViewModel
@@ -43,6 +44,7 @@ val viewModelsModule =
     module {
         viewModelOf(::AppsViewModel)
         viewModelOf(::ExternalImportViewModel)
+        viewModelOf(::DiagnosticsViewModel)
         viewModelOf(::AuthenticationViewModel)
         viewModel { params ->
             DetailsViewModel(

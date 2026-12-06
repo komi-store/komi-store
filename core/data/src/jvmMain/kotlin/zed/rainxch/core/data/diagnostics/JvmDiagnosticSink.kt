@@ -6,43 +6,76 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.local.DesktopAppDataPaths
 import zed.rainxch.core.domain.diagnostics.DiagnosticLogRing
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.DiagnosticSink
 import java.io.File
 
 class JvmDiagnosticSink(
-    private val file: File = File(DesktopAppDataPaths.appDataDir(), "diagnostics/events.jsonl"),
+    private val directory: File = File(DesktopAppDataPaths.appDataDir(), "diagnostics/v2"),
 ) : DiagnosticSink {
     private val mutex = Mutex()
 
-    override suspend fun append(record: String) =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                file.parentFile?.mkdirs()
-                file.appendText(record + "\n")
-                if (file.length() > MAX_BYTES) rotate()
-            }
+    override suspend fun append(
+        record: String,
+        maxBytes: Long,
+    ) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = logFile()
+            file.parentFile?.mkdirs()
+            file.appendText(record + "\n")
+            trimLocked(file, maxBytes)
         }
+    }
 
     override suspend fun read(): String =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                if (!file.isFile) "" else file.readText()
+                logFile().takeIf { it.isFile }?.readText().orEmpty()
             }
         }
 
-    private fun rotate() {
+    override suspend fun usedBytes(): Long =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                logFile().takeIf { it.isFile }?.length() ?: 0L
+            }
+        }
+
+    override suspend fun trim(maxBytes: Long) =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                trimLocked(logFile(), maxBytes)
+            }
+        }
+
+    override suspend fun clear() =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                logFile().delete()
+                DiagnosticSeverity.entries.forEach { level ->
+                    File(directory, "${level.name.lowercase()}.jsonl").delete()
+                }
+                File(directory, "events.jsonl").delete()
+                File(directory.parentFile, "events.jsonl").delete()
+                Unit
+            }
+        }
+
+    private fun trimLocked(
+        file: File,
+        maxBytes: Long,
+    ) {
+        if (maxBytes <= 0 || maxBytes > Int.MAX_VALUE || !file.isFile) return
+        if (file.length() <= maxBytes) return
         val content = file.readText()
         file.writeText(
-            DiagnosticLogRing.trimOldest(
+            DiagnosticLogRing.trimBySeverity(
                 content = content,
-                maxBytes = MAX_BYTES.toInt(),
-                targetBytes = TRIM_TARGET_BYTES,
+                maxBytes = maxBytes.toInt(),
+                targetBytes = (maxBytes * 3 / 4).toInt(),
             ),
         )
     }
 
-    private companion object {
-        const val MAX_BYTES = 2L * 1024L * 1024L
-        const val TRIM_TARGET_BYTES = 1024 * 1024
-    }
+    private fun logFile(): File = File(directory, "log.txt")
 }

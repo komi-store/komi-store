@@ -278,6 +278,26 @@ private fun zed.rainxch.tweaks.presentation.components.sections.BatteryOptimizat
     - onDismiss: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.Capacity(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onCapacityChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onCapacityCommit: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onCapacityChange: STABLE (function type)
+    - onCapacityCommit: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.ClearAndExport(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onExport: kotlin.Function1<zed.rainxch.core.domain.diagnostics.DiagnosticExportScope, kotlin.Unit>, onRequestClear: kotlin.Function0<kotlin.Unit>, onConfirmClear: kotlin.Function0<kotlin.Unit>, onDismissClear: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onExport: STABLE (function type)
+    - onRequestClear: STABLE (function type)
+    - onConfirmClear: STABLE (function type)
+    - onDismissClear: STABLE (function type)
+
+@Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.DeeplCredentialsForm(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -301,12 +321,20 @@ private fun zed.rainxch.tweaks.presentation.components.sections.DhizukuStatusBad
     - availability: STABLE (class with no mutable properties)
 
 @Composable
-public fun zed.rainxch.tweaks.presentation.components.sections.DiagnosticsSectionContent(onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+public fun zed.rainxch.tweaks.presentation.components.sections.DiagnosticsSectionContent(modifier: androidx.compose.ui.Modifier, viewModel: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onAction: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - viewModel: UNSTABLE (has mutable properties or unstable members)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.DisplayLevels(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onToggleLevel: kotlin.Function1<zed.rainxch.core.domain.diagnostics.DiagnosticSeverity, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onToggleLevel: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.ExternalInstallerPickerSheet(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
@@ -379,6 +407,14 @@ private fun zed.rainxch.tweaks.presentation.components.sections.ProxyTypeSegment
   params:
     - selected: STABLE (class with no mutable properties)
     - onSelected: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.Records(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onLoadMore: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onLoadMore: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.RootActions(availability: zed.rainxch.core.domain.model.installation.RootAvailability, onRequest: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -489,11 +525,10 @@ public fun zed.rainxch.tweaks.presentation.components.sections.connectivitySecti
     - showHead: STABLE (primitive type)
 
 @Composable
-public fun zed.rainxch.tweaks.presentation.components.sections.diagnosticsSection(onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>, showHead: kotlin.Boolean): kotlin.Unit
+public fun zed.rainxch.tweaks.presentation.components.sections.diagnosticsSection(showHead: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onAction: STABLE (function type)
     - showHead: STABLE (primitive type)
 
 @Composable
