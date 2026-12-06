@@ -52,6 +52,7 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_export_a
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_export_current
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_records_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_share_error
+import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_storage_title
 import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
 import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 import zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState
@@ -143,21 +144,19 @@ private fun Capacity(
             },
         )
         state.status?.let { status ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                DiagnosticSeverity.entries.forEach { level ->
-                    val lane = status.levels[level] ?: return@forEach
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        KomiText(text = level.name, role = KomiTextRole.Caption)
-                        KomiText(
-                            text = "${formatFileSize(lane.usedBytes)} / ${formatFileSize(lane.budgetBytes)}",
-                            role = KomiTextRole.Caption,
-                            color = LocalPersonality.current.colors.onSurfaceVariant,
-                        )
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                KomiText(
+                    text = stringResource(Res.string.tweaks_diagnostics_storage_title),
+                    role = KomiTextRole.Caption,
+                )
+                KomiText(
+                    text = "${formatFileSize(status.usedBytes)} / ${formatFileSize(status.capacity.bytes)}",
+                    role = KomiTextRole.Caption,
+                    color = LocalPersonality.current.colors.onSurfaceVariant,
+                )
             }
         }
     }

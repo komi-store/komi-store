@@ -27,14 +27,13 @@ data class DiagnosticPage(
 )
 
 data class DiagnosticLevelStatus(
-    val usedBytes: Long,
-    val budgetBytes: Long,
     val droppedEvents: Long,
     val writeFailures: Long,
 )
 
 data class DiagnosticStatus(
     val capacity: DiagnosticCapacity,
+    val usedBytes: Long,
     val levels: Map<DiagnosticSeverity, DiagnosticLevelStatus>,
     val historyGeneration: Long,
 )

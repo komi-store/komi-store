@@ -6,11 +6,9 @@ import kotlin.test.assertNull
 
 class DiagnosticCapacityTest {
     @Test
-    fun every_integer_mib_from_the_minimum_allocates_exactly() {
-        for (mib in DiagnosticCapacity.MIN_MEBIBYTES..128L) {
-            val capacity = DiagnosticCapacity(mib)
-            assertEquals(capacity.bytes, DiagnosticSeverity.entries.sumOf { capacity.budget(it) })
-        }
+    fun the_default_is_one_four_mib_budget() {
+        assertEquals(4L, DiagnosticCapacity.DEFAULT.mebibytes)
+        assertEquals(4L * 1024L * 1024L, DiagnosticCapacity.DEFAULT.bytes)
     }
 
     @Test
@@ -24,11 +22,10 @@ class DiagnosticCapacityTest {
     }
 
     @Test
-    fun four_mib_matches_the_contract_split() {
-        val capacity = DiagnosticCapacity(4)
-        assertEquals(512L * 1024L, capacity.budget(DiagnosticSeverity.DEBUG))
-        assertEquals(1024L * 1024L, capacity.budget(DiagnosticSeverity.INFO))
-        assertEquals(1280L * 1024L, capacity.budget(DiagnosticSeverity.WARN))
-        assertEquals(1280L * 1024L, capacity.budget(DiagnosticSeverity.ERROR))
+    fun every_integer_mib_above_the_minimum_has_the_same_total_budget() {
+        for (mib in DiagnosticCapacity.MIN_MEBIBYTES..128L) {
+            val capacity = DiagnosticCapacity(mib)
+            assertEquals(mib * 1024L * 1024L, capacity.bytes)
+        }
     }
 }

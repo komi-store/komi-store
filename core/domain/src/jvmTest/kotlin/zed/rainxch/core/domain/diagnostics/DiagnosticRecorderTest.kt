@@ -34,22 +34,19 @@ class DiagnosticRecorderTest {
         }
 
     @Test
-    fun capacity_is_split_without_rounding_and_clear_removes_every_level() =
+    fun one_shared_budget_clear_removes_every_level() =
         runBlocking {
             val sink = RecordingSink()
             val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
 
             assertTrue(recorder.setRetentionCapacity(DiagnosticCapacity(10)))
-            assertEquals(1_280L * 1024L, DiagnosticCapacity(10).budget(DiagnosticSeverity.DEBUG))
-            assertEquals(2_560L * 1024L, DiagnosticCapacity(10).budget(DiagnosticSeverity.INFO))
-            assertEquals(3_200L * 1024L, DiagnosticCapacity(10).budget(DiagnosticSeverity.WARN))
-            assertEquals(3_200L * 1024L, DiagnosticCapacity(10).budget(DiagnosticSeverity.ERROR))
+            assertEquals(10L * 1024L * 1024L, DiagnosticCapacity(10).bytes)
 
             DiagnosticSeverity.entries.forEach { recorder.report(event(it)) }
             awaitRecords(recorder, 4)
             assertTrue(recorder.clearHistory())
             assertEquals(0, recorder.query(DiagnosticFilter()).records.size)
-            assertTrue(sink.files.values.all { it.isEmpty() })
+            assertTrue(sink.content.isEmpty())
         }
 
     @Test
@@ -102,32 +99,28 @@ class DiagnosticRecorderTest {
         )
 
     private class RecordingSink : DiagnosticSink {
-        val files = DiagnosticSeverity.entries.associateWith { StringBuilder() }
+        val content = StringBuilder()
 
         override suspend fun append(
-            level: DiagnosticSeverity,
             record: String,
             maxBytes: Long,
         ) {
-            files.getValue(level).append(record).append('\n')
+            content.append(record).append('\n')
         }
 
-        override suspend fun read(level: DiagnosticSeverity): String = files.getValue(level).toString()
+        override suspend fun read(): String = content.toString()
 
-        override suspend fun usedBytes(level: DiagnosticSeverity): Long = files.getValue(level).length.toLong()
+        override suspend fun usedBytes(): Long = content.length.toLong()
 
-        override suspend fun trim(
-            level: DiagnosticSeverity,
-            maxBytes: Long,
-        ) {
-            val content = files.getValue(level).toString()
+        override suspend fun trim(maxBytes: Long) {
             if (content.length <= maxBytes) return
-            files.getValue(level).clear()
-            files.getValue(level).append(content.takeLast(maxBytes.toInt()))
+            val retained = content.toString().takeLast(maxBytes.toInt())
+            content.clear()
+            content.append(retained)
         }
 
         override suspend fun clear() {
-            files.values.forEach { it.clear() }
+            content.clear()
         }
     }
 }

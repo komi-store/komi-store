@@ -17,19 +17,15 @@ import kotlin.time.Clock
 
 interface DiagnosticSink {
     suspend fun append(
-        level: DiagnosticSeverity,
         record: String,
         maxBytes: Long,
     )
 
-    suspend fun read(level: DiagnosticSeverity): String
+    suspend fun read(): String
 
-    suspend fun usedBytes(level: DiagnosticSeverity): Long
+    suspend fun usedBytes(): Long
 
-    suspend fun trim(
-        level: DiagnosticSeverity,
-        maxBytes: Long,
-    )
+    suspend fun trim(maxBytes: Long)
 
     suspend fun clear()
 }
@@ -47,8 +43,7 @@ class DiagnosticRecorder(
     private val capacity = MutableStateFlow(DiagnosticCapacity.DEFAULT)
     private val dropped = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
     private val failures = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
-    private val usedBytes = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
-    private val _status = MutableStateFlow(statusSnapshot(DiagnosticCapacity.DEFAULT))
+    private val _status = MutableStateFlow(statusSnapshot(DiagnosticCapacity.DEFAULT, 0L))
     private var generation = 0L
     private var recordOrder = now() * ORDER_PER_MILLISECOND
     private var writeTick = 0
@@ -88,10 +83,7 @@ class DiagnosticRecorder(
     ): DiagnosticPage {
         if (filter.levels.isEmpty()) return DiagnosticPage(emptyList(), null, false)
         refreshStatus()
-        val records =
-            filter.levels
-                .flatMap { level -> readLevel(level, filter) }
-                .sortedByDescending { it.recordOrder }
+        val records = readAll(filter).sortedByDescending { it.recordOrder }
         val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val pageSize = limit.coerceIn(1, DiagnosticManagement.MAX_PAGE_SIZE)
         val page = records.drop(offset).take(pageSize)
@@ -105,9 +97,7 @@ class DiagnosticRecorder(
 
     override suspend fun setRetentionCapacity(capacity: DiagnosticCapacity): Boolean {
         this.capacity.value = capacity
-        DiagnosticSeverity.entries.forEach { level ->
-            sink.trim(level, capacity.budget(level))
-        }
+        sink.trim(capacity.bytes)
         refreshStatus()
         return true
     }
@@ -135,8 +125,8 @@ class DiagnosticRecorder(
             } else {
                 filter.levels
             }
-        val effectiveFilter = if (scope == DiagnosticExportScope.ALL_RETAINED) filter.copy(levels = levels) else filter
-        val records = levels.flatMap { level -> readLevel(level, effectiveFilter) }.sortedByDescending { it.recordOrder }
+        val effectiveFilter = filter.copy(levels = levels)
+        val records = readAll(effectiveFilter).sortedByDescending { it.recordOrder }
         return DiagnosticExport(
             content = records.joinToString("\n") { it.line },
             scope = scope,
@@ -154,8 +144,7 @@ class DiagnosticRecorder(
         val order = recordOrder++
         val record = render(level, queued, order)
         try {
-            sink.append(level, record, capacity.value.budget(level))
-            usedBytes.update { bytes -> bytes + (level to ((bytes[level] ?: 0L) + record.encodeToByteArray().size + 1L)) }
+            sink.append(record, capacity.value.bytes)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -165,35 +154,30 @@ class DiagnosticRecorder(
         if (writeTick % STATUS_REFRESH_EVERY == 0) refreshStatus()
     }
 
-    private suspend fun readLevel(
-        level: DiagnosticSeverity,
-        filter: DiagnosticFilter,
-    ): List<DiagnosticRecord> {
-        val content = sink.read(level)
+    private suspend fun readAll(filter: DiagnosticFilter): List<DiagnosticRecord> {
+        val content = sink.read()
         if (content.isBlank()) return emptyList()
         return content
             .lineSequence()
-            .mapNotNull { line -> line.toRecord(level, filter) }
+            .mapNotNull { line -> line.toRecord(filter) }
             .toList()
     }
 
     private suspend fun refreshStatus() {
-        val used = DiagnosticSeverity.entries.associateWith { sink.usedBytes(it) }
-        usedBytes.value = used
+        val used = sink.usedBytes()
         _status.value = statusSnapshot(capacity.value, used)
     }
 
     private fun statusSnapshot(
         capacity: DiagnosticCapacity,
-        used: Map<DiagnosticSeverity, Long> = emptyMap(),
+        used: Long,
     ): DiagnosticStatus =
         DiagnosticStatus(
             capacity = capacity,
+            usedBytes = used,
             levels =
                 DiagnosticSeverity.entries.associateWith { level ->
                     DiagnosticLevelStatus(
-                        usedBytes = used[level] ?: 0L,
-                        budgetBytes = capacity.budget(level),
                         droppedEvents = dropped.value[level] ?: 0L,
                         writeFailures = failures.value[level] ?: 0L,
                     )
@@ -245,10 +229,15 @@ class DiagnosticRecorder(
 }
 
 @Suppress("ReturnCount")
-private fun String.toRecord(
-    level: DiagnosticSeverity,
-    filter: DiagnosticFilter,
-): DiagnosticRecord? {
+private fun String.toRecord(filter: DiagnosticFilter): DiagnosticRecord? {
+    val level =
+        SEVERITY
+            .find(this)
+            ?.groupValues
+            ?.get(1)
+            ?.let { name -> DiagnosticSeverity.entries.firstOrNull { it.name == name } }
+            ?: return null
+    if (level !in filter.levels) return null
     val order =
         RECORD_ORDER
             .find(this)
@@ -328,6 +317,7 @@ private fun String.jsonString(): String {
     return escaped
 }
 
+private val SEVERITY = Regex("\"severity\":\"(DEBUG|INFO|WARN|ERROR)\"")
 private val RECORD_ORDER = Regex("\"recordOrder\":(\\d+)")
 private val EVENT_NAME = Regex("\"event\":\"([^\"]+)\"")
 private val COMPONENT = Regex("\"component\":\"([^\"]+)\"")

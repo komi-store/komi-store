@@ -16,45 +16,46 @@ class JvmDiagnosticSink(
     private val mutex = Mutex()
 
     override suspend fun append(
-        level: DiagnosticSeverity,
         record: String,
         maxBytes: Long,
     ) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val file = file(level)
+            val file = logFile()
             file.parentFile?.mkdirs()
             file.appendText(record + "\n")
             trimLocked(file, maxBytes)
         }
     }
 
-    override suspend fun read(level: DiagnosticSeverity): String =
+    override suspend fun read(): String =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                file(level).takeIf { it.isFile }?.readText().orEmpty()
+                logFile().takeIf { it.isFile }?.readText().orEmpty()
             }
         }
 
-    override suspend fun usedBytes(level: DiagnosticSeverity): Long =
+    override suspend fun usedBytes(): Long =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                file(level).takeIf { it.isFile }?.length() ?: 0L
+                logFile().takeIf { it.isFile }?.length() ?: 0L
             }
         }
 
-    override suspend fun trim(
-        level: DiagnosticSeverity,
-        maxBytes: Long,
-    ) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            trimLocked(file(level), maxBytes)
+    override suspend fun trim(maxBytes: Long) =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                trimLocked(logFile(), maxBytes)
+            }
         }
-    }
 
     override suspend fun clear() =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                DiagnosticSeverity.entries.forEach { file(it).delete() }
+                logFile().delete()
+                DiagnosticSeverity.entries.forEach { level ->
+                    File(directory, "${level.name.lowercase()}.jsonl").delete()
+                }
+                File(directory, "events.jsonl").delete()
                 File(directory.parentFile, "events.jsonl").delete()
                 Unit
             }
@@ -68,7 +69,7 @@ class JvmDiagnosticSink(
         if (file.length() <= maxBytes) return
         val content = file.readText()
         file.writeText(
-            DiagnosticLogRing.trimOldest(
+            DiagnosticLogRing.trimBySeverity(
                 content = content,
                 maxBytes = maxBytes.toInt(),
                 targetBytes = (maxBytes * 3 / 4).toInt(),
@@ -76,5 +77,5 @@ class JvmDiagnosticSink(
         )
     }
 
-    private fun file(level: DiagnosticSeverity): File = File(directory, "${level.name.lowercase()}.jsonl")
+    private fun logFile(): File = File(directory, "log.txt")
 }
