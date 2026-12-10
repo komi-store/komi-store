@@ -1,10 +1,6 @@
 package zed.rainxch.core.data.di
 
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.request.header
-import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +29,7 @@ import zed.rainxch.core.data.mirror.MirrorRepositoryImpl
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendExternalMatchApi
 import zed.rainxch.core.data.network.BackendReviewsApi
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ExternalMatchApiSelector
 import zed.rainxch.core.data.network.ForgejoClientRegistry
@@ -42,7 +39,6 @@ import zed.rainxch.core.data.network.MockExternalMatchApi
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.network.ProxyTesterImpl
 import zed.rainxch.core.data.network.TranslationClientProvider
-import zed.rainxch.core.data.network.createPlatformHttpClient
 import zed.rainxch.core.data.repository.AnnouncementsCacheStoreImpl
 import zed.rainxch.core.data.repository.AnnouncementsRepositoryImpl
 import zed.rainxch.core.data.repository.BrowseFilterStoreImpl
@@ -63,7 +59,6 @@ import zed.rainxch.core.data.services.DefaultDownloadOrchestrator
 import zed.rainxch.core.data.services.DefaultSystemInstallSerializer
 import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.logging.KomiStoreLogger
-import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
@@ -184,7 +179,8 @@ val coreModule =
 
         single<MirrorLatencyProbe> {
             MirrorLatencyProbeImpl(
-                client = get(qualifier = named("test")),
+                clientProvider = { get<DiscoveryAuxClientProvider>().client },
+                gateway = get(),
             )
         }
 
@@ -353,21 +349,13 @@ val networkModule =
         single<HostTokenRepository> {
             HostTokenRepositoryImpl(
                 ksafe = get(qualifier = named("tokens")),
-                httpClient = get(qualifier = named("test")),
+                httpClientProvider = { get<DiscoveryAuxClientProvider>().client },
+                gateway = get(),
             )
         }
 
-        single<HttpClient>(qualifier = named("test")) {
-            createPlatformHttpClient(ProxyConfig.System).config {
-                install(HttpTimeout) {
-                    requestTimeoutMillis = 5_000
-                    connectTimeoutMillis = 5_000
-                    socketTimeoutMillis = 5_000
-                }
-                defaultRequest {
-                    header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")
-                }
-            }
+        factory<HttpClient>(qualifier = named("test")) {
+            get<DiscoveryAuxClientProvider>().client
         }
     }
 

@@ -1,7 +1,5 @@
 package zed.rainxch.feed.data.repository
 
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
@@ -17,9 +15,17 @@ import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.dto.BackendFeedResponse
 import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
+import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,7 +36,9 @@ import kotlin.time.ExperimentalTime
 class FeedRepositoryImpl(
     private val backendApiClient: BackendApiClient,
     private val cacheManager: CacheManager,
+    private val auxClientProvider: DiscoveryAuxClientProvider,
     private val logger: KomiStoreLogger,
+    private val gateway: NetworkGateway? = null,
 ) : FeedRepository {
     private val json =
         Json {
@@ -38,15 +46,7 @@ class FeedRepositoryImpl(
             isLenient = true
         }
 
-    private val offlineClient =
-        HttpClient {
-            install(HttpTimeout) {
-                requestTimeoutMillis = 10_000
-                connectTimeoutMillis = 5_000
-                socketTimeoutMillis = 10_000
-            }
-            expectSuccess = false
-        }
+    private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
     override suspend fun getFeed(
         platform: DiscoveryPlatform,
@@ -112,19 +112,57 @@ class FeedRepositoryImpl(
     private suspend fun fetchOfflineFile(slug: String): BackendFeedResponse? =
         try {
             val url = "$OFFLINE_MIRROR_BASE/cached-data/feed/$slug.json"
-            val response = offlineClient.get(url)
-            if (response.status.isSuccess()) {
-                json.decodeFromString<BackendFeedResponse>(response.bodyAsText())
-            } else {
-                logger.error("Feed offline fetch HTTP ${response.status.value} from $url")
-                null
-            }
+            val body = executeOfflineGet(url)
+            body?.let { json.decodeFromString<BackendFeedResponse>(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.error("Feed offline fetch failed for $slug: ${e.message}")
             null
         }
+
+    private suspend fun executeOfflineGet(url: String): String? {
+        val executor = gatewayExecutor
+        if (executor == null) {
+            val response = auxClientProvider.client.get(url)
+            return if (response.status.isSuccess()) {
+                response.bodyAsText()
+            } else {
+                logger.error("Feed offline fetch HTTP ${response.status.value} from $url")
+                null
+            }
+        }
+        val host = url.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        val egress =
+            NetworkEgress(
+                host = host,
+                credentialGroup = "offline:$host",
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                source = NetworkSource.Browse,
+                sourceKey = "offline:$host",
+            )
+        val context =
+            NetworkAttemptContext(
+                operationId = "feed-offline:$url",
+                owner = "FeedRepository",
+                demand = TaskDemand.ForegroundNeeded,
+            )
+        return when (
+            val exec =
+                executor.execute(egress, context) {
+                    val response = auxClientProvider.client.get(url)
+                    if (response.status.isSuccess()) {
+                        response.bodyAsText()
+                    } else {
+                        logger.error("Feed offline fetch HTTP ${response.status.value} from $url")
+                        null
+                    }
+                }
+        ) {
+            is GatewayHttpExecutor.Execution.Completed -> exec.value
+            else -> null
+        }
+    }
 
     private fun BackendFeedResponse.toFeedPage(
         fromCache: Boolean,

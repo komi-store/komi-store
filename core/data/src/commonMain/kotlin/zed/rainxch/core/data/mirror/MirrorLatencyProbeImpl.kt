@@ -12,13 +12,31 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import zed.rainxch.core.data.network.MirrorRewriter
+import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.time.TimeSource
 
 class MirrorLatencyProbeImpl(
-    private val client: HttpClient,
+    private val clientProvider: () -> HttpClient,
+    private val gateway: NetworkGateway? = null,
 ) : MirrorLatencyProbe {
+    constructor(
+        client: HttpClient,
+        gateway: NetworkGateway? = null,
+    ) : this(
+        clientProvider = { client },
+        gateway = gateway,
+    )
+
+    private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
+
     override suspend fun probe(mirrors: List<MirrorConfig>): Map<String, Int> {
         val targets = probeTargets(mirrors)
         if (targets.isEmpty()) return emptyMap()
@@ -42,14 +60,46 @@ class MirrorLatencyProbeImpl(
         return minOf(cold, warm)
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun measure(
+        url: String,
+        timeoutMs: Long,
+    ): Int? {
+        val executor = gatewayExecutor
+        if (executor == null) {
+            return runDirectProbe(url, timeoutMs)
+        }
+        val host = url.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        val egress =
+            NetworkEgress(
+                host = host,
+                credentialGroup = "mirror-probe:$host",
+                trafficClass = NetworkTrafficClass.MediaProbe,
+                source = NetworkSource.Browse,
+                sourceKey = "mirror:$host",
+            )
+        val context =
+            NetworkAttemptContext(
+                operationId = "mirror-probe:$host",
+                owner = "MirrorLatencyProbe",
+                demand = TaskDemand.ForegroundNeeded,
+                userInitiated = true,
+            )
+        return when (val exec = executor.execute(egress, context) { runDirectProbe(url, timeoutMs) }) {
+            is GatewayHttpExecutor.Execution.Completed -> exec.value
+            else -> null
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun runDirectProbe(
         url: String,
         timeoutMs: Long,
     ): Int? =
         try {
             val mark = TimeSource.Monotonic.markNow()
             val response =
-                client.get(url) {
+                clientProvider().get(url) {
                     timeout {
                         requestTimeoutMillis = timeoutMs
                         connectTimeoutMillis = timeoutMs
@@ -61,7 +111,7 @@ class MirrorLatencyProbeImpl(
             if (response.status.isSuccess()) elapsedMs.toInt() else null
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         }
 

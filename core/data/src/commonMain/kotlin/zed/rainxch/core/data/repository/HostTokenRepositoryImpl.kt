@@ -11,8 +11,13 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,33 +25,65 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.account.HostNames
 import zed.rainxch.core.domain.model.account.HostToken
 import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.error.TokenValidationException
 import zed.rainxch.core.domain.repository.HostTokenRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 class HostTokenRepositoryImpl(
     private val ksafe: KSafe,
-    private val httpClient: HttpClient,
+    private val httpClientProvider: () -> HttpClient,
+    private val gateway: NetworkGateway? = null,
 ) : HostTokenRepository {
+    constructor(
+        ksafe: KSafe,
+        httpClient: HttpClient,
+        gateway: NetworkGateway? = null,
+    ) : this(
+        ksafe = ksafe,
+        httpClientProvider = { httpClient },
+        gateway = gateway,
+    )
+
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val rmwLock = Mutex()
+    private val validationLock = Mutex()
+    private val inFlightValidations = mutableMapOf<String, MutableSet<Job>>()
+    private val deleteGenerations = mutableMapOf<String, Long>()
     private val cache = MutableStateFlow<List<HostToken>>(emptyList())
     private val loadOnce = Mutex()
+    private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
-    @Volatile private var loaded = false
+    @Volatile
+    private var loaded = false
 
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
-
-        initScope.launch { runCatching { ensureLoaded() } }
+        initScope.launch {
+            try {
+                ensureLoaded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort preload; observeAll/get will retry on demand.
+            }
+        }
     }
 
     override fun observeAll(): Flow<List<HostToken>> = cache.asStateFlow().onStart { ensureLoaded() }
@@ -81,6 +118,7 @@ class HostTokenRepositoryImpl(
 
     override suspend fun delete(host: String) {
         val key = HostNames.normalize(host)
+        cancelInFlightValidations(key)
         rmwLock.withLock {
             ensureLoadedLocked()
             val before = cache.value
@@ -96,14 +134,61 @@ class HostTokenRepositoryImpl(
     ): Result<TokenValidation> {
         val key = HostNames.normalize(host)
         if (key.isBlank()) return Result.failure(IllegalArgumentException("blank host"))
-        return try {
-            val response =
-                httpClient.get(buildUserUrl(key)) {
-                    accept(ContentType.Application.Json)
-                    header(HttpHeaders.Authorization, "token $token")
-                    header(HttpHeaders.UserAgent, "GithubStore/1.0 (host-token-validate)")
+        return coroutineScope {
+            val validationTask =
+                async(start = CoroutineStart.LAZY) {
+                    executeValidation(key, token)
                 }
-            Result.success(mapValidation(response))
+            val registeredGen =
+                validationLock.withLock {
+                    inFlightValidations.getOrPut(key) { mutableSetOf() }.add(validationTask)
+                    deleteGenerations[key] ?: 0L
+                }
+            validationTask.start()
+            try {
+                val result = validationTask.await()
+                val currentGen = validationLock.withLock { deleteGenerations[key] ?: 0L }
+                if (currentGen != registeredGen) {
+                    throw CancellationException("Host token deleted during validation")
+                }
+                result
+            } finally {
+                withContext(NonCancellable) {
+                    validationLock.withLock {
+                        inFlightValidations[key]?.let { jobs ->
+                            jobs.remove(validationTask)
+                            if (jobs.isEmpty()) inFlightValidations.remove(key)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun cancelInFlightValidations(key: String) {
+        val jobs =
+            validationLock.withLock {
+                deleteGenerations[key] = (deleteGenerations[key] ?: 0L) + 1L
+                inFlightValidations.remove(key)?.toList().orEmpty()
+            }
+        for (job in jobs) {
+            job.cancel()
+        }
+    }
+
+    private suspend fun executeValidation(
+        key: String,
+        token: String,
+    ): Result<TokenValidation> =
+        try {
+            val validation =
+                runValidationRequest(
+                    executor = gatewayExecutor,
+                    httpClientProvider = httpClientProvider,
+                    key = key,
+                    token = token,
+                )
+            Result.success(validation)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: IOException) {
@@ -113,33 +198,6 @@ class HostTokenRepositoryImpl(
         } catch (t: Throwable) {
             Result.failure(t)
         }
-    }
-
-    private fun buildUserUrl(host: String): String =
-        when (host) {
-            HostNames.GITHUB -> "https://api.github.com/user"
-            else -> "https://$host/api/v1/user"
-        }
-
-    private suspend fun mapValidation(response: HttpResponse): TokenValidation {
-        val status = response.status
-        if (status.value !in 200..299) throw TokenValidationException.HttpStatus(status.value)
-        val login =
-            runCatching {
-                val text = response.bodyAsText()
-                val pattern = Regex("\"login\"\\s*:\\s*\"([^\"]+)\"")
-                pattern.find(text)?.groupValues?.getOrNull(1)
-            }.getOrNull()
-        val scopesHeader = response.headers["X-OAuth-Scopes"].orEmpty()
-        val scopes =
-            if (scopesHeader.isBlank()) {
-                emptyList()
-            } else {
-                scopesHeader.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            }
-        val remaining = response.headers["X-RateLimit-Remaining"]?.toIntOrNull()
-        return TokenValidation(login = login, scopes = scopes, rateLimitRemaining = remaining)
-    }
 
     private suspend fun ensureLoaded() {
         if (loaded) return
@@ -151,13 +209,23 @@ class HostTokenRepositoryImpl(
 
     private suspend fun ensureLoadedLocked() {
         if (loaded) return
-        val raw = runCatching { ksafe.get(KEY_TOKENS_JSON, "") }.getOrDefault("")
+        val raw =
+            try {
+                ksafe.get(KEY_TOKENS_JSON, "")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                ""
+            }
         val list =
             if (raw.isBlank()) {
                 emptyList()
             } else {
-                runCatching { json.decodeFromString(ListSerializer(HostToken.serializer()), raw) }
-                    .getOrDefault(emptyList())
+                try {
+                    json.decodeFromString(ListSerializer(HostToken.serializer()), raw)
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
         cache.value = list
         loaded = true
@@ -180,4 +248,83 @@ class HostTokenRepositoryImpl(
     private companion object {
         const val KEY_TOKENS_JSON = "host_tokens_v1"
     }
+}
+
+private const val GITHUB_API_HOST = "api.github.com"
+private const val HTTP_OK_MIN = 200
+private const val HTTP_OK_MAX = 299
+
+private suspend fun runValidationRequest(
+    executor: GatewayHttpExecutor?,
+    httpClientProvider: () -> HttpClient,
+    key: String,
+    token: String,
+): TokenValidation {
+    if (executor == null) {
+        return fetchAndMapValidation(httpClientProvider, key, token)
+    }
+    val targetHost = if (key == HostNames.GITHUB) GITHUB_API_HOST else key
+    val egress =
+        NetworkEgress(
+            host = targetHost,
+            credentialGroup = "auth-validate:$targetHost",
+            trafficClass = NetworkTrafficClass.AuthControl,
+            source = NetworkSource.Auth,
+            sourceKey = targetHost,
+        )
+    val context =
+        NetworkAttemptContext(
+            operationId = "host-token-validate:$key",
+            owner = "HostTokenRepository",
+            demand = TaskDemand.ForegroundNeeded,
+            userInitiated = true,
+        )
+    return when (val exec = executor.execute(egress, context) { fetchAndMapValidation(httpClientProvider, key, token) }) {
+        is GatewayHttpExecutor.Execution.Completed -> exec.value
+        is GatewayHttpExecutor.Execution.Failed -> throw exec.error
+        is GatewayHttpExecutor.Execution.Refused -> throw IOException("Validation refused: ${exec.admission}")
+    }
+}
+
+private suspend fun fetchAndMapValidation(
+    httpClientProvider: () -> HttpClient,
+    key: String,
+    token: String,
+): TokenValidation {
+    val url =
+        when (key) {
+            HostNames.GITHUB -> "https://api.github.com/user"
+            else -> "https://$key/api/v1/user"
+        }
+    val response =
+        httpClientProvider().get(url) {
+            accept(ContentType.Application.Json)
+            header(HttpHeaders.Authorization, "token $token")
+            header(HttpHeaders.UserAgent, "GithubStore/1.0 (host-token-validate)")
+        }
+    return mapValidationResponse(response)
+}
+
+private suspend fun mapValidationResponse(response: HttpResponse): TokenValidation {
+    val status = response.status
+    if (status.value !in HTTP_OK_MIN..HTTP_OK_MAX) throw TokenValidationException.HttpStatus(status.value)
+    val login =
+        try {
+            val text = response.bodyAsText()
+            val pattern = Regex("\"login\"\\s*:\\s*\"([^\"]+)\"")
+            pattern.find(text)?.groupValues?.getOrNull(1)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+    val scopesHeader = response.headers["X-OAuth-Scopes"].orEmpty()
+    val scopes =
+        if (scopesHeader.isBlank()) {
+            emptyList()
+        } else {
+            scopesHeader.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        }
+    val remaining = response.headers["X-RateLimit-Remaining"]?.toIntOrNull()
+    return TokenValidation(login = login, scopes = scopes, rateLimitRemaining = remaining)
 }

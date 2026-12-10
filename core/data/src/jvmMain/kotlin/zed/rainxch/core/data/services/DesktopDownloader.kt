@@ -32,6 +32,7 @@ import zed.rainxch.core.data.download.RangeDecision
 import zed.rainxch.core.data.download.RangeRequest
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.network.Socks5AuthSocketFactory
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
@@ -41,9 +42,7 @@ import zed.rainxch.core.domain.network.Downloader
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.Authenticator
 import java.net.InetSocketAddress
-import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -83,15 +82,12 @@ class DesktopDownloader(
 
     private fun ProxyConfig.isCacheable(): Boolean =
         when (this) {
-            ProxyConfig.None, is ProxyConfig.Http -> true
+            ProxyConfig.None, is ProxyConfig.Http, is ProxyConfig.Socks -> true
             ProxyConfig.System -> false
-            is ProxyConfig.Socks -> username == null || password == null
         }
 
-    private fun buildClient(config: ProxyConfig): OkHttpClient {
-        Authenticator.setDefault(null)
-
-        return OkHttpClient
+    private fun buildClient(config: ProxyConfig): OkHttpClient =
+        OkHttpClient
             .Builder()
             .apply {
                 when (config) {
@@ -103,35 +99,41 @@ class DesktopDownloader(
 
                     is ProxyConfig.Http -> {
                         proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(config.host, config.port)))
-                        if (config.username != null && config.password != null) {
+                        val username = config.username
+                        if (!username.isNullOrEmpty()) {
+                            val password = config.password.orEmpty()
                             proxyAuthenticator { _, response ->
+                                if (response.request.header("Proxy-Authorization") != null) {
+                                    return@proxyAuthenticator null
+                                }
                                 response.request
                                     .newBuilder()
                                     .header(
                                         "Proxy-Authorization",
-                                        Credentials.basic(config.username!!, config.password!!),
+                                        Credentials.basic(username, password),
                                     ).build()
                             }
                         }
                     }
 
                     is ProxyConfig.Socks -> {
-                        proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(config.host, config.port)))
-                        if (config.username != null && config.password != null) {
-                            Authenticator.setDefault(
-                                object : Authenticator() {
-                                    override fun getPasswordAuthentication() =
-                                        PasswordAuthentication(
-                                            config.username,
-                                            config.password!!.toCharArray(),
-                                        )
-                                },
+                        val username = config.username
+                        if (!username.isNullOrEmpty()) {
+                            proxy(Proxy.NO_PROXY)
+                            socketFactory(
+                                Socks5AuthSocketFactory(
+                                    proxyHost = config.host,
+                                    proxyPort = config.port,
+                                    username = username,
+                                    password = config.password,
+                                ),
                             )
+                        } else {
+                            proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(config.host, config.port)))
                         }
                     }
                 }
             }.build()
-    }
 
     override fun download(
         url: String,

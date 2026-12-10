@@ -1,9 +1,6 @@
 package zed.rainxch.home.data.data_source.impl
 
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
@@ -16,9 +13,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
+import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.home.data.data_source.CachedRepositoriesDataSource
 import zed.rainxch.home.data.dto.CachedGithubRepoSummary
 import zed.rainxch.home.data.dto.CachedRepoResponse
@@ -34,7 +39,9 @@ import kotlin.time.Instant
 @OptIn(ExperimentalTime::class)
 class CachedRepositoriesDataSourceImpl(
     private val backendApiClient: BackendApiClient,
+    private val auxClientProvider: DiscoveryAuxClientProvider,
     private val logger: KomiStoreLogger,
+    private val gateway: NetworkGateway? = null,
 ) : CachedRepositoriesDataSource {
     private val json =
         Json {
@@ -42,15 +49,7 @@ class CachedRepositoriesDataSourceImpl(
             isLenient = true
         }
 
-    private val fallbackHttpClient =
-        HttpClient {
-            install(HttpTimeout) {
-                requestTimeoutMillis = 10_000
-                connectTimeoutMillis = 5_000
-                socketTimeoutMillis = 10_000
-            }
-            expectSuccess = false
-        }
+    private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
     private val cacheMutex = Mutex()
     private val memoryCache = mutableMapOf<CacheKey, CacheEntry>()
@@ -430,24 +429,19 @@ class CachedRepositoriesDataSourceImpl(
         }
         return try {
             logger.debug("Fetching fallback: $url")
-            val response: HttpResponse = fallbackHttpClient.get(url)
-            if (response.status.isSuccess()) {
-                json.decodeFromString<CachedRepoResponse>(response.bodyAsText())
-                    .let { repoResponse ->
-                        repoResponse.copy(
-                            repositories = repoResponse.repositories.map { repo ->
-                                if (repo.availablePlatforms.isEmpty()) {
-                                    repo.copy(availablePlatforms = listOf(filePlatform))
-                                } else {
-                                    repo
-                                }
-                            },
-                        )
-                    }
-            } else {
-                logger.error("HTTP ${response.status.value} from $url")
-                null
-            }
+            val body = executeFallbackBody(url) ?: return null
+            json.decodeFromString<CachedRepoResponse>(body)
+                .let { repoResponse ->
+                    repoResponse.copy(
+                        repositories = repoResponse.repositories.map { repo ->
+                            if (repo.availablePlatforms.isEmpty()) {
+                                repo.copy(availablePlatforms = listOf(filePlatform))
+                            } else {
+                                repo
+                            }
+                        },
+                    )
+                }
         } catch (e: SerializationException) {
             logger.error("Parse error from $url: ${e.message}")
             null
@@ -456,6 +450,52 @@ class CachedRepositoriesDataSourceImpl(
         } catch (e: Exception) {
             logger.error("Error with $url: ${e.message}")
             null
+        }
+    }
+
+    private suspend fun executeFallbackBody(url: String): String? {
+        val executor = gatewayExecutor
+        if (executor == null) {
+            val response = auxClientProvider.client.get(url)
+            return if (response.status.isSuccess()) {
+                response.bodyAsText()
+            } else {
+                logger.error("HTTP ${response.status.value} from $url")
+                null
+            }
+        }
+        val host =
+            url
+                .substringAfter("://", "")
+                .substringBefore('/')
+                .substringBefore(':')
+                .lowercase()
+                .ifBlank { "raw.githubusercontent.com" }
+        val egress =
+            NetworkEgress(
+                host = host,
+                credentialGroup = "offline",
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                source = NetworkSource.Browse,
+                sourceKey = "offline:$host",
+            )
+        val context =
+            NetworkAttemptContext(
+                operationId = "home-fallback:$url",
+                owner = "CachedRepositoriesDataSource",
+                demand = TaskDemand.ForegroundNeeded,
+            )
+        return when (val exec = executor.execute(egress, context) {
+            val response = auxClientProvider.client.get(url)
+            if (response.status.isSuccess()) {
+                response.bodyAsText()
+            } else {
+                logger.error("HTTP ${response.status.value} from $url")
+                null
+            }
+        }) {
+            is GatewayHttpExecutor.Execution.Completed -> exec.value
+            else -> null
         }
     }
 

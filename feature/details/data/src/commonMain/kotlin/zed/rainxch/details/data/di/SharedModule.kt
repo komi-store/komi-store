@@ -29,6 +29,7 @@ val detailsModule =
                 localizationManager = get(),
                 clientProvider = get(),
                 tweaksRepository = get(),
+                gateway = get(),
             )
         }
 

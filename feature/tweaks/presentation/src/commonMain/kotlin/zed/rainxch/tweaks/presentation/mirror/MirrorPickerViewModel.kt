@@ -2,10 +2,10 @@ package zed.rainxch.tweaks.presentation.mirror
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.MirrorRewriter
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
@@ -28,7 +29,7 @@ import kotlin.time.TimeSource
 
 class MirrorPickerViewModel(
     private val mirrorRepository: MirrorRepository,
-    private val testHttpClient: HttpClient,
+    private val auxClientProvider: DiscoveryAuxClientProvider,
     private val logger: KomiStoreLogger,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MirrorPickerState())
@@ -36,6 +37,11 @@ class MirrorPickerViewModel(
 
     private val _events = Channel<MirrorPickerEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    private var measureJob: Job? = null
+    private var pickFastestJob: Job? = null
+    private var testConnectionJob: Job? = null
+    private var refreshCatalogJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -154,87 +160,127 @@ class MirrorPickerViewModel(
     }
 
     private fun measureLatencies(force: Boolean = false) {
-        viewModelScope.launch {
-            if (!force && state.value.measuredLatencies.isNotEmpty()) return@launch
-            _state.update { it.copy(isMeasuringLatencies = true) }
-            mirrorRepository.measureLatencies()
-            _state.update { it.copy(isMeasuringLatencies = false) }
-        }
+        if (measureJob?.isActive == true || pickFastestJob?.isActive == true) return
+        measureJob =
+            viewModelScope.launch {
+                if (!force && state.value.measuredLatencies.isNotEmpty()) return@launch
+                _state.update { it.copy(isMeasuringLatencies = true) }
+                try {
+                    mirrorRepository.measureLatencies()
+                } finally {
+                    _state.update { it.copy(isMeasuringLatencies = false) }
+                }
+            }
     }
 
     private fun pickFastest() {
-        viewModelScope.launch {
-            _state.update { it.copy(isMeasuringLatencies = true) }
-            val measured = mirrorRepository.measureLatencies().getOrDefault(emptyMap())
-            val fastest = fastestReleaseMirror(state.value.mirrors, measured)
-            _state.update { it.copy(isMeasuringLatencies = false) }
-            if (fastest == null) {
-                _events.send(MirrorPickerEvent.NoMirrorResponded)
-                return@launch
+        // Single-flight Join: share any in-flight pickFastest or initial measureJob without duplicating probes.
+        if (pickFastestJob?.isActive == true) return
+        val inFlightMeasure = measureJob?.takeIf { it.isActive }
+        pickFastestJob =
+            viewModelScope.launch {
+                val measured =
+                    if (inFlightMeasure != null) {
+                        inFlightMeasure.join()
+                        state.value.measuredLatencies
+                    } else {
+                        _state.update { it.copy(isMeasuringLatencies = true) }
+                        try {
+                            mirrorRepository.measureLatencies().getOrDefault(emptyMap())
+                        } finally {
+                            _state.update { it.copy(isMeasuringLatencies = false) }
+                        }
+                    }
+                val fastest = fastestReleaseMirror(state.value.mirrors, measured)
+                if (fastest == null) {
+                    _events.send(MirrorPickerEvent.NoMirrorResponded)
+                    return@launch
+                }
+                mirrorRepository.setPreference(preferenceFor(fastest.first))
+                _events.send(
+                    MirrorPickerEvent.FastestMirrorChosen(
+                        displayName = fastest.first.name,
+                        latencyMs = fastest.second,
+                    ),
+                )
             }
-            mirrorRepository.setPreference(preferenceFor(fastest.first))
-            _events.send(
-                MirrorPickerEvent.FastestMirrorChosen(
-                    displayName = fastest.first.name,
-                    latencyMs = fastest.second,
-                ),
-            )
-        }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun runTest() {
-        viewModelScope.launch {
-            _state.update { it.copy(isTesting = true, testResult = null) }
-            val template =
-                when (val pref = state.value.preference) {
-                    MirrorPreference.Direct -> {
-                        null
-                    }
-
-                    is MirrorPreference.Custom -> {
-                        pref.template
-                    }
-
-                    is MirrorPreference.Selected -> {
-                        state.value.mirrors
-                            .firstOrNull { it.id == pref.id }
-                            ?.urlTemplate
-                    }
-                }
-            val targetUrl = MirrorRewriter.probeUrl(template)
-
-            val testResult: TestResult =
-                withTimeoutOrNull(5_000L.milliseconds) {
-                    try {
-                        val mark = TimeSource.Monotonic.markNow()
-                        val response = testHttpClient.get(targetUrl)
-                        val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                        val status = response.status.value
-                        if (status in 200..299) {
-                            TestResult.Success(elapsedMs)
-                        } else {
-                            TestResult.HttpError(status)
+        testConnectionJob?.cancel()
+        testConnectionJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isTesting = true, testResult = null) }
+                val template =
+                    when (val pref = state.value.preference) {
+                        MirrorPreference.Direct -> {
+                            null
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: UnresolvedAddressException) {
-                        TestResult.DnsFailure
-                    } catch (e: Exception) {
-                        logger.error("MirrorPickerViewModel: mirror test failed for $targetUrl", e)
-                        TestResult.Other
-                    }
-                } ?: TestResult.Timeout
 
-            _state.update { it.copy(isTesting = false, testResult = testResult) }
-        }
+                        is MirrorPreference.Custom -> {
+                            pref.template
+                        }
+
+                        is MirrorPreference.Selected -> {
+                            state.value.mirrors
+                                .firstOrNull { it.id == pref.id }
+                                ?.urlTemplate
+                        }
+                    }
+                val targetUrl = MirrorRewriter.probeUrl(template)
+                val testResult: TestResult =
+                    try {
+                        withTimeoutOrNull(TEST_TIMEOUT_MS.milliseconds) {
+                            try {
+                                val mark = TimeSource.Monotonic.markNow()
+                                val response = auxClientProvider.client.get(targetUrl)
+                                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+                                val status = response.status.value
+                                if (status in 200..299) {
+                                    TestResult.Success(elapsedMs)
+                                } else {
+                                    TestResult.HttpError(status)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: UnresolvedAddressException) {
+                                TestResult.DnsFailure
+                            } catch (e: Exception) {
+                                logger.error("MirrorPickerViewModel: mirror test failed for $targetUrl", e)
+                                TestResult.Other
+                            }
+                        } ?: TestResult.Timeout
+                    } finally {
+                        _state.update { it.copy(isTesting = false) }
+                    }
+
+                _state.update { it.copy(testResult = testResult) }
+            }
     }
 
     private fun refresh() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRefreshing = true) }
-            mirrorRepository.refreshCatalog()
-            _state.update { it.copy(isRefreshing = false) }
-        }
+        if (refreshCatalogJob?.isActive == true) return
+        refreshCatalogJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isRefreshing = true) }
+                try {
+                    mirrorRepository.refreshCatalog()
+                } finally {
+                    _state.update { it.copy(isRefreshing = false) }
+                }
+            }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        measureJob?.cancel()
+        pickFastestJob?.cancel()
+        testConnectionJob?.cancel()
+        refreshCatalogJob?.cancel()
+    }
+
+    private companion object {
+        const val TEST_TIMEOUT_MS = 5_000L
     }
 }

@@ -3,6 +3,7 @@ package zed.rainxch.core.data.di
 import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.repository.InstalledAppsRepositoryImpl
@@ -36,6 +37,13 @@ private fun Module.registerSchedulingProber() {
 
 internal fun Module.registerSchedulingGateway() {
     registerSchedulingProber()
+
+    single {
+        DiscoveryAuxClientProvider(
+            proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            appScope = get(),
+        )
+    }
 
     single {
         CredentialGenerationTracker(
