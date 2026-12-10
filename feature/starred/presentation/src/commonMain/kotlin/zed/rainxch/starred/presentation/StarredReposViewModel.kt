@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -38,6 +39,7 @@ class StarredReposViewModel(
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
+    private var syncJob: Job? = null
 
     private val _state = MutableStateFlow(StarredReposState())
     val state =
@@ -172,34 +174,41 @@ class StarredReposViewModel(
     }
 
     private fun syncStarredRepos(forceRefresh: Boolean = false) {
-        viewModelScope.launch {
-            _state.update { it.copy(isSyncing = true, errorMessage = null, lastSyncSubtitle = null) }
+        if (syncJob?.isActive == true) return
+        syncJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isSyncing = true, errorMessage = null, lastSyncSubtitle = null) }
 
-            val result = starredRepository.syncStarredRepos(forceRefresh)
+                val result = starredRepository.syncStarredRepos(forceRefresh)
 
-            result
-                .onSuccess {
-                    val lastSync = starredRepository.getLastSyncTime()
-                    val subtitle = lastSyncSubtitle(lastSync)
-                    _state.update {
-                        it.copy(
-                            isSyncing = false,
-                            lastSyncTime = lastSync,
-                            lastSyncSubtitle = subtitle,
-                        )
+                result
+                    .onSuccess {
+                        val lastSync = starredRepository.getLastSyncTime()
+                        val subtitle = lastSyncSubtitle(lastSync)
+                        _state.update {
+                            it.copy(
+                                isSyncing = false,
+                                lastSyncTime = lastSync,
+                                lastSyncSubtitle = subtitle,
+                            )
+                        }
+                    }.onFailure { error ->
+                        if (error is CancellationException) throw error
+                        val subtitle = lastSyncSubtitle(_state.value.lastSyncTime)
+                        _state.update {
+                            it.copy(
+                                isSyncing = false,
+                                lastSyncSubtitle = subtitle,
+                                errorMessage = error.toUserMessage(Res.string.sync_starred_failed),
+                            )
+                        }
                     }
-                }.onFailure { error ->
-                    if (error is CancellationException) throw error
-                    val subtitle = lastSyncSubtitle(_state.value.lastSyncTime)
-                    _state.update {
-                        it.copy(
-                            isSyncing = false,
-                            lastSyncSubtitle = subtitle,
-                            errorMessage = error.toUserMessage(Res.string.sync_starred_failed),
-                        )
-                    }
-                }
-        }
+            }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        syncJob?.cancel()
     }
 
     fun onAction(action: StarredReposAction) {

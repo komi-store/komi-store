@@ -14,6 +14,26 @@ internal fun zed.rainxch.core.presentation.components.FallbackAppIcon(appName: k
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+public fun zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, modifier: androidx.compose.ui.Modifier, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
+    - modifier: STABLE (marked @Stable or @Immutable)
+    - onSignInClick: STABLE (function type)
+    - onRetryClick: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.GatewayNoticeActionButton(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, remainingSeconds: kotlin.Int, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
+    - remainingSeconds: STABLE (primitive type)
+    - onSignInClick: STABLE (function type)
+    - onRetryClick: STABLE (function type)
+
+@Composable
 public fun zed.rainxch.core.presentation.components.GitHubStoreImage(imageModel: kotlin.Function0<kotlin.Any?>, modifier: androidx.compose.ui.Modifier, colorFilter: androidx.compose.ui.graphics.ColorFilter?, showLoadingIndicator: kotlin.Boolean, contentScale: androidx.compose.ui.layout.ContentScale, contentDescription: kotlin.String?): kotlin.Unit
   skippable: true
   restartable: true
@@ -1795,6 +1815,14 @@ public fun zed.rainxch.core.presentation.components.refresh.drivesPullToRefresh(
   skippable: false
   restartable: false
   params:
+
+@Composable
+private fun zed.rainxch.core.presentation.components.resolveNoticeText(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, remainingSeconds: kotlin.Int): kotlin.Pair<kotlin.String, kotlin.String>
+  skippable: false
+  restartable: false
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
+    - remainingSeconds: STABLE (primitive type)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.reviews.AverageBadge(average: kotlin.Double?, playEntrance: kotlin.Boolean): kotlin.Unit

@@ -1647,4 +1647,11 @@
     <string name="reviews_moderation_dismissed_done">रिपोर्ट खारिज की गईं</string>
     <string name="reviews_moderation_deleted_done">समीक्षा हटा दी गई</string>
     <string name="reviews_moderation_banned_done">लेखक को समीक्षाओं से बैन किया गया</string>
+    <string name="gateway_auth_required_title">जारी रखने के लिए GitHub से साइन इन करें</string>
+    <string name="gateway_auth_required_message">अनाम रेट लिमिट से बचने के लिए सीधे GitHub अनुरोधों के लिए साइन-इन खाता आवश्यक है।</string>
+    <string name="gateway_auth_required_action">साइन इन करें</string>
+    <string name="gateway_cooldown_active_title">अस्थायी विराम</string>
+    <string name="gateway_cooldown_active_message">रेट लिमिट के कारण अनुरोध थोड़ी देर के लिए रोके गए हैं। %1$d सेकंड बाद फिर प्रयास करें।</string>
+    <string name="gateway_cooldown_active_message_short">रेट लिमिट के कारण अनुरोध थोड़ी देर के लिए रोके गए हैं। कृपया थोड़ी देर बाद फिर प्रयास करें।</string>
+    <string name="gateway_notice_retry">पुनः प्रयास करें</string>
 </resources>

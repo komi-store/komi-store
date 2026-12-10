@@ -293,6 +293,11 @@ fun AppNavigation(
                                                         )
                                                     }
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(
+                                                        GithubStoreGraph.AuthenticationScreen,
+                                                    )
+                                                },
                                             )
                                         },
                                         detail = { args ->
@@ -405,6 +410,11 @@ fun AppNavigation(
                                                         ),
                                                     )
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(
+                                                        GithubStoreGraph.AuthenticationScreen,
+                                                    )
+                                                },
                                                 viewModel = searchViewModel,
                                             )
                                         },
@@ -505,6 +515,11 @@ fun AppNavigation(
                                                 GithubStoreGraph.MarkdownViewerScreen(
                                                     url,
                                                 ),
+                                            )
+                                        },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(
+                                                GithubStoreGraph.AuthenticationScreen,
                                             )
                                         },
                                         viewModel =

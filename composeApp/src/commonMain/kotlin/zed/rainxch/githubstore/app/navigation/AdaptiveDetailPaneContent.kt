@@ -208,6 +208,9 @@ private fun MainDetailPane(
                 ),
             )
         },
+        onNavigateToAuthentication = {
+            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+        },
         viewModel = viewModel,
     )
 }

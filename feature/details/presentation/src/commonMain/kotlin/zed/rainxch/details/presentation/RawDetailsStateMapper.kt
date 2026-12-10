@@ -72,6 +72,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         isRefreshing = isRefreshing,
         refreshCooldownUntilEpochMs = refreshCooldownUntilEpochMs,
         errorMessage = errorMessage,
+        accessNotice = accessNotice,
         userProfile = userProfile,
         repository = repository,
         primaryAsset = primaryAsset,

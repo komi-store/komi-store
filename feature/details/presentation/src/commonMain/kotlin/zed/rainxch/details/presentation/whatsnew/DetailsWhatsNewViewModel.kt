@@ -3,6 +3,8 @@ package zed.rainxch.details.presentation.whatsnew
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -36,6 +38,8 @@ class DetailsWhatsNewViewModel(
 
     private var rawReleases: List<GithubRelease> = emptyList()
     private var noReleaseNotes: String = ""
+    private var loadJob: Job? = null
+    private var translateJob: Job? = null
 
     init {
         load()
@@ -48,6 +52,7 @@ class DetailsWhatsNewViewModel(
     fun translate(targetLanguageCode: String) {
         val body = rawReleases.firstOrNull()?.description.orEmpty()
         if (body.isBlank()) return
+        translateJob?.cancel()
         val displayName = SupportedLanguages.all.firstOrNull { it.code == targetLanguageCode }?.displayName
         _state.update {
             it.copy(
@@ -60,35 +65,37 @@ class DetailsWhatsNewViewModel(
                     ),
             )
         }
-        viewModelScope.launch {
-            runCatching {
-                translationRepository.translate(body, targetLanguageCode)
-            }.onSuccess { result ->
-                _state.update {
-                    it.copy(
-                        translation =
-                            it.translation.copy(
-                                isTranslating = false,
-                                translatedText = result.translatedText,
-                                isShowingTranslation = true,
-                                detectedSourceLanguage = result.detectedSourceLanguage,
-                                error = null,
-                            ),
-                    )
-                }
-                rebuild()
-            }.onFailure { _ ->
-                _state.update {
-                    it.copy(
-                        translation =
-                            it.translation.copy(
-                                isTranslating = false,
-                                error = getString(Res.string.translation_failed),
-                            ),
-                    )
+        translateJob =
+            viewModelScope.launch {
+                try {
+                    val result = translationRepository.translate(body, targetLanguageCode)
+                    _state.update {
+                        it.copy(
+                            translation =
+                                it.translation.copy(
+                                    isTranslating = false,
+                                    translatedText = result.translatedText,
+                                    isShowingTranslation = true,
+                                    detectedSourceLanguage = result.detectedSourceLanguage,
+                                    error = null,
+                                ),
+                        )
+                    }
+                    rebuild()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _state.update {
+                        it.copy(
+                            translation =
+                                it.translation.copy(
+                                    isTranslating = false,
+                                    error = getString(Res.string.translation_failed),
+                                ),
+                        )
+                    }
                 }
             }
-        }
     }
 
     fun toggleTranslation() {
@@ -104,6 +111,7 @@ class DetailsWhatsNewViewModel(
     }
 
     fun clearTranslation() {
+        translateJob?.cancel()
         _state.update { it.copy(translation = TranslationState()) }
         rebuild()
     }
@@ -136,32 +144,40 @@ class DetailsWhatsNewViewModel(
     }
 
     private fun load() {
-        viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
-            if (noReleaseNotes.isBlank()) noReleaseNotes = getString(Res.string.no_release_notes)
-            runCatching {
-                val resolved =
-                    if (owner.isNotBlank() && repo.isNotBlank()) {
-                        detailsRepository.getRepositoryByOwnerAndName(owner, repo, sourceHost)
-                    } else {
-                        detailsRepository.getRepositoryById(repositoryId)
-                    }
-                val releases =
-                    detailsRepository.getAllReleases(
-                        owner = resolved.owner.login,
-                        repo = resolved.name,
-                        defaultBranch = resolved.defaultBranch,
-                        sourceHost = sourceHost,
-                    )
-                resolved to releases
-            }.onSuccess { (resolved, releases) ->
-                rawReleases = releases
-                _state.update { it.copy(isLoading = false, repoName = resolved.name) }
-                rebuild()
-            }.onFailure { _ ->
-                _state.update { it.copy(isLoading = false, errorMessage = getString(Res.string.failed_to_load)) }
+        loadJob?.cancel()
+        loadJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isLoading = true, errorMessage = null) }
+                if (noReleaseNotes.isBlank()) noReleaseNotes = getString(Res.string.no_release_notes)
+                try {
+                    val resolved =
+                        if (owner.isNotBlank() && repo.isNotBlank()) {
+                            detailsRepository.getRepositoryByOwnerAndName(owner, repo, sourceHost)
+                        } else {
+                            detailsRepository.getRepositoryById(repositoryId)
+                        }
+                    val releases =
+                        detailsRepository.getAllReleases(
+                            owner = resolved.owner.login,
+                            repo = resolved.name,
+                            defaultBranch = resolved.defaultBranch,
+                            sourceHost = sourceHost,
+                        )
+                    rawReleases = releases
+                    rebuild()
+                    _state.update { it.copy(isLoading = false, repoName = resolved.name) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _state.update { it.copy(isLoading = false, errorMessage = getString(Res.string.failed_to_load)) }
+                }
             }
-        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        translateJob?.cancel()
     }
 
     private fun rebuild() {

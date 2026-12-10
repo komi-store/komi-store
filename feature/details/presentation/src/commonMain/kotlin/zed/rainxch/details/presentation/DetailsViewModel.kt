@@ -59,6 +59,9 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -166,6 +169,7 @@ class DetailsViewModel(
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
     private val packageNameParam: String? = null,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
 
@@ -197,6 +201,7 @@ class DetailsViewModel(
                     observeChannelChipCoachmark()
                     observeCurrentUserForBadge()
                     observeShowAllPlatforms()
+                    observeGatewayStatus()
 
                     hasLoadedInitialData = true
                 }
@@ -2774,7 +2779,7 @@ class DetailsViewModel(
             try {
                 rateLimited.set(false)
 
-                _state.value = _state.value.copy(isLoading = true, errorMessage = null)
+                _state.value = _state.value.copy(isLoading = true, errorMessage = null, accessNotice = null)
 
                 val syncResult = syncInstalledAppsUseCase()
                 if (syncResult.isFailure) {
@@ -3087,6 +3092,14 @@ class DetailsViewModel(
                     readmeBody = readme?.first,
                     releaseDescription = selectedRelease?.description,
                 )
+            } catch (e: GatewayAccessDeniedException) {
+                logger.warn("Details blocked by gateway: ${e.failureCode.wireName}")
+                _state.value =
+                    _state.value.copy(
+                        isLoading = false,
+                        errorMessage = null,
+                        accessNotice = e.notice,
+                    )
             } catch (e: RateLimitException) {
                 logger.error("Rate limited: ${e.message}")
                 val seconds = e.rateLimitInfo.timeUntilReset().inWholeSeconds
@@ -3115,7 +3128,7 @@ class DetailsViewModel(
                 _state.value =
                     _state.value.copy(
                         isLoading = false,
-                        errorMessage = t.message ?: getString(Res.string.failed_to_load_details),
+                        errorMessage = getString(Res.string.failed_to_load_details),
                     )
             }
         }
@@ -3311,6 +3324,14 @@ class DetailsViewModel(
                 freshReleases
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { syncLibraryUpdateState(it) }
+            } catch (e: GatewayAccessDeniedException) {
+                logger.warn("Refresh blocked by gateway: ${e.failureCode.wireName}")
+                _state.update {
+                    it.copy(
+                        isRefreshing = false,
+                        accessNotice = e.notice,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RefreshException) {
@@ -3346,6 +3367,35 @@ class DetailsViewModel(
                 _events.send(
                     DetailsEvent.OnRefreshError(kind = RefreshError.GENERIC),
                 )
+            }
+        }
+    }
+
+    private fun observeGatewayStatus() {
+        viewModelScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        viewModelScope.launch {
+            observer.statusFlow.collect { status ->
+                _state.update { current ->
+                    val shouldClear =
+                        when (current.accessNotice) {
+                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
+                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
+                            null -> false
+                        }
+                    if (shouldClear) current.copy(accessNotice = null) else current
+                }
             }
         }
     }

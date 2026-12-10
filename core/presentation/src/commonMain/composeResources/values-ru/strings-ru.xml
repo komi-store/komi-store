@@ -1653,4 +1653,11 @@
     <string name="reviews_moderation_dismissed_done">Жалобы отклонены</string>
     <string name="reviews_moderation_deleted_done">Отзыв удалён</string>
     <string name="reviews_moderation_banned_done">Автор заблокирован в отзывах</string>
+    <string name="gateway_auth_required_title">Войдите через GitHub, чтобы продолжить</string>
+    <string name="gateway_auth_required_message">Для прямых запросов к GitHub требуется вход в аккаунт, чтобы избежать анонимных ограничений.</string>
+    <string name="gateway_auth_required_action">Войти</string>
+    <string name="gateway_cooldown_active_title">Временная пауза</string>
+    <string name="gateway_cooldown_active_message">Запросы ненадолго приостановлены из-за ограничений скорости. Повторите через %1$d с.</string>
+    <string name="gateway_cooldown_active_message_short">Запросы ненадолго приостановлены из-за ограничений скорости. Повторите попытку чуть позже.</string>
+    <string name="gateway_notice_retry">Повторить</string>
 </resources>

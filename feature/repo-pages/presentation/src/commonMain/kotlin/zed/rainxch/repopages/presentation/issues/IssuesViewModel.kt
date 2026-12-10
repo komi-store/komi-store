@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +36,8 @@ class IssuesViewModel(
     val events = _events.receiveAsFlow()
 
     private var requestGeneration = 0
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         load(IssueState.OPEN)
@@ -44,28 +48,53 @@ class IssuesViewModel(
 
     fun onAction(action: IssuesAction) {
         when (action) {
-            IssuesAction.OnBackClick -> Unit
-            IssuesAction.OnDismissNewIssue -> dismissNewIssue()
-            is IssuesAction.OnFilterChange -> setFilter(action.state)
-            IssuesAction.OnLoadMore -> loadNextPage()
-            is IssuesAction.OnNewIssueBodyChange -> onNewIssueBodyChange(action.body)
-            is IssuesAction.OnNewIssueTitleChange -> onNewIssueTitleChange(action.title)
-            is IssuesAction.OnOpenIssue -> Unit
-            IssuesAction.OnOpenNewIssue -> openNewIssue()
-            IssuesAction.OnRetry -> load(_state.value.filter)
-            IssuesAction.OnSubmitNewIssue -> submitNewIssue()
-        }
-    }
+            IssuesAction.OnBackClick,
+            is IssuesAction.OnOpenIssue,
+            -> {
+                return
+            }
 
-    private fun setFilter(filter: IssueState) {
-        if (_state.value.filter == filter && _state.value.errorMessage == null) return
-        load(filter)
+            IssuesAction.OnDismissNewIssue -> {
+                dismissNewIssue()
+            }
+
+            is IssuesAction.OnFilterChange -> {
+                if (_state.value.filter != action.state || _state.value.errorMessage != null) {
+                    load(action.state)
+                }
+            }
+
+            IssuesAction.OnLoadMore -> {
+                loadNextPage()
+            }
+
+            is IssuesAction.OnNewIssueBodyChange -> {
+                onNewIssueBodyChange(action.body)
+            }
+
+            is IssuesAction.OnNewIssueTitleChange -> {
+                onNewIssueTitleChange(action.title)
+            }
+
+            IssuesAction.OnOpenNewIssue -> {
+                openNewIssue()
+            }
+
+            IssuesAction.OnRetry -> {
+                load(_state.value.filter)
+            }
+
+            IssuesAction.OnSubmitNewIssue -> {
+                submitNewIssue()
+            }
+        }
     }
 
     private fun loadNextPage() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
-        loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
+        if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
+        loadMoreJob = loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
     }
 
     private fun openNewIssue() {
@@ -116,6 +145,8 @@ class IssuesViewModel(
     }
 
     private fun load(filter: IssueState) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         requestGeneration += 1
         val generation = requestGeneration
         _state.update {
@@ -127,7 +158,7 @@ class IssuesViewModel(
                 errorMessage = null,
             )
         }
-        loadPage(filter, page = 1, append = false, generation = generation)
+        loadJob = loadPage(filter, page = 1, append = false, generation = generation)
     }
 
     private fun loadPage(
@@ -135,13 +166,13 @@ class IssuesViewModel(
         page: Int,
         append: Boolean,
         generation: Int,
-    ) {
+    ): Job =
         viewModelScope.launch {
             _state.update {
                 if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true, errorMessage = null)
             }
-            repository
-                .getIssues(owner, repo, filter, page)
+            val response = repository.getIssues(owner, repo, filter, page)
+            response
                 .onSuccess { result ->
                     if (generation != requestGeneration) return@onSuccess
                     _state.update { st ->
@@ -156,6 +187,7 @@ class IssuesViewModel(
                         )
                     }
                 }.onFailure { e ->
+                    if (e is CancellationException) throw e
                     if (generation != requestGeneration) return@onFailure
                     _state.update {
                         it.copy(
@@ -166,5 +198,10 @@ class IssuesViewModel(
                     }
                 }
         }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
     }
 }

@@ -1612,4 +1612,11 @@
     <string name="reviews_moderation_dismissed_done">Signalements ignorés</string>
     <string name="reviews_moderation_deleted_done">Avis supprimé</string>
     <string name="reviews_moderation_banned_done">Auteur banni des avis</string>
+    <string name="gateway_auth_required_title">Connectez-vous avec GitHub pour continuer</string>
+    <string name="gateway_auth_required_message">Les requêtes directes vers GitHub nécessitent un compte connecté pour éviter les limites anonymes.</string>
+    <string name="gateway_auth_required_action">Se connecter</string>
+    <string name="gateway_cooldown_active_title">Pause temporaire</string>
+    <string name="gateway_cooldown_active_message">Les requêtes sont brièvement suspendues en raison des limites de débit. Réessayez dans %1$d s.</string>
+    <string name="gateway_cooldown_active_message_short">Les requêtes sont brièvement suspendues en raison des limites de débit. Veuillez réessayer sous peu.</string>
+    <string name="gateway_notice_retry">Réessayer</string>
 </resources>

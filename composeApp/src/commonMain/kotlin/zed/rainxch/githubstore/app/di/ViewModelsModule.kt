@@ -40,7 +40,24 @@ import zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesViewModel
 
 val viewModelsModule =
     module {
-        viewModelOf(::AppsViewModel)
+        viewModel {
+            AppsViewModel(
+                appsRepository = get(),
+                installer = get(),
+                downloader = get(),
+                installedAppsRepository = get(),
+                updateTasks = get(),
+                syncInstalledAppsUseCase = get(),
+                logger = get(),
+                shareManager = get(),
+                tweaksRepository = get(),
+                downloadOrchestrator = get(),
+                externalImportRepository = get(),
+                systemInstallSerializer = get(),
+                reviewsRepository = get(),
+                appScope = get(),
+            )
+        }
         viewModelOf(::ExternalImportViewModel)
         viewModelOf(::AuthenticationViewModel)
         viewModel { params ->
@@ -75,6 +92,7 @@ val viewModelsModule =
                 reviewsRepository = get(),
                 systemInstallSerializer = get(),
                 appScope = get(),
+                gatewayStatusObserver = get(),
             )
         }
         viewModel { params ->
@@ -173,6 +191,7 @@ val viewModelsModule =
                 userSessionRepository = get(),
                 browseFilterStore = get(),
                 initialPlatform = params.getOrNull<DiscoveryPlatform>(),
+                gatewayStatusObserver = get(),
             )
         }
         viewModelOf(::ProfileViewModel)

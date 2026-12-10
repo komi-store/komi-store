@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +82,8 @@ class ReviewsViewModel(
     private var signedIn = false
     private var viewerId: Long? = null
     private var requestGeneration = 0
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var composerPending = openComposer
 
     // The rating tapped on Details; it fills the first composer only.
@@ -215,6 +219,8 @@ class ReviewsViewModel(
         sort: ReviewSort = _state.value.sort,
         rating: Int? = _state.value.ratingFilter,
     ) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         requestGeneration += 1
         loaded = emptyList()
         _state.update {
@@ -229,26 +235,27 @@ class ReviewsViewModel(
                 reviews = persistentListOf(),
             )
         }
-        loadPage(page = 1, generation = requestGeneration)
+        loadJob = loadPage(page = 1, generation = requestGeneration)
     }
 
     private fun loadNextPage() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
+        if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         _state.update { it.copy(loadMoreFailed = false) }
-        loadPage(page = current.page + 1, generation = requestGeneration)
+        loadMoreJob = loadPage(page = current.page + 1, generation = requestGeneration)
     }
 
     private fun loadPage(
         page: Int,
         generation: Int,
-    ) {
+    ): Job {
         val append = page > 1
-        viewModelScope.launch {
+        return viewModelScope.launch {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val current = _state.value
-            repository
-                .getReviews(target, current.sort, current.ratingFilter, page)
+            val response = repository.getReviews(target, current.sort, current.ratingFilter, page)
+            response
                 .onSuccess { result ->
                     if (generation != requestGeneration) return@onSuccess
                     loaded = if (append) loaded + result.reviews.filterNot { r -> loaded.any { it.id == r.id } } else result.reviews
@@ -265,6 +272,7 @@ class ReviewsViewModel(
                     }
                     publishReviews()
                 }.onFailure { error ->
+                    if (error is CancellationException) throw error
                     if (generation != requestGeneration) return@onFailure
                     _state.update {
                         it.copy(
@@ -555,6 +563,12 @@ class ReviewsViewModel(
             CannotReviewReason.OWN_REPO -> Res.string.reviews_cannot_own_repo
             CannotReviewReason.BANNED -> Res.string.reviews_cannot_banned
         }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+    }
 
     private companion object {
         const val MAX_TEXT = 2000

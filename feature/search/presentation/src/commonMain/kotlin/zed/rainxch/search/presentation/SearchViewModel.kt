@@ -36,6 +36,9 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.core.presentation.utils.toUi
@@ -73,9 +76,11 @@ class SearchViewModel(
     private val hiddenReposRepository: HiddenReposRepository,
     private val browseFilterStore: BrowseFilterStore,
     private val initialPlatform: DiscoveryPlatform? = null,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
     private var currentSearchJob: Job? = null
+    private var exploreJob: Job? = null
     private var currentPage = 1
     private var explorePage = 1
     private var lastExploreQuery = ""
@@ -112,6 +117,7 @@ class SearchViewModel(
                     observeClipboardSetting()
                     observeSearchHistory()
                     checkClipboardForLinks()
+                    observeGatewayStatus()
                     if (isDesktop()) observeBrowseFilter()
 
                     hasLoadedInitialData = true
@@ -397,6 +403,7 @@ class SearchViewModel(
 
         if (isInitial) {
             currentSearchJob?.cancel()
+            exploreJob?.cancel()
             currentPage = 1
             explorePage = 1
             lastExploreQuery = query
@@ -404,6 +411,7 @@ class SearchViewModel(
                 it.copy(
                     exploreStatus = SearchState.ExploreStatus.IDLE,
                     passthroughAttempted = null,
+                    accessNotice = null,
                 )
             }
         }
@@ -415,6 +423,7 @@ class SearchViewModel(
                         isLoading = isInitial,
                         isLoadingMore = !isInitial,
                         errorMessage = null,
+                        accessNotice = if (isInitial) null else it.accessNotice,
                         repositories =
                             if (isInitial) {
                                 persistentListOf()
@@ -511,6 +520,7 @@ class SearchViewModel(
                                     hasMorePages = paginatedRepos.hasMore,
                                     totalCount = allRepos.size,
                                     errorMessage = null,
+                                    accessNotice = null,
                                     passthroughAttempted = paginatedRepos.passthroughAttempted,
                                 )
                             }
@@ -518,6 +528,16 @@ class SearchViewModel(
 
                     _state.update {
                         it.copy(isLoading = false, isLoadingMore = false)
+                    }
+                } catch (e: GatewayAccessDeniedException) {
+                    logger.warn("Search blocked by gateway: ${e.failureCode.wireName}")
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            errorMessage = null,
+                            accessNotice = e.notice,
+                        )
                     }
                 } catch (e: RateLimitException) {
                     logger.debug("Rate limit exceeded: ${e.message}")
@@ -537,13 +557,14 @@ class SearchViewModel(
                     }
                 } catch (e: CancellationException) {
                     logger.debug("Search cancelled (expected): ${e.message}")
+                    throw e
                 } catch (e: Exception) {
                     logger.error("Search failed: ${e.message}")
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            errorMessage = e.message ?: getString(Res.string.search_failed),
+                            errorMessage = getString(Res.string.search_failed),
                         )
                     }
                 }
@@ -593,22 +614,28 @@ class SearchViewModel(
 
                 if (action.query.isBlank()) {
                     currentSearchJob?.cancel()
+                    exploreJob?.cancel()
                     _state.update {
                         it.copy(
                             repositories = persistentListOf(),
                             isLoading = false,
                             isLoadingMore = false,
                             errorMessage = null,
+                            accessNotice = null,
+                            exploreStatus = SearchState.ExploreStatus.IDLE,
                             totalCount = null,
                         )
                     }
                 } else if (isEntirelyGithubUrls(action.query)) {
                     currentSearchJob?.cancel()
+                    exploreJob?.cancel()
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
                             errorMessage = null,
+                            accessNotice = null,
+                            exploreStatus = SearchState.ExploreStatus.IDLE,
                             repositories = persistentListOf(),
                             totalCount = null,
                         )
@@ -702,6 +729,8 @@ class SearchViewModel(
             }
 
             SearchAction.OnClearClick -> {
+                currentSearchJob?.cancel()
+                exploreJob?.cancel()
                 _state.update {
                     it.copy(
                         query = "",
@@ -709,6 +738,8 @@ class SearchViewModel(
                         isLoading = false,
                         isLoadingMore = false,
                         errorMessage = null,
+                        accessNotice = null,
+                        exploreStatus = SearchState.ExploreStatus.IDLE,
                         totalCount = null,
                         detectedLinks = persistentListOf(),
                     )
@@ -885,68 +916,81 @@ class SearchViewModel(
                 "page=$explorePage lastQuery='$lastExploreQuery' status=$prevStatus",
         )
 
-        if (query.isBlank()) {
-            exploreLog.debug("skipped: query is blank")
-            return
-        }
-        if (prevStatus == SearchState.ExploreStatus.LOADING) {
-            exploreLog.debug("skipped: already LOADING")
+        val queryChanged = query != lastExploreQuery
+        val alreadyRunningSameQuery = !queryChanged && exploreJob?.isActive == true
+        if (query.isBlank() || prevStatus == SearchState.ExploreStatus.LOADING || alreadyRunningSameQuery) {
+            exploreLog.debug("skipped: blank=${query.isBlank()} status=$prevStatus active=${exploreJob?.isActive}")
             return
         }
 
-        if (query != lastExploreQuery) {
+        if (queryChanged) {
             exploreLog.debug(
                 "query changed ('$lastExploreQuery' -> '$query'); resetting page to 1",
             )
+            exploreJob?.cancel()
             explorePage = 1
             lastExploreQuery = query
         }
 
-        viewModelScope.launch {
-            _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.LOADING) }
-
-            try {
-                val exploreResult =
-                    searchRepository.exploreFromGithub(
-                        query = query,
-                        platform = platformUi,
-                        page = explorePage,
+        exploreJob =
+            viewModelScope.launch {
+                _state.update {
+                    it.copy(
+                        exploreStatus = SearchState.ExploreStatus.LOADING,
+                        accessNotice = null,
                     )
-                val existingCount = _state.value.repositories.size
-                exploreLog.debug(
-                    "response: items=${exploreResult.repos.size} " +
-                        "returnedPage=${exploreResult.page} hasMore=${exploreResult.hasMore} " +
-                        "existingVisible=$existingCount",
-                )
-
-                val before = _state.value.repositories.size
-                if (exploreResult.repos.isNotEmpty()) {
-                    appendExploreResults(exploreResult.repos)
                 }
-                val added = _state.value.repositories.size - before
-                val dupes = exploreResult.repos.size - added
 
-                if (exploreResult.hasMore) {
-                    explorePage++
+                try {
+                    val exploreResult =
+                        searchRepository.exploreFromGithub(
+                            query = query,
+                            platform = platformUi,
+                            page = explorePage,
+                        )
+                    val existingCount = _state.value.repositories.size
                     exploreLog.debug(
-                        "-> IDLE: appended=$added dupes=$dupes nextPage=$explorePage",
+                        "response: items=${exploreResult.repos.size} " +
+                            "returnedPage=${exploreResult.page} hasMore=${exploreResult.hasMore} " +
+                            "existingVisible=$existingCount",
                     )
+
+                    val before = _state.value.repositories.size
+                    if (exploreResult.repos.isNotEmpty()) {
+                        appendExploreResults(exploreResult.repos)
+                    }
+                    val added = _state.value.repositories.size - before
+                    val dupes = exploreResult.repos.size - added
+
+                    if (exploreResult.hasMore) {
+                        explorePage++
+                        exploreLog.debug(
+                            "-> IDLE: appended=$added dupes=$dupes nextPage=$explorePage",
+                        )
+                        _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.IDLE) }
+                    } else {
+                        exploreLog.debug(
+                            "-> EXHAUSTED: appended=$added dupes=$dupes " +
+                                "rawItems=${exploreResult.repos.size}",
+                        )
+                        _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.EXHAUSTED) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: GatewayAccessDeniedException) {
+                    exploreLog.warn("blocked by gateway: ${e.failureCode.wireName}")
+                    _state.update {
+                        it.copy(
+                            exploreStatus = SearchState.ExploreStatus.IDLE,
+                            accessNotice = e.notice,
+                        )
+                    }
+                } catch (e: Exception) {
+                    exploreLog.error("failed: ${e::class.simpleName}: ${e.message}", e)
                     _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.IDLE) }
-                } else {
-                    exploreLog.debug(
-                        "-> EXHAUSTED: appended=$added dupes=$dupes " +
-                            "rawItems=${exploreResult.repos.size}",
-                    )
-                    _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.EXHAUSTED) }
+                    _events.send(SearchEvent.OnMessage(getString(Res.string.explore_error)))
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                exploreLog.error("failed: ${e::class.simpleName}: ${e.message}", e)
-                _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.IDLE) }
-                _events.send(SearchEvent.OnMessage(getString(Res.string.explore_error)))
             }
-        }
     }
 
     private suspend fun appendExploreResults(newRepos: List<GithubRepoSummary>) {
@@ -989,8 +1033,38 @@ class SearchViewModel(
         }
     }
 
+    private fun observeGatewayStatus() {
+        viewModelScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        viewModelScope.launch {
+            observer.statusFlow.collect { status ->
+                _state.update { current ->
+                    val shouldClear =
+                        when (current.accessNotice) {
+                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
+                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
+                            null -> false
+                        }
+                    if (shouldClear) current.copy(accessNotice = null) else current
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         currentSearchJob?.cancel()
+        exploreJob?.cancel()
     }
 }

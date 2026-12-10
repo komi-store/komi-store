@@ -36,6 +36,9 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
@@ -59,6 +62,7 @@ class HomeViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
     private class ChartCache {
         var repos: List<GithubRepoSummary> = emptyList()
@@ -100,6 +104,7 @@ class HomeViewModel(
                     observeBrowseFilter()
                     observeHideSeenEnabled()
                     observeRepoGridLayout()
+                    observeGatewayStatus()
                     loadChart(ChartTab.Trending, isRefresh = false)
                     hasLoadedInitialData = true
                 }
@@ -255,11 +260,12 @@ class HomeViewModel(
                             isRefreshing = isRefresh,
                             isLoadingMore = false,
                             errorMessage = null,
+                            accessNotice = null,
                         )
                     }
                     if (!isRefresh) rebuild()
                 }
-                fetchPage(tab, page = 1, replace = true)
+                fetchPage(tab, page = 1, replace = true, forceRefresh = isRefresh)
             }
     }
 
@@ -269,7 +275,7 @@ class HomeViewModel(
         _state.update { it.copy(isLoadingMore = true) }
         loadMoreJob =
             viewModelScope.launch {
-                fetchPage(selectedChart, page = c.nextPage, replace = false)
+                fetchPage(selectedChart, page = c.nextPage, replace = false, forceRefresh = false)
             }
     }
 
@@ -277,9 +283,10 @@ class HomeViewModel(
         tab: ChartTab,
         page: Int,
         replace: Boolean,
+        forceRefresh: Boolean,
     ) {
         try {
-            val result = chartFlow(tab, page).first()
+            val result = chartFlow(tab, page, forceRefresh).first()
             val c = cache.getValue(tab)
             c.repos = if (replace) result.repos else (c.repos + result.repos).distinctBy { it.id }
             c.hasMore = result.hasMore
@@ -292,12 +299,27 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = null,
+                        accessNotice = null,
                     )
                 }
             }
             rebuild()
         } catch (t: CancellationException) {
             throw t
+        } catch (e: GatewayAccessDeniedException) {
+            logger.warn("Chart $tab blocked by gateway: ${e.failureCode.wireName}")
+            cache.getValue(tab).loaded = true
+            if (tab == selectedChart) {
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isLoadingMore = false,
+                        errorMessage = null,
+                        accessNotice = e.notice,
+                    )
+                }
+            }
         } catch (t: Throwable) {
             logger.error("Chart $tab load failed: ${t.message}")
             cache.getValue(tab).loaded = true
@@ -308,8 +330,7 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage =
-                            it.errorMessage ?: t.message
-                                ?: getString(Res.string.home_failed_to_load_repositories),
+                            it.errorMessage ?: getString(Res.string.home_failed_to_load_repositories),
                     )
                 }
             }
@@ -322,11 +343,12 @@ class HomeViewModel(
     private fun chartFlow(
         tab: ChartTab,
         page: Int,
+        forceRefresh: Boolean,
     ): Flow<PaginatedDiscoveryRepositories> =
         when (tab) {
-            ChartTab.Trending -> homeRepository.getTrendingRepositories(platformSet(), page)
-            ChartTab.Releases -> homeRepository.getHotReleaseRepositories(platformSet(), page)
-            ChartTab.Popular -> homeRepository.getMostPopular(platformSet(), page)
+            ChartTab.Trending -> homeRepository.getTrendingRepositories(platformSet(), page, forceRefresh)
+            ChartTab.Releases -> homeRepository.getHotReleaseRepositories(platformSet(), page, forceRefresh)
+            ChartTab.Popular -> homeRepository.getMostPopular(platformSet(), page, forceRefresh)
         }
 
     private fun resetAllCharts() {
@@ -474,6 +496,35 @@ class HomeViewModel(
             starredRepository.getAllStarred().collect { starred ->
                 starredIds = starred.map { it.repoId }.toSet()
                 rebuild()
+            }
+        }
+    }
+
+    private fun observeGatewayStatus() {
+        viewModelScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        viewModelScope.launch {
+            observer.statusFlow.collect { status ->
+                _state.update { current ->
+                    val shouldClear =
+                        when (current.accessNotice) {
+                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
+                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
+                            null -> false
+                        }
+                    if (shouldClear) current.copy(accessNotice = null) else current
+                }
             }
         }
     }

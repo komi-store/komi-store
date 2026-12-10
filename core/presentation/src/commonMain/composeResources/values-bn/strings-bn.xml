@@ -1632,4 +1632,11 @@
     <string name="reviews_moderation_dismissed_done">রিপোর্ট খারিজ করা হয়েছে</string>
     <string name="reviews_moderation_deleted_done">রিভিউ মুছে ফেলা হয়েছে</string>
     <string name="reviews_moderation_banned_done">লেখককে রিভিউ থেকে নিষিদ্ধ করা হয়েছে</string>
+    <string name="gateway_auth_required_title">চালিয়ে যেতে GitHub দিয়ে সাইন ইন করুন</string>
+    <string name="gateway_auth_required_message">অজ্ঞাতনামা রেট লিমিট এড়াতে সরাসরি GitHub অনুরোধের জন্য সাইন-ইন করা অ্যাকাউন্ট প্রয়োজন।</string>
+    <string name="gateway_auth_required_action">সাইন ইন করুন</string>
+    <string name="gateway_cooldown_active_title">সাময়িক বিরতি চলছে</string>
+    <string name="gateway_cooldown_active_message">রেট লিমিটের কারণে অনুরোধগুলো সাময়িকভাবে স্থগিত আছে। %1$d সেকেন্ড পর আবার চেষ্টা করুন।</string>
+    <string name="gateway_cooldown_active_message_short">রেট লিমিটের কারণে অনুরোধগুলো সাময়িকভাবে স্থগিত আছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।</string>
+    <string name="gateway_notice_retry">আবার চেষ্টা করুন</string>
 </resources>

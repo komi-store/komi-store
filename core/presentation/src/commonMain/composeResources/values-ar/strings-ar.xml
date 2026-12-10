@@ -1693,4 +1693,11 @@
     <string name="reviews_moderation_dismissed_done">تم رفض البلاغات</string>
     <string name="reviews_moderation_deleted_done">تم حذف المراجعة</string>
     <string name="reviews_moderation_banned_done">تم حظر الكاتب من المراجعات</string>
+    <string name="gateway_auth_required_title">سجّل الدخول بـ GitHub للمتابعة</string>
+    <string name="gateway_auth_required_message">تتطلب الطلبات المباشرة إلى GitHub حسابًا مسجّلًا لتجنّب حدود المعدّل المجهولة.</string>
+    <string name="gateway_auth_required_action">تسجيل الدخول</string>
+    <string name="gateway_cooldown_active_title">تهدئة مؤقتة</string>
+    <string name="gateway_cooldown_active_message">تم إيقاف الطلبات مؤقتًا بسبب حدود المعدّل. حاول مرة أخرى خلال %1$d ثانية.</string>
+    <string name="gateway_cooldown_active_message_short">تم إيقاف الطلبات مؤقتًا بسبب حدود المعدّل. يرجى المحاولة مرة أخرى قريبًا.</string>
+    <string name="gateway_notice_retry">إعادة المحاولة</string>
 </resources>

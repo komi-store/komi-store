@@ -1629,4 +1629,11 @@
     <string name="reviews_moderation_dismissed_done">신고를 기각했습니다</string>
     <string name="reviews_moderation_deleted_done">리뷰를 삭제했습니다</string>
     <string name="reviews_moderation_banned_done">작성자를 리뷰에서 차단했습니다</string>
+    <string name="gateway_auth_required_title">계속하려면 GitHub로 로그인하세요</string>
+    <string name="gateway_auth_required_message">익명 요청 제한을 피하기 위해 GitHub 직접 요청에는 로그인이 필요합니다.</string>
+    <string name="gateway_auth_required_action">로그인</string>
+    <string name="gateway_cooldown_active_title">일시 대기 중</string>
+    <string name="gateway_cooldown_active_message">요청 제한으로 인해 잠시 중단되었습니다. %1$d초 후 다시 시도하세요.</string>
+    <string name="gateway_cooldown_active_message_short">요청 제한으로 인해 잠시 중단되었습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="gateway_notice_retry">다시 시도</string>
 </resources>

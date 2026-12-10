@@ -62,6 +62,8 @@ import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -122,6 +124,7 @@ fun DetailsRoot(
         version: String?,
         appLabel: String?,
     ) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
     viewModel: DetailsViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -179,6 +182,7 @@ fun DetailsRoot(
         DetailsScreen(
             state = state,
             toastState = toastState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
             onAction = { action ->
                 when (action) {
                     DetailsAction.OnNavigateBackClick -> {
@@ -557,6 +561,7 @@ fun DetailsScreen(
     onOpenIssues: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -578,6 +583,22 @@ fun DetailsScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 KomiLoadingIndicator()
+            }
+
+            return@KomiScaffold
+        }
+
+        if (state.repository == null && state.accessNotice != null) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                GatewayAccessNoticeBanner(
+                    notice = state.accessNotice.toUi(),
+                    onSignInClick = onNavigateToAuthentication,
+                    onRetryClick = { onAction(DetailsAction.Retry) },
+                    modifier = Modifier.widthIn(max = 480.dp),
+                )
             }
 
             return@KomiScaffold
@@ -653,6 +674,16 @@ fun DetailsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
+                        state.accessNotice?.let { notice ->
+                            item(key = "gateway_access_notice") {
+                                GatewayAccessNoticeBanner(
+                                    notice = notice.toUi(),
+                                    onSignInClick = onNavigateToAuthentication,
+                                    onRetryClick = { onAction(DetailsAction.Refresh) },
+                                )
+                            }
+                        }
+
                         header(
                             state = state,
                             onAction = onAction,

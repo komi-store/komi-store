@@ -15,6 +15,7 @@ import zed.rainxch.core.domain.model.apk.ApkInspection
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.system.SystemArchitecture
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.utils.PlatformRelease
 import zed.rainxch.core.presentation.components.reviews.RatingSummaryUi
 import zed.rainxch.core.presentation.components.reviews.ReviewUi
@@ -35,6 +36,7 @@ data class DetailsState(
     val isRefreshing: Boolean = false,
     val refreshCooldownUntilEpochMs: Long? = null,
     val errorMessage: String? = null,
+    val accessNotice: GatewayAccessNotice? = null,
     val userProfile: GithubUserProfile? = null,
     val repository: GithubRepoSummary? = null,
     val primaryAsset: GithubAsset? = null,

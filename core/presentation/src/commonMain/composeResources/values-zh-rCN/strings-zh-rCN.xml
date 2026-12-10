@@ -1598,4 +1598,11 @@
     <string name="reviews_moderation_dismissed_done">举报已驳回</string>
     <string name="reviews_moderation_deleted_done">评价已删除</string>
     <string name="reviews_moderation_banned_done">已禁止该作者参与评价</string>
+    <string name="gateway_auth_required_title">请先登录 GitHub 以继续</string>
+    <string name="gateway_auth_required_message">直连 GitHub 需要登录账号，以避免匿名访问受限。</string>
+    <string name="gateway_auth_required_action">去登录</string>
+    <string name="gateway_cooldown_active_title">请求冷却中</string>
+    <string name="gateway_cooldown_active_message">触发限流保护，请 %1$d 秒后重试。</string>
+    <string name="gateway_cooldown_active_message_short">触发限流保护，请稍后重试。</string>
+    <string name="gateway_notice_retry">重试</string>
 </resources>

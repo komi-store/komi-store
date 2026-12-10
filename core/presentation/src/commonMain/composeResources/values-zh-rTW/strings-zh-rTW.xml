@@ -1598,4 +1598,11 @@
     <string name="reviews_moderation_dismissed_done">檢舉已駁回</string>
     <string name="reviews_moderation_deleted_done">評論已刪除</string>
     <string name="reviews_moderation_banned_done">已禁止該作者參與評論</string>
+    <string name="gateway_auth_required_title">請登入 GitHub 以繼續</string>
+    <string name="gateway_auth_required_message">直連 GitHub 需要登入帳號，以避免匿名請求頻率受限。</string>
+    <string name="gateway_auth_required_action">前往登入</string>
+    <string name="gateway_cooldown_active_title">暫時冷卻中</string>
+    <string name="gateway_cooldown_active_message">因請求頻率受限已暫停連線，請於 %1$d 秒後重試。</string>
+    <string name="gateway_cooldown_active_message_short">因請求頻率受限已暫停連線，請稍後重試。</string>
+    <string name="gateway_notice_retry">重試</string>
 </resources>

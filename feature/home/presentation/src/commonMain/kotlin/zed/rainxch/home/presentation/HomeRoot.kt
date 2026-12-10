@@ -1,5 +1,7 @@
 package zed.rainxch.home.presentation
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -10,12 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
 import zed.rainxch.core.presentation.components.cards.DiscoveryRepoCard
@@ -30,6 +34,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.layout.withoutBottom
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.home_chart_popular
@@ -45,6 +50,7 @@ import zed.rainxch.home.presentation.model.toDiscoveryUi
 fun HomeRoot(
     onNavigateToSearch: () -> Unit,
     onNavigateToDetails: (repoId: Long) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -70,6 +76,7 @@ fun HomeRoot(
         state = state,
         toastState = toastState,
         listState = listState,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 HomeAction.OnSearchClick -> onNavigateToSearch()
@@ -85,6 +92,7 @@ private fun HomeScreen(
     state: HomeState,
     toastState: KomiToastState,
     listState: LazyStaggeredGridState,
+    onNavigateToAuthentication: (() -> Unit)?,
     onAction: (HomeAction) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -114,41 +122,51 @@ private fun HomeScreen(
         },
         toastState = toastState,
     ) { innerPadding ->
-        DiscoveryFeed(
-            chips = chips,
-            selectedChip = state.selectedChart.name,
-            status =
-                DiscoveryFeedStatus(
-                    isLoading = state.isLoading,
-                    isRefreshing = state.isRefreshing,
-                    isLoadingMore = state.isLoadingMore,
-                    hasMore = state.hasMore,
-                    isEmpty = state.repos.isEmpty(),
-                    errorMessage = state.errorMessage,
-                ),
-            listState = listState,
-            gridLayout = state.isGridLayout,
-            bottomInset = innerPadding.calculateBottomPadding(),
-            onSelectChip = { id -> onAction(HomeAction.OnChartSelected(ChartTab.valueOf(id))) },
-            onRefresh = { onAction(HomeAction.OnRefresh) },
-            onRetry = { onAction(HomeAction.OnRetry) },
-            onLoadMore = { onAction(HomeAction.OnLoadMore) },
-            modifier = Modifier.padding(innerPadding.withoutBottom()),
-        ) {
-            itemsIndexed(
-                items = state.repos,
-                key = { _, card -> "chart_${card.id}" },
-            ) { index, card ->
-                DiscoveryRepoCard(
-                    discoveryRepositoryUi = card.toDiscoveryUi(),
-                    onClick = { onAction(HomeAction.OnRepoClick(card.rawRepository)) },
-                    onShareClick = { onAction(HomeAction.OnShareClick(card.rawRepository)) },
-                    onLongPress = { onAction(HomeAction.OnRepoLongClick(card.id)) },
-                    rank = if (state.selectedChart == ChartTab.Popular) index + 1 else 1,
-                    feed = state.selectedChart.toFeed(),
-                    compact = state.isGridLayout,
-                    modifier = Modifier.fillMaxWidth().animateItem(),
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding.withoutBottom())) {
+            state.accessNotice?.let { notice ->
+                GatewayAccessNoticeBanner(
+                    notice = notice.toUi(),
+                    onSignInClick = onNavigateToAuthentication,
+                    onRetryClick = { onAction(HomeAction.OnRetry) },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
+            }
+            DiscoveryFeed(
+                chips = chips,
+                selectedChip = state.selectedChart.name,
+                status =
+                    DiscoveryFeedStatus(
+                        isLoading = state.isLoading,
+                        isRefreshing = state.isRefreshing,
+                        isLoadingMore = state.isLoadingMore,
+                        hasMore = state.hasMore,
+                        isEmpty = state.repos.isEmpty(),
+                        errorMessage = state.errorMessage,
+                    ),
+                listState = listState,
+                gridLayout = state.isGridLayout,
+                bottomInset = innerPadding.calculateBottomPadding(),
+                onSelectChip = { id -> onAction(HomeAction.OnChartSelected(ChartTab.valueOf(id))) },
+                onRefresh = { onAction(HomeAction.OnRefresh) },
+                onRetry = { onAction(HomeAction.OnRetry) },
+                onLoadMore = { onAction(HomeAction.OnLoadMore) },
+                modifier = Modifier.weight(1f),
+            ) {
+                itemsIndexed(
+                    items = state.repos,
+                    key = { _, card -> "chart_${card.id}" },
+                ) { index, card ->
+                    DiscoveryRepoCard(
+                        discoveryRepositoryUi = card.toDiscoveryUi(),
+                        onClick = { onAction(HomeAction.OnRepoClick(card.rawRepository)) },
+                        onShareClick = { onAction(HomeAction.OnShareClick(card.rawRepository)) },
+                        onLongPress = { onAction(HomeAction.OnRepoLongClick(card.id)) },
+                        rank = if (state.selectedChart == ChartTab.Popular) index + 1 else 1,
+                        feed = state.selectedChart.toFeed(),
+                        compact = state.isGridLayout,
+                        modifier = Modifier.fillMaxWidth().animateItem(),
+                    )
+                }
             }
         }
 

@@ -69,6 +69,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -132,6 +134,7 @@ fun SearchRoot(
     onNavigateToDetails: (repoId: Long, owner: String, repo: String, sourceHost: String?) -> Unit,
     onNavigateToDetailsFromLink: (owner: String, repo: String) -> Unit,
     onNavigateToDeveloperProfile: (username: String) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
     viewModel: SearchViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -155,6 +158,7 @@ fun SearchRoot(
     SearchScreen(
         state = state,
         toastState = toastState,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 is SearchAction.OnRepositoryClick -> {
@@ -243,6 +247,7 @@ fun SearchScreen(
     state: SearchState,
     toastState: KomiToastState,
     onAction: (SearchAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     val colors = LocalPersonality.current.colors
     val focusRequester = remember { FocusRequester() }
@@ -402,6 +407,15 @@ fun SearchScreen(
                     state = state,
                     onAction = onAction
                 )
+
+                state.accessNotice?.let { notice ->
+                    Spacer(Modifier.height(6.dp))
+                    GatewayAccessNoticeBanner(
+                        notice = notice.toUi(),
+                        onSignInClick = onNavigateToAuthentication,
+                        onRetryClick = { onAction(SearchAction.Retry) },
+                    )
+                }
 
                 Spacer(Modifier.height(6.dp))
 

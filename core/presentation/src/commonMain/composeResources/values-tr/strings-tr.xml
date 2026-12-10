@@ -1643,4 +1643,11 @@
     <string name="reviews_moderation_dismissed_done">Raporlar yok sayıldı</string>
     <string name="reviews_moderation_deleted_done">Yorum silindi</string>
     <string name="reviews_moderation_banned_done">Yazar yorumlardan engellendi</string>
+    <string name="gateway_auth_required_title">Devam etmek için GitHub ile giriş yapın</string>
+    <string name="gateway_auth_required_message">Anonim hız sınırlarından kaçınmak için doğrudan GitHub isteklerinde oturum açmış bir hesap gerekir.</string>
+    <string name="gateway_auth_required_action">Giriş yap</string>
+    <string name="gateway_cooldown_active_title">Geçici bekleme süresi</string>
+    <string name="gateway_cooldown_active_message">Hız sınırları nedeniyle istekler kısa süreliğine duraklatıldı. %1$d sn sonra tekrar deneyin.</string>
+    <string name="gateway_cooldown_active_message_short">Hız sınırları nedeniyle istekler kısa süreliğine duraklatıldı. Lütfen biraz sonra tekrar deneyin.</string>
+    <string name="gateway_notice_retry">Tekrar dene</string>
 </resources>

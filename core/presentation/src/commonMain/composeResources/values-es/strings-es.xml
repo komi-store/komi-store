@@ -1611,4 +1611,11 @@
     <string name="reviews_moderation_dismissed_done">Reportes descartados</string>
     <string name="reviews_moderation_deleted_done">Reseña eliminada</string>
     <string name="reviews_moderation_banned_done">Autor bloqueado en las reseñas</string>
+    <string name="gateway_auth_required_title">Inicia sesión con GitHub para continuar</string>
+    <string name="gateway_auth_required_message">Las solicitudes directas a GitHub requieren una cuenta con sesión iniciada para evitar los límites anónimos.</string>
+    <string name="gateway_auth_required_action">Iniciar sesión</string>
+    <string name="gateway_cooldown_active_title">Pausa temporal activa</string>
+    <string name="gateway_cooldown_active_message">Las solicitudes se pausaron brevemente por límites de velocidad. Inténtalo de nuevo en %1$d s.</string>
+    <string name="gateway_cooldown_active_message_short">Las solicitudes se pausaron brevemente por límites de velocidad. Vuelve a intentarlo en unos momentos.</string>
+    <string name="gateway_notice_retry">Reintentar</string>
 </resources>

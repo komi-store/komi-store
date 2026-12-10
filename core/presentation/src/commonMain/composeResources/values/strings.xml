@@ -1679,4 +1679,11 @@
     <string name="reviews_moderation_dismissed_done">Reports dismissed</string>
     <string name="reviews_moderation_deleted_done">Review deleted</string>
     <string name="reviews_moderation_banned_done">Author banned from reviews</string>
+    <string name="gateway_auth_required_title">Sign in with GitHub to continue</string>
+    <string name="gateway_auth_required_message">Direct GitHub requests require a signed-in account to avoid anonymous rate limits.</string>
+    <string name="gateway_auth_required_action">Sign in</string>
+    <string name="gateway_cooldown_active_title">Temporarily cooling down</string>
+    <string name="gateway_cooldown_active_message">Requests are paused briefly due to rate limits. Try again in %1$ds.</string>
+    <string name="gateway_cooldown_active_message_short">Requests are paused briefly due to rate limits. Please try again shortly.</string>
+    <string name="gateway_notice_retry">Retry</string>
 </resources>
