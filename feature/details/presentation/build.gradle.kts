@@ -29,5 +29,14 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+            }
+        }
     }
 }

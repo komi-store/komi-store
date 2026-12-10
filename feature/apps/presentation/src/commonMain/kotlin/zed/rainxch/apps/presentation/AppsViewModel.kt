@@ -8,15 +8,21 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -26,9 +32,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.apps.domain.repository.AppsRepository
+import zed.rainxch.apps.presentation.mappers.AppsListDeriver
+import zed.rainxch.apps.presentation.mappers.VersionedAppsDerivedOutput
 import zed.rainxch.apps.presentation.mappers.computeIsBusy
-import zed.rainxch.apps.presentation.mappers.groupedByRepo
 import zed.rainxch.apps.presentation.mappers.toAppItem
+import zed.rainxch.apps.presentation.mappers.toDerivationInput
 import zed.rainxch.apps.presentation.mappers.toDomain
 import zed.rainxch.apps.presentation.mappers.toUi
 import zed.rainxch.apps.presentation.model.AdvancedPreviewMessage
@@ -71,6 +79,8 @@ import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.presentation.utils.CoalescedProgressDispatcher
+import zed.rainxch.core.presentation.utils.DEFAULT_PROGRESS_COALESCE_WINDOW_MS
 import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
 import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.toUserMessage
@@ -95,6 +105,9 @@ class AppsViewModel(
     private val systemInstallSerializer: SystemInstallSerializer,
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
+    private val derivationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val listDeriver: AppsListDeriver = AppsListDeriver(),
+    private val progressCoalesceWindowMs: Long = DEFAULT_PROGRESS_COALESCE_WINDOW_MS,
 ) : ViewModel() {
     companion object {
         private const val BANNER_THRESHOLD = 1
@@ -121,85 +134,43 @@ class AppsViewModel(
 
     private var orchestratorSnapshot: Map<String, OrchestratedDownload> = emptyMap()
 
+    private val progressDispatcher =
+        CoalescedProgressDispatcher<String, Int>(
+            scope = viewModelScope,
+            windowMs = progressCoalesceWindowMs,
+        )
+
     private val _state = MutableStateFlow(AppsState())
-    val state =
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val derivedStateFlow =
         _state
-            .onStart {
-                if (!hasLoadedInitialData) {
-                    loadApps()
-                    observePendingExternalImports()
-                    hasLoadedInitialData = true
-                }
-            }.map { it.withDerived() }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = AppsState(),
-            )
+            .map { it.toDerivationInput() }
+            .distinctUntilChanged()
+            .mapLatest { input ->
+                VersionedAppsDerivedOutput(
+                    input = input,
+                    output = listDeriver.derive(input),
+                )
+            }.flowOn(derivationDispatcher)
+
+    val state =
+        combine(_state, derivedStateFlow, progressDispatcher.values) { base, derived, progress ->
+            listDeriver.reconcileAndApplyProgress(base, derived, progress)
+        }.onStart {
+            if (!hasLoadedInitialData) {
+                loadApps()
+                observePendingExternalImports()
+                hasLoadedInitialData = true
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = AppsState(),
+        )
 
     init {
         observeOrchestratorDownloads()
-    }
-
-    private fun AppsState.withDerived(): AppsState {
-        val searchedDevice =
-            if (deviceAppSearchQuery.isBlank()) {
-                deviceApps
-            } else {
-                deviceApps.filter {
-                    it.appName.contains(deviceAppSearchQuery, ignoreCase = true) ||
-                        it.packageName.contains(deviceAppSearchQuery, ignoreCase = true)
-                }
-            }
-        val sortedDevice =
-            searchedDevice
-                .sortedWith(
-                    compareBy<DeviceAppUi> { it.installerCategory.sortPriority }
-                        .thenBy { it.appName.lowercase() }
-                        .thenBy { it.packageName },
-                ).toImmutableList()
-
-        val linkAssets =
-            run {
-                val raw = linkAssetFilter.trim()
-                if (raw.isEmpty()) return@run linkInstallableAssets
-                val regex =
-                    runCatching { Regex(raw, RegexOption.IGNORE_CASE) }.getOrNull()
-                        ?: return@run linkInstallableAssets
-                linkInstallableAssets.filter { regex.containsMatchIn(it.name) }.toImmutableList()
-            }
-
-        val visibleApps = filteredApps.filterNot { it.installedApp.packageName in hiddenRowPackages }
-
-        val pending =
-            visibleApps
-                .filter {
-                    it.installedApp.isPendingInstall && it.installedApp.pendingInstallFilePath != null
-                }.toImmutableList()
-        val updates =
-            visibleApps
-                .filter {
-                    it.installedApp.isUpdateAvailable &&
-                        it.installedApp.updateCheckEnabled &&
-                        !it.installedApp.isPendingInstall
-                }.toImmutableList()
-        val idle =
-            visibleApps
-                .filter {
-                    (!it.installedApp.isUpdateAvailable || !it.installedApp.updateCheckEnabled) &&
-                        !it.installedApp.isPendingInstall
-                }.toImmutableList()
-
-        return copy(
-            filteredDeviceApps = sortedDevice,
-            filteredLinkAssets = linkAssets,
-            pendingApps = pending,
-            updateApps = updates,
-            idleApps = idle,
-            pendingGroups = pending.groupedByRepo(),
-            updateGroups = updates.groupedByRepo(),
-            idleGroups = idle.groupedByRepo(),
-        )
     }
 
     private fun observePendingExternalImports() {
@@ -253,13 +224,12 @@ class AppsViewModel(
                                 add(
                                     app.toAppItem(
                                         updateState = existing?.updateState ?: UpdateState.Idle,
-                                        downloadProgress = existing?.downloadProgress,
+                                        downloadProgress = null,
                                         error = existing?.error,
                                     ),
                                 )
                             }
-                        }.sortedWith(appComparator(sortRule))
-                            .toImmutableList()
+                        }.toImmutableList()
 
                     _state.update {
                         it.copy(
@@ -274,7 +244,6 @@ class AppsViewModel(
                     }
 
                     reapplyOrchestratorStages()
-                    filterApps()
                     refreshRatings(apps)
                 }
             } catch (e: CancellationException) {
@@ -312,7 +281,6 @@ class AppsViewModel(
                                 apps = st.apps.map { it.withRating(ratingsByRepo[it.installedApp.repoId]) }.toImmutableList(),
                             )
                         }
-                        filterApps()
                     }.onFailure { ratingsFailedAt = System.currentTimeMillis() }
             }
     }
@@ -429,16 +397,12 @@ class AppsViewModel(
                 _state.update {
                     it.copy(searchQuery = action.query)
                 }
-
-                filterApps()
             }
 
             is AppsAction.OnSortRuleSelected -> {
                 _state.update {
                     it.copy(sortRule = action.sortRule)
                 }
-
-                filterApps()
 
                 viewModelScope.launch {
                     try {
@@ -824,54 +788,6 @@ class AppsViewModel(
                     runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(0) }
                     _events.send(AppsEvent.NavigateToExternalImport)
                 }
-            }
-        }
-    }
-
-    private fun filterApps() {
-        _state.update { current ->
-            current.copy(
-                filteredApps = computeFilteredApps(current.apps, current.searchQuery, current.sortRule),
-            )
-        }
-    }
-
-    private fun computeFilteredApps(
-        apps: ImmutableList<AppItem>,
-        query: String,
-        sortRule: AppSortRule = _state.value.sortRule,
-    ): ImmutableList<AppItem> =
-        if (query.isBlank()) {
-            apps
-                .sortedWith(appComparator(sortRule))
-                .toImmutableList()
-        } else {
-            apps
-                .filter { appItem ->
-                    appItem.installedApp.appName.contains(query, ignoreCase = true) ||
-                        appItem.installedApp.repoOwner.contains(query, ignoreCase = true)
-                }.sortedWith(appComparator(sortRule))
-                .toImmutableList()
-        }
-
-    private fun appComparator(sortRule: AppSortRule): Comparator<AppItem> {
-        val updatesFirst = compareByDescending<AppItem> { it.installedApp.isUpdateAvailable }
-        return when (sortRule) {
-            AppSortRule.UpdatesFirst -> {
-                updatesFirst
-                    .thenByDescending { it.installedApp.latestReleasePublishedAt ?: "" }
-                    .thenBy { it.installedApp.appName.lowercase() }
-            }
-
-            AppSortRule.RecentlyUpdated -> {
-                compareByDescending<AppItem> { it.installedApp.lastUpdatedAt }
-                    .thenByDescending { it.installedApp.isUpdateAvailable }
-                    .thenBy { it.installedApp.appName.lowercase() }
-            }
-
-            AppSortRule.Name -> {
-                compareBy<AppItem> { it.installedApp.appName.lowercase() }
-                    .thenByDescending { it.installedApp.isUpdateAvailable }
             }
         }
     }
@@ -1698,6 +1614,9 @@ class AppsViewModel(
         packageName: String,
         state: UpdateState,
     ) {
+        if (state !is UpdateState.Downloading) {
+            progressDispatcher.submitTerminal(packageName, null)
+        }
         _state.update { currentState ->
             currentState.copy(
                 apps =
@@ -1706,12 +1625,7 @@ class AppsViewModel(
                             if (appItem.installedApp.packageName == packageName) {
                                 appItem.copy(
                                     updateState = state,
-                                    downloadProgress =
-                                        if (state is UpdateState.Downloading) {
-                                            appItem.downloadProgress
-                                        } else {
-                                            null
-                                        },
+                                    downloadProgress = null,
                                     error = if (state is UpdateState.Error) state.message else null,
                                     isBusy = computeIsBusy(appItem.installedApp.isPendingInstall, state),
                                 )
@@ -1721,35 +1635,16 @@ class AppsViewModel(
                         }.toImmutableList(),
             )
         }
-
-        filterApps()
     }
 
     private fun updateAppProgress(
         packageName: String,
         progress: Int?,
     ) {
-        _state.update { currentState ->
-            currentState.copy(
-                apps =
-                    currentState.apps
-                        .map { appItem ->
-                            if (appItem.installedApp.packageName == packageName) {
-                                appItem.copy(downloadProgress = progress)
-                            } else {
-                                appItem
-                            }
-                        }.toImmutableList(),
-                filteredApps =
-                    currentState.filteredApps
-                        .map { appItem ->
-                            if (appItem.installedApp.packageName == packageName) {
-                                appItem.copy(downloadProgress = progress)
-                            } else {
-                                appItem
-                            }
-                        }.toImmutableList(),
-            )
+        if (progress == null) {
+            progressDispatcher.submitTerminal(packageName, null)
+        } else {
+            progressDispatcher.submitProgress(packageName, progress)
         }
     }
 
@@ -2545,6 +2440,7 @@ class AppsViewModel(
     override fun onCleared() {
         super.onCleared()
 
+        progressDispatcher.clear()
         updateAllJob?.cancel()
         val packageNames = activeUpdates.keys.toList()
         activeUpdates.values.forEach { it.cancel() }

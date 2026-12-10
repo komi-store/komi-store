@@ -3,8 +3,13 @@ package zed.rainxch.core.presentation.utils
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
+import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
+import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,5 +36,30 @@ class ErrorMessagesTest {
     @Test
     fun an_error_without_a_message_falls_back() {
         assertSame(Res.string.failed_to_load, Exception().userMessageResource(Res.string.failed_to_load))
+    }
+
+    @Test
+    fun gateway_access_denied_maps_to_localized_resources_without_leaking_raw_message() {
+        val authError =
+            GatewayAccessDeniedException(
+                notice = GatewayAccessNotice.AuthRequired,
+                failureCode = FailureCode.AuthRequired,
+                reason = "internal_raw_token",
+            )
+        assertSame(
+            Res.string.gateway_auth_required_message,
+            authError.userMessageResource(Res.string.failed_to_load),
+        )
+
+        val cooldownError =
+            GatewayAccessDeniedException(
+                notice = GatewayAccessNotice.CooldownActive(remainingMs = 0L),
+                failureCode = FailureCode.CooldownActive,
+                reason = "internal_raw_cooldown",
+            )
+        assertSame(
+            Res.string.gateway_cooldown_active_message_short,
+            cooldownError.userMessageResource(Res.string.failed_to_load),
+        )
     }
 }
