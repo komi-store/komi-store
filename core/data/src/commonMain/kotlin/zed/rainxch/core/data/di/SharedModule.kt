@@ -221,6 +221,7 @@ val coreModule =
                 ksafe = get(qualifier = named("prefs")),
                 legacyDataStore = get(),
                 logger = get(),
+                gateway = get(),
             )
         }
 

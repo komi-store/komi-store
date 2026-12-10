@@ -324,4 +324,6 @@ sealed interface TweaksAction {
     data object OnClearSeenHistoryConfirm : TweaksAction
 
     data object OnShareDiagnosticLogs : TweaksAction
+
+    data object OnResetNetworkSoftState : TweaksAction
 }

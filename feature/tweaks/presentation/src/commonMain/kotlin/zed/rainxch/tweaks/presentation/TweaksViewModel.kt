@@ -36,6 +36,7 @@ import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.AggressiveOemDetector
 import zed.rainxch.core.domain.system.AppVersionInfo
 import zed.rainxch.core.domain.system.InstallerStatusProvider
@@ -76,6 +77,7 @@ class TweaksViewModel(
     private val cacheRepository: CacheRepository,
     private val diagnosticSession: DiagnosticSessionController,
     private val shareManager: ShareManager,
+    private val updateTasks: UpdateTasks,
 ) : ViewModel() {
     private companion object {
         private const val BATTERY_OPT_PREF_READ_TIMEOUT_MS: Long = 1_000
@@ -98,6 +100,8 @@ class TweaksViewModel(
 
     private var hasLoadedInitialData = false
     private var cacheSizeJob: Job? = null
+    private var masterProxyTestJob: Job? = null
+    private val scopeProxyTestJobs = mutableMapOf<ProxyScope, Job>()
 
     private val _state = MutableStateFlow(TweaksState())
     val state =
@@ -799,22 +803,28 @@ class TweaksViewModel(
 
             is TweaksAction.OnProxyTest -> {
                 val form = _state.value.formFor(action.scope)
-                if (form.isTestInProgress) return
+                if (form.isTestInProgress || scopeProxyTestJobs[action.scope]?.isActive == true) return
                 val config = buildProxyConfigForTest(action.scope) ?: return
                 mutateFormUi(action.scope) { it.copy(isTestInProgress = true) }
-                viewModelScope.launch {
-                    val outcome: ProxyTestOutcome =
-                        try {
-                            proxyTester.test(config)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            ProxyTestOutcome.Failure.Unknown(e.message)
-                        } finally {
-                            mutateFormUi(action.scope) { it.copy(isTestInProgress = false) }
-                        }
-                    _events.send(outcome.toEvent())
-                }
+                lateinit var testJob: Job
+                testJob =
+                    viewModelScope.launch {
+                        val outcome: ProxyTestOutcome =
+                            try {
+                                proxyTester.test(config)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ProxyTestOutcome.Failure.Unknown(e.message)
+                            } finally {
+                                if (scopeProxyTestJobs[action.scope] === testJob) {
+                                    scopeProxyTestJobs.remove(action.scope)
+                                }
+                                mutateFormUi(action.scope) { it.copy(isTestInProgress = false) }
+                            }
+                        _events.send(outcome.toEvent())
+                    }
+                scopeProxyTestJobs[action.scope] = testJob
             }
 
             is TweaksAction.OnExternalInstallerPickerOpenChanged -> {
@@ -1049,14 +1059,23 @@ class TweaksViewModel(
             }
 
             TweaksAction.OnConnectionPasteSheetDismiss -> {
+                cancelAllProxyTests()
                 _state.update { it.copy(connectionPasteSheetOpen = false) }
             }
 
             TweaksAction.OnConnectionMasterExpandToggle -> {
-                _state.update { it.copy(connectionMasterExpanded = !it.connectionMasterExpanded) }
+                val willExpand = !_state.value.connectionMasterExpanded
+                if (!willExpand) {
+                    cancelMasterProxyTest()
+                }
+                _state.update { it.copy(connectionMasterExpanded = willExpand) }
             }
 
             is TweaksAction.OnProxyScopeExpandToggle -> {
+                val previousScope = _state.value.expandedProxyScope
+                if (previousScope != null) {
+                    cancelScopeProxyTest(previousScope)
+                }
                 _state.update {
                     it.copy(
                         expandedProxyScope =
@@ -1066,6 +1085,9 @@ class TweaksViewModel(
             }
 
             is TweaksAction.OnDesktopSectionSelected -> {
+                if (_state.value.desktopSection != action.section) {
+                    cancelAllProxyTests()
+                }
                 _state.update { it.copy(desktopSection = action.section) }
             }
 
@@ -1499,48 +1521,54 @@ class TweaksViewModel(
 
             TweaksAction.OnMasterProxyTest -> {
                 val form = _state.value.masterProxyForm
-                if (form.isTestInProgress) return
+                if (form.isTestInProgress || masterProxyTestJob?.isActive == true) return
                 val config = buildMasterProxyConfigForTest() ?: return
                 _state.update {
                     it.copy(masterProxyForm = it.masterProxyForm.copy(isTestInProgress = true))
                 }
-                viewModelScope.launch {
-                    val results =
-                        try {
-                            kotlinx.coroutines.coroutineScope {
-                                val search =
-                                    async {
-                                        runProbe(config, "https://api.github.com/zen")
-                                    }
-                                val download =
-                                    async {
-                                        runProbe(config, "https://github.com/robots.txt")
-                                    }
-                                val translation =
-                                    async {
-                                        runProbe(config, "https://translate.disroot.org")
-                                    }
-                                Triple(search.await(), download.await(), translation.await())
+                lateinit var testJob: Job
+                testJob =
+                    viewModelScope.launch {
+                        val results =
+                            try {
+                                kotlinx.coroutines.coroutineScope {
+                                    val search =
+                                        async {
+                                            runProbe(config, "https://api.github.com/zen")
+                                        }
+                                    val download =
+                                        async {
+                                            runProbe(config, "https://github.com/robots.txt")
+                                        }
+                                    val translation =
+                                        async {
+                                            runProbe(config, "https://translate.disroot.org")
+                                        }
+                                    Triple(search.await(), download.await(), translation.await())
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Triple<Long?, Long?, Long?>(null, null, null)
+                            } finally {
+                                if (masterProxyTestJob === testJob) {
+                                    masterProxyTestJob = null
+                                }
+                                _state.update {
+                                    it.copy(
+                                        masterProxyForm = it.masterProxyForm.copy(isTestInProgress = false),
+                                    )
+                                }
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            Triple<Long?, Long?, Long?>(null, null, null)
-                        } finally {
-                            _state.update {
-                                it.copy(
-                                    masterProxyForm = it.masterProxyForm.copy(isTestInProgress = false),
-                                )
-                            }
-                        }
-                    _events.send(
-                        TweaksEvent.OnMasterProxyTestResult(
-                            searchMs = results.first,
-                            downloadMs = results.second,
-                            translationMs = results.third,
-                        ),
-                    )
-                }
+                        _events.send(
+                            TweaksEvent.OnMasterProxyTestResult(
+                                searchMs = results.first,
+                                downloadMs = results.second,
+                                translationMs = results.third,
+                            ),
+                        )
+                    }
+                masterProxyTestJob = testJob
             }
 
             TweaksAction.OnClearSeenHistoryRequest -> {
@@ -1587,7 +1615,37 @@ class TweaksViewModel(
             TweaksAction.OnShareDiagnosticLogs -> {
                 viewModelScope.launch { shareDiagnostics() }
             }
+
+            TweaksAction.OnResetNetworkSoftState -> {
+                viewModelScope.launch { updateTasks.resetSoftState() }
+            }
         }
+    }
+
+    private fun cancelMasterProxyTest() {
+        masterProxyTestJob?.cancel()
+        masterProxyTestJob = null
+        _state.update {
+            it.copy(masterProxyForm = it.masterProxyForm.copy(isTestInProgress = false))
+        }
+    }
+
+    private fun cancelScopeProxyTest(scope: ProxyScope) {
+        scopeProxyTestJobs.remove(scope)?.cancel()
+        mutateFormUi(scope) { it.copy(isTestInProgress = false) }
+    }
+
+    private fun cancelAllProxyTests() {
+        cancelMasterProxyTest()
+        val activeScopes = scopeProxyTestJobs.keys.toList()
+        for (scope in activeScopes) {
+            cancelScopeProxyTest(scope)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cancelAllProxyTests()
     }
 
     @Suppress("TooGenericExceptionCaught")

@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
@@ -33,6 +34,7 @@ class ProxyRepositoryImpl(
     private val ksafe: KSafe,
     private val legacyDataStore: DataStore<Preferences>,
     private val logger: KomiStoreLogger,
+    private val gateway: NetworkGateway? = null,
 ) : ProxyRepository {
 
     private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -170,6 +172,7 @@ class ProxyRepositoryImpl(
             }
             ProxyManager.setConfig(scope, config)
         }
+        gateway?.notifyNetworkChanged(PROXY_CHANGED_REASON)
     }
 
     private suspend fun writeOrClear(key: String, value: String?) {
@@ -194,6 +197,7 @@ class ProxyRepositoryImpl(
     override suspend fun setMasterProxyConfig(config: ProxyConfig) {
         migrationDeferred.await()
         writeMasterConfig(config)
+        gateway?.notifyNetworkChanged(PROXY_CHANGED_REASON)
     }
 
     private suspend fun writeMasterConfig(config: ProxyConfig) = withContext(Dispatchers.IO) {
@@ -233,6 +237,7 @@ class ProxyRepositoryImpl(
     override suspend fun setUseMaster(scope: ProxyScope, useMaster: Boolean) {
         migrationDeferred.await()
         writeUseMaster(scope, useMaster)
+        gateway?.notifyNetworkChanged(PROXY_CHANGED_REASON)
     }
 
     private suspend fun writeUseMaster(scope: ProxyScope, useMaster: Boolean) {
@@ -365,5 +370,6 @@ class ProxyRepositoryImpl(
     private companion object {
         const val MIGRATION_MARKER = "__migrated_proxy_v1__"
         const val MIGRATION_MARKER_MASTER_V2 = "__migrated_proxy_master_v2__"
+        const val PROXY_CHANGED_REASON = "proxyChanged"
     }
 }

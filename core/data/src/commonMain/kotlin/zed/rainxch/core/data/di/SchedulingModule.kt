@@ -13,6 +13,7 @@ import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
 import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
 import zed.rainxch.core.data.scheduling.EgressCooldownSource
+import zed.rainxch.core.data.scheduling.GatewayAuthFreezeController
 import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.PackageTarget
@@ -24,6 +25,7 @@ import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.AuthFreezeController
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 
 private fun Module.registerSchedulingProber() {
@@ -70,6 +72,12 @@ internal fun Module.registerSchedulingGateway() {
             scope = get(),
             channelProber = get(),
             connectivityJudge = get(),
+        )
+    }
+
+    single<AuthFreezeController> {
+        GatewayAuthFreezeController(
+            gateway = get(),
         )
     }
 

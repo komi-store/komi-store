@@ -54,4 +54,6 @@ sealed interface AuthenticationAction {
     data object DismissAdvancedAuth : AuthenticationAction
 
     data object OpenAdvancedAuth : AuthenticationAction
+
+    data object CancelAuth : AuthenticationAction
 }
