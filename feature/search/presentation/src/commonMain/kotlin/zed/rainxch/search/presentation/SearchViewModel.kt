@@ -39,6 +39,10 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.core.presentation.utils.toUi
@@ -77,10 +81,21 @@ class SearchViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val initialPlatform: DiscoveryPlatform? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
     private var currentSearchJob: Job? = null
     private var exploreJob: Job? = null
+    private val sceneTicket = SceneTicket(SceneSlot.SearchTab, "search")
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
+
+    @Volatile
+    private var initialSearchInFlight = false
+
+    @Volatile
+    private var interruptedInitialSearch = false
     private var currentPage = 1
     private var explorePage = 1
     private var lastExploreQuery = ""
@@ -156,7 +171,14 @@ class SearchViewModel(
     private fun observeBrowseFilter() {
         viewModelScope.launch {
             browseFilterStore.platform.collect { p ->
-                onAction(SearchAction.OnPlatformTypeSelected(p))
+                if (p == _state.value.selectedSearchPlatform) return@collect
+                if (isSceneVisible) {
+                    onAction(SearchAction.OnPlatformTypeSelected(p))
+                } else {
+                    _state.update { it.copy(selectedSearchPlatform = p) }
+                    pendingPlatformDirty = true
+                    sceneRegistry?.markDirty(SceneSlot.SearchTab)
+                }
             }
         }
     }
@@ -404,6 +426,8 @@ class SearchViewModel(
         if (isInitial) {
             currentSearchJob?.cancel()
             exploreJob?.cancel()
+            initialSearchInFlight = true
+            interruptedInitialSearch = false
             currentPage = 1
             explorePage = 1
             lastExploreQuery = query
@@ -568,6 +592,7 @@ class SearchViewModel(
                         )
                     }
                 }
+                if (isInitial) initialSearchInFlight = false
             }
     }
 
@@ -731,6 +756,8 @@ class SearchViewModel(
             SearchAction.OnClearClick -> {
                 currentSearchJob?.cancel()
                 exploreJob?.cancel()
+                initialSearchInFlight = false
+                interruptedInitialSearch = false
                 _state.update {
                     it.copy(
                         query = "",
@@ -1062,9 +1089,63 @@ class SearchViewModel(
         }
     }
 
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.SearchTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        val resumeInterrupted = interruptedInitialSearch
+        interruptedInitialSearch = false
+        if ((consumedDirty || resumeInterrupted) &&
+            _state.value.query
+                .trim()
+                .length >= MIN_QUERY_LENGTH
+        ) {
+            performSearch(isInitial = true)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        if (initialSearchInFlight) {
+            initialSearchInFlight = false
+            interruptedInitialSearch = true
+        }
+        currentSearchJob?.cancel()
+        currentSearchJob = null
+        exploreJob?.cancel()
+        exploreJob = null
+        _state.update { current ->
+            current.copy(
+                isLoading = false,
+                isLoadingMore = false,
+                exploreStatus =
+                    if (current.exploreStatus == SearchState.ExploreStatus.LOADING) {
+                        SearchState.ExploreStatus.IDLE
+                    } else {
+                        current.exploreStatus
+                    },
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        currentSearchJob?.cancel()
-        exploreJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

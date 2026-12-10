@@ -34,6 +34,10 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -53,10 +57,16 @@ class FeedViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var pageJob: Job? = null
+    private val sceneTicket = SceneTicket(SceneSlot.ExploreTab, "explore")
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
+    private var hasCompletedInitialLoad = false
 
     private var feedRepos: List<GithubRepoSummary> = emptyList()
     private var nextPage = 1
@@ -257,6 +267,7 @@ class FeedViewModel(
                 nextPage = feedPage.page + 1
                 hasMore = feedPage.hasMore
                 isOffline = feedPage.isOffline
+                hasCompletedInitialLoad = true
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -322,8 +333,13 @@ class FeedViewModel(
                 if (p != selectedPlatform) {
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
-                    _events.send(FeedEvent.OnScrollToTop)
-                    reload(isRefresh = false)
+                    if (isSceneVisible) {
+                        _events.send(FeedEvent.OnScrollToTop)
+                        reload(isRefresh = false)
+                    } else {
+                        pendingPlatformDirty = true
+                        sceneRegistry?.markDirty(SceneSlot.ExploreTab)
+                    }
                 }
             }
         }
@@ -418,9 +434,51 @@ class FeedViewModel(
         }
     }
 
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.ExploreTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        if (!hasLoadedInitialData) return
+        if (consumedDirty) {
+            reload(isRefresh = false)
+        } else if (!hasCompletedInitialLoad && loadJob?.isActive != true) {
+            reload(isRefresh = false)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        loadJob?.cancel()
+        loadJob = null
+        pageJob?.cancel()
+        pageJob = null
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        loadJob?.cancel()
-        pageJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

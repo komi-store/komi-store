@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -57,6 +58,11 @@ fun HomeRoot(
     val listState = rememberLazyStaggeredGridState()
     val coroutineScope = rememberCoroutineScope()
     val toastState = rememberKomiToastState()
+
+    DisposableEffect(viewModel) {
+        viewModel.onSceneVisible()
+        onDispose { viewModel.onSceneInvisible() }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {

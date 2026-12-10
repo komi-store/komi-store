@@ -12,6 +12,7 @@ import zed.rainxch.core.data.scheduling.ChannelGate
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
 import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
+import zed.rainxch.core.data.scheduling.DefaultSceneRegistry
 import zed.rainxch.core.data.scheduling.EgressCooldownSource
 import zed.rainxch.core.data.scheduling.GatewayAuthFreezeController
 import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
@@ -27,6 +28,7 @@ import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.scheduling.AuthFreezeController
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 
 private fun Module.registerSchedulingProber() {
@@ -97,6 +99,14 @@ internal fun Module.registerSchedulingGateway() {
             logger = get(),
             smartOverflowEnabled = true,
         )
+    }
+
+    registerSceneAndMediaPolicies()
+}
+
+private fun Module.registerSceneAndMediaPolicies() {
+    single<SceneRegistry> {
+        DefaultSceneRegistry()
     }
 }
 

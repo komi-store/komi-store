@@ -17,6 +17,10 @@ import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
@@ -30,11 +34,15 @@ class DeveloperProfileViewModel(
     private val username: String,
     private val repository: DeveloperProfileRepository,
     private val favouritesRepository: FavouritesRepository,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
+    private var reposLoaded = false
     private var loadJob: Job? = null
     private var contributionsJob: Job? = null
     private var filterJob: Job? = null
+    private val sceneTicket = SceneTicket(SceneSlot.DeveloperProfile, "dev:$username:${hashCode()}")
+    private var sceneRegistration: SceneCancelRegistration? = null
 
     private val _state = MutableStateFlow(DeveloperProfileState(username = username))
     val state =
@@ -100,6 +108,7 @@ class DeveloperProfileViewModel(
                             )
                         }
                     } else {
+                        reposLoaded = true
                         _state.update {
                             it.copy(
                                 repositories = reposResult.getOrThrow().toImmutableList(),
@@ -281,10 +290,52 @@ class DeveloperProfileViewModel(
         }
     }
 
+    fun onSceneVisible() {
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelActiveScans()
+            }
+        val current = _state.value
+        val needsResume =
+            hasLoadedInitialData &&
+                (current.profile == null || !reposLoaded) &&
+                current.errorMessage == null &&
+                loadJob?.isActive != true
+        if (needsResume) {
+            loadDeveloperData()
+        }
+    }
+
+    fun onSceneParked() {
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.park(sceneTicket)
+        cancelActiveScans()
+    }
+
+    private fun cancelActiveScans() {
+        loadJob?.cancel()
+        loadJob = null
+        contributionsJob?.cancel()
+        contributionsJob = null
+        filterJob?.cancel()
+        filterJob = null
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isLoadingRepos = false,
+                isLoadingContributions = false,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        loadJob?.cancel()
-        contributionsJob?.cancel()
-        filterJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelActiveScans()
     }
 }

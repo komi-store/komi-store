@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,11 +37,45 @@ class DetailsAboutViewModel(
     private var translateJob: Job? = null
 
     init {
-        load()
+        retry()
     }
 
     fun retry() {
-        load()
+        loadJob?.cancel()
+        loadJob =
+            viewModelScope.launchAboutLoad(
+                repositoryId = repositoryId,
+                owner = owner,
+                repo = repo,
+                sourceHost = sourceHost,
+                detailsRepository = detailsRepository,
+                state = _state,
+            )
+    }
+
+    fun onSceneEntered() {
+        val current = _state.value
+        val needsReload =
+            current.readmeMarkdown.isEmpty() &&
+                current.repoName.isEmpty() &&
+                current.errorMessage == null &&
+                loadJob?.isActive != true
+        if (needsReload) {
+            retry()
+        }
+    }
+
+    fun cancelExclusiveReads() {
+        loadJob?.cancel()
+        loadJob = null
+        translateJob?.cancel()
+        translateJob = null
+        _state.update { current ->
+            current.copy(
+                isLoading = false,
+                translation = current.translation.copy(isTranslating = false),
+            )
+        }
     }
 
     fun translate(targetLanguageCode: String) {
@@ -64,18 +99,18 @@ class DetailsAboutViewModel(
                 try {
                     val result = translationRepository.translate(markdown, targetLanguageCode)
                     _state.update {
-                        it.copy(
-                            translation =
-                                it.translation.copy(
-                                    isTranslating = false,
-                                    translatedText = result.translatedText,
-                                    isShowingTranslation = true,
-                                    detectedSourceLanguage = result.detectedSourceLanguage,
-                                    error = null,
-                                ),
-                        )
+                        it
+                            .copy(
+                                translation =
+                                    it.translation.copy(
+                                        isTranslating = false,
+                                        translatedText = result.translatedText,
+                                        isShowingTranslation = true,
+                                        detectedSourceLanguage = result.detectedSourceLanguage,
+                                        error = null,
+                                    ),
+                            ).withDisplayedMarkdown()
                     }
-                    rebuildDisplayed()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -94,22 +129,21 @@ class DetailsAboutViewModel(
 
     fun toggleTranslation() {
         _state.update {
-            it.copy(
-                translation =
-                    it.translation.copy(
-                        isShowingTranslation = !it.translation.isShowingTranslation,
-                    ),
-            )
+            it
+                .copy(
+                    translation =
+                        it.translation.copy(
+                            isShowingTranslation = !it.translation.isShowingTranslation,
+                        ),
+                ).withDisplayedMarkdown()
         }
-        rebuildDisplayed()
     }
 
     fun clearTranslation() {
         translateJob?.cancel()
         _state.update {
-            it.copy(translation = TranslationState())
+            it.copy(translation = TranslationState()).withDisplayedMarkdown()
         }
-        rebuildDisplayed()
     }
 
     fun showLanguagePicker() {
@@ -139,58 +173,60 @@ class DetailsAboutViewModel(
         _state.update { it.copy(languagePickerQuery = query, filteredLanguages = filtered.toImmutableList()) }
     }
 
-    private fun load() {
-        loadJob?.cancel()
-        loadJob =
-            viewModelScope.launch {
-                _state.update { it.copy(isLoading = true, errorMessage = null) }
-                try {
-                    val resolved =
-                        if (owner.isNotBlank() && repo.isNotBlank()) {
-                            detailsRepository.getRepositoryByOwnerAndName(owner, repo, sourceHost)
-                        } else {
-                            detailsRepository.getRepositoryById(repositoryId)
-                        }
-                    val readme =
-                        detailsRepository.getReadme(
-                            owner = resolved.owner.login,
-                            repo = resolved.name,
-                            defaultBranch = resolved.defaultBranch,
-                            sourceHost = sourceHost,
-                        )
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            repoName = resolved.name,
-                            readmeMarkdown = readme?.first.orEmpty(),
-                            readmeLanguage = readme?.second,
-                        )
-                    }
-                    rebuildDisplayed()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    _state.update { it.copy(isLoading = false, errorMessage = getString(Res.string.failed_to_load)) }
-                }
-            }
-    }
-
     override fun onCleared() {
         super.onCleared()
         loadJob?.cancel()
         translateJob?.cancel()
     }
+}
 
-    private fun rebuildDisplayed() {
-        _state.update {
-            val translation = it.translation
-            val displayed =
-                if (translation.isShowingTranslation && translation.translatedText != null) {
-                    translation.translatedText
+@Suppress("LongParameterList")
+private fun CoroutineScope.launchAboutLoad(
+    repositoryId: Long,
+    owner: String,
+    repo: String,
+    sourceHost: String?,
+    detailsRepository: DetailsRepository,
+    state: MutableStateFlow<DetailsAboutState>,
+): Job =
+    launch {
+        state.update { it.copy(isLoading = true, errorMessage = null) }
+        try {
+            val resolved =
+                if (owner.isNotBlank() && repo.isNotBlank()) {
+                    detailsRepository.getRepositoryByOwnerAndName(owner, repo, sourceHost)
                 } else {
-                    it.readmeMarkdown
+                    detailsRepository.getRepositoryById(repositoryId)
                 }
-            it.copy(displayedMarkdown = displayed)
+            val readme =
+                detailsRepository.getReadme(
+                    owner = resolved.owner.login,
+                    repo = resolved.name,
+                    defaultBranch = resolved.defaultBranch,
+                    sourceHost = sourceHost,
+                )
+            state.update {
+                it
+                    .copy(
+                        isLoading = false,
+                        repoName = resolved.name,
+                        readmeMarkdown = readme?.first.orEmpty(),
+                        readmeLanguage = readme?.second,
+                    ).withDisplayedMarkdown()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            state.update { it.copy(isLoading = false, errorMessage = getString(Res.string.failed_to_load)) }
         }
     }
+
+private fun DetailsAboutState.withDisplayedMarkdown(): DetailsAboutState {
+    val displayed =
+        if (translation.isShowingTranslation && translation.translatedText != null) {
+            translation.translatedText
+        } else {
+            readmeMarkdown
+        }
+    return copy(displayedMarkdown = displayed)
 }

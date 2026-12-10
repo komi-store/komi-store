@@ -39,6 +39,10 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
@@ -63,6 +67,7 @@ class HomeViewModel(
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private class ChartCache {
         var repos: List<GithubRepoSummary> = emptyList()
@@ -77,6 +82,10 @@ class HomeViewModel(
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private val sceneTicket = SceneTicket(SceneSlot.ChartsTab, "charts")
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
 
     private var selectedPlatform: DiscoveryPlatform = DiscoveryPlatform.All
     private var installedById: Map<Long, List<InstalledApp>> = emptyMap()
@@ -432,7 +441,12 @@ class HomeViewModel(
                 if (next != selectedPlatform) {
                     selectedPlatform = next
                     resetAllCharts()
-                    loadChart(selectedChart, isRefresh = false)
+                    if (isSceneVisible) {
+                        loadChart(selectedChart, isRefresh = false)
+                    } else {
+                        pendingPlatformDirty = true
+                        sceneRegistry?.markDirty(SceneSlot.ChartsTab)
+                    }
                 }
             }
         }
@@ -529,9 +543,52 @@ class HomeViewModel(
         }
     }
 
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.ChartsTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        if (!hasLoadedInitialData) return
+        if (consumedDirty) {
+            resetAllCharts()
+            loadChart(selectedChart, isRefresh = false)
+        } else if (!cache.getValue(selectedChart).loaded && loadJob?.isActive != true) {
+            loadChart(selectedChart, isRefresh = false)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        loadJob?.cancel()
+        loadJob = null
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        loadJob?.cancel()
-        loadMoreJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

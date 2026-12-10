@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -140,6 +141,11 @@ fun SearchRoot(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val toastState = rememberKomiToastState()
+
+    DisposableEffect(viewModel) {
+        viewModel.onSceneVisible()
+        onDispose { viewModel.onSceneInvisible() }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {

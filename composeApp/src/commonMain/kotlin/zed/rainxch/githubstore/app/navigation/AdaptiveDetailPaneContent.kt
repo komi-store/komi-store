@@ -5,19 +5,26 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.DetailsRoot
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.AboutRoot
+import zed.rainxch.details.presentation.about.DetailsAboutViewModel
+import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
 
 private sealed interface DetailPaneRoute {
@@ -95,6 +102,30 @@ fun AdaptiveDetailPaneContent(
                 is DetailPaneRoute.About -> {
                     val aboutKey =
                         "about|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
+                    val aboutViewModel: DetailsAboutViewModel =
+                        koinViewModel(key = aboutKey) {
+                            parametersOf(
+                                current.repositoryId,
+                                current.owner,
+                                current.repo,
+                                current.sourceHost,
+                            )
+                        }
+                    val sceneRegistry: SceneRegistry = koinInject()
+                    DisposableEffect(sceneRegistry, aboutKey, aboutViewModel) {
+                        val ticket = SceneTicket(SceneSlot.DetailPane, aboutKey)
+                        sceneRegistry.enterVisible(ticket)
+                        val registration =
+                            sceneRegistry.registerCancellation(ticket) {
+                                aboutViewModel.cancelExclusiveReads()
+                            }
+                        aboutViewModel.onSceneEntered()
+                        onDispose {
+                            registration.unregister()
+                            sceneRegistry.close(ticket)
+                            aboutViewModel.cancelExclusiveReads()
+                        }
+                    }
                     AboutRoot(
                         repositoryId = current.repositoryId,
                         owner = current.owner,
@@ -105,36 +136,44 @@ fun AdaptiveDetailPaneContent(
                         onNavigateToMarkdownViewer = { url ->
                             navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
                         },
-                        viewModel =
-                            koinViewModel(key = aboutKey) {
-                                parametersOf(
-                                    current.repositoryId,
-                                    current.owner,
-                                    current.repo,
-                                    current.sourceHost,
-                                )
-                            },
+                        viewModel = aboutViewModel,
                     )
                 }
 
                 is DetailPaneRoute.WhatsNew -> {
                     val whatsNewKey =
                         "whatsnew|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
+                    val whatsNewViewModel: DetailsWhatsNewViewModel =
+                        koinViewModel(key = whatsNewKey) {
+                            parametersOf(
+                                current.repositoryId,
+                                current.owner,
+                                current.repo,
+                                current.sourceHost,
+                            )
+                        }
+                    val sceneRegistry: SceneRegistry = koinInject()
+                    DisposableEffect(sceneRegistry, whatsNewKey, whatsNewViewModel) {
+                        val ticket = SceneTicket(SceneSlot.DetailPane, whatsNewKey)
+                        sceneRegistry.enterVisible(ticket)
+                        val registration =
+                            sceneRegistry.registerCancellation(ticket) {
+                                whatsNewViewModel.cancelExclusiveReads()
+                            }
+                        whatsNewViewModel.onSceneEntered()
+                        onDispose {
+                            registration.unregister()
+                            sceneRegistry.close(ticket)
+                            whatsNewViewModel.cancelExclusiveReads()
+                        }
+                    }
                     WhatsNewRoot(
                         repositoryId = current.repositoryId,
                         owner = current.owner,
                         repo = current.repo,
                         sourceHost = current.sourceHost,
                         onNavigateBack = { route = DetailPaneRoute.Main },
-                        viewModel =
-                            koinViewModel(key = whatsNewKey) {
-                                parametersOf(
-                                    current.repositoryId,
-                                    current.owner,
-                                    current.repo,
-                                    current.sourceHost,
-                                )
-                            },
+                        viewModel = whatsNewViewModel,
                     )
                 }
             }
@@ -174,6 +213,21 @@ private fun MainDetailPane(
                 args.packageName,
             )
         }
+    val sceneRegistry: SceneRegistry = koinInject()
+    DisposableEffect(sceneRegistry, vmKey, viewModel) {
+        val ticket = SceneTicket(SceneSlot.DetailPane, "main:$vmKey")
+        sceneRegistry.enterVisible(ticket)
+        val registration =
+            sceneRegistry.registerCancellation(ticket) {
+                viewModel.cancelExclusiveReads()
+            }
+        viewModel.onSceneEntered()
+        onDispose {
+            registration.unregister()
+            sceneRegistry.close(ticket)
+            viewModel.cancelExclusiveReads()
+        }
+    }
     DetailsRoot(
         onNavigateBack = onClearPane,
         onOpenRepositoryInApp = { repoId ->
