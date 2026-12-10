@@ -15,6 +15,15 @@ public fun zed.rainxch.githubstore.App(deepLinkUri: kotlin.String?, onDeepLinkCo
     - onContentPainted: STABLE (function type)
 
 @Composable
+public fun zed.rainxch.githubstore.app.components.DatabaseRecoveryDialog(notice: zed.rainxch.core.domain.system.DatabaseRecoverySource.Notice, onDismiss: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - notice: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - onDismiss: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 public fun zed.rainxch.githubstore.app.components.RateLimitDialog(rateLimitInfo: zed.rainxch.core.domain.model.error.RateLimitInfo, isAuthenticated: kotlin.Boolean, onDismiss: kotlin.Function0<kotlin.Unit>, onSignIn: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true

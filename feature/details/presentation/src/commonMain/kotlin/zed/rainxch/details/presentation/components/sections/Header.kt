@@ -58,6 +58,7 @@ fun LazyListScope.header(
                     repository = state.repository,
                     installedApp = state.installedApp,
                     installedApps = state.installedApps,
+                    updateCheckIncomplete = state.updateCheckIncomplete,
                     onSelectInstalledApp = { packageName ->
                         onAction(DetailsAction.OnSelectInstalledApp(packageName))
                     },

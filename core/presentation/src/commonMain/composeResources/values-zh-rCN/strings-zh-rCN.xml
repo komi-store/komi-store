@@ -537,6 +537,9 @@
     <string name="fallback_older_releases_description">遍历过去的版本，直到找到匹配过滤器的版本。最新版本属于其他应用的单一仓库需要此功能。</string>
     <string name="advanced_settings_title">高级过滤器</string>
     <string name="advanced_settings_description">配置此应用在仓库中的匹配方式。当仓库包含多个应用时使用这些设置。</string>
+    <string name="advanced_detect_asset_rebuilds_title">检测 Release 内重建</string>
+    <string name="advanced_detect_asset_rebuilds_description">同一个 Release 的安装包发生变化时仍视为更新，即使 tag 和发布时间没有变化。</string>
+    <string name="apps_detect_asset_rebuilds_error">无法保存重建检测设置</string>
     <string name="advanced_settings_open">打开高级过滤器</string>
     <string name="advanced_save">保存</string>
     <string name="advanced_preview_title">预览</string>
@@ -1598,4 +1601,11 @@
     <string name="reviews_moderation_dismissed_done">举报已驳回</string>
     <string name="reviews_moderation_deleted_done">评价已删除</string>
     <string name="reviews_moderation_banned_done">已禁止该作者参与评价</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">数据库已恢复</string>
+    <string name="database_recovery_message">数据库已从版本 %1$d 恢复。</string>
+    <string name="database_recovery_backup_path">备份已保存到：%1$s</string>
+    <string name="database_recovery_dropped_tables">已丢弃的表：%1$s</string>
+    <string name="database_recovery_recreated">数据库已从版本 %1$d 重建，部分数据可能丢失。</string>
+    <string name="database_recovery_dismiss">知道了</string>
 </resources>
