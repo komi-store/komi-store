@@ -38,6 +38,7 @@ internal class GatewayWindowFetcher(
     private val gateway: NetworkGateway,
     private val updateEgress: UpdateEgress,
     private val logger: KomiStoreLogger,
+    private val smartOverflowEnabled: Boolean = false,
     private val backendFetch: suspend (InstalledAppEntity) -> Result<List<ReleaseNetwork>> = { app ->
         backendApiClient.getReleases(
             owner = app.repoOwner,
@@ -75,6 +76,7 @@ internal class GatewayWindowFetcher(
         app: InstalledAppEntity,
         hopIndex: Int,
         context: NetworkAttemptContext,
+        onHostSelected: (String) -> Unit,
     ): WindowHopResult {
         val hops = routeFor(app)
         if (hopIndex !in hops.indices) {
@@ -107,13 +109,65 @@ internal class GatewayWindowFetcher(
             }
 
             is NetworkGateway.Admission.WaitSignal -> {
-                WindowHopResult.WaitSignal(admission.bucketId, admission.reason)
+                if (smartOverflowEnabled && hasNextHop) {
+                    trySmartOverflow(
+                        app = app,
+                        hops = hops,
+                        primaryIndex = hopIndex,
+                        context = context,
+                        onHostSelected = onHostSelected,
+                    ) ?: WindowHopResult.WaitSignal(admission.bucketId, admission.reason)
+                } else {
+                    WindowHopResult.WaitSignal(admission.bucketId, admission.reason)
+                }
             }
 
             is NetworkGateway.Admission.Grant -> {
+                onHostSelected(hop.host)
                 executeAdmittedHop(app, hop, hasNextHop, egress, attemptContext, admission.lease)
             }
         }
+    }
+
+    // Overflow probes subsequent healthy idle hops when the primary healthy hop is slot-saturated.
+    // Updates selected host before network I/O for accurate zombie attribution; if an overflow hop
+    // fails, restores primary host and falls back to primary WaitSignal instead of failing the task.
+    private suspend fun trySmartOverflow(
+        app: InstalledAppEntity,
+        hops: List<UpdateHop>,
+        primaryIndex: Int,
+        context: NetworkAttemptContext,
+        onHostSelected: (String) -> Unit,
+    ): WindowHopResult? {
+        val primaryHost = hops[primaryIndex].host
+        for (candidateIndex in (primaryIndex + 1) until hops.size) {
+            val candidateHop = hops[candidateIndex]
+            val candidateHasNext = candidateIndex + 1 < hops.size
+            val candidateEgress = egressFor(candidateHop)
+            val candidateContext =
+                context.copy(
+                    attemptId = "${context.attemptId ?: "hop"}-$candidateIndex-${candidateHop.kind.name.lowercase()}-overflow",
+                    hasNextHop = candidateHasNext,
+                )
+            val candidateAdmission = gateway.admit(candidateEgress, candidateContext)
+            if (candidateAdmission is NetworkGateway.Admission.Grant) {
+                onHostSelected(candidateHop.host)
+                val result =
+                    executeAdmittedHop(
+                        app = app,
+                        hop = candidateHop,
+                        hasNextHop = candidateHasNext,
+                        egress = candidateEgress,
+                        context = candidateContext,
+                        lease = candidateAdmission.lease,
+                    )
+                if (result is WindowHopResult.Releases) {
+                    return result
+                }
+                onHostSelected(primaryHost)
+            }
+        }
+        return null
     }
 
     private suspend fun executeAdmittedHop(

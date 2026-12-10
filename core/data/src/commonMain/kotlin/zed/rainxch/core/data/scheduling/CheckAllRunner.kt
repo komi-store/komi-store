@@ -19,22 +19,35 @@ import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
 import zed.rainxch.core.domain.scheduling.UpdateSummary
 
-// Runs a single checkAll round over a cross-sourceHost interleaved bounded active window,
-// reconciling mid-flight Join deltas, enforcing the 45s zero-progress watchdog, and immediately
-// calling detachWait() on all active children upon cancellation so shared checks stay undisturbed.
+// Runs a single checkAll round using per-source lazy-pull backpressure: targets stay in light
+// source buckets (0 coroutines, 0 queue slots) and saturated sources pause pulling while idle
+// channels and js:* dynamic sources immediately backfill available global slots.
 internal class CheckAllRunner(
-    private val inFlightCap: Int,
+    private val inFlightCapProvider: () -> Int,
     private val zeroProgressTimeoutMs: Long,
     private val enabledPackages: suspend () -> List<PackageTarget>,
     private val reporter: DiagnosticReporter,
+    private val sourceEffectiveCap: (String) -> Int = { Int.MAX_VALUE },
 ) {
+    constructor(
+        inFlightCap: Int,
+        zeroProgressTimeoutMs: Long,
+        enabledPackages: suspend () -> List<PackageTarget>,
+        reporter: DiagnosticReporter,
+    ) : this(
+        inFlightCapProvider = { inFlightCap },
+        zeroProgressTimeoutMs = zeroProgressTimeoutMs,
+        enabledPackages = enabledPackages,
+        reporter = reporter,
+    )
+
     @Suppress("ReturnCount")
     suspend fun run(
         operationId: String,
         isStopRequested: () -> Boolean,
         refreshPackagesSignal: Channel<Unit>,
         onStageChange: (TaskStage) -> Unit,
-        registerChild: suspend (String) -> TaskHandle<UpdateCheckResult>,
+        registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
     ): TaskOutcome<UpdateSummary> {
         val ctx = RunContext(operationId, isStopRequested, refreshPackagesSignal, onStageChange, registerChild)
         val state = RunState(currentCoroutineContext()[Job])
@@ -63,7 +76,7 @@ internal class CheckAllRunner(
             if (ctx.isStopRequested()) return TaskOutcome.Cancelled
             drainRefreshSignals(state, ctx)
             if (state.activeHandles.isEmpty()) {
-                if (state.pendingTargets.isEmpty()) return null
+                if (!state.hasPendingTargets()) return null
                 refillWindow(state, ctx)
                 if (state.activeHandles.isEmpty()) return null
             }
@@ -141,11 +154,12 @@ internal class CheckAllRunner(
         state: RunState,
         ctx: RunContext,
     ) {
-        while (state.activeHandles.size < inFlightCap && state.pendingTargets.isNotEmpty()) {
+        val currentCap = inFlightCapProvider().coerceAtLeast(1)
+        while (state.activeHandles.size < currentCap && state.hasPendingTargets()) {
             if (ctx.isStopRequested()) return
-            val target = state.pendingTargets.removeFirst()
-            val handle = ctx.registerChild(target.packageName)
-            state.activeHandles[target.packageName] = handle
+            val target = state.pollNextBackfillTarget(sourceEffectiveCap) ?: break
+            val handle = ctx.registerChild(target)
+            state.markActive(target, handle)
             state.watcherJobs[target.packageName] =
                 state.childrenScope.launch {
                     val outcome = handle.await()
@@ -168,7 +182,7 @@ internal class CheckAllRunner(
         val isStopRequested: () -> Boolean,
         val refreshPackagesSignal: Channel<Unit>,
         val onStageChange: (TaskStage) -> Unit,
-        val registerChild: suspend (String) -> TaskHandle<UpdateCheckResult>,
+        val registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
     )
 
     private sealed interface LoopEvent {
@@ -185,7 +199,9 @@ internal class CheckAllRunner(
         parentJob: Job?,
     ) {
         val scheduledPackages = LinkedHashSet<String>()
-        val pendingTargets = ArrayDeque<PackageTarget>()
+        private val pendingBuckets = LinkedHashMap<String, ArrayDeque<PackageTarget>>()
+        private val activeBySource = LinkedHashMap<String, Int>()
+        private val packageSourceKey = LinkedHashMap<String, String>()
         val activeHandles = LinkedHashMap<String, TaskHandle<UpdateCheckResult>>()
         val watcherJobs = LinkedHashMap<String, Job>()
         val resultsByPackage = LinkedHashMap<String, PackageCheckResult>()
@@ -196,16 +212,51 @@ internal class CheckAllRunner(
         var watchdogJob: Job? = null
 
         fun enqueueDelta(targets: List<PackageTarget>) {
-            val newTargets = targets.filter { it.packageName !in scheduledPackages }
-            for (target in interleaveBySourceHost(newTargets)) {
-                scheduledPackages.add(target.packageName)
-                pendingTargets.addLast(target)
+            for (target in targets) {
+                if (scheduledPackages.add(target.packageName)) {
+                    pendingBuckets.getOrPut(target.channelKey) { ArrayDeque() }.addLast(target)
+                }
             }
+        }
+
+        fun hasPendingTargets(): Boolean = pendingBuckets.values.any { it.isNotEmpty() }
+
+        fun pollNextBackfillTarget(effectiveCapOf: (String) -> Int): PackageTarget? {
+            pendingBuckets.entries.removeAll { it.value.isEmpty() }
+            val chosenKey =
+                pendingBuckets.keys
+                    .asSequence()
+                    .filter { key ->
+                        val active = activeBySource[key] ?: 0
+                        val cap = effectiveCapOf(key)
+                        cap > 0 && active < cap
+                    }.minByOrNull { key -> activeBySource[key] ?: 0 }
+                    ?: if (activeHandles.isEmpty()) pendingBuckets.keys.firstOrNull() else null
+            val bucket = chosenKey?.let { pendingBuckets[it] }
+            val target = bucket?.removeFirstOrNull()
+            if (chosenKey != null && bucket != null && bucket.isEmpty()) {
+                pendingBuckets.remove(chosenKey)
+            }
+            return target
+        }
+
+        fun markActive(
+            target: PackageTarget,
+            handle: TaskHandle<UpdateCheckResult>,
+        ) {
+            val key = target.channelKey
+            packageSourceKey[target.packageName] = key
+            activeBySource[key] = (activeBySource[key] ?: 0) + 1
+            activeHandles[target.packageName] = handle
         }
 
         fun recordCompletion(result: PackageCheckResult) {
             activeHandles.remove(result.packageName)
             watcherJobs.remove(result.packageName)
+            packageSourceKey.remove(result.packageName)?.let { key ->
+                val next = (activeBySource[key] ?: 0) - 1
+                if (next <= 0) activeBySource.remove(key) else activeBySource[key] = next
+            }
             resultsByPackage[result.packageName] = result
         }
 

@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.scheduling
 
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import kotlin.concurrent.Volatile
 
 // Pure in-memory 3-state per-host health gate. Always cold-starts in Cautious(target=1) on a new
 // process instance; SoftGlitch never increments hardFailures, TargetTerminal has zero penalty.
@@ -58,21 +59,57 @@ internal class ChannelGate {
         suspend fun probe(host: String): Boolean
     }
 
+    data class ReadOnlyHealth(
+        val state: HealthState,
+        val activeZombies: Int,
+    )
+
+    private data class CapSnapshot(
+        val state: HealthState,
+        val activeZombies: Int,
+        val suspendedAtMs: Long?,
+    )
+
     private val entries = mutableMapOf<String, Entry>()
+
+    @Volatile
+    private var capSnapshots: Map<String, CapSnapshot> = emptyMap()
+
+    // Pure side-effect-free read against immutable snapshot for lock-free source cap queries.
+    fun readOnlyHealth(
+        host: String,
+        nowMs: Long,
+    ): ReadOnlyHealth {
+        val snap = capSnapshots[host] ?: return ReadOnlyHealth(HealthState.Cautious, 0)
+        val effectiveState =
+            if (snap.state == HealthState.Suspended &&
+                snap.suspendedAtMs != null &&
+                nowMs - snap.suspendedAtMs >= MAX_BAN_EXPIRY_MS
+            ) {
+                HealthState.Cautious
+            } else {
+                snap.state
+            }
+        return ReadOnlyHealth(effectiveState, snap.activeZombies)
+    }
 
     fun snapshot(
         host: String,
         nowMs: Long,
     ): Snapshot {
         val entry = entries[host] ?: return coldSnapshot(host)
-        expireBanIfDue(entry, nowMs)
+        if (expireBanIfDue(entry, nowMs)) {
+            publishCapSnapshots()
+        }
         return entry.toSnapshot(host)
     }
 
     @Suppress("ReturnCount")
     fun checkAdmit(request: AdmitRequest): AdmitCheck {
+        val created = !entries.containsKey(request.host)
         val entry = entries.getOrPut(request.host) { Entry() }
-        expireBanIfDue(entry, request.nowMs)
+        val expired = expireBanIfDue(entry, request.nowMs)
+        if (created || expired) publishCapSnapshots()
 
         if (entry.activeZombies >= request.baseCap) {
             return AdmitCheck.SaturatedByZombies
@@ -91,6 +128,7 @@ internal class ChannelGate {
             entry.lastTriedAtMs = request.nowMs
             entry.suspendedUntilMs = null
             entry.suspendedAtMs = null
+            publishCapSnapshots()
             return AdmitCheck.Allow(
                 effectiveHostCap = minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT),
                 state = entry.state,
@@ -126,6 +164,7 @@ internal class ChannelGate {
             entry.suspendedUntilMs = null
             entry.suspendedAtMs = null
         }
+        publishCapSnapshots()
     }
 
     fun onSoftGlitch(host: String) {
@@ -134,6 +173,7 @@ internal class ChannelGate {
             entry.state = HealthState.Cautious
         }
         entry.cleanSuccesses = 0
+        publishCapSnapshots()
     }
 
     fun onHardFail(
@@ -148,6 +188,7 @@ internal class ChannelGate {
         if (entry.pendingProbeConfirmation) {
             entry.probeFailures += 1
             tripToBanPool(entry, nowMs, reason)
+            publishCapSnapshots()
             return
         }
 
@@ -157,6 +198,7 @@ internal class ChannelGate {
         } else if (entry.state == HealthState.Normal) {
             entry.state = HealthState.Cautious
         }
+        publishCapSnapshots()
     }
 
     fun onTargetTerminal(host: String) {
@@ -170,6 +212,7 @@ internal class ChannelGate {
         }
         entry.cleanSuccesses = 0
         entry.hardFailures = 0
+        publishCapSnapshots()
     }
 
     fun onZombieChanged(
@@ -186,6 +229,8 @@ internal class ChannelGate {
         }
         if (delta < 0 && crashed) {
             onHardFail(host, nowMs, isConnectivityError = false)
+        } else {
+            publishCapSnapshots()
         }
     }
 
@@ -195,9 +240,11 @@ internal class ChannelGate {
         isCooldownBlocked: (String) -> Boolean,
         hostCapOf: (String) -> Int,
     ): String? {
+        var expiredAny = false
         for (entry in entries.values) {
-            expireBanIfDue(entry, nowMs)
+            if (expireBanIfDue(entry, nowMs)) expiredAny = true
         }
+        if (expiredAny) publishCapSnapshots()
         return entries.entries
             .asSequence()
             .filter { (host, entry) ->
@@ -234,29 +281,53 @@ internal class ChannelGate {
             entry.probeFailures += 1
             tripToBanPool(entry, nowMs, entry.suspendedReason ?: SuspendReason.Connectivity)
         }
+        publishCapSnapshots()
     }
 
     fun onNetworkGenerationChanged() {
         for (entry in entries.values) {
             resetEntryToCautious(entry, clearProbeFailures = false)
         }
+        publishCapSnapshots()
     }
 
     fun exonerateHosts(hosts: Set<String>) {
         for (host in hosts) {
             entries[host]?.let { resetEntryToCautious(it, clearProbeFailures = true) }
         }
+        publishCapSnapshots()
     }
 
     fun resetSoftState() {
         for (entry in entries.values) {
             resetEntryToCautious(entry, clearProbeFailures = true)
         }
+        publishCapSnapshots()
     }
 
     fun activeZombiesFor(host: String): Int = entries[host]?.activeZombies ?: 0
 
     fun totalActiveZombies(): Int = entries.values.sumOf { it.activeZombies }
+
+    fun trippedChannelCount(nowMs: Long): Int {
+        var expiredAny = false
+        for (entry in entries.values) {
+            if (expireBanIfDue(entry, nowMs)) expiredAny = true
+        }
+        if (expiredAny) publishCapSnapshots()
+        return entries.values.count { it.state == HealthState.Suspended }
+    }
+
+    fun hasResettableSoftState(nowMs: Long): Boolean {
+        var expiredAny = false
+        for (entry in entries.values) {
+            if (expireBanIfDue(entry, nowMs)) expiredAny = true
+        }
+        if (expiredAny) publishCapSnapshots()
+        return entries.values.any { entry ->
+            entry.state == HealthState.Suspended || entry.hardFailures > 0 || entry.probeFailures > 0
+        }
+    }
 
     private fun resetEntryToCautious(
         entry: Entry,
@@ -291,11 +362,27 @@ internal class ChannelGate {
     private fun expireBanIfDue(
         entry: Entry,
         nowMs: Long,
-    ) {
-        val suspendedAt = entry.suspendedAtMs ?: return
-        if (entry.state == HealthState.Suspended && nowMs - suspendedAt >= MAX_BAN_EXPIRY_MS) {
+    ): Boolean {
+        val suspendedAt = entry.suspendedAtMs
+        val expired =
+            suspendedAt != null &&
+                entry.state == HealthState.Suspended &&
+                nowMs - suspendedAt >= MAX_BAN_EXPIRY_MS
+        if (expired) {
             resetEntryToCautious(entry, clearProbeFailures = false)
         }
+        return expired
+    }
+
+    private fun publishCapSnapshots() {
+        capSnapshots =
+            entries.mapValues { (_, entry) ->
+                CapSnapshot(
+                    state = entry.state,
+                    activeZombies = entry.activeZombies,
+                    suspendedAtMs = entry.suspendedAtMs,
+                )
+            }
     }
 
     private fun coldSnapshot(host: String): Snapshot =

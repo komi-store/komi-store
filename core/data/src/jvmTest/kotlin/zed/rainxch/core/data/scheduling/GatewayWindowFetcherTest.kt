@@ -7,9 +7,14 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendException
@@ -21,6 +26,7 @@ import zed.rainxch.core.data.repository.NoopLogger
 import zed.rainxch.core.data.repository.OFFLINE_PROXY
 import zed.rainxch.core.data.repository.testApp
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -210,12 +216,117 @@ class GatewayWindowFetcherTest {
             )
         }
 
+    @Test
+    fun smart_overflow_routes_to_healthy_idle_hop_and_updates_selected_host() {
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
+                }
+            val selectedHosts = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    smartOverflowEnabled = true,
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchHop(
+                    app = testApp(),
+                    hopIndex = 0,
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                )
+
+            assertIs<WindowHopResult.Releases>(result)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST), gateway.admissions.map { it.host })
+            assertEquals(listOf(UpdateEgress.GITHUB_HOST), selectedHosts)
+            assertEquals(0, gateway.active)
+        }
+    }
+
+    @Test
+    fun smart_overflow_failure_falls_back_to_primary_wait_signal_and_restores_primary_host() {
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
+                }
+            val selectedHosts = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    smartOverflowEnabled = true,
+                    githubFetch = { GithubWindowResponse.ServerError(503) },
+                )
+
+            val result =
+                fetcher.fetchHop(
+                    app = testApp(),
+                    hopIndex = 0,
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                )
+
+            val wait = assertIs<WindowHopResult.WaitSignal>(result)
+            assertEquals("host:backend", wait.bucketId)
+            assertEquals(listOf(UpdateEgress.GITHUB_HOST, UpdateEgress.BACKEND_HOST), selectedHosts)
+            assertEquals(0, gateway.active)
+        }
+    }
+
+    @Test
+    fun smart_overflow_cancellation_keeps_overflow_host_for_zombie_attribution() {
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
+                }
+            val enteredGithub = CompletableDeferred<Unit>()
+            val selectedHosts = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    smartOverflowEnabled = true,
+                    githubFetch = {
+                        enteredGithub.complete(Unit)
+                        delay(60_000L)
+                        GithubWindowResponse.Success(emptyList())
+                    },
+                )
+
+            val job =
+                async {
+                    fetcher.fetchHop(
+                        app = testApp(),
+                        hopIndex = 0,
+                        context = CONTEXT,
+                        onHostSelected = { selectedHosts += it },
+                    )
+                }
+            enteredGithub.await()
+            job.cancel()
+            var cancelled = false
+            try {
+                job.await()
+            } catch (_: CancellationException) {
+                cancelled = true
+            }
+
+            assertTrue(cancelled)
+            assertEquals(UpdateEgress.GITHUB_HOST, selectedHosts.last())
+            assertEquals(0, gateway.active)
+        }
+    }
+
     @Suppress("LongParameterList")
     private fun fetcher(
         gateway: NetworkGateway,
         tokenStore: FakeTokenStore = FakeTokenStore(),
         tracker: CredentialGenerationTracker = CredentialGenerationTracker(tokenStore, FakeHostTokenRepository()),
         githubClient: HttpClient = createPlatformHttpClient(OFFLINE_PROXY),
+        smartOverflowEnabled: Boolean = false,
         backendFetch: suspend (
             zed.rainxch.core.data.local.db.entities.InstalledAppEntity,
         ) -> Result<List<zed.rainxch.core.data.dto.ReleaseNetwork>> = {
@@ -237,6 +348,7 @@ class GatewayWindowFetcherTest {
                 gateway = gateway,
                 updateEgress = UpdateEgress(tracker),
                 logger = NoopLogger,
+                smartOverflowEnabled = smartOverflowEnabled,
                 backendFetch = backendFetch,
                 githubFetch = githubFetch,
                 forgejoFetch = forgejoFetch,
@@ -249,6 +361,7 @@ class GatewayWindowFetcherTest {
                 gateway = gateway,
                 updateEgress = UpdateEgress(tracker),
                 logger = NoopLogger,
+                smartOverflowEnabled = smartOverflowEnabled,
                 backendFetch = backendFetch,
                 forgejoFetch = forgejoFetch,
             )
@@ -268,6 +381,7 @@ class GatewayWindowFetcherTest {
 
         override val config: NetworkGatewayConfig = NetworkGatewayConfig()
         override val availabilitySignals: SharedFlow<Unit> = MutableSharedFlow()
+        override val statusFlow: StateFlow<GatewayUiStatus> = MutableStateFlow(GatewayUiStatus())
         override val networkGeneration: Long = 0L
 
         override suspend fun admit(

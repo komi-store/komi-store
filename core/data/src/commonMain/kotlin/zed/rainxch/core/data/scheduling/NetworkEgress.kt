@@ -8,4 +8,5 @@ data class NetworkEgress(
     val credentialGroup: String,
     val trafficClass: NetworkTrafficClass,
     val source: NetworkSource,
+    val sourceKey: String = host,
 )

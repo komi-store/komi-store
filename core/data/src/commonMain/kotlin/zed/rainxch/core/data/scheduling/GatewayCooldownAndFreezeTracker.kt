@@ -1,0 +1,238 @@
+package zed.rainxch.core.data.scheduling
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import kotlin.concurrent.Volatile
+
+// Owns AuthFreezeLease records and adapter-reported host cooldowns for DefaultNetworkGateway.
+@Suppress("TooManyFunctions")
+internal class GatewayCooldownAndFreezeTracker(
+    private val cooldownSource: EgressCooldownSource,
+    private val monotonicClock: MonotonicClock,
+    private val reporter: DiagnosticReporter,
+) {
+    private val adapterCooldowns = mutableMapOf<CooldownKey, AdapterCooldown>()
+    private val activeFreezes = mutableMapOf<Long, FreezeRecord>()
+    private var nextFreezeId = 1L
+
+    @Volatile
+    private var adapterCooldownUntilByHost: Map<String, Long> = emptyMap()
+
+    fun hasActiveFreeze(): Boolean = activeFreezes.values.any { it.active }
+
+    fun activeCooldownCount(nowMs: Long): Int = adapterCooldowns.values.count { nowMs < it.untilMonotonicMs }
+
+    fun hasResettableCooldown(nowMs: Long): Boolean = adapterCooldowns.values.any { !it.isAccountScoped && nowMs < it.untilMonotonicMs }
+
+    // Thread-safe host cooldown probe against immutable adapter snapshot plus synchronized cooldownSource.
+    fun isHostCooldownBlocked(
+        host: String,
+        nowMs: Long,
+    ): Boolean {
+        val adapterBlocked = adapterCooldownUntilByHost[host]?.let { nowMs < it } == true
+        return adapterBlocked || cooldownSource.isHostCoolingDown(host, nowMs)
+    }
+
+    fun clearNonAccountCooldowns() {
+        adapterCooldowns.entries.removeAll { !it.value.isAccountScoped }
+        publishAdapterCooldownSnapshot()
+    }
+
+    fun isAuthFrozenFor(egress: NetworkEgress): Boolean =
+        egress.host == GITHUB_API_HOST &&
+            egress.trafficClass != NetworkTrafficClass.BulkTransfer &&
+            egress.trafficClass != NetworkTrafficClass.AuthControl &&
+            activeFreezes.values.any { it.active && it.scope == AuthFreezeLease.Scope.GitHubApi }
+
+    @Suppress("LongParameterList")
+    fun createFreeze(
+        scope: AuthFreezeLease.Scope,
+        nowMs: Long,
+        timeoutMs: Long,
+        coroScope: CoroutineScope?,
+        activeControlCount: Int,
+        config: NetworkGatewayConfig,
+        onTimeout: suspend (Long) -> Unit,
+    ): FreezeRecord {
+        val freezeId = nextFreezeId++
+        val created = FreezeRecord(freezeId, scope, nowMs + timeoutMs)
+        activeFreezes[freezeId] = created
+        created.timeoutJob =
+            coroScope?.launch {
+                delay(timeoutMs)
+                onTimeout(freezeId)
+            }
+        NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
+            reporter,
+            freezeId,
+            acquired = true,
+            activeControlCount,
+            config,
+        )
+        return created
+    }
+
+    fun releaseFreeze(
+        freezeId: Long,
+        activeControlCount: Int,
+        config: NetworkGatewayConfig,
+    ): Boolean {
+        val removed = activeFreezes.remove(freezeId) ?: return false
+        removed.active = false
+        removed.timeoutJob?.cancel()
+        NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
+            reporter,
+            removed.id,
+            acquired = false,
+            activeControlCount,
+            config,
+        )
+        return true
+    }
+
+    fun expireTimedOutFreezes(nowMs: Long): Boolean {
+        val expiredIds = activeFreezes.values.filter { nowMs >= it.expiresAtMonotonicMs }.map { it.id }
+        if (expiredIds.isEmpty()) return false
+        for (id in expiredIds) {
+            val removed = activeFreezes.remove(id) ?: continue
+            removed.active = false
+            removed.timeoutJob?.cancel()
+            reportFreezeTimeout(removed)
+        }
+        return true
+    }
+
+    fun releaseFreezeByTimeout(freezeId: Long): Boolean {
+        val removed = activeFreezes.remove(freezeId) ?: return false
+        removed.active = false
+        reportFreezeTimeout(removed)
+        return true
+    }
+
+    fun effectiveCooldown(
+        egress: NetworkEgress,
+        nowMs: Long,
+        channelGate: ChannelGate,
+    ): ActiveCooldown? {
+        val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
+        val key = CooldownKey(egress.host, egress.credentialGroup)
+        val adapterEntry = adapterCooldowns[key]
+        val adapterCooldown =
+            if (adapterEntry != null && nowMs < adapterEntry.untilMonotonicMs) {
+                ActiveCooldown(
+                    adapterEntry.untilMonotonicMs,
+                    adapterEntry.untilMonotonicMs - nowMs,
+                    adapterEntry.isAccountScoped,
+                    false,
+                    null,
+                    false,
+                )
+            } else {
+                if (adapterEntry != null) {
+                    adapterCooldowns.remove(key)
+                    publishAdapterCooldownSnapshot()
+                    channelGate.onRateLimited(egress.host)
+                }
+                null
+            }
+        return listOfNotNull(sourceCooldown, adapterCooldown).maxByOrNull { it.untilMonotonicMs }
+    }
+
+    @Suppress("LongParameterList")
+    fun recordAdapterRateLimit(
+        egress: NetworkEgress,
+        signal: AdapterSignal.RateLimited,
+        context: NetworkAttemptContext?,
+        nowMs: Long,
+        connectivity: GatewayConnectivityTracker,
+        channelGate: ChannelGate,
+    ) {
+        val maxCap =
+            if (egress.host == GITHUB_API_HOST) {
+                RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS
+            } else {
+                RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS
+            }
+        val resolved =
+            RateLimitDurationResolver.resolve(
+                retryAfterHeader = signal.retryAfterHeader,
+                retryAfterSeconds = signal.retryAfterSeconds,
+                resetEpochSeconds = signal.resetEpochSeconds,
+                httpDateHeader = signal.httpDateHeader,
+                localWallNowMs = monotonicClock.wallNowMs(),
+                maxCooldownMs = maxCap,
+            )
+        if (resolved.wasClamped) {
+            NetworkGatewayDiagnostics.reportFallback(
+                reporter = reporter,
+                fallbackKind = "RateLimitClamped",
+                severity = DiagnosticSeverity.WARN,
+                host = egress.host,
+                detailCode = resolved.clampReason,
+                operationId = context?.operationId,
+                parentOperationId = context?.parentOperationId,
+                stage = "network-signal",
+                extraData = mapOf("effectiveMs" to resolved.durationMs.toString()),
+            )
+        }
+        adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)] =
+            AdapterCooldown(nowMs + resolved.durationMs, egress.credentialGroup.contains(AUTH_MARKER))
+        publishAdapterCooldownSnapshot()
+        connectivity.markRateLimitedHost(egress.host)
+        channelGate.onRateLimited(egress.host)
+    }
+
+    private fun publishAdapterCooldownSnapshot() {
+        if (adapterCooldowns.isEmpty()) {
+            adapterCooldownUntilByHost = emptyMap()
+            return
+        }
+        val next = LinkedHashMap<String, Long>()
+        for ((key, value) in adapterCooldowns) {
+            val prev = next[key.host]
+            if (prev == null || value.untilMonotonicMs > prev) {
+                next[key.host] = value.untilMonotonicMs
+            }
+        }
+        adapterCooldownUntilByHost = next
+    }
+
+    private fun reportFreezeTimeout(removed: FreezeRecord) {
+        NetworkGatewayDiagnostics.reportFallback(
+            reporter = reporter,
+            fallbackKind = "AuthFreezeTimeoutReleased",
+            severity = DiagnosticSeverity.WARN,
+            outcome = "released",
+            host = GITHUB_API_HOST,
+            detailCode = removed.scope.name,
+            stage = "auth-freeze",
+        )
+    }
+
+    private data class CooldownKey(
+        val host: String,
+        val credentialGroup: String,
+    )
+
+    private data class AdapterCooldown(
+        val untilMonotonicMs: Long,
+        val isAccountScoped: Boolean,
+    )
+
+    class FreezeRecord(
+        val id: Long,
+        val scope: AuthFreezeLease.Scope,
+        val expiresAtMonotonicMs: Long,
+        var active: Boolean = true,
+        var timeoutJob: Job? = null,
+    )
+
+    private companion object {
+        const val GITHUB_API_HOST = "api.github.com"
+        const val AUTH_MARKER = ":auth#"
+    }
+}

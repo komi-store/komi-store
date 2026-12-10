@@ -50,5 +50,6 @@ internal interface UpdateWindowFetcher {
         app: InstalledAppEntity,
         hopIndex: Int,
         context: NetworkAttemptContext,
+        onHostSelected: (String) -> Unit = {},
     ): WindowHopResult
 }

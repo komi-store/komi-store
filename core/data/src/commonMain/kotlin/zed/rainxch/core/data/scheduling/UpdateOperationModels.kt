@@ -33,6 +33,7 @@ internal class UpdateOperationModels {
         val packageName: String,
         val operationId: String,
         val parent: CheckAllOperation?,
+        initialSourceKey: String? = null,
     ) {
         val taskKey: String = "update-window:$packageName"
         val parentOperationId: String? = parent?.operationId
@@ -47,6 +48,9 @@ internal class UpdateOperationModels {
 
         @Volatile
         var currentHost: String? = null
+
+        @Volatile
+        var sourceKey: String? = initialSourceKey
         var zombieHostReported: String? = null
         var zombieEnterReported: CompletableDeferred<Unit>? = null
         var deferRetries: Int = 0

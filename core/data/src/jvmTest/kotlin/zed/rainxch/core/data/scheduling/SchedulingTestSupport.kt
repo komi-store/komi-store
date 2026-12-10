@@ -186,6 +186,7 @@ internal class FakeWindowFetcher(
         app: InstalledAppEntity,
         hopIndex: Int,
         context: NetworkAttemptContext,
+        onHostSelected: (String) -> Unit,
     ): WindowHopResult {
         synchronized(this) {
             calls += app.packageName

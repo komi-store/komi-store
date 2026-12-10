@@ -7,15 +7,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.scheduling.UpdateOperationModels.AllTaskHandle
 import zed.rainxch.core.data.scheduling.UpdateOperationModels.CheckAllOperation
@@ -26,9 +22,7 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.logging.KomiStoreLogger
-import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
-import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskFailure
@@ -64,15 +58,47 @@ internal class UpdateTasksImpl(
     private val deferJitterMs: () -> Long = { Random.nextLong(0L, MAX_DEFER_JITTER_EXCLUSIVE_MS) },
 ) : UpdateTasks {
     private val registryMutex = Mutex()
-    private val gate = WindowExecutionGate<WindowOperation>(inFlightCap)
-    private val checkAllRunner = CheckAllRunner(inFlightCap, zeroProgressTimeoutMs, enabledPackages, reporter)
+    private val effectiveInFlightCapProvider: () -> Int = {
+        UpdateTasksHelper.resolveDynamicInFlightCap(inFlightCap, gateway)
+    }
+    private val gate =
+        WindowExecutionGate<WindowOperation>(
+            capacityProvider = effectiveInFlightCapProvider,
+            maxQueueCapacityProvider = { gateway?.config?.maxQueueCapacity ?: NetworkGatewayConfig.DEFAULT_MAX_QUEUE_CAPACITY },
+            spareShedWatermarkProvider = { gateway?.config?.spareShedWatermark ?: NetworkGatewayConfig.DEFAULT_SPARE_SHED_WATERMARK },
+            reporter = reporter,
+        )
+    private val checkAllRunner =
+        CheckAllRunner(
+            inFlightCapProvider = effectiveInFlightCapProvider,
+            zeroProgressTimeoutMs = zeroProgressTimeoutMs,
+            enabledPackages = enabledPackages,
+            reporter = reporter,
+            sourceEffectiveCap = { key -> UpdateTasksHelper.resolveSourceEffectiveCap(key, gateway) },
+        )
+    private val stopSupervisor =
+        UpdateTaskStopSupervisor(
+            scope = scope,
+            registryMutex = registryMutex,
+            gateway = gateway,
+            reporter = reporter,
+            logger = logger,
+            stopConfirmTimeoutMs = stopConfirmTimeoutMs,
+            zombieL1WaitMs = zombieL1WaitMs,
+            zombieL2WaitMs = zombieL2WaitMs,
+        )
     private val windows = mutableMapOf<String, WindowSlot>()
     private var checkAllOperation: CheckAllOperation? = null
     private var nextOperationNumber = 1L
     private var signalEpoch = 0L
     private var slowHeartbeatJob: Job? = null
     private var manualCooldownUntilMs: Long? = null
+
+    internal val peakQueuedCountForTest: Int
+        get() = gate.peakQueuedCount
     private var autoFailureBackoffUntilMs: Long? = null
+
+    internal val peakQueuedCount: Int get() = gate.peakQueuedCount
 
     init {
         if (gateway != null) {
@@ -171,12 +197,13 @@ internal class UpdateTasksImpl(
         demand: TaskDemand,
         userInitiated: Boolean,
         parent: CheckAllOperation?,
+        sourceKey: String? = null,
     ): WindowHandle {
         val slot = windows.getOrPut(packageName) { WindowSlot() }
         val current = slot.current
         return when {
             current == null || current.outcome.isCompleted -> {
-                val op = WindowOperation(packageName, nextOperationId(), parent)
+                val op = WindowOperation(packageName, nextOperationId(), parent, initialSourceKey = sourceKey)
                 val ticket = op.addWaiter(demand, userInitiated)
                 slot.current = op
                 enqueueOperationLocked(op)
@@ -186,14 +213,16 @@ internal class UpdateTasksImpl(
             current.stopRequested -> {
                 val existingPending = slot.pending?.takeIf { !it.outcome.isCompleted && !it.stopRequested }
                 val replacement =
-                    existingPending ?: WindowOperation(packageName, nextOperationId(), parent).also { created ->
-                        slot.pending = created
-                        created.zombieWaitJob = scope.launch { awaitZombieAndPromote(current, created) }
-                    }
+                    existingPending
+                        ?: WindowOperation(packageName, nextOperationId(), parent, initialSourceKey = sourceKey).also { created ->
+                            slot.pending = created
+                            created.zombieWaitJob = scope.launch { awaitZombieAndPromote(current, created) }
+                        }
                 WindowHandle(replacement, replacement.addWaiter(demand, userInitiated), ::stopWindowIfNobodyWaits)
             }
 
             else -> {
+                if (current.sourceKey == null && sourceKey != null) current.sourceKey = sourceKey
                 val ticket = current.addWaiter(demand, userInitiated)
                 pumpLocked()
                 WindowHandle(current, ticket, ::stopWindowIfNobodyWaits)
@@ -207,14 +236,43 @@ internal class UpdateTasksImpl(
         blockedSignalEpoch: Long? = null,
     ) {
         if (op.stopRequested || op.outcome.isCompleted) return
-        gate.enqueue(op, { op.effectiveDemand() }, readyAtMonotonicMs, blockedSignalEpoch)
-        ensureSlowHeartbeatLocked()
-        pumpLocked()
+        val enqueueResult =
+            gate.enqueue(
+                item = op,
+                demandProvider = { op.effectiveDemand() },
+                sourceKeyProvider = { op.currentHost ?: op.sourceKey },
+                readyAtMonotonicMs = readyAtMonotonicMs,
+                blockedSignalEpoch = blockedSignalEpoch,
+            )
+        when (enqueueResult) {
+            WindowExecutionGate.EnqueueResult.ShedSpareAtWatermark -> {
+                finishWindowOperationLocked(
+                    op,
+                    TaskOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable, detail = "queueWatermarkShed")),
+                )
+            }
+
+            WindowExecutionGate.EnqueueResult.RejectedQueueFull -> {
+                finishWindowOperationLocked(
+                    op,
+                    TaskOutcome.Failed(TaskFailure(FailureCode.ResourceStuck, detail = "queueCapacitySaturated")),
+                )
+            }
+
+            WindowExecutionGate.EnqueueResult.Enqueued,
+            WindowExecutionGate.EnqueueResult.AlreadyPresent,
+            -> {
+                ensureSlowHeartbeatLocked()
+                pumpLocked()
+            }
+        }
     }
 
     private fun pumpLocked() {
         val nowMs = monotonicClock.nowMs()
-        var next = gate.pollNextReady(nowMs, signalEpoch)
+        val activeForSource: (String) -> Int = { key -> UpdateTasksHelper.resolveSourceActiveCount(key, gateway) }
+        val capForSource: (String) -> Int = { key -> UpdateTasksHelper.resolveSourceEffectiveCap(key, gateway) }
+        var next = gate.pollNextReady(nowMs, signalEpoch, activeForSource, capForSource)
         while (next != null) {
             if (next.stopRequested || next.outcome.isCompleted) {
                 gate.releaseActive()
@@ -224,7 +282,7 @@ internal class UpdateTasksImpl(
                 target.stage.value = TaskStage.Running(completedCount = 0, totalCount = 1)
                 target.runningAttemptJob = scope.launch { executeWindowAttempt(target, epochAtDispatch) }
             }
-            next = gate.pollNextReady(nowMs, signalEpoch)
+            next = gate.pollNextReady(nowMs, signalEpoch, activeForSource, capForSource)
         }
         if (gate.pendingSize == 0) {
             slowHeartbeatJob?.cancel()
@@ -499,120 +557,22 @@ internal class UpdateTasksImpl(
             else -> {
                 op.stage.value = TaskStage.Stopping
                 running.cancel()
-                op.stopSupervisorJob = launchWindowStopSupervisor(op)
+                op.stopSupervisorJob = stopSupervisor.launchWindowStopSupervisor(op)
             }
         }
     }
-
-    private fun launchWindowStopSupervisor(op: WindowOperation): Job =
-        scope.launch {
-            delay(stopConfirmTimeoutMs)
-            var zombieHostToReport: String? = null
-            var enterSignal: CompletableDeferred<Unit>? = null
-            registryMutex.withLock {
-                if (!op.outcome.isCompleted && !op.markedZombie) {
-                    op.markedZombie = true
-                    val selectedHost = op.currentHost
-                    op.zombieHostReported = selectedHost
-                    zombieHostToReport = selectedHost
-                    if (selectedHost != null) {
-                        enterSignal = CompletableDeferred<Unit>().also { op.zombieEnterReported = it }
-                    }
-                    UpdateTasksDiagnostics.reportFallback(
-                        reporter = reporter,
-                        fallbackKind = "StopTimedOut",
-                        severity = DiagnosticSeverity.WARN,
-                        taskKey = op.taskKey,
-                        operationId = op.operationId,
-                        parentOperationId = op.parentOperationId,
-                        host = selectedHost,
-                        outcome = "stopping",
-                        stage = op.stage.value.wireName,
-                        extraData = mapOf("waitMs" to stopConfirmTimeoutMs.toString()),
-                    )
-                    UpdateTasksDiagnostics.reportStop(
-                        reporter = reporter,
-                        taskKey = op.taskKey,
-                        operationId = op.operationId,
-                        parentOperationId = op.parentOperationId,
-                        outcome = "stopWaitTimedOut",
-                        severity = DiagnosticSeverity.WARN,
-                        waitMs = stopConfirmTimeoutMs,
-                        stage = op.stage.value,
-                    )
-                    logger.warn("Update check ${op.packageName} did not confirm stop within $stopConfirmTimeoutMs ms")
-                }
-            }
-            zombieHostToReport?.let { host ->
-                withContext(NonCancellable) {
-                    try {
-                        gateway?.reportSignal(
-                            egress = zombieEgress(host),
-                            signal = AdapterSignal.ZombieChanged(delta = 1),
-                            context =
-                                NetworkAttemptContext(
-                                    op.operationId,
-                                    NETWORK_CONTEXT_OWNER,
-                                    parentOperationId = op.parentOperationId,
-                                ),
-                        )
-                    } finally {
-                        enterSignal?.complete(Unit)
-                    }
-                }
-            }
-        }
 
     private suspend fun awaitZombieAndPromote(
         oldOp: WindowOperation,
         replacement: WindowOperation,
     ) {
-        val exitedInL1 =
-            withTimeoutOrNull(zombieL1WaitMs) {
-                oldOp.outcome.await()
-                true
-            } == true
-        val exited =
-            exitedInL1 || withTimeoutOrNull(zombieL2WaitMs) {
-                oldOp.outcome.await()
-                true
-            } == true
-        withContext(NonCancellable) {
-            registryMutex.withLock {
-                replacement.zombieWaitJob = null
-                val slot = windows[replacement.packageName]
-                val alreadyPromoted = slot?.current === replacement
-                if (alreadyPromoted || replacement.stopRequested || replacement.outcome.isCompleted) {
-                    return@withLock
-                }
-                if (!exited && slot?.pending === replacement && !oldOp.outcome.isCompleted) {
-                    UpdateTasksDiagnostics.reportFallback(
-                        reporter = reporter,
-                        fallbackKind = "ZombieResourceStuck",
-                        severity = DiagnosticSeverity.WARN,
-                        taskKey = replacement.taskKey,
-                        operationId = replacement.operationId,
-                        parentOperationId = replacement.parentOperationId,
-                        detailCode = FailureCode.ResourceStuck.wireName,
-                        outcome = "failed",
-                        stage = replacement.stage.value.wireName,
-                        extraData = mapOf("l1Ms" to zombieL1WaitMs.toString(), "l2Ms" to zombieL2WaitMs.toString()),
-                    )
-                    finishWindowOperationLocked(
-                        replacement,
-                        TaskOutcome.Failed(TaskFailure(FailureCode.ResourceStuck, detail = "zombieStuck")),
-                    )
-                } else {
-                    val isPendingInSlot = slot != null && slot.pending === replacement
-                    val currentExited = slot?.current === oldOp || slot?.current == null
-                    if (isPendingInSlot && currentExited) {
-                        slot.current = replacement
-                        slot.pending = null
-                        enqueueOperationLocked(replacement)
-                    }
-                }
-            }
-        }
+        stopSupervisor.awaitZombieAndPromote(
+            oldOp = oldOp,
+            replacement = replacement,
+            windows = windows,
+            enqueueLocked = { op -> enqueueOperationLocked(op) },
+            finishLocked = { op, outcome -> finishWindowOperationLocked(op, outcome) },
+        )
     }
 
     private suspend fun executeCheckAllOperation(operation: CheckAllOperation) {
@@ -627,9 +587,15 @@ internal class UpdateTasksImpl(
                         isStopRequested = { operation.stopRequested },
                         refreshPackagesSignal = operation.refreshPackagesSignal,
                         onStageChange = { operation.stage.value = it },
-                        registerChild = { pkg ->
+                        registerChild = { target ->
                             registryMutex.withLock {
-                                registerWindowLocked(pkg, operation.effectiveDemand(), operation.isUserInitiated(), operation)
+                                registerWindowLocked(
+                                    packageName = target.packageName,
+                                    demand = operation.effectiveDemand(),
+                                    userInitiated = operation.isUserInitiated(),
+                                    parent = operation,
+                                    sourceKey = target.channelKey,
+                                )
                             }
                         },
                     )
@@ -662,23 +628,15 @@ internal class UpdateTasksImpl(
     }
 
     private fun recordCheckAllTerminalCooldownLocked(result: TaskOutcome<UpdateSummary>) {
-        val terminalNow = monotonicClock.nowMs()
-        when (result) {
-            is TaskOutcome.Completed -> {
-                manualCooldownUntilMs = terminalNow + manualCheckAllCooldownMs
-                val allFailed = result.value.total > 0 && result.value.completed == 0
-                autoFailureBackoffUntilMs = if (allFailed) terminalNow + autoCheckAllFailureBackoffMs else null
-            }
-
-            is TaskOutcome.Failed -> {
-                manualCooldownUntilMs = terminalNow + manualCheckAllCooldownMs
-                if (result.error.code != FailureCode.CooldownActive) {
-                    autoFailureBackoffUntilMs = terminalNow + autoCheckAllFailureBackoffMs
-                }
-            }
-
-            TaskOutcome.Cancelled -> {}
-        }
+        val updated =
+            UpdateTasksHelper.computeCheckAllCooldown(
+                result = result,
+                terminalNow = monotonicClock.nowMs(),
+                policy = UpdateTasksHelper.CooldownPolicy(manualCheckAllCooldownMs, autoCheckAllFailureBackoffMs),
+                previous = UpdateTasksHelper.CooldownUpdate(manualCooldownUntilMs, autoFailureBackoffUntilMs),
+            )
+        manualCooldownUntilMs = updated.manualCooldownUntilMs
+        autoFailureBackoffUntilMs = updated.autoFailureBackoffUntilMs
     }
 
     private fun requestCheckAllStopLocked(operation: CheckAllOperation) {
@@ -695,34 +653,7 @@ internal class UpdateTasksImpl(
             return
         }
         job.cancel()
-        operation.stopSupervisorJob =
-            scope.launch {
-                delay(stopConfirmTimeoutMs)
-                registryMutex.withLock {
-                    if (!operation.outcome.isCompleted) {
-                        UpdateTasksDiagnostics.reportFallback(
-                            reporter = reporter,
-                            fallbackKind = "StopTimedOut",
-                            severity = DiagnosticSeverity.WARN,
-                            taskKey = CHECK_ALL_TASK_KEY,
-                            operationId = operation.operationId,
-                            outcome = "stopping",
-                            stage = operation.stage.value.wireName,
-                            extraData = mapOf("waitMs" to stopConfirmTimeoutMs.toString()),
-                        )
-                        UpdateTasksDiagnostics.reportStop(
-                            reporter = reporter,
-                            taskKey = CHECK_ALL_TASK_KEY,
-                            operationId = operation.operationId,
-                            parentOperationId = null,
-                            outcome = "stopWaitTimedOut",
-                            severity = DiagnosticSeverity.WARN,
-                            waitMs = stopConfirmTimeoutMs,
-                            stage = operation.stage.value,
-                        )
-                    }
-                }
-            }
+        operation.stopSupervisorJob = stopSupervisor.launchCheckAllStopSupervisor(CHECK_ALL_TASK_KEY, operation)
     }
 
     private fun stopWindowIfNobodyWaits(op: WindowOperation) {
@@ -745,20 +676,11 @@ internal class UpdateTasksImpl(
 
     private fun nextOperationId(): String = "update-task-${nextOperationNumber++}"
 
-    private fun upToDateOutcome(): TaskOutcome.Completed<UpdateCheckResult> =
-        TaskOutcome.Completed(UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE))
+    private fun upToDateOutcome(): TaskOutcome.Completed<UpdateCheckResult> = UpdateTasksHelper.upToDateOutcome()
 
-    private fun zombieEgress(host: String): NetworkEgress =
-        NetworkEgress(host, "zombie:$host", NetworkTrafficClass.Metadata, NetworkSource.UpdateCheck)
+    private fun zombieEgress(host: String): NetworkEgress = UpdateTasksHelper.zombieEgress(host)
 
-    private fun immediateFailedHandle(failure: TaskFailure): TaskHandle<UpdateSummary> =
-        object : TaskHandle<UpdateSummary> {
-            override val stage: StateFlow<TaskStage> = MutableStateFlow(TaskStage.Terminal).asStateFlow()
-
-            override suspend fun await(): TaskOutcome<UpdateSummary> = TaskOutcome.Failed(failure)
-
-            override fun detachWait() = Unit
-        }
+    private fun immediateFailedHandle(failure: TaskFailure): TaskHandle<UpdateSummary> = UpdateTasksHelper.immediateFailedHandle(failure)
 
     private class AttemptExecution(
         val outcome: WindowCheckOutcome? = null,

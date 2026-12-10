@@ -22,6 +22,11 @@ internal interface EgressCooldownSource {
         egress: NetworkEgress,
         nowMonotonicMs: Long,
     ): ActiveCooldown?
+
+    fun isHostCoolingDown(
+        host: String,
+        nowMonotonicMs: Long,
+    ): Boolean = false
 }
 
 internal class DefaultEgressCooldownSource(
@@ -65,6 +70,37 @@ internal class DefaultEgressCooldownSource(
 
                 else -> {
                     null
+                }
+            }
+        }
+
+    override fun isHostCoolingDown(
+        host: String,
+        nowMonotonicMs: Long,
+    ): Boolean =
+        synchronized(lock) {
+            when (host) {
+                GITHUB_API_HOST -> {
+                    val current = rateLimitRepository.getCurrentRateLimit()
+                    syncRepoProjectionLocked(current, nowMonotonicMs)
+                    val group = credentialTracker.githubCredentialGroup()
+                    current != null &&
+                        current.resource in GITHUB_RESOURCES &&
+                        githubRepoSlot.originGroup == group &&
+                        githubRepoSlot.isActiveAt(nowMonotonicMs)
+                }
+
+                UpdateEgress.BACKEND_HOST -> {
+                    syncBackendTrackerProjectionLocked(backendSnapshotProvider(), nowMonotonicMs)
+                    val repoInfo = rateLimitRepository.getCurrentRateLimit()
+                    syncRepoProjectionLocked(repoInfo, nowMonotonicMs)
+                    val trackerActive = backendTrackerSlot.isActiveAt(nowMonotonicMs)
+                    val repoActive = repoInfo != null && repoInfo.resource == BACKEND_GROUP && backendRepoSlot.isActiveAt(nowMonotonicMs)
+                    trackerActive || repoActive
+                }
+
+                else -> {
+                    false
                 }
             }
         }
@@ -211,6 +247,8 @@ internal class DefaultEgressCooldownSource(
             clampReported = false
         }
 
+        fun isActiveAt(nowMonotonicMs: Long): Boolean = untilMonotonicMs?.let { nowMonotonicMs < it } == true
+
         fun toActiveCooldown(
             nowMonotonicMs: Long,
             isAccountScoped: Boolean,
@@ -230,6 +268,7 @@ internal class DefaultEgressCooldownSource(
     }
 
     private companion object {
+        const val GITHUB_API_HOST = "api.github.com"
         const val GITHUB_GROUP_PREFIX = "github-core:"
         const val BACKEND_GROUP = "backend"
         const val AUTH_MARKER = ":auth#"

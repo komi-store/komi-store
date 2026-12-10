@@ -110,7 +110,13 @@ internal class InstalledAppsWindowCheckRunner(
                 demand = request.demand,
                 userInitiated = request.userInitiated,
             )
-        val hopResult = windowFetcher.fetchHop(snapshot.app, request.hopIndex, context)
+        val hopResult =
+            windowFetcher.fetchHop(
+                app = snapshot.app,
+                hopIndex = request.hopIndex,
+                context = context,
+                onHostSelected = request.onHostSelected,
+            )
         return handleHopResult(request, snapshot, hops, hopResult)
     }
 

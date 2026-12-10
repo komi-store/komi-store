@@ -6,10 +6,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -19,13 +19,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
+import zed.rainxch.core.domain.scheduling.DynamicSourceRegistrationResult
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 
-// Single admission boundary enforcing ControlPool/DataPool isolation, AuthFreezeLease fences,
-// 3-state per-host health gates, dual-source cooldowns, strict 1-to-5 verdicts, and leak recovery.
+// Single admission boundary enforcing ControlPool + 4-pool elastic DataPool bulkheads, AuthFreeze,
+// 3-state per-host health gates, per-source caps, JS dynamic sources, and leak recovery.
 @Suppress("TooManyFunctions", "LongParameterList", "TooGenericExceptionCaught", "LargeClass")
 internal class DefaultNetworkGateway(
-    private val cooldownSource: EgressCooldownSource,
+    cooldownSource: EgressCooldownSource,
     private val monotonicClock: MonotonicClock,
     private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
     private val scope: CoroutineScope? = null,
@@ -44,16 +47,18 @@ internal class DefaultNetworkGateway(
     private val ledger = GatewayBucketLedger()
     private val channelGate = ChannelGate()
     private val connectivity = GatewayConnectivityTracker()
-    private val adapterCooldowns = mutableMapOf<CooldownKey, AdapterCooldown>()
-    private val activeFreezes = mutableMapOf<Long, FreezeRecord>()
+    private val dynamicRegistry = DynamicSourceRegistry()
+    private val statusTracker = GatewayStatusTracker()
+    private val cooldownAndFreeze = GatewayCooldownAndFreezeTracker(cooldownSource, monotonicClock, reporter)
 
-    private var nextFreezeId = 1L
     private var observedSleepWakeGen = monotonicClock.sleepWakeGeneration.value
     private var networkGen = 0L
     private var probeInFlight = false
+    private var anonymousDirectRestricted = false
 
     override val config: NetworkGatewayConfig get() = configState.value
     override val availabilitySignals: SharedFlow<Unit> = _availabilitySignals.asSharedFlow()
+    override val statusFlow: StateFlow<GatewayUiStatus> = statusTracker.statusFlow
     override val networkGeneration: Long get() = networkGen
 
     internal suspend fun channelSnapshot(host: String): ChannelGate.Snapshot =
@@ -87,6 +92,40 @@ internal class DefaultNetworkGateway(
             true
         }
 
+    override suspend fun registerDynamicSource(profile: DynamicSourceProfile): DynamicSourceRegistrationResult =
+        mutex.withLock {
+            val result = dynamicRegistry.register(profile, reporter)
+            if (result is DynamicSourceRegistrationResult.Registered) {
+                _availabilitySignals.tryEmit(Unit)
+            }
+            result
+        }
+
+    override suspend fun unregisterDynamicSource(sourceId: String): Boolean =
+        mutex.withLock {
+            dynamicRegistry.unregister(sourceId)
+        }
+
+    override fun dynamicSourceProfile(sourceKey: String): DynamicSourceProfile? = dynamicRegistry.profileForSourceKey(sourceKey)
+
+    override fun activeCountForSource(sourceKey: String): Int = ledger.activeCountForSource(sourceKey)
+
+    override fun effectiveCapForSource(
+        sourceKey: String,
+        host: String,
+    ): Int {
+        val nowMs = monotonicClock.nowMs()
+        return SourceConcurrencyPolicy.effectiveCap(
+            sourceKey = sourceKey,
+            host = host,
+            config = configState.value,
+            dynamicRegistry = dynamicRegistry,
+            channelGate = channelGate,
+            isCooldownBlocked = cooldownAndFreeze.isHostCooldownBlocked(host, nowMs),
+            nowMs = nowMs,
+        )
+    }
+
     @Suppress("ReturnCount")
     override suspend fun admit(
         egress: NetworkEgress,
@@ -107,7 +146,9 @@ internal class DefaultNetworkGateway(
                 emitAdmission(egress, context, currentConfig, POOL_CONTROL, decision, severity)
                 return@withLock decision
             }
-            admitDataPoolLocked(egress, context, currentConfig, nowMs, holderJob)
+            val decision = admitDataPoolLocked(egress, context, currentConfig, nowMs, holderJob)
+            refreshStatusLocked(nowMs)
+            decision
         }
     }
 
@@ -135,6 +176,9 @@ internal class DefaultNetworkGateway(
             when (signal) {
                 AdapterSignal.Ok -> {
                     channelGate.onOk(egress.host)
+                    if (egress.host == GITHUB_API_HOST && !egress.credentialGroup.endsWith(ANON_SUFFIX)) {
+                        anonymousDirectRestricted = false
+                    }
                     probeHost = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
                     _availabilitySignals.tryEmit(Unit)
                 }
@@ -153,7 +197,7 @@ internal class DefaultNetworkGateway(
                 }
 
                 is AdapterSignal.RateLimited -> {
-                    recordAdapterRateLimitLocked(egress, signal, context, nowMs)
+                    cooldownAndFreeze.recordAdapterRateLimit(egress, signal, context, nowMs, connectivity, channelGate)
                 }
 
                 is AdapterSignal.TargetTerminal -> {
@@ -165,6 +209,7 @@ internal class DefaultNetworkGateway(
                     _availabilitySignals.tryEmit(Unit)
                 }
             }
+            refreshStatusLocked(nowMs)
         }
 
         probeHost?.let { host -> launchPiggybackProbe(host) }
@@ -179,40 +224,40 @@ internal class DefaultNetworkGateway(
         val record =
             mutex.withLock {
                 val nowMs = syncClockAndFencesLocked()
-                val freezeId = nextFreezeId++
-                FreezeRecord(freezeId, scope, nowMs + effectiveTimeout).also { created ->
-                    activeFreezes[freezeId] = created
-                    created.timeoutJob =
-                        this.scope?.launch {
-                            delay(effectiveTimeout)
-                            releaseFreezeByTimeout(freezeId)
-                        }
-                    NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
-                        reporter,
-                        freezeId,
-                        acquired = true,
-                        ledger.activeControlCount,
-                        configState.value,
-                    )
-                }
+                cooldownAndFreeze
+                    .createFreeze(
+                        scope = scope,
+                        nowMs = nowMs,
+                        timeoutMs = effectiveTimeout,
+                        coroScope = this.scope,
+                        activeControlCount = ledger.activeControlCount,
+                        config = configState.value,
+                        onTimeout = ::releaseFreezeByTimeout,
+                    ).also { refreshStatusLocked(nowMs) }
             }
         return buildAuthFreezeLease(record)
     }
 
     override suspend fun onNetworkGenerationChanged() {
+        notifyNetworkChanged("networkChanged")
+    }
+
+    override suspend fun notifyNetworkChanged(reason: String) {
         mutex.withLock {
-            syncClockAndFencesLocked()
+            val nowMs = syncClockAndFencesLocked()
             advanceNetworkGenerationLocked()
+            refreshStatusLocked(nowMs)
             _availabilitySignals.tryEmit(Unit)
         }
     }
 
     override suspend fun resetSoftState() {
         mutex.withLock {
-            syncClockAndFencesLocked()
+            val nowMs = syncClockAndFencesLocked()
             channelGate.resetSoftState()
             connectivity.resetSoftState()
-            adapterCooldowns.entries.removeAll { !it.value.isAccountScoped }
+            anonymousDirectRestricted = false
+            cooldownAndFreeze.clearNonAccountCooldowns()
             NetworkGatewayDiagnostics.reportFallback(
                 reporter = reporter,
                 fallbackKind = "SoftStateReset",
@@ -220,11 +265,12 @@ internal class DefaultNetworkGateway(
                 outcome = "reset",
                 stage = "network-gateway",
             )
+            refreshStatusLocked(nowMs)
             _availabilitySignals.tryEmit(Unit)
         }
     }
 
-    private fun buildAuthFreezeLease(record: FreezeRecord): AuthFreezeLease =
+    private fun buildAuthFreezeLease(record: GatewayCooldownAndFreezeTracker.FreezeRecord): AuthFreezeLease =
         object : AuthFreezeLease {
             override val scope: AuthFreezeLease.Scope = record.scope
             override val isActive: Boolean get() = record.active
@@ -232,17 +278,10 @@ internal class DefaultNetworkGateway(
             override suspend fun release() {
                 withContext(NonCancellable) {
                     mutex.withLock {
-                        val removed = activeFreezes.remove(record.id) ?: return@withLock
-                        removed.active = false
-                        removed.timeoutJob?.cancel()
-                        NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
-                            reporter,
-                            removed.id,
-                            acquired = false,
-                            ledger.activeControlCount,
-                            configState.value,
-                        )
-                        _availabilitySignals.tryEmit(Unit)
+                        if (cooldownAndFreeze.releaseFreeze(record.id, ledger.activeControlCount, configState.value)) {
+                            refreshStatusLocked(monotonicClock.nowMs())
+                            _availabilitySignals.tryEmit(Unit)
+                        }
                     }
                 }
             }
@@ -296,7 +335,7 @@ internal class DefaultNetworkGateway(
             return decision
         }
 
-        if (isAuthFrozenForLocked(egress)) {
+        if (cooldownAndFreeze.isAuthFrozenFor(egress)) {
             val wait = NetworkGateway.Admission.WaitSignal(AUTH_FREEZE_BUCKET_ID, AUTH_FREEZE_BUCKET_ID)
             emitAdmission(egress, context, currentConfig, POOL_DATA, wait, DiagnosticSeverity.WARN, allow.state.wireName)
             return wait
@@ -317,26 +356,43 @@ internal class DefaultNetworkGateway(
         nowMs: Long,
         holderJob: Job?,
     ): NetworkGateway.Admission {
-        val buckets = ledger.applicableDataBuckets(egress, currentConfig, allow.effectiveHostCap, context.demand)
-        val blocked = ledger.findBlockedBucket(buckets, egress.host, channelGate)
+        val pool = GatewayPoolLedger.resolvePool(egress.trafficClass, context.demand)
+        val dynamicProfile = dynamicRegistry.profileForSourceKey(egress.sourceKey)
+        val declaredSourceCap = dynamicProfile?.maxConcurrent ?: currentConfig.sourceKeyCap(egress.sourceKey)
+        val effectiveSourceCap = minOf(declaredSourceCap, allow.effectiveHostCap)
+        val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
+        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: currentConfig.requestsPerWindow
+        val requestWindowMs = dynamicProfile?.requestWindowMs ?: currentConfig.requestWindowMs
+
+        val blocked =
+            ledger.checkDataCapacity(
+                egress = egress,
+                pool = pool,
+                config = currentConfig,
+                effectiveHostCap = allow.effectiveHostCap,
+                effectiveSourceCap = effectiveSourceCap,
+                channelGate = channelGate,
+            )
         if (blocked != null) {
-            val deferMs = ledger.peekRequestWindowDeferUntil(egress.credentialGroup, nowMs, currentConfig)
+            val deferMs = ledger.peekRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)
             val refusal =
                 if (deferMs != null) {
                     NetworkGateway.Admission.DeferUntil(monotonicAtMs = deferMs, reason = "requestWindow")
                 } else {
                     NetworkGateway.Admission.WaitSignal(blocked.wireName, "${blocked.wireName}:${blocked.active}/${blocked.cap}")
                 }
-            emitAdmission(egress, context, currentConfig, POOL_DATA, refusal, DiagnosticSeverity.WARN, allow.state.wireName)
+            emitAdmission(egress, context, currentConfig, pool.wireName, refusal, DiagnosticSeverity.WARN, allow.state.wireName)
             return refusal
         }
         val reservation =
             ledger.reserveDataBucketsAndWindow(
                 GatewayBucketLedger.DataReserveRequest(
                     egress = egress,
+                    pool = pool,
                     context = context,
-                    config = currentConfig,
-                    buckets = buckets,
+                    windowKey = windowKey,
+                    requestsPerWindow = requestsPerWindow,
+                    requestWindowMs = requestWindowMs,
                     nowMs = nowMs,
                     holderJob = holderJob,
                     onLeak = ::recoverLeakedLease,
@@ -348,7 +404,7 @@ internal class DefaultNetworkGateway(
             egress,
             context,
             currentConfig,
-            POOL_DATA,
+            pool.wireName,
             reservation.admission,
             severity,
             allow.state.wireName,
@@ -367,6 +423,7 @@ internal class DefaultNetworkGateway(
             egress.credentialGroup.endsWith(ANON_SUFFIX) &&
             egress.source != NetworkSource.UpdateCheck
         ) {
+            anonymousDirectRestricted = true
             return NetworkGateway.Admission.FailFast(FailureCode.AuthRequired, reason = "anonDirectRestricted")
         }
         if (connectivity.offlineSuspended) {
@@ -419,7 +476,7 @@ internal class DefaultNetworkGateway(
         nowMs: Long,
         canBreakSoftCooldown: Boolean,
     ): CooldownCheckResult {
-        val cooldown = effectiveCooldownLocked(egress, nowMs) ?: return CooldownCheckResult()
+        val cooldown = cooldownAndFreeze.effectiveCooldown(egress, nowMs, channelGate) ?: return CooldownCheckResult()
         if (cooldown.newlyObservedClamp) {
             NetworkGatewayDiagnostics.reportFallback(
                 reporter = reporter,
@@ -511,44 +568,19 @@ internal class DefaultNetworkGateway(
             )
             _availabilitySignals.tryEmit(Unit)
         }
-        expireTimedOutFreezesLocked(nowMs)
-        return nowMs
-    }
-
-    private fun expireTimedOutFreezesLocked(nowMs: Long) {
-        val expiredIds = activeFreezes.values.filter { nowMs >= it.expiresAtMonotonicMs }.map { it.id }
-        for (id in expiredIds) {
-            val removed = activeFreezes.remove(id) ?: continue
-            removed.active = false
-            removed.timeoutJob?.cancel()
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "AuthFreezeTimeoutReleased",
-                severity = DiagnosticSeverity.WARN,
-                outcome = "released",
-                host = GITHUB_API_HOST,
-                detailCode = removed.scope.name,
-                stage = "auth-freeze",
-            )
+        if (cooldownAndFreeze.expireTimedOutFreezes(nowMs)) {
             _availabilitySignals.tryEmit(Unit)
         }
+        return nowMs
     }
 
     private suspend fun releaseFreezeByTimeout(freezeId: Long) {
         withContext(NonCancellable) {
             mutex.withLock {
-                val removed = activeFreezes.remove(freezeId) ?: return@withLock
-                removed.active = false
-                NetworkGatewayDiagnostics.reportFallback(
-                    reporter = reporter,
-                    fallbackKind = "AuthFreezeTimeoutReleased",
-                    severity = DiagnosticSeverity.WARN,
-                    outcome = "released",
-                    host = GITHUB_API_HOST,
-                    detailCode = removed.scope.name,
-                    stage = "auth-freeze",
-                )
-                _availabilitySignals.tryEmit(Unit)
+                if (cooldownAndFreeze.releaseFreezeByTimeout(freezeId)) {
+                    refreshStatusLocked(monotonicClock.nowMs())
+                    _availabilitySignals.tryEmit(Unit)
+                }
             }
         }
     }
@@ -557,80 +589,23 @@ internal class DefaultNetworkGateway(
         networkGen += 1L
         connectivity.onNetworkGenerationChanged()
         channelGate.onNetworkGenerationChanged()
-        adapterCooldowns.entries.removeAll { !it.value.isAccountScoped }
+        cooldownAndFreeze.clearNonAccountCooldowns()
     }
 
-    private fun isAuthFrozenForLocked(egress: NetworkEgress): Boolean =
-        egress.host == GITHUB_API_HOST &&
-            egress.trafficClass != NetworkTrafficClass.BulkTransfer &&
-            egress.trafficClass != NetworkTrafficClass.AuthControl &&
-            activeFreezes.values.any { it.active && it.scope == AuthFreezeLease.Scope.GitHubApi }
-
-    private fun effectiveCooldownLocked(
-        egress: NetworkEgress,
-        nowMs: Long,
-    ): ActiveCooldown? {
-        val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
-        val key = CooldownKey(egress.host, egress.credentialGroup)
-        val adapterEntry = adapterCooldowns[key]
-        val adapterCooldown =
-            if (adapterEntry != null && nowMs < adapterEntry.untilMonotonicMs) {
-                ActiveCooldown(
-                    adapterEntry.untilMonotonicMs,
-                    adapterEntry.untilMonotonicMs - nowMs,
-                    adapterEntry.isAccountScoped,
-                    false,
-                    null,
-                    false,
-                )
-            } else {
-                if (adapterEntry != null) {
-                    adapterCooldowns.remove(key)
-                    channelGate.onRateLimited(egress.host)
-                }
-                null
-            }
-        return listOfNotNull(sourceCooldown, adapterCooldown).maxByOrNull { it.untilMonotonicMs }
-    }
-
-    private fun recordAdapterRateLimitLocked(
-        egress: NetworkEgress,
-        signal: AdapterSignal.RateLimited,
-        context: NetworkAttemptContext?,
-        nowMs: Long,
-    ) {
-        val maxCap =
-            if (egress.host == GITHUB_API_HOST) {
-                RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS
-            } else {
-                RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS
-            }
-        val resolved =
-            RateLimitDurationResolver.resolve(
-                retryAfterHeader = signal.retryAfterHeader,
-                retryAfterSeconds = signal.retryAfterSeconds,
-                resetEpochSeconds = signal.resetEpochSeconds,
-                httpDateHeader = signal.httpDateHeader,
-                localWallNowMs = monotonicClock.wallNowMs(),
-                maxCooldownMs = maxCap,
-            )
-        if (resolved.wasClamped) {
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "RateLimitClamped",
-                severity = DiagnosticSeverity.WARN,
-                host = egress.host,
-                detailCode = resolved.clampReason,
-                operationId = context?.operationId,
-                parentOperationId = context?.parentOperationId,
-                stage = "network-signal",
-                extraData = mapOf("effectiveMs" to resolved.durationMs.toString()),
-            )
-        }
-        adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)] =
-            AdapterCooldown(nowMs + resolved.durationMs, egress.credentialGroup.contains(AUTH_MARKER))
-        connectivity.markRateLimitedHost(egress.host)
-        channelGate.onRateLimited(egress.host)
+    private fun refreshStatusLocked(nowMs: Long) {
+        val hasSoftState =
+            channelGate.hasResettableSoftState(nowMs) ||
+                connectivity.offlineSuspended ||
+                cooldownAndFreeze.hasResettableCooldown(nowMs)
+        statusTracker.refresh(
+            isAuthFrozen = cooldownAndFreeze.hasActiveFreeze(),
+            isAnonymousDirectRestricted = anonymousDirectRestricted,
+            isOfflineSuspended = connectivity.offlineSuspended,
+            activeCooldowns = cooldownAndFreeze.activeCooldownCount(nowMs),
+            trippedChannelCount = channelGate.trippedChannelCount(nowMs),
+            hasResettableSoftState = hasSoftState,
+            networkGeneration = networkGen,
+        )
     }
 
     private fun claimPiggybackProbeLocked(
@@ -645,9 +620,7 @@ internal class DefaultNetworkGateway(
                 channelGate.nextBanPoolCandidate(
                     excludingHost = currentHost,
                     nowMs = nowMs,
-                    isCooldownBlocked = { host ->
-                        adapterCooldowns.entries.any { (k, v) -> k.host == host && nowMs < v.untilMonotonicMs }
-                    },
+                    isCooldownBlocked = { host -> cooldownAndFreeze.isHostCooldownBlocked(host, nowMs) },
                     hostCapOf = { host -> currentConfig.hostCap(host) },
                 )
             }
@@ -668,8 +641,10 @@ internal class DefaultNetworkGateway(
                 }
             withContext(NonCancellable) {
                 mutex.withLock {
-                    channelGate.onProbeResult(host = host, succeeded = succeeded, nowMs = monotonicClock.nowMs())
+                    val nowMs = monotonicClock.nowMs()
+                    channelGate.onProbeResult(host = host, succeeded = succeeded, nowMs = nowMs)
                     probeInFlight = false
+                    refreshStatusLocked(nowMs)
                     _availabilitySignals.tryEmit(Unit)
                 }
             }
@@ -702,7 +677,9 @@ internal class DefaultNetworkGateway(
             }
         withContext(NonCancellable) {
             mutex.withLock {
-                connectivity.applyVerdict(verdict, hostsInWindow, monotonicClock.nowMs(), channelGate)
+                val nowMs = monotonicClock.nowMs()
+                connectivity.applyVerdict(verdict, hostsInWindow, nowMs, channelGate)
+                refreshStatusLocked(nowMs)
                 _availabilitySignals.tryEmit(Unit)
             }
         }
@@ -738,27 +715,9 @@ internal class DefaultNetworkGateway(
         )
     }
 
-    private data class CooldownKey(
-        val host: String,
-        val credentialGroup: String,
-    )
-
-    private data class AdapterCooldown(
-        val untilMonotonicMs: Long,
-        val isAccountScoped: Boolean,
-    )
-
     private data class CooldownCheckResult(
         val refusal: NetworkGateway.Admission? = null,
         val bypassedSoftCooldown: Boolean = false,
-    )
-
-    private class FreezeRecord(
-        val id: Long,
-        val scope: AuthFreezeLease.Scope,
-        val expiresAtMonotonicMs: Long,
-        var active: Boolean = true,
-        var timeoutJob: Job? = null,
     )
 
     companion object {
@@ -771,7 +730,6 @@ internal class DefaultNetworkGateway(
 
         private const val GITHUB_API_HOST = "api.github.com"
         private const val ANON_SUFFIX = ":anon"
-        private const val AUTH_MARKER = ":auth#"
         private const val POOL_CONTROL = "control"
         private const val POOL_DATA = "data"
         private const val OFFLINE_ICE_BREAK_KEY = "*"

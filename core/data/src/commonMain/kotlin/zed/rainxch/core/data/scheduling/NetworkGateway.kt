@@ -1,13 +1,20 @@
 package zed.rainxch.core.data.scheduling
 
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
+import zed.rainxch.core.domain.scheduling.DynamicSourceRegistrationResult
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 
 // Narrow Gate 2 admission boundary. Every attempt gets an immediate 1-to-5 mechanical verdict
 // without blocking on capacity; callers release local slots and wake via availabilitySignals.
+@Suppress("TooManyFunctions")
 interface NetworkGateway {
     val config: NetworkGatewayConfig
+    val maxGlobalConcurrent: Int get() = config.globalMaxConcurrent
     val availabilitySignals: SharedFlow<Unit>
+    val statusFlow: StateFlow<GatewayUiStatus>
     val networkGeneration: Long
 
     suspend fun admit(
@@ -30,9 +37,27 @@ interface NetworkGateway {
 
     suspend fun onNetworkGenerationChanged()
 
+    suspend fun notifyNetworkChanged(reason: String) {
+        onNetworkGenerationChanged()
+    }
+
     suspend fun resetSoftState()
 
     suspend fun updateConfig(config: NetworkGatewayConfig): Boolean
+
+    suspend fun registerDynamicSource(profile: DynamicSourceProfile): DynamicSourceRegistrationResult =
+        DynamicSourceRegistrationResult.Rejected("unsupported")
+
+    suspend fun unregisterDynamicSource(sourceId: String): Boolean = false
+
+    fun dynamicSourceProfile(sourceKey: String): DynamicSourceProfile? = null
+
+    fun activeCountForSource(sourceKey: String): Int = 0
+
+    fun effectiveCapForSource(
+        sourceKey: String,
+        host: String = sourceKey,
+    ): Int = config.hostCap(host)
 
     sealed interface Admission {
         data class Grant(
