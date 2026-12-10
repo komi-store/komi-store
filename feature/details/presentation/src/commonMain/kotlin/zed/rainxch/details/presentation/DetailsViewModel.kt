@@ -63,6 +63,8 @@ import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.WriteOutcome
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -171,7 +173,10 @@ class DetailsViewModel(
     private val appScope: CoroutineScope,
     private val packageNameParam: String? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    private val writeRunner: WriteSubmissionRunner =
+        writeSubmissionRunner ?: WriteSubmissionRunner(scope = appScope)
     private var hasLoadedInitialData = false
 
     private val localDownloadJob = MutableStateFlow<Job?>(null)
@@ -190,9 +195,11 @@ class DetailsViewModel(
     private var retryReleasesJob: Job? = null
     private var revalidateReleasesJob: Job? = null
     private var autoTranslateJob: Job? = null
+    private val starTogglePending = AtomicBoolean(false)
     private var aboutTranslationJob: Job? = null
     private var whatsNewTranslationJob: Job? = null
     private var reviewsJob: Job? = null
+    private var apkInspectJob: Job? = null
 
     // Set once the user picks a release, asset, channel or installed app; an update check then
     // leaves the selection where they put it.
@@ -704,8 +711,13 @@ class DetailsViewModel(
             }
 
             DetailsAction.OnDismissApkInspect -> {
+                apkInspectJob?.cancel()
+                apkInspectJob = null
                 _state.update {
-                    it.copy(isApkInspectSheetVisible = false)
+                    it.copy(
+                        isApkInspectSheetVisible = false,
+                        isApkInspectLoading = false,
+                    )
                 }
             }
 
@@ -753,28 +765,30 @@ class DetailsViewModel(
                 apkInspection = null,
             )
         }
-        viewModelScope.launch {
-            val inspection =
-                if (packageName != null && !isPending) {
-                    apkInspector.inspectInstalled(packageName)
-                        ?: parkedPath?.let { apkInspector.inspectFile(it) }
-                } else if (parkedPath != null) {
-                    apkInspector.inspectFile(parkedPath)
-                        ?: packageName?.let { apkInspector.inspectInstalled(it) }
-                } else if (packageName != null) {
-                    apkInspector.inspectInstalled(packageName)
-                } else {
-                    null
+        apkInspectJob?.cancel()
+        apkInspectJob =
+            viewModelScope.launch {
+                val inspection =
+                    if (packageName != null && !isPending) {
+                        apkInspector.inspectInstalled(packageName)
+                            ?: parkedPath?.let { apkInspector.inspectFile(it) }
+                    } else if (parkedPath != null) {
+                        apkInspector.inspectFile(parkedPath)
+                            ?: packageName?.let { apkInspector.inspectInstalled(it) }
+                    } else if (packageName != null) {
+                        apkInspector.inspectInstalled(packageName)
+                    } else {
+                        null
+                    }
+                _state.update {
+                    it.copy(
+                        isApkInspectLoading = false,
+                        apkInspection = inspection,
+                    )
                 }
-            _state.update {
-                it.copy(
-                    isApkInspectLoading = false,
-                    apkInspection = inspection,
-                )
-            }
 
-            acknowledgeApkInspectCoachmark()
-        }
+                acknowledgeApkInspectCoachmark()
+            }
     }
 
     private fun acknowledgeApkInspectCoachmark() {
@@ -1748,30 +1762,69 @@ class DetailsViewModel(
     }
 
     private fun toggleStar() {
+        val repo = _state.value.repository ?: return
+        val opKey = "star:${repo.owner.login}/${repo.name}"
+        if (writeRunner.isInFlight(opKey) || !starTogglePending.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val repo = _state.value.repository ?: return@launch
-            if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
-                _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
-                return@launch
-            }
-            val target = !_state.value.isStarred
-            _state.update { it.copy(isStarred = target) }
-            starredRepository
-                .setStarred(repo.owner.login, repo.name, target)
-                .onSuccess {
-                    _events.send(
-                        DetailsEvent.OnMessage(
-                            getString(if (target) Res.string.star_added else Res.string.star_removed),
-                        ),
-                    )
-                    runCatching { starredRepository.syncStarredRepos(forceRefresh = true) }
-                }.onFailure { e ->
-                    _state.update { it.copy(isStarred = !target) }
-                    _events.send(
-                        DetailsEvent.OnMessage(e.toUserMessage(Res.string.failed_to_load)),
-                    )
+            try {
+                if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
+                    _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
+                    return@launch
                 }
+                val previousStarred = _state.value.isStarred
+                val target = !previousStarred
+                _state.update { it.copy(isStarred = target) }
+                submitStarWrite(repo, opKey, target, previousStarred)
+            } finally {
+                starTogglePending.set(false)
+            }
         }
+    }
+
+    private fun submitStarWrite(
+        repo: GithubRepoSummary,
+        opKey: String,
+        target: Boolean,
+        previousStarred: Boolean,
+    ) {
+        writeRunner.submit(
+            key = opKey,
+            block = { starredRepository.setStarred(repo.owner.login, repo.name, target) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        _events.trySend(
+                            DetailsEvent.OnMessage(
+                                getString(if (target) Res.string.star_added else Res.string.star_removed),
+                            ),
+                        )
+                        try {
+                            starredRepository.syncStarredRepos(forceRefresh = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            logger.warn("Post-star sync failed: ${t.message}")
+                        }
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        _state.update { it.copy(isStarred = previousStarred) }
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { it.copy(isStarred = previousStarred) }
+                        _events.trySend(DetailsEvent.OnMessage(getString(Res.string.failed_to_load)))
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { it.copy(isStarred = previousStarred) }
+                        _events.trySend(
+                            DetailsEvent.OnMessage(outcome.error.toUserMessage(Res.string.failed_to_load)),
+                        )
+                    }
+                }
+            },
+        )
     }
 
     private fun pauseCurrentDownload() {
@@ -3486,52 +3539,52 @@ class DetailsViewModel(
         autoTranslateJob?.cancel()
         autoTranslateJob =
             viewModelScope.launch {
-            val target = autoTranslateTarget() ?: return@launch
-            val sourceLanguage = _state.value.readmeLanguage
+                val target = autoTranslateTarget() ?: return@launch
+                val sourceLanguage = _state.value.readmeLanguage
 
-            val readme =
-                readmeBody?.takeIf { body ->
-                    shouldAutoTranslate(
-                        text = body,
-                        targetLanguage = target,
-                        sourceLanguage = sourceLanguage,
-                        alreadyTranslated = _state.value.aboutTranslation.translatedText != null,
-                    )
-                }
-            if (readme != null) {
-                aboutTranslationJob?.cancel()
-                aboutTranslationJob =
-                    translateContent(
-                        text = readme,
-                        targetLanguageCode = target,
-                        updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
-                        getCurrentState = { _state.value.aboutTranslation },
-                        notifyFailure = false,
-                    )
-            }
-
-            val releaseNotes =
-                releaseDescription?.takeIf { notes ->
-                    notes == _state.value.selectedRelease?.description &&
+                val readme =
+                    readmeBody?.takeIf { body ->
                         shouldAutoTranslate(
-                            text = notes,
+                            text = body,
                             targetLanguage = target,
                             sourceLanguage = sourceLanguage,
-                            alreadyTranslated = _state.value.whatsNewTranslation.translatedText != null,
+                            alreadyTranslated = _state.value.aboutTranslation.translatedText != null,
+                        )
+                    }
+                if (readme != null) {
+                    aboutTranslationJob?.cancel()
+                    aboutTranslationJob =
+                        translateContent(
+                            text = readme,
+                            targetLanguageCode = target,
+                            updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
+                            getCurrentState = { _state.value.aboutTranslation },
+                            notifyFailure = false,
                         )
                 }
-            if (releaseNotes != null) {
-                whatsNewTranslationJob?.cancel()
-                whatsNewTranslationJob =
-                    translateContent(
-                        text = releaseNotes,
-                        targetLanguageCode = target,
-                        updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
-                        getCurrentState = { _state.value.whatsNewTranslation },
-                        notifyFailure = false,
-                    )
+
+                val releaseNotes =
+                    releaseDescription?.takeIf { notes ->
+                        notes == _state.value.selectedRelease?.description &&
+                            shouldAutoTranslate(
+                                text = notes,
+                                targetLanguage = target,
+                                sourceLanguage = sourceLanguage,
+                                alreadyTranslated = _state.value.whatsNewTranslation.translatedText != null,
+                            )
+                    }
+                if (releaseNotes != null) {
+                    whatsNewTranslationJob?.cancel()
+                    whatsNewTranslationJob =
+                        translateContent(
+                            text = releaseNotes,
+                            targetLanguageCode = target,
+                            updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
+                            getCurrentState = { _state.value.whatsNewTranslation },
+                            notifyFailure = false,
+                        )
+                }
             }
-        }
     }
 
     private suspend fun autoTranslateTarget(): String? =
@@ -3639,11 +3692,14 @@ class DetailsViewModel(
         whatsNewTranslationJob = null
         reviewsJob?.cancel()
         reviewsJob = null
+        apkInspectJob?.cancel()
+        apkInspectJob = null
         _state.update { current ->
             current.copy(
                 isLoading = false,
                 isRefreshing = false,
                 isRetryingReleases = false,
+                isApkInspectLoading = false,
                 aboutTranslation = current.aboutTranslation.copy(isTranslating = false),
                 whatsNewTranslation = current.whatsNewTranslation.copy(isTranslating = false),
             )

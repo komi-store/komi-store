@@ -3,6 +3,7 @@ package zed.rainxch.core.data.di
 import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
+import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.ProxyManager
@@ -30,6 +31,7 @@ import zed.rainxch.core.domain.scheduling.AuthFreezeController
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.UpdateTasks
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 
 private fun Module.registerSchedulingProber() {
     single<ChannelGate.Prober> {
@@ -105,8 +107,22 @@ internal fun Module.registerSchedulingGateway() {
 }
 
 private fun Module.registerSceneAndMediaPolicies() {
+    single {
+        CoilHttpClientProvider(
+            proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            gateway = get(),
+            appScope = get(),
+        )
+    }
+
     single<SceneRegistry> {
         DefaultSceneRegistry()
+    }
+
+    single {
+        WriteSubmissionRunner(
+            scope = get(),
+        )
     }
 }
 

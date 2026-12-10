@@ -702,6 +702,8 @@ class AppsViewModel(
             }
 
             AppsAction.OnDismissVariantPicker -> {
+                variantPickerJob?.cancel()
+                variantPickerJob = null
                 _state.update {
                     it.copy(
                         variantPickerApp = null,
@@ -988,61 +990,63 @@ class AppsViewModel(
                 variantPickerResumeUpdateAfterPick = resumeUpdateAfterPick,
             )
         }
-        viewModelScope.launch {
-            try {
-                val preview =
-                    installedAppsRepository.previewMatchingAssets(
-                        owner = app.repoOwner,
-                        repo = app.repoName,
-                        regex = app.assetFilterRegex,
-                        includePreReleases = app.includePreReleases,
-                        fallbackToOlderReleases = app.fallbackToOlderReleases,
-                    )
+        variantPickerJob?.cancel()
+        variantPickerJob =
+            viewModelScope.launch {
+                try {
+                    val preview =
+                        installedAppsRepository.previewMatchingAssets(
+                            owner = app.repoOwner,
+                            repo = app.repoName,
+                            regex = app.assetFilterRegex,
+                            includePreReleases = app.includePreReleases,
+                            fallbackToOlderReleases = app.fallbackToOlderReleases,
+                        )
 
-                val variantOptions =
-                    buildList {
-                        preview.matchedAssets.forEach { asset ->
-                            val variant = AssetVariant.extract(asset.name, preview.release?.tagName)
-                            if (!variant.isNullOrEmpty()) {
-                                add(
-                                    VariantOption(
-                                        assetId = asset.id,
-                                        variant = variant,
-                                        subtitle =
-                                            getString(
-                                                Res.string.apps_variant_subtitle,
-                                                asset.name,
-                                                formatFileSize(asset.size),
-                                            ),
-                                    ),
-                                )
+                    val variantOptions =
+                        buildList {
+                            preview.matchedAssets.forEach { asset ->
+                                val variant = AssetVariant.extract(asset.name, preview.release?.tagName)
+                                if (!variant.isNullOrEmpty()) {
+                                    add(
+                                        VariantOption(
+                                            assetId = asset.id,
+                                            variant = variant,
+                                            subtitle =
+                                                getString(
+                                                    Res.string.apps_variant_subtitle,
+                                                    asset.name,
+                                                    formatFileSize(asset.size),
+                                                ),
+                                        ),
+                                    )
+                                }
                             }
                         }
+                    _state.update {
+                        it.copy(
+                            variantPickerLoading = false,
+                            variantPickerOptions = variantOptions.toImmutableList(),
+                            variantPickerError =
+                                when {
+                                    preview.matchedAssets.isEmpty() -> VariantPickerError.NoAssets
+                                    variantOptions.isEmpty() -> VariantPickerError.NoPinnableVariants
+                                    else -> null
+                                },
+                        )
                     }
-                _state.update {
-                    it.copy(
-                        variantPickerLoading = false,
-                        variantPickerOptions = variantOptions.toImmutableList(),
-                        variantPickerError =
-                            when {
-                                preview.matchedAssets.isEmpty() -> VariantPickerError.NoAssets
-                                variantOptions.isEmpty() -> VariantPickerError.NoPinnableVariants
-                                else -> null
-                            },
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.error("Failed to load variant picker for ${app.packageName}: ${e.message}")
-                _state.update {
-                    it.copy(
-                        variantPickerLoading = false,
-                        variantPickerError = VariantPickerError.LoadFailed,
-                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.error("Failed to load variant picker for ${app.packageName}: ${e.message}")
+                    _state.update {
+                        it.copy(
+                            variantPickerLoading = false,
+                            variantPickerError = VariantPickerError.LoadFailed,
+                        )
+                    }
                 }
             }
-        }
     }
 
     private fun saveVariantSelection(variant: String?) {
@@ -1958,6 +1962,9 @@ class AppsViewModel(
     }
 
     private var smartMatchJob: Job? = null
+    private var loadDeviceAppsJob: Job? = null
+    private var validateRepoJob: Job? = null
+    private var variantPickerJob: Job? = null
 
     private fun startSmartMatch(app: zed.rainxch.apps.presentation.model.DeviceAppUi) {
         smartMatchJob?.cancel()
@@ -2020,45 +2027,51 @@ class AppsViewModel(
     }
 
     private fun openLinkSheet() {
-        viewModelScope.launch {
-            _state.update {
-                it.copy(
-                    showLinkSheet = true,
-                    linkStep = LinkStep.PickApp,
-                    deviceApps = persistentListOf(),
-                    deviceAppSearchQuery = "",
-                    selectedDeviceApp = null,
-                    repoUrl = "",
-                    repoValidationError = null,
-                    fetchedRepoInfo = null,
-                    linkSuggestions = persistentListOf(),
-                    linkSearchError = null,
-                    linkSearchLoading = false,
-                )
-            }
+        loadDeviceAppsJob?.cancel()
+        loadDeviceAppsJob =
+            viewModelScope.launch {
+                _state.update {
+                    it.copy(
+                        showLinkSheet = true,
+                        linkStep = LinkStep.PickApp,
+                        deviceApps = persistentListOf(),
+                        deviceAppSearchQuery = "",
+                        selectedDeviceApp = null,
+                        repoUrl = "",
+                        repoValidationError = null,
+                        fetchedRepoInfo = null,
+                        linkSuggestions = persistentListOf(),
+                        linkSearchError = null,
+                        linkSearchLoading = false,
+                    )
+                }
 
-            try {
-                val trackedPackages = appsRepository.getTrackedPackageNames()
-                val deviceApps =
-                    appsRepository
-                        .getDeviceApps()
-                        .filter { it.packageName !in trackedPackages }
-                        .map { it.toUi() }
-                        .toImmutableList()
+                try {
+                    val trackedPackages = appsRepository.getTrackedPackageNames()
+                    val deviceApps =
+                        appsRepository
+                            .getDeviceApps()
+                            .filter { it.packageName !in trackedPackages }
+                            .map { it.toUi() }
+                            .toImmutableList()
 
-                _state.update { it.copy(deviceApps = deviceApps) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.error("Failed to load device apps: ${e.message}")
-                _events.send(AppsEvent.ShowError(getString(Res.string.failed_to_load_apps)))
+                    _state.update { it.copy(deviceApps = deviceApps) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.error("Failed to load device apps: ${e.message}")
+                    _events.send(AppsEvent.ShowError(getString(Res.string.failed_to_load_apps)))
+                }
             }
-        }
     }
 
     private fun dismissLinkSheet() {
         smartMatchJob?.cancel()
         smartMatchJob = null
+        loadDeviceAppsJob?.cancel()
+        loadDeviceAppsJob = null
+        validateRepoJob?.cancel()
+        validateRepoJob = null
         _state.update {
             it.copy(
                 showLinkSheet = false,
@@ -2133,159 +2146,165 @@ class AppsViewModel(
         val selectedApp = _state.value.selectedDeviceApp ?: return
         val url = _state.value.repoUrl.trim()
 
-        viewModelScope.launch {
-            val customHosts =
-                runCatching {
-                    tweaksRepository.getCustomForgeHosts().first()
-                }.getOrElse { emptySet() }
-            val parsedRef =
-                zed.rainxch.core.domain.utils.RepositoryUrlParser
-                    .parse(url, customHosts)
-            if (parsedRef == null) {
-                _state.update { it.copy(repoValidationError = getString(Res.string.invalid_github_url)) }
-                return@launch
-            }
-
-            val owner = parsedRef.owner
-            val repo = parsedRef.repo
-            val sourceHost: String? =
-                when (val src = parsedRef.source) {
-                    zed.rainxch.core.domain.model.repository.RepositorySource.GitHub -> null
-                    is zed.rainxch.core.domain.model.repository.RepositorySource.Forgejo -> src.host
-                }
-            _state.update {
-                it.copy(
-                    isValidatingRepo = true,
-                    repoValidationError = null,
-                    linkValidationStatus = null,
-                )
-            }
-
-            try {
-                _state.update { it.copy(linkValidationStatus = getString(Res.string.validating_repo)) }
-
-                val repoInfo = appsRepository.fetchRepoInfo(owner, repo, sourceHost)
-                if (repoInfo == null) {
-                    _state.update {
-                        it.copy(
-                            isValidatingRepo = false,
-                            linkValidationStatus = null,
-                            repoValidationError = getString(Res.string.repo_not_found, owner, repo),
-                        )
+        validateRepoJob?.cancel()
+        validateRepoJob =
+            viewModelScope.launch {
+                val customHosts =
+                    try {
+                        tweaksRepository.getCustomForgeHosts().first()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        emptySet()
                     }
+                val parsedRef =
+                    zed.rainxch.core.domain.utils.RepositoryUrlParser
+                        .parse(url, customHosts)
+                if (parsedRef == null) {
+                    _state.update { it.copy(repoValidationError = getString(Res.string.invalid_github_url)) }
                     return@launch
                 }
 
+                val owner = parsedRef.owner
+                val repo = parsedRef.repo
+                val sourceHost: String? =
+                    when (val src = parsedRef.source) {
+                        zed.rainxch.core.domain.model.repository.RepositorySource.GitHub -> null
+                        is zed.rainxch.core.domain.model.repository.RepositorySource.Forgejo -> src.host
+                    }
                 _state.update {
                     it.copy(
-                        fetchedRepoInfo = repoInfo.toUi(),
-                        linkSourceHost = sourceHost,
-                        linkValidationStatus = getString(Res.string.checking_release),
+                        isValidatingRepo = true,
+                        repoValidationError = null,
+                        linkValidationStatus = null,
                     )
                 }
 
-                val latestRelease =
-                    try {
-                        appsRepository.getLatestRelease(owner, repo, sourceHost = sourceHost)
-                    } catch (e: RateLimitException) {
-                        throw e
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        logger.debug("Could not fetch release for validation: ${e.message}")
+                try {
+                    _state.update { it.copy(linkValidationStatus = getString(Res.string.validating_repo)) }
+
+                    val repoInfo = appsRepository.fetchRepoInfo(owner, repo, sourceHost)
+                    if (repoInfo == null) {
+                        _state.update {
+                            it.copy(
+                                isValidatingRepo = false,
+                                linkValidationStatus = null,
+                                repoValidationError = getString(Res.string.repo_not_found, owner, repo),
+                            )
+                        }
                         return@launch
                     }
 
-                if (latestRelease == null) {
-                    appsRepository.linkAppToRepo(selectedApp.toDomain(), repoInfo, sourceHost = sourceHost)
+                    _state.update {
+                        it.copy(
+                            fetchedRepoInfo = repoInfo.toUi(),
+                            linkSourceHost = sourceHost,
+                            linkValidationStatus = getString(Res.string.checking_release),
+                        )
+                    }
+
+                    val latestRelease =
+                        try {
+                            appsRepository.getLatestRelease(owner, repo, sourceHost = sourceHost)
+                        } catch (e: RateLimitException) {
+                            throw e
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            logger.debug("Could not fetch release for validation: ${e.message}")
+                            return@launch
+                        }
+
+                    if (latestRelease == null) {
+                        appsRepository.linkAppToRepo(selectedApp.toDomain(), repoInfo, sourceHost = sourceHost)
+                        _state.update {
+                            it.copy(
+                                isValidatingRepo = false,
+                                linkValidationStatus = null,
+                                showLinkSheet = false,
+                            )
+                        }
+                        _events.send(
+                            AppsEvent.ShowSuccess(
+                                getString(
+                                    Res.string.app_linked_success,
+                                    selectedApp.appName,
+                                    repoInfo.owner,
+                                    repoInfo.name,
+                                ),
+                            ),
+                        )
+                        return@launch
+                    }
+
+                    val installableAssets =
+                        latestRelease
+                            .assets
+                            .filter { installer.isAssetInstallable(it.name) }
+                            .map { it.toUi() }
+                            .toImmutableList()
+                    if (installableAssets.isEmpty()) {
+                        appsRepository.linkAppToRepo(selectedApp.toDomain(), repoInfo, sourceHost = sourceHost)
+                        _state.update {
+                            it.copy(
+                                isValidatingRepo = false,
+                                linkValidationStatus = null,
+                                showLinkSheet = false,
+                            )
+                        }
+                        _events.send(
+                            AppsEvent.ShowSuccess(
+                                getString(
+                                    Res.string.app_linked_success,
+                                    selectedApp.appName,
+                                    repoInfo.owner,
+                                    repoInfo.name,
+                                ),
+                            ),
+                        )
+                        return@launch
+                    }
+
+                    val suggestedFilter =
+                        suggestFilterForLink(
+                            deviceAppName = selectedApp.appName,
+                            packageName = selectedApp.packageName,
+                            firstAssetName = installableAssets.firstOrNull()?.name,
+                        )
+
                     _state.update {
                         it.copy(
                             isValidatingRepo = false,
                             linkValidationStatus = null,
-                            showLinkSheet = false,
+                            linkStep = LinkStep.PickAsset,
+                            linkInstallableAssets = installableAssets,
+                            linkAssetsReleaseTag = latestRelease.tagName,
+                            linkAssetFilter = suggestedFilter.orEmpty(),
+                            linkAssetFilterError = null,
+                            linkFallbackToOlder = false,
                         )
                     }
-                    _events.send(
-                        AppsEvent.ShowSuccess(
-                            getString(
-                                Res.string.app_linked_success,
-                                selectedApp.appName,
-                                repoInfo.owner,
-                                repoInfo.name,
-                            ),
-                        ),
-                    )
-                    return@launch
-                }
-
-                val installableAssets =
-                    latestRelease
-                        .assets
-                        .filter { installer.isAssetInstallable(it.name) }
-                        .map { it.toUi() }
-                        .toImmutableList()
-                if (installableAssets.isEmpty()) {
-                    appsRepository.linkAppToRepo(selectedApp.toDomain(), repoInfo, sourceHost = sourceHost)
+                } catch (_: RateLimitException) {
                     _state.update {
                         it.copy(
                             isValidatingRepo = false,
                             linkValidationStatus = null,
-                            showLinkSheet = false,
+                            repoValidationError = getString(Res.string.rate_limit_try_again),
                         )
                     }
-                    _events.send(
-                        AppsEvent.ShowSuccess(
-                            getString(
-                                Res.string.app_linked_success,
-                                selectedApp.appName,
-                                repoInfo.owner,
-                                repoInfo.name,
-                            ),
-                        ),
-                    )
-                    return@launch
-                }
-
-                val suggestedFilter =
-                    suggestFilterForLink(
-                        deviceAppName = selectedApp.appName,
-                        packageName = selectedApp.packageName,
-                        firstAssetName = installableAssets.firstOrNull()?.name,
-                    )
-
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        linkStep = LinkStep.PickAsset,
-                        linkInstallableAssets = installableAssets,
-                        linkAssetsReleaseTag = latestRelease.tagName,
-                        linkAssetFilter = suggestedFilter.orEmpty(),
-                        linkAssetFilterError = null,
-                        linkFallbackToOlder = false,
-                    )
-                }
-            } catch (_: RateLimitException) {
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.rate_limit_try_again),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.error("Failed to link app: ${e.message}")
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
-                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.error("Failed to link app: ${e.message}")
+                    _state.update {
+                        it.copy(
+                            isValidatingRepo = false,
+                            linkValidationStatus = null,
+                            repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
+                        )
+                    }
                 }
             }
-        }
     }
 
     private fun validateWithAsset(asset: GithubAssetUi) {
@@ -2454,6 +2473,10 @@ class AppsViewModel(
 
         progressDispatcher.clear()
         updateAllJob?.cancel()
+        smartMatchJob?.cancel()
+        loadDeviceAppsJob?.cancel()
+        validateRepoJob?.cancel()
+        variantPickerJob?.cancel()
         val packageNames = activeUpdates.keys.toList()
         activeUpdates.values.forEach { it.cancel() }
 

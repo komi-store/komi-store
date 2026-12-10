@@ -31,6 +31,8 @@ import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.model.reviews.ReviewVote
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.WriteOutcome
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.components.reviews.toUi
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.reviews_cannot_account_too_new
@@ -56,7 +58,11 @@ class ReviewsViewModel(
     private val appLabel: String?,
     private val repository: ReviewsRepository,
     private val userSessionRepository: UserSessionRepository,
+    private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    private val writeRunner: WriteSubmissionRunner by lazy {
+        writeSubmissionRunner ?: WriteSubmissionRunner()
+    }
     private val target = ReviewTarget(owner = owner, name = repo, host = sourceHost)
 
     private val _state = MutableStateFlow(ReviewsUiState())
@@ -376,35 +382,55 @@ class ReviewsViewModel(
     }
 
     private fun submit() {
-        val composer = _state.value.composer?.takeIf { it.rating in REVIEW_RATING_RANGE && !it.isSubmitting } ?: return
+        val opKey = "review:submit:${target.host.orEmpty()}:${target.owner}/${target.name}"
+        val composer =
+            _state.value.composer
+                ?.takeIf { it.rating in REVIEW_RATING_RANGE && !it.isSubmitting && !writeRunner.isInFlight(opKey) }
+                ?: return
         if (composer.text.length > MAX_TEXT) {
             message(Res.string.reviews_error_too_long)
             return
         }
         val previous = mine
-        viewModelScope.launch {
-            updateComposer { it.copy(isSubmitting = true) }
-            val draft =
-                ReviewDraft(
-                    rating = composer.rating,
-                    text = composer.text,
-                    version = composer.version,
-                    platform = ReviewPlatform.valueOf(getPlatform().name),
-                    appLabel = appLabel ?: mine?.appLabel,
-                )
-            repository
-                .submit(target, draft)
-                .onSuccess { review ->
-                    mine = review
-                    if (!review.hidden) adjustSummary(removed = previous?.rating, added = review.rating)
-                    _state.update { it.copy(composer = null) }
-                    publishReviews()
-                    message(if (composer.isEditing) Res.string.reviews_saved else Res.string.reviews_posted)
-                }.onFailure { error ->
-                    updateComposer { it.copy(isSubmitting = false) }
-                    message(error.reviewMessage())
+        updateComposer { it.copy(isSubmitting = true) }
+        val draft =
+            ReviewDraft(
+                rating = composer.rating,
+                text = composer.text,
+                version = composer.version,
+                platform = ReviewPlatform.valueOf(getPlatform().name),
+                appLabel = appLabel ?: mine?.appLabel,
+            )
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.submit(target, draft) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        val review = outcome.value
+                        mine = review
+                        if (!review.hidden) adjustSummary(removed = previous?.rating, added = review.rating)
+                        _state.update { it.copy(composer = null) }
+                        publishReviews()
+                        emitMessage(if (composer.isEditing) Res.string.reviews_saved else Res.string.reviews_posted)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { st -> st.copy(composer = (st.composer ?: composer).copy(isSubmitting = false)) }
+                        emitMessage(Res.string.reviews_load_failed)
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { st -> st.copy(composer = (st.composer ?: composer).copy(isSubmitting = false)) }
+                        emitMessage(outcome.error.reviewMessage())
+                    }
                 }
-        }
+            },
+        )
     }
 
     private fun deleteMine() {
@@ -485,19 +511,36 @@ class ReviewsViewModel(
 
     private fun sendReport() {
         val report = _state.value.report?.takeUnless { it.isSending } ?: return
-        val reason = report.reason ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(report = report.copy(isSending = true)) }
-            repository
-                .report(report.reviewId, reason, report.note)
-                .onSuccess {
-                    _state.update { it.copy(report = null) }
-                    message(Res.string.reviews_report_sent)
-                }.onFailure { error ->
-                    _state.update { it.copy(report = it.report?.copy(isSending = false)) }
-                    message(error.reviewMessage())
+        val reason = report.reason
+        val opKey = "review:report:${report.reviewId}"
+        if (reason == null || writeRunner.isInFlight(opKey)) return
+        _state.update { it.copy(report = report.copy(isSending = true)) }
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.report(report.reviewId, reason, report.note) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        _state.update { it.copy(report = null) }
+                        emitMessage(Res.string.reviews_report_sent)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { st -> st.copy(report = (st.report ?: report).copy(isSending = false)) }
+                        emitMessage(Res.string.reviews_load_failed)
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { st -> st.copy(report = (st.report ?: report).copy(isSending = false)) }
+                        emitMessage(outcome.error.reviewMessage())
+                    }
                 }
-        }
+            },
+        )
     }
 
     private fun openReply(reviewId: String) {
@@ -512,21 +555,38 @@ class ReviewsViewModel(
 
     private fun sendReply() {
         val reply = _state.value.reply ?: return
-        if (reply.text.isBlank() || reply.isSending) return
-        viewModelScope.launch {
-            _state.update { it.copy(reply = reply.copy(isSending = true)) }
-            repository
-                .reply(reply.reviewId, reply.text)
-                .onSuccess { posted ->
-                    loaded = loaded.map { r -> if (r.id == reply.reviewId) r.copy(reply = posted) else r }
-                    _state.update { it.copy(reply = null) }
-                    publishReviews()
-                    message(Res.string.reviews_reply_posted)
-                }.onFailure { error ->
-                    _state.update { it.copy(reply = it.reply?.copy(isSending = false)) }
-                    message(error.reviewMessage())
+        val opKey = "review:reply:${reply.reviewId}"
+        if (reply.text.isBlank() || reply.isSending || writeRunner.isInFlight(opKey)) return
+        _state.update { it.copy(reply = reply.copy(isSending = true)) }
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.reply(reply.reviewId, reply.text) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        val posted = outcome.value
+                        loaded = loaded.map { r -> if (r.id == reply.reviewId) r.copy(reply = posted) else r }
+                        _state.update { it.copy(reply = null) }
+                        publishReviews()
+                        emitMessage(Res.string.reviews_reply_posted)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { st -> st.copy(reply = (st.reply ?: reply).copy(isSending = false)) }
+                        emitMessage(Res.string.reviews_load_failed)
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { st -> st.copy(reply = (st.reply ?: reply).copy(isSending = false)) }
+                        emitMessage(outcome.error.reviewMessage())
+                    }
                 }
-        }
+            },
+        )
     }
 
     private fun deleteReply(reviewId: String) {
@@ -555,6 +615,10 @@ class ReviewsViewModel(
 
     private fun message(resource: StringResource) {
         viewModelScope.launch { _events.send(ReviewsEvent.OnMessage(getString(resource))) }
+    }
+
+    private suspend fun emitMessage(resource: StringResource) {
+        _events.trySend(ReviewsEvent.OnMessage(getString(resource)))
     }
 
     private fun CannotReviewReason.message(): StringResource =

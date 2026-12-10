@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.WriteOutcome
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -28,7 +30,11 @@ class IssuesViewModel(
     private val repo: String,
     private val repository: RepoPagesRepository,
     private val userSessionRepository: UserSessionRepository,
+    private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    private val writeRunner: WriteSubmissionRunner by lazy {
+        writeSubmissionRunner ?: WriteSubmissionRunner()
+    }
     private val _state = MutableStateFlow(IssuesUiState())
     val state = _state.asStateFlow()
 
@@ -120,28 +126,48 @@ class IssuesViewModel(
     }
 
     private fun submitNewIssue() {
-        val title = _state.value.newIssueTitle.trim()
-        if (title.isEmpty() || _state.value.isCreatingIssue) return
-        viewModelScope.launch {
-            _state.update { it.copy(isCreatingIssue = true) }
-            repository
-                .createIssue(owner, repo, title, _state.value.newIssueBody.trim())
-                .onSuccess {
-                    _state.update {
-                        it.copy(
-                            isCreatingIssue = false,
-                            showNewIssueSheet = false,
-                            newIssueTitle = "",
-                            newIssueBody = "",
+        val current = _state.value
+        val title = current.newIssueTitle.trim()
+        val body = current.newIssueBody.trim()
+        val opKey = "issue:create:$owner/$repo"
+        if (title.isEmpty() || current.isCreatingIssue || writeRunner.isInFlight(opKey)) return
+        _state.update { it.copy(isCreatingIssue = true) }
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.createIssue(owner, repo, title, body) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        _state.update {
+                            it.copy(
+                                isCreatingIssue = false,
+                                showNewIssueSheet = false,
+                                newIssueTitle = "",
+                                newIssueBody = "",
+                            )
+                        }
+                        _events.trySend(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_created)))
+                        load(IssueState.OPEN)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { it.copy(isCreatingIssue = false) }
+                        _events.trySend(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_failed)))
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { it.copy(isCreatingIssue = false) }
+                        _events.trySend(
+                            IssuesEvent.OnMessage(outcome.error.toUserMessage(Res.string.repo_pages_new_issue_failed)),
                         )
                     }
-                    _events.send(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_created)))
-                    load(IssueState.OPEN)
-                }.onFailure { e ->
-                    _state.update { it.copy(isCreatingIssue = false) }
-                    _events.send(IssuesEvent.OnMessage(e.toUserMessage(Res.string.repo_pages_new_issue_failed)))
                 }
-        }
+            },
+        )
     }
 
     private fun load(filter: IssueState) {

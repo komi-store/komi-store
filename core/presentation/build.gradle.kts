@@ -15,6 +15,8 @@ kotlin {
                 implementation(libs.coil3.compose)
                 implementation(libs.coil3.network.ktor)
                 implementation(libs.coil3.svg)
+                implementation(libs.ktor.client.core)
+                implementation(libs.coil3.svg)
 
                 implementation(libs.jetbrains.lifecycle.compose)
 
