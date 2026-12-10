@@ -6,6 +6,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +19,7 @@ import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.UserProfile
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.repopages.domain.model.IssueComment
 import zed.rainxch.repopages.domain.model.IssueState
 import zed.rainxch.repopages.domain.model.IssuesPage
@@ -32,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @Suppress("LongMethod")
@@ -42,6 +48,9 @@ class RepoPagesReplaceCancelTest {
         },
         private val onGetPulls: suspend (IssueState, Int) -> Result<List<RepoPullRequest>> = { _, _ ->
             Result.success(emptyList())
+        },
+        private val onCreateIssue: suspend (String, String) -> Result<Int> = { _, _ ->
+            Result.failure(UnsupportedOperationException())
         },
     ) : RepoPagesRepository {
         override suspend fun getIssues(
@@ -74,7 +83,7 @@ class RepoPagesReplaceCancelTest {
             repo: String,
             title: String,
             body: String,
-        ): Result<Int> = Result.failure(UnsupportedOperationException())
+        ): Result<Int> = onCreateIssue(title, body)
 
         override suspend fun reactToIssue(
             owner: String,
@@ -260,6 +269,106 @@ class RepoPagesReplaceCancelTest {
                 }
             } finally {
                 store.clear()
+            }
+        }
+
+    @Test
+    fun submitNewIssueSurvivesSheetDismissWithZeroRetryAndPreservesDraftOnFailureOrTimeout() =
+        runBlocking {
+            val runnerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val runner = WriteSubmissionRunner(scope = runnerScope, timeoutMs = 150L)
+            val createCalls = AtomicInteger(0)
+            val firstEntered = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            val firstFinished = CompletableDeferred<Boolean>()
+
+            val repo =
+                StubRepoPagesRepository(
+                    onCreateIssue = { _, _ ->
+                        when (createCalls.incrementAndGet()) {
+                            1 -> {
+                                firstEntered.complete(Unit)
+                                releaseFirst.await()
+                                firstFinished.complete(true)
+                                Result.success(101)
+                            }
+
+                            2 -> {
+                                Result.failure(IllegalStateException("network boom"))
+                            }
+
+                            else -> {
+                                delay(5_000L)
+                                Result.success(999)
+                            }
+                        }
+                    },
+                )
+
+            val loggedInSession =
+                object : UserSessionRepository {
+                    override fun isUserLoggedIn(): Flow<Boolean> = MutableStateFlow(true)
+
+                    override fun getUser(): Flow<UserProfile?> = MutableStateFlow(null)
+
+                    override suspend fun isCurrentlyUserLoggedIn(): Boolean = true
+
+                    override val lastKnownSession: SessionSnapshot? = null
+
+                    override suspend fun primeSession() = Unit
+
+                    override fun clearLastKnownSession() = Unit
+
+                    override val sessionExpiredEvent = MutableSharedFlow<Unit>()
+
+                    override suspend fun notifySessionExpired(tokenKey: String?) = Unit
+
+                    override suspend fun notifyRequestSucceeded(tokenKey: String?) = Unit
+
+                    override suspend fun logout() = Unit
+                }
+
+            val vm = IssuesViewModel("acme", "app", repo, loggedInSession, runner)
+            val store = attachToStore(vm)
+            try {
+                vm.onAction(IssuesAction.OnOpenNewIssue)
+                vm.onAction(IssuesAction.OnNewIssueTitleChange("Bug report"))
+                vm.onAction(IssuesAction.OnNewIssueBodyChange("Steps to repro"))
+                vm.onAction(IssuesAction.OnSubmitNewIssue)
+                withTimeout(5_000L) { firstEntered.await() }
+
+                vm.onAction(IssuesAction.OnDismissNewIssue)
+                assertFalse(vm.state.value.showNewIssueSheet)
+                releaseFirst.complete(Unit)
+                assertTrue(withTimeout(5_000L) { firstFinished.await() })
+                withTimeout(5_000L) {
+                    while (vm.state.value.isCreatingIssue) delay(10L)
+                }
+                assertEquals(1, createCalls.get(), "In-flight issue submit must finish without retry on dismiss")
+
+                vm.onAction(IssuesAction.OnOpenNewIssue)
+                vm.onAction(IssuesAction.OnNewIssueTitleChange("Keep draft title"))
+                vm.onAction(IssuesAction.OnNewIssueBodyChange("Keep draft body"))
+                vm.onAction(IssuesAction.OnSubmitNewIssue)
+                withTimeout(5_000L) {
+                    while (createCalls.get() < 2 || vm.state.value.isCreatingIssue) delay(10L)
+                }
+                delay(40L)
+                assertEquals(2, createCalls.get(), "Failed issue submit must not auto-retry")
+                assertEquals("Keep draft title", vm.state.value.newIssueTitle)
+                assertEquals("Keep draft body", vm.state.value.newIssueBody)
+
+                vm.onAction(IssuesAction.OnSubmitNewIssue)
+                withTimeout(5_000L) {
+                    while (createCalls.get() < 3 || vm.state.value.isCreatingIssue) delay(10L)
+                }
+                delay(40L)
+                assertEquals(3, createCalls.get(), "Timed-out issue submit must not auto-retry")
+                assertEquals("Keep draft title", vm.state.value.newIssueTitle)
+                assertEquals("Keep draft body", vm.state.value.newIssueBody)
+            } finally {
+                store.clear()
+                runnerScope.cancel()
             }
         }
 

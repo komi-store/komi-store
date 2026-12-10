@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -11,6 +12,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.devprofile.domain.model.ContributionCalendar
 import zed.rainxch.devprofile.domain.model.DeveloperProfile
 import zed.rainxch.devprofile.domain.model.DeveloperRepository
@@ -20,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class DeveloperProfileConcurrencyTest {
     @Test
@@ -97,6 +104,121 @@ class DeveloperProfileConcurrencyTest {
                     vm.state.value.profile
                         ?.login,
                 )
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun onSceneParkedCancelsActiveBatchScanAndOnSceneVisibleResumesCleanly() =
+        runBlocking {
+            val repoScanCalls = AtomicInteger(0)
+            val firstScanEntered = CompletableDeferred<Unit>()
+            val firstScanCancelled = CompletableDeferred<Boolean>()
+            val secondScanDone = CompletableDeferred<Unit>()
+
+            val repo =
+                object : DeveloperProfileRepository {
+                    override suspend fun getDeveloperProfile(username: String): Result<DeveloperProfile> =
+                        Result.success(
+                            DeveloperProfile(
+                                login = username,
+                                name = "Alice",
+                                avatarUrl = "https://example.invalid/a.png",
+                                bio = null,
+                                company = null,
+                                location = null,
+                                email = null,
+                                blog = null,
+                                twitterUsername = null,
+                                publicRepos = 4,
+                                publicGists = 0,
+                                followers = 10,
+                                following = 1,
+                                createdAt = "2020-01-01T00:00:00Z",
+                                updatedAt = "2026-01-01T00:00:00Z",
+                                htmlUrl = "https://github.com/$username",
+                                userType = "User",
+                            ),
+                        )
+
+                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> {
+                        val call = repoScanCalls.incrementAndGet()
+                        if (call == 1) {
+                            firstScanEntered.complete(Unit)
+                            try {
+                                delay(60_000L)
+                            } catch (e: CancellationException) {
+                                firstScanCancelled.complete(true)
+                                throw e
+                            }
+                        }
+                        secondScanDone.complete(Unit)
+                        return Result.success(emptyList())
+                    }
+
+                    override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> =
+                        Result.failure(UnsupportedOperationException())
+                }
+
+            val favRepo =
+                Proxy.newProxyInstance(
+                    FavouritesRepository::class.java.classLoader,
+                    arrayOf(FavouritesRepository::class.java),
+                ) { _, method, _ ->
+                    when (method.name) {
+                        "getAllFavorites" -> flowOf(emptyList<Any>())
+                        else -> null
+                    }
+                } as FavouritesRepository
+
+            var parkedCount = 0
+            val registry =
+                object : SceneRegistry {
+                    override fun enterVisible(ticket: SceneTicket) = Unit
+
+                    override fun markInvisibleBackable(ticket: SceneTicket) = Unit
+
+                    override fun park(ticket: SceneTicket) {
+                        parkedCount += 1
+                    }
+
+                    override fun close(ticket: SceneTicket) = Unit
+
+                    override fun stageOf(ticket: SceneTicket): SceneLifecycleStage = SceneLifecycleStage.Visible
+
+                    override fun activeTicket(slot: SceneSlot): SceneTicket? = null
+
+                    override fun markDirty(slot: SceneSlot) = Unit
+
+                    override fun consumeDirty(slot: SceneSlot): Boolean = false
+
+                    override fun isDirty(slot: SceneSlot): Boolean = false
+
+                    override fun registerCancellation(
+                        ticket: SceneTicket,
+                        onCancel: () -> Unit,
+                    ): SceneCancelRegistration = SceneCancelRegistration {}
+                }
+
+            val vm = DeveloperProfileViewModel("acme", repo, favRepo, registry)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onSceneVisible()
+                withTimeout(5_000L) { firstScanEntered.await() }
+
+                vm.onSceneParked()
+                assertTrue(withTimeout(5_000L) { firstScanCancelled.await() })
+                assertEquals(1, parkedCount)
+
+                vm.onSceneVisible()
+                withTimeout(5_000L) { secondScanDone.await() }
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading || vm.state.value.isLoadingRepos) delay(10L)
+                }
+                assertEquals(2, repoScanCalls.get())
             } finally {
                 collectJob.cancel()
                 store.clear()

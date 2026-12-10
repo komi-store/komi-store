@@ -43,6 +43,11 @@ import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.home.domain.model.HomeCategory
@@ -292,10 +297,160 @@ class HomeAndCategoryConcurrencyNoticeTest {
             }
         }
 
+    @Test
+    fun homeViewModelDefersBackgroundPlatformChangeUntilVisible() =
+        runBlocking {
+            val requestedPlatforms = CopyOnWriteArrayList<Set<DiscoveryPlatform>>()
+            val homeRepo =
+                object : HomeRepository {
+                    override fun getTrendingRepositories(
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> =
+                        flow {
+                            requestedPlatforms += platforms
+                            emit(
+                                PaginatedDiscoveryRepositories(
+                                    repos = listOf(sampleRepo(1L)),
+                                    hasMore = false,
+                                    nextPageIndex = 2,
+                                ),
+                            )
+                        }
+
+                    override fun getHotReleaseRepositories(
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override fun getMostPopular(
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override fun searchByTopic(
+                        searchKeywords: String,
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override fun getTopicRepositories(
+                        topic: TopicCategory,
+                        platforms: Set<DiscoveryPlatform>,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override suspend fun getRepositoryById(id: Long): GithubRepoSummary? = null
+                }
+
+            val filterStore =
+                object : BrowseFilterStore {
+                    override val platform = MutableStateFlow(DiscoveryPlatform.All)
+                    override val category = MutableStateFlow(FeedCategory.All)
+
+                    override fun setPlatform(platform: DiscoveryPlatform) {
+                        this.platform.value = platform
+                    }
+
+                    override fun setCategory(category: FeedCategory) {
+                        this.category.value = category
+                    }
+                }
+            val dirtySlots = mutableSetOf<SceneSlot>()
+            val registry =
+                object : SceneRegistry {
+                    override fun enterVisible(ticket: SceneTicket) = Unit
+
+                    override fun markInvisibleBackable(ticket: SceneTicket) = Unit
+
+                    override fun park(ticket: SceneTicket) = Unit
+
+                    override fun close(ticket: SceneTicket) = Unit
+
+                    override fun stageOf(ticket: SceneTicket): SceneLifecycleStage = SceneLifecycleStage.Visible
+
+                    override fun activeTicket(slot: SceneSlot): SceneTicket? = null
+
+                    @Synchronized
+                    override fun markDirty(slot: SceneSlot) {
+                        dirtySlots += slot
+                    }
+
+                    @Synchronized
+                    override fun consumeDirty(slot: SceneSlot): Boolean = dirtySlots.remove(slot)
+
+                    @Synchronized
+                    override fun isDirty(slot: SceneSlot): Boolean = slot in dirtySlots
+
+                    override fun registerCancellation(
+                        ticket: SceneTicket,
+                        onCancel: () -> Unit,
+                    ): SceneCancelRegistration = SceneCancelRegistration {}
+                }
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow: StateFlow<GatewayUiStatus> = MutableStateFlow(GatewayUiStatus())
+                }
+            val vm =
+                createHomeViewModel(
+                    homeRepo = homeRepo,
+                    observer = observer,
+                    filterStore = filterStore,
+                    sceneRegistry = registry,
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (requestedPlatforms.isEmpty()) delay(10L)
+                }
+                assertEquals(listOf(emptySet()), requestedPlatforms.toList())
+
+                vm.onSceneInvisible()
+                filterStore.setPlatform(DiscoveryPlatform.Windows)
+                delay(80L)
+                assertEquals(1, requestedPlatforms.size, "Hidden Home tab must enqueue zero network requests on filter switch")
+                assertTrue(registry.isDirty(SceneSlot.ChartsTab))
+
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (requestedPlatforms.size < 2) delay(10L)
+                }
+                delay(40L)
+                assertEquals(
+                    listOf(emptySet(), setOf(DiscoveryPlatform.Windows)),
+                    requestedPlatforms.toList(),
+                )
+                assertTrue(!registry.isDirty(SceneSlot.ChartsTab))
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     private fun createHomeViewModel(
         homeRepo: HomeRepository,
         observer: GatewayStatusObserver,
         loggedInFlow: MutableStateFlow<Boolean> = MutableStateFlow(false),
+        filterStore: BrowseFilterStore =
+            object : BrowseFilterStore {
+                override val platform = MutableStateFlow(DiscoveryPlatform.All)
+                override val category = MutableStateFlow(FeedCategory.All)
+
+                override fun setPlatform(platform: DiscoveryPlatform) {
+                    this.platform.value = platform
+                }
+
+                override fun setCategory(category: FeedCategory) {
+                    this.category.value = category
+                }
+            },
+        sceneRegistry: SceneRegistry? = null,
     ): HomeViewModel {
         val installedRepo =
             Proxy.newProxyInstance(
@@ -386,20 +541,6 @@ class HomeAndCategoryConcurrencyNoticeTest {
                 override suspend fun logout() = Unit
             }
 
-        val filterStore =
-            object : BrowseFilterStore {
-                override val platform = MutableStateFlow(DiscoveryPlatform.All)
-                override val category = MutableStateFlow(FeedCategory.All)
-
-                override fun setPlatform(platform: DiscoveryPlatform) {
-                    this.platform.value = platform
-                }
-
-                override fun setCategory(category: FeedCategory) {
-                    this.category.value = category
-                }
-            }
-
         val logger =
             object : KomiStoreLogger {
                 override fun debug(message: String) = Unit
@@ -450,6 +591,7 @@ class HomeAndCategoryConcurrencyNoticeTest {
             logger = logger,
             shareManager = shareManager,
             gatewayStatusObserver = observer,
+            sceneRegistry = sceneRegistry,
         )
     }
 

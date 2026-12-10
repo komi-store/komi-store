@@ -6,6 +6,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,6 +27,7 @@ import zed.rainxch.core.domain.model.reviews.RatingSummary
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReportReason
 import zed.rainxch.core.domain.model.reviews.Review
+import zed.rainxch.core.domain.model.reviews.ReviewAuthor
 import zed.rainxch.core.domain.model.reviews.ReviewDraft
 import zed.rainxch.core.domain.model.reviews.ReviewReply
 import zed.rainxch.core.domain.model.reviews.ReviewSort
@@ -31,13 +36,17 @@ import zed.rainxch.core.domain.model.reviews.ReviewVote
 import zed.rainxch.core.domain.model.reviews.ReviewsPage
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.reviews.presentation.moderation.ModerationAction
 import zed.rainxch.reviews.presentation.moderation.ModerationViewModel
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+@Suppress("LongMethod")
 class ReviewsReplaceCancelTest {
     private class StubReviewsRepository(
         private val onGetReviews: suspend (ReviewSort, Int?, Int) -> Result<ReviewsPage> = { _, _, page ->
@@ -45,6 +54,27 @@ class ReviewsReplaceCancelTest {
         },
         private val onGetModeration: suspend (ModerationStatus, Int) -> Result<ModerationPage> = { _, page ->
             Result.success(ModerationPage(emptyList(), page, hasMore = false))
+        },
+        private val onGetMine: suspend () -> Result<MyReviewState> = {
+            Result.success(
+                MyReviewState(
+                    review = null,
+                    votes = emptyMap(),
+                    canReview = false,
+                    cannotReviewReason = null,
+                    canReply = false,
+                    isModerator = false,
+                ),
+            )
+        },
+        private val onSubmit: suspend (ReviewDraft) -> Result<Review> = {
+            Result.failure(UnsupportedOperationException())
+        },
+        private val onReport: suspend (String, ReportReason, String?) -> Result<Unit> = { _, _, _ ->
+            Result.success(Unit)
+        },
+        private val onReply: suspend (String, String) -> Result<ReviewReply> = { _, _ ->
+            Result.failure(UnsupportedOperationException())
         },
     ) : ReviewsRepository {
         override val changes: Flow<ReviewTarget> = emptyFlow()
@@ -58,22 +88,12 @@ class ReviewsReplaceCancelTest {
 
         override suspend fun getSummaries(targets: List<ReviewTarget>): Result<Map<ReviewTarget, RepoRating>> = Result.success(emptyMap())
 
-        override suspend fun getMine(target: ReviewTarget): Result<MyReviewState> =
-            Result.success(
-                MyReviewState(
-                    review = null,
-                    votes = emptyMap(),
-                    canReview = false,
-                    cannotReviewReason = null,
-                    canReply = false,
-                    isModerator = false,
-                ),
-            )
+        override suspend fun getMine(target: ReviewTarget): Result<MyReviewState> = onGetMine()
 
         override suspend fun submit(
             target: ReviewTarget,
             draft: ReviewDraft,
-        ): Result<Review> = Result.failure(UnsupportedOperationException())
+        ): Result<Review> = onSubmit(draft)
 
         override suspend fun deleteMine(target: ReviewTarget): Result<Unit> = Result.success(Unit)
 
@@ -86,12 +106,12 @@ class ReviewsReplaceCancelTest {
             reviewId: String,
             reason: ReportReason,
             note: String?,
-        ): Result<Unit> = Result.success(Unit)
+        ): Result<Unit> = onReport(reviewId, reason, note)
 
         override suspend fun reply(
             reviewId: String,
             text: String,
-        ): Result<ReviewReply> = Result.failure(UnsupportedOperationException())
+        ): Result<ReviewReply> = onReply(reviewId, text)
 
         override suspend fun deleteReply(reviewId: String): Result<Unit> = Result.success(Unit)
 
@@ -227,6 +247,192 @@ class ReviewsReplaceCancelTest {
                 assertEquals(ModerationStatus.HIDDEN, vm.state.value.status)
             } finally {
                 store.clear()
+            }
+        }
+
+    @Test
+    fun reviewsWriteSubmissionsSurviveDialogDismissZeroRetryAndPreserveDraftsOnFailure() =
+        runBlocking {
+            val runnerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val runner = WriteSubmissionRunner(scope = runnerScope, timeoutMs = 150L)
+
+            val submitCalls = AtomicInteger(0)
+            val submitEntered = CompletableDeferred<Unit>()
+            val releaseSubmit = CompletableDeferred<Unit>()
+            val submitFinished = CompletableDeferred<Boolean>()
+            val reportCalls = AtomicInteger(0)
+            val replyCalls = AtomicInteger(0)
+
+            val existingReview =
+                Review(
+                    id = "rev-1",
+                    rating = 4,
+                    text = "Nice app",
+                    version = "1.0.0",
+                    platform = null,
+                    appLabel = "App",
+                    author = ReviewAuthor(id = 2L, login = "bob", avatarUrl = null),
+                    createdAt = null,
+                    updatedAt = null,
+                    edited = false,
+                    score = 1,
+                    hidden = false,
+                    reply = null,
+                )
+
+            val repo =
+                StubReviewsRepository(
+                    onGetReviews = { _, _, page ->
+                        Result.success(
+                            ReviewsPage(
+                                summary = RatingSummary(4.0, 1, mapOf(4 to 1)),
+                                reviews = listOf(existingReview),
+                                page = page,
+                                hasMore = false,
+                            ),
+                        )
+                    },
+                    onGetMine = {
+                        Result.success(
+                            MyReviewState(
+                                review = null,
+                                votes = emptyMap(),
+                                canReview = true,
+                                cannotReviewReason = null,
+                                canReply = true,
+                                isModerator = false,
+                            ),
+                        )
+                    },
+                    onSubmit = { draft ->
+                        when (submitCalls.incrementAndGet()) {
+                            1 -> {
+                                submitEntered.complete(Unit)
+                                releaseSubmit.await()
+                                submitFinished.complete(true)
+                                Result.success(existingReview.copy(id = "rev-2", rating = draft.rating, text = draft.text))
+                            }
+
+                            else -> {
+                                Result.failure(IllegalStateException("submit boom"))
+                            }
+                        }
+                    },
+                    onReport = { _, _, _ ->
+                        reportCalls.incrementAndGet()
+                        delay(5_000L)
+                        Result.success(Unit)
+                    },
+                    onReply = { _, _ ->
+                        replyCalls.incrementAndGet()
+                        Result.failure(IllegalStateException("reply boom"))
+                    },
+                )
+
+            val signedInSession =
+                object : UserSessionRepository {
+                    override fun isUserLoggedIn(): Flow<Boolean> = MutableStateFlow(true)
+
+                    override fun getUser(): Flow<UserProfile?> = MutableStateFlow(null)
+
+                    override suspend fun isCurrentlyUserLoggedIn(): Boolean = true
+
+                    override val lastKnownSession: SessionSnapshot? = null
+
+                    override suspend fun primeSession() = Unit
+
+                    override fun clearLastKnownSession() = Unit
+
+                    override val sessionExpiredEvent = MutableSharedFlow<Unit>()
+
+                    override suspend fun notifySessionExpired(tokenKey: String?) = Unit
+
+                    override suspend fun notifyRequestSucceeded(tokenKey: String?) = Unit
+
+                    override suspend fun logout() = Unit
+                }
+
+            val vm =
+                ReviewsViewModel(
+                    owner = "acme",
+                    repo = "app",
+                    sourceHost = null,
+                    openComposer = false,
+                    composerRating = 0,
+                    version = "1.0.0",
+                    appLabel = "App",
+                    repository = repo,
+                    userSessionRepository = signedInSession,
+                    writeSubmissionRunner = runner,
+                )
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (!vm.state.value.canReview || vm.state.value.isLoading) delay(10L)
+                }
+
+                vm.onAction(ReviewsAction.OnOpenComposer)
+                vm.onAction(ReviewsAction.OnComposerRatingChange(5))
+                vm.onAction(ReviewsAction.OnComposerTextChange("Great release"))
+                vm.onAction(ReviewsAction.OnSubmitReview)
+                withTimeout(5_000L) { submitEntered.await() }
+
+                vm.onAction(ReviewsAction.OnDismissComposer)
+                releaseSubmit.complete(Unit)
+                assertTrue(withTimeout(5_000L) { submitFinished.await() })
+                withTimeout(5_000L) {
+                    while (runner.isInFlight("review:submit::acme/app")) delay(10L)
+                }
+                assertEquals(1, submitCalls.get(), "Dismissing composer must not cancel or retry in-flight submit")
+
+                vm.onAction(ReviewsAction.OnOpenComposer)
+                vm.onAction(ReviewsAction.OnComposerRatingChange(3))
+                vm.onAction(ReviewsAction.OnComposerTextChange("Draft must stay"))
+                vm.onAction(ReviewsAction.OnSubmitReview)
+                withTimeout(5_000L) {
+                    while (submitCalls.get() < 2 || vm.state.value.composer
+                            ?.isSubmitting == true
+                    ) {
+                        delay(10L)
+                    }
+                }
+                delay(40L)
+                assertEquals(2, submitCalls.get(), "Failed review submit must not auto-retry")
+                val composerAfterFail = assertNotNull(vm.state.value.composer)
+                assertEquals("Draft must stay", composerAfterFail.text)
+                assertEquals(3, composerAfterFail.rating)
+
+                vm.onAction(ReviewsAction.OnOpenReport("rev-1"))
+                vm.onAction(ReviewsAction.OnReportReasonChange(ReportReason.SPAM))
+                vm.onAction(ReviewsAction.OnReportNoteChange("Spam note"))
+                vm.onAction(ReviewsAction.OnSendReport)
+                withTimeout(5_000L) {
+                    while (reportCalls.get() < 1 || vm.state.value.report
+                            ?.isSending == true
+                    ) {
+                        delay(10L)
+                    }
+                }
+                delay(40L)
+                assertEquals(1, reportCalls.get(), "Timed-out report must not auto-retry")
+                assertEquals("Spam note", assertNotNull(vm.state.value.report).note)
+
+                vm.onAction(ReviewsAction.OnOpenReply("rev-1"))
+                vm.onAction(ReviewsAction.OnReplyTextChange("Maintainer draft reply"))
+                vm.onAction(ReviewsAction.OnSendReply)
+                withTimeout(5_000L) {
+                    while (replyCalls.get() < 1 || vm.state.value.reply
+                            ?.isSending == true
+                    ) {
+                        delay(10L)
+                    }
+                }
+                delay(40L)
+                assertEquals(1, replyCalls.get(), "Failed reply must not auto-retry")
+                assertEquals("Maintainer draft reply", assertNotNull(vm.state.value.reply).text)
+            } finally {
+                store.clear()
+                runnerScope.cancel()
             }
         }
 
