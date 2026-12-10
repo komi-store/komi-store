@@ -106,6 +106,7 @@ val coreModule =
                 cacheManager = get(),
                 httpClientProvider = { get<GitHubClientProvider>().client },
                 logger = get(),
+                gateway = get(),
             )
         }
 
@@ -140,6 +141,7 @@ val coreModule =
                 platform = get(),
                 clientProvider = get(),
                 backendApiClient = get(),
+                gateway = get(),
             )
         }
 
@@ -168,6 +170,7 @@ val coreModule =
                 cacheStore = get(),
                 localizationManager = get(),
                 appVersionInfo = get(),
+                gateway = get(),
             )
         }
 
@@ -192,6 +195,7 @@ val coreModule =
                     apiClient = get(),
                     latencyProbe = get(),
                     appScope = get(),
+                    gateway = get(),
                 )
             ProxyManager.startMirrorCollector(
                 repository = repo,
@@ -256,7 +260,7 @@ val coreModule =
 
         single { BackendReviewsApi(get()) }
 
-        single<ReviewsRepository> { ReviewsRepositoryImpl(get()) }
+        single<ReviewsRepository> { ReviewsRepositoryImpl(get(), gateway = get()) }
 
         single { MockExternalMatchApi() }
 
@@ -282,6 +286,7 @@ val coreModule =
                 forgejoClientRegistry = get(),
                 tweaksRepository = get(),
                 starredRepository = get(),
+                gateway = get(),
             )
         }
 

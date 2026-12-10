@@ -18,15 +18,76 @@ internal class GatewayCooldownAndFreezeTracker(
     private val adapterCooldowns = mutableMapOf<CooldownKey, AdapterCooldown>()
     private val activeFreezes = mutableMapOf<Long, FreezeRecord>()
     private var nextFreezeId = 1L
+    private var cooldownExpiryJob: Job? = null
+    private var scheduledExpiryAtMs: Long? = null
+    private var stalledExpiryAtMs: Long? = null
 
     @Volatile
     private var adapterCooldownUntilByHost: Map<String, Long> = emptyMap()
 
     fun hasActiveFreeze(): Boolean = activeFreezes.values.any { it.active }
 
-    fun activeCooldownCount(nowMs: Long): Int = adapterCooldowns.values.count { nowMs < it.untilMonotonicMs }
+    fun activeCooldownCount(nowMs: Long): Int =
+        adapterCooldowns.values.count { nowMs < it.untilMonotonicMs } +
+            cooldownSource.activeCooldownExpiriesMs(nowMs).size
 
     fun hasResettableCooldown(nowMs: Long): Boolean = adapterCooldowns.values.any { !it.isAccountScoped && nowMs < it.untilMonotonicMs }
+
+    fun pruneExpiredAdapterCooldowns(nowMs: Long): Boolean {
+        val removed = adapterCooldowns.entries.removeAll { nowMs >= it.value.untilMonotonicMs }
+        if (removed) publishAdapterCooldownSnapshot()
+        return removed
+    }
+
+    fun earliestActiveCooldownUntilMs(nowMs: Long): Long? {
+        val adapterEarliest =
+            adapterCooldowns.values
+                .asSequence()
+                .map { it.untilMonotonicMs }
+                .filter { nowMs < it }
+                .minOrNull()
+        val sourceEarliest = cooldownSource.activeCooldownExpiriesMs(nowMs).filter { nowMs < it }.minOrNull()
+        return listOfNotNull(adapterEarliest, sourceEarliest).minOrNull()
+    }
+
+    fun scheduleExpiryRefresh(
+        nowMs: Long,
+        coroScope: CoroutineScope?,
+        delayFn: suspend (Long) -> Unit,
+        onExpired: suspend (Long) -> Unit,
+    ) {
+        val earliest = earliestActiveCooldownUntilMs(nowMs)
+        if (earliest == null) {
+            cooldownExpiryJob?.cancel()
+            cooldownExpiryJob = null
+            scheduledExpiryAtMs = null
+            stalledExpiryAtMs = null
+        } else {
+            val needsReschedule = cooldownExpiryJob?.isActive != true || scheduledExpiryAtMs != earliest
+            if (coroScope != null && earliest != stalledExpiryAtMs && needsReschedule) {
+                cooldownExpiryJob?.cancel()
+                scheduledExpiryAtMs = earliest
+                val waitMs = (earliest - nowMs).coerceAtLeast(1L)
+                cooldownExpiryJob =
+                    coroScope.launch {
+                        delayFn(waitMs)
+                        onExpired(earliest)
+                    }
+            }
+        }
+    }
+
+    fun markExpiryStalled(targetExpiryMs: Long) {
+        stalledExpiryAtMs = targetExpiryMs
+        scheduledExpiryAtMs = null
+        cooldownExpiryJob = null
+    }
+
+    fun clearExpiryStall() {
+        stalledExpiryAtMs = null
+        scheduledExpiryAtMs = null
+        cooldownExpiryJob = null
+    }
 
     // Thread-safe host cooldown probe against immutable adapter snapshot plus synchronized cooldownSource.
     fun isHostCooldownBlocked(

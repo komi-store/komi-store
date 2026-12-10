@@ -9,9 +9,13 @@ import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.mappers.toUpdateCheckWindow
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ForgejoClientRegistry
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.UpdateWindowChecker
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
 import zed.rainxch.core.data.scheduling.WindowCheckOutcome
@@ -32,6 +36,8 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.utils.AssetFilter
@@ -59,9 +65,11 @@ internal class InstalledAppsWindowCheckRunner(
     private val windowFetcher: UpdateWindowFetcher,
     private val updateStore: UpdateStore,
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    gateway: NetworkGateway? = null,
 ) : UpdateWindowChecker {
     private val httpClient: HttpClient get() = clientProvider.client
     private val localPreprocessSemaphore = Semaphore(LOCAL_PREPROCESS_CONCURRENCY)
+    private val networkRunner = GatewayNetworkRunner(gateway)
 
     private val parkedInstallSettler =
         ParkedInstallSettler(
@@ -198,9 +206,18 @@ internal class InstalledAppsWindowCheckRunner(
         val app = installedAppsDao.getAppByPackage(packageName) ?: return null
         val releases =
             if (app.sourceHost != null) {
-                fetchForgejoWindow(forgejoClientRegistry, logger, app.sourceHost, app)
+                fetchForgejoWindow(networkRunner, forgejoClientRegistry, logger, app.sourceHost, app)
             } else {
-                fetchGithubReleaseWindow(httpClient, app.repoOwner, app.repoName, app.includePreReleases, RELEASE_WINDOW)
+                networkRunner.runGithub(
+                    owner = NETWORK_CONTEXT_OWNER,
+                    operationId = "resolve-tracked:$packageName",
+                    source = NetworkSource.UpdateCheck,
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = true,
+                ) {
+                    fetchGithubReleaseWindow(httpClient, app.repoOwner, app.repoName, app.includePreReleases, RELEASE_WINDOW)
+                }
             }
         return if (releases.isEmpty()) null else updateGateway.resolveTrackedRelease(app, releases)
     }
@@ -224,8 +241,6 @@ internal class InstalledAppsWindowCheckRunner(
         val filter = parseResult?.getOrNull()
         val releases =
             fetchPreviewReleaseWindow(
-                backendApiClient = backendApiClient,
-                httpClient = httpClient,
                 owner = owner,
                 repo = repo,
                 includePreReleases = includePreReleases,
@@ -273,33 +288,58 @@ internal class InstalledAppsWindowCheckRunner(
             storedResult(snapshot.app)
         }
     }
-}
 
-private suspend fun fetchPreviewReleaseWindow(
-    backendApiClient: BackendApiClient,
-    httpClient: HttpClient,
-    owner: String,
-    repo: String,
-    includePreReleases: Boolean,
-): List<GithubRelease> {
-    val backendResult = backendApiClient.getReleases(owner, repo, perPage = RELEASE_WINDOW)
-    val backendReleases =
-        backendResult.fold(
-            onSuccess = { it },
-            onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return emptyList()
-                null
-            },
-        )
-    return if (backendReleases != null) {
-        backendReleases.toReleaseWindow(includePreReleases)
-    } else {
-        fetchGithubReleaseWindow(httpClient, owner, repo, includePreReleases, RELEASE_WINDOW)
+    private suspend fun fetchPreviewReleaseWindow(
+        owner: String,
+        repo: String,
+        includePreReleases: Boolean,
+    ): List<GithubRelease> {
+        val backendResult =
+            networkRunner.runBackendResult(
+                owner = NETWORK_CONTEXT_OWNER,
+                operationId = "preview-rel:$owner/$repo",
+                source = NetworkSource.Browse,
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                demand = TaskDemand.ForegroundNeeded,
+                userInitiated = true,
+                hasNextHop = true,
+            ) {
+                backendApiClient.getReleases(owner, repo, perPage = RELEASE_WINDOW)
+            }
+        val backendReleases =
+            backendResult.fold(
+                onSuccess = { it },
+                onFailure = { error ->
+                    if (!shouldFallbackToGithubOrRethrow(error)) return emptyList()
+                    null
+                },
+            )
+        return if (backendReleases != null) {
+            backendReleases.toReleaseWindow(includePreReleases)
+        } else {
+            try {
+                networkRunner.runGithub(
+                    owner = NETWORK_CONTEXT_OWNER,
+                    operationId = "preview-rel-gh:$owner/$repo",
+                    source = NetworkSource.Browse,
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = true,
+                ) {
+                    fetchGithubReleaseWindow(httpClient, owner, repo, includePreReleases, RELEASE_WINDOW)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: GatewayAccessDeniedException) {
+                emptyList()
+            }
+        }
     }
 }
 
 @Suppress("TooGenericExceptionCaught")
 private suspend fun fetchForgejoWindow(
+    networkRunner: GatewayNetworkRunner,
     forgejoClientRegistry: ForgejoClientRegistry,
     logger: KomiStoreLogger,
     host: String,
@@ -307,9 +347,18 @@ private suspend fun fetchForgejoWindow(
 ): List<GithubRelease> {
     val client = forgejoClientRegistry.clientFor(host)
     return try {
-        client
-            .getReleases(app.repoOwner, app.repoName, perPage = RELEASE_WINDOW)
-            .getOrNull()
+        networkRunner
+            .runForgejoResult(
+                host = host,
+                owner = NETWORK_CONTEXT_OWNER,
+                operationId = "resolve-tracked-fj:$host/${app.repoOwner}/${app.repoName}",
+                source = NetworkSource.UpdateCheck,
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                demand = TaskDemand.ForegroundNeeded,
+                userInitiated = true,
+            ) {
+                client.getReleases(app.repoOwner, app.repoName, perPage = RELEASE_WINDOW)
+            }.getOrNull()
             ?.toReleaseWindow(app.includePreReleases)
             ?: emptyList()
     } catch (e: CancellationException) {

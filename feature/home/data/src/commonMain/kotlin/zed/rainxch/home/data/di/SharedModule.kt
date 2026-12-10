@@ -16,6 +16,7 @@ val homeModule =
                 devicePlatform = get(),
                 logger = get(),
                 cacheManager = get(),
+                gateway = get(),
             )
         }
 

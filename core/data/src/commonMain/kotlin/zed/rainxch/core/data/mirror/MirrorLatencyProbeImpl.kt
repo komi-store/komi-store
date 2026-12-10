@@ -11,7 +11,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorRewriter
+import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -85,8 +87,16 @@ class MirrorLatencyProbeImpl(
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = true,
             )
-        return when (val exec = executor.execute(egress, context) { runDirectProbe(url, timeoutMs) }) {
-            is GatewayHttpExecutor.Execution.Completed -> exec.value
+        val exec =
+            executor.execute(
+                egress = egress,
+                context = context,
+                classifyResult = { attempt -> attempt.signal },
+            ) {
+                executeProbeRequest(url, timeoutMs)
+            }
+        return when (exec) {
+            is GatewayHttpExecutor.Execution.Completed -> exec.value.latencyMs
             else -> null
         }
     }
@@ -97,23 +107,48 @@ class MirrorLatencyProbeImpl(
         timeoutMs: Long,
     ): Int? =
         try {
-            val mark = TimeSource.Monotonic.markNow()
-            val response =
-                clientProvider().get(url) {
-                    timeout {
-                        requestTimeoutMillis = timeoutMs
-                        connectTimeoutMillis = timeoutMs
-                        socketTimeoutMillis = timeoutMs
-                    }
-                }
-            response.bodyAsText()
-            val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-            if (response.status.isSuccess()) elapsedMs.toInt() else null
+            executeProbeRequest(url, timeoutMs).latencyMs
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
         }
+
+    private suspend fun executeProbeRequest(
+        url: String,
+        timeoutMs: Long,
+    ): ProbeAttempt {
+        val mark = TimeSource.Monotonic.markNow()
+        val response =
+            clientProvider().get(url) {
+                timeout {
+                    requestTimeoutMillis = timeoutMs
+                    connectTimeoutMillis = timeoutMs
+                    socketTimeoutMillis = timeoutMs
+                }
+            }
+        response.bodyAsText()
+        val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+        if (response.status.isSuccess()) {
+            return ProbeAttempt(latencyMs = elapsedMs.toInt(), signal = AdapterSignal.Ok)
+        }
+        val httpSignal = GatewayNetworkRunner.classifyHttpResponseSignal(response)
+        val probeSignal =
+            if (httpSignal is AdapterSignal.RateLimited) {
+                httpSignal
+            } else {
+                AdapterSignal.HardFail(
+                    reason = "probeHttp${response.status.value}",
+                    isConnectivityError = false,
+                )
+            }
+        return ProbeAttempt(latencyMs = null, signal = probeSignal)
+    }
+
+    private data class ProbeAttempt(
+        val latencyMs: Int?,
+        val signal: AdapterSignal,
+    )
 
     private companion object {
         const val MAX_PARALLEL_PROBES = 6

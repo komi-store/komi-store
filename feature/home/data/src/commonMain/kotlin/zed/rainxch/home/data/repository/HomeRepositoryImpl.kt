@@ -29,8 +29,12 @@ import zed.rainxch.core.data.dto.GithubRepoNetworkModel
 import zed.rainxch.core.data.dto.GithubRepoSearchResponse
 import zed.rainxch.core.data.dto.RepoByIdNetwork
 import zed.rainxch.core.data.mappers.toSummary
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.executeRequest
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
@@ -38,6 +42,8 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.home.data.data_source.CachedRepositoriesDataSource
 import zed.rainxch.home.data.dto.CachedRepoResponse
 import zed.rainxch.home.data.mappers.toGithubRepoSummary
@@ -53,8 +59,10 @@ class HomeRepositoryImpl(
     private val cachedDataSource: CachedRepositoriesDataSource,
     private val logger: KomiStoreLogger,
     private val cacheManager: CacheManager,
+    gateway: NetworkGateway? = null,
 ) : HomeRepository {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val networkRunner = GatewayNetworkRunner(gateway)
 
     private fun cacheKey(
         category: String,
@@ -98,225 +106,147 @@ class HomeRepositoryImpl(
         }
     }
 
+    private data class CategoryFlowSpec(
+        val category: String,
+        val platforms: Set<DiscoveryPlatform>,
+        val page: Int,
+        val forceRefresh: Boolean,
+        val fetchMirror: suspend (DiscoveryPlatform) -> CachedRepoResponse?,
+        val baseQuery: String,
+        val sort: String,
+    )
+
+    private data class SearchReposSpec(
+        val platforms: Set<DiscoveryPlatform>,
+        val baseQuery: String,
+        val sort: String,
+        val order: String = "desc",
+        val startPage: Int,
+        val category: String,
+        val desiredCount: Int = 10,
+        val userInitiated: Boolean = false,
+    )
+
     @OptIn(ExperimentalTime::class)
     override fun getTrendingRepositories(
         platforms: Set<DiscoveryPlatform>,
         page: Int,
-    ): Flow<PaginatedDiscoveryRepositories> =
-        flow {
-            if (page == 1) {
-                logger.debug("Attempting to load cached trending repositories...")
-
-                val cachedData =
-                    loadCachedReposForSet(platforms) {
-                        cachedDataSource.getCachedTrendingRepos(it)
-                    }
-
-                if (cachedData != null && cachedData.repositories.isNotEmpty()) {
-                    logger.debug("Using mirror cached data: ${cachedData.repositories.size} repos")
-
-                    val repos = cachedData.repositories.map { it.toGithubRepoSummary() }
-
-                    val result =
-                        PaginatedDiscoveryRepositories(
-                            repos = repos,
-                            hasMore = false,
-                            nextPageIndex = 2,
-                        )
-                    cacheManager.put(
-                        key =
-                            cacheKey(
-                                category = "trending",
-                                requestedPlatforms = platforms,
-                                page = page,
-                            ),
-                        value = result,
-                        ttlMillis = HOME_REPOS,
-                    )
-                    emit(result)
-                    return@flow
-                } else {
-                    logger.debug("No mirror data, checking local cache...")
-                }
-            }
-
-            val localCached =
-                cacheManager.get<PaginatedDiscoveryRepositories>(
-                    cacheKey(
-                        category = "trending",
-                        requestedPlatforms = platforms,
-                        page = page,
-                    ),
-                )
-            if (localCached != null && localCached.repos.isNotEmpty()) {
-                logger.debug("Using locally cached trending repos: ${localCached.repos.size}")
-                emit(localCached)
-                return@flow
-            }
-
-            val thirtyDaysAgo =
-                Clock.System
-                    .now()
-                    .minus(30.days)
-                    .toLocalDateTime(TimeZone.UTC)
-                    .date
-
-            emitAll(
-                searchReposWithInstallersFlow(
-                    platforms = platforms,
-                    baseQuery = "stars:>50 archived:false pushed:>=$thirtyDaysAgo",
-                    sort = "stars",
-                    order = "desc",
-                    startPage = page,
-                    category = "trending",
-                ),
-            )
-        }.flowOn(Dispatchers.IO)
+        forceRefresh: Boolean,
+    ): Flow<PaginatedDiscoveryRepositories> {
+        val thirtyDaysAgo =
+            Clock.System
+                .now()
+                .minus(30.days)
+                .toLocalDateTime(TimeZone.UTC)
+                .date
+        return loadCategoryFlow(
+            CategoryFlowSpec(
+                category = "trending",
+                platforms = platforms,
+                page = page,
+                forceRefresh = forceRefresh,
+                fetchMirror = { cachedDataSource.getCachedTrendingRepos(it, forceRefresh) },
+                baseQuery = "stars:>50 archived:false pushed:>=$thirtyDaysAgo",
+                sort = "stars",
+            ),
+        )
+    }
 
     @OptIn(ExperimentalTime::class)
     override fun getHotReleaseRepositories(
         platforms: Set<DiscoveryPlatform>,
         page: Int,
-    ): Flow<PaginatedDiscoveryRepositories> =
-        flow {
-            if (page == 1) {
-                logger.debug("Attempting to load cached hot release repositories...")
-
-                val cachedData =
-                    loadCachedReposForSet(platforms) {
-                        cachedDataSource.getCachedHotReleaseRepos(it)
-                    }
-
-                if (cachedData != null && cachedData.repositories.isNotEmpty()) {
-                    logger.debug("Using mirror cached data: ${cachedData.repositories.size} repos")
-
-                    val repos = cachedData.repositories.map { it.toGithubRepoSummary() }
-
-                    val result =
-                        PaginatedDiscoveryRepositories(
-                            repos = repos,
-                            hasMore = false,
-                            nextPageIndex = 2,
-                        )
-                    cacheManager.put(
-                        key =
-                            cacheKey(
-                                category = "hot_release",
-                                requestedPlatforms = platforms,
-                                page = page,
-                            ),
-                        value = result,
-                        ttlMillis = HOME_REPOS,
-                    )
-                    emit(result)
-                    return@flow
-                } else {
-                    logger.debug("No mirror data, checking local cache...")
-                }
-            }
-
-            val localCached =
-                cacheManager.get<PaginatedDiscoveryRepositories>(
-                    cacheKey(
-                        category = "hot_release",
-                        requestedPlatforms = platforms,
-                        page = page,
-                    ),
-                )
-            if (localCached != null && localCached.repos.isNotEmpty()) {
-                logger.debug("Using locally cached hot release repos: ${localCached.repos.size}")
-                emit(localCached)
-                return@flow
-            }
-
-            val fourteenDaysAgo =
-                Clock.System
-                    .now()
-                    .minus(14.days)
-                    .toLocalDateTime(TimeZone.UTC)
-                    .date
-
-            emitAll(
-                searchReposWithInstallersFlow(
-                    platforms = platforms,
-                    baseQuery = "stars:>10 archived:false pushed:>=$fourteenDaysAgo",
-                    sort = "updated",
-                    order = "desc",
-                    startPage = page,
-                    category = "hot_release",
-                ),
-            )
-        }.flowOn(Dispatchers.IO)
+        forceRefresh: Boolean,
+    ): Flow<PaginatedDiscoveryRepositories> {
+        val fourteenDaysAgo =
+            Clock.System
+                .now()
+                .minus(14.days)
+                .toLocalDateTime(TimeZone.UTC)
+                .date
+        return loadCategoryFlow(
+            CategoryFlowSpec(
+                category = "hot_release",
+                platforms = platforms,
+                page = page,
+                forceRefresh = forceRefresh,
+                fetchMirror = { cachedDataSource.getCachedHotReleaseRepos(it, forceRefresh) },
+                baseQuery = "stars:>10 archived:false pushed:>=$fourteenDaysAgo",
+                sort = "updated",
+            ),
+        )
+    }
 
     @OptIn(ExperimentalTime::class)
     override fun getMostPopular(
         platforms: Set<DiscoveryPlatform>,
         page: Int,
-    ): Flow<PaginatedDiscoveryRepositories> =
+        forceRefresh: Boolean,
+    ): Flow<PaginatedDiscoveryRepositories> {
+        val sixMonthsAgo =
+            Clock.System
+                .now()
+                .minus(180.days)
+                .toLocalDateTime(TimeZone.UTC)
+                .date
+        val oneYearAgo =
+            Clock.System
+                .now()
+                .minus(365.days)
+                .toLocalDateTime(TimeZone.UTC)
+                .date
+        return loadCategoryFlow(
+            CategoryFlowSpec(
+                category = "most_popular",
+                platforms = platforms,
+                page = page,
+                forceRefresh = forceRefresh,
+                fetchMirror = { cachedDataSource.getCachedMostPopularRepos(it, forceRefresh) },
+                baseQuery = "stars:>1000 archived:false created:<$sixMonthsAgo pushed:>=$oneYearAgo",
+                sort = "stars",
+            ),
+        )
+    }
+
+    private fun loadCategoryFlow(spec: CategoryFlowSpec): Flow<PaginatedDiscoveryRepositories> =
         flow {
-            if (page == 1) {
-                logger.debug("Attempting to load cached most popular repositories...")
-
-                val cachedData =
-                    loadCachedReposForSet(platforms) {
-                        cachedDataSource.getCachedMostPopularRepos(it)
-                    }
-
+            if (spec.page == 1) {
+                logger.debug("Attempting to load cached ${spec.category} repositories (forceRefresh=${spec.forceRefresh})...")
+                val cachedData = loadCachedReposForSet(spec.platforms, spec.fetchMirror)
                 if (cachedData != null && cachedData.repositories.isNotEmpty()) {
                     logger.debug("Using mirror cached data: ${cachedData.repositories.size} repos")
-
-                    val repos = cachedData.repositories.map { it.toGithubRepoSummary() }
-
                     val result =
                         PaginatedDiscoveryRepositories(
-                            repos = repos,
+                            repos = cachedData.repositories.map { it.toGithubRepoSummary() },
                             hasMore = false,
                             nextPageIndex = 2,
                         )
-                    cacheManager.put(cacheKey("most_popular", platforms, page), result, HOME_REPOS)
+                    cacheManager.put(cacheKey(spec.category, spec.platforms, spec.page), result, HOME_REPOS)
                     emit(result)
                     return@flow
-                } else {
-                    logger.debug("No mirror data, checking local cache...")
                 }
             }
 
-            val localCached =
-                cacheManager.get<PaginatedDiscoveryRepositories>(
-                    cacheKey(
-                        category = "most_popular",
-                        requestedPlatforms = platforms,
-                        page = page,
-                    ),
-                )
-            if (localCached != null && localCached.repos.isNotEmpty()) {
-                logger.debug("Using locally cached most popular repos: ${localCached.repos.size}")
-                emit(localCached)
-                return@flow
+            if (!spec.forceRefresh) {
+                val localCached =
+                    cacheManager.get<PaginatedDiscoveryRepositories>(cacheKey(spec.category, spec.platforms, spec.page))
+                if (localCached != null && localCached.repos.isNotEmpty()) {
+                    logger.debug("Using locally cached ${spec.category} repos: ${localCached.repos.size}")
+                    emit(localCached)
+                    return@flow
+                }
             }
-
-            val sixMonthsAgo =
-                Clock.System
-                    .now()
-                    .minus(180.days)
-                    .toLocalDateTime(TimeZone.UTC)
-                    .date
-
-            val oneYearAgo =
-                Clock.System
-                    .now()
-                    .minus(365.days)
-                    .toLocalDateTime(TimeZone.UTC)
-                    .date
 
             emitAll(
                 searchReposWithInstallersFlow(
-                    platforms = platforms,
-                    baseQuery = "stars:>1000 archived:false created:<$sixMonthsAgo pushed:>=$oneYearAgo",
-                    sort = "stars",
-                    order = "desc",
-                    startPage = page,
-                    category = "most_popular",
+                    SearchReposSpec(
+                        platforms = spec.platforms,
+                        baseQuery = spec.baseQuery,
+                        sort = spec.sort,
+                        startPage = spec.page,
+                        category = spec.category,
+                        userInitiated = spec.forceRefresh,
+                    ),
                 ),
             )
         }.flowOn(Dispatchers.IO)
@@ -324,11 +254,12 @@ class HomeRepositoryImpl(
     override fun getTopicRepositories(
         topic: zed.rainxch.home.domain.model.TopicCategory,
         platforms: Set<DiscoveryPlatform>,
+        forceRefresh: Boolean,
     ): Flow<PaginatedDiscoveryRepositories> =
         flow {
             val cachedData =
                 loadCachedReposForSet(platforms) {
-                    cachedDataSource.getCachedTopicRepos(topic, it)
+                    cachedDataSource.getCachedTopicRepos(topic, it, forceRefresh)
                 }
 
             if (cachedData != null && cachedData.repositories.isNotEmpty()) {
@@ -349,197 +280,196 @@ class HomeRepositoryImpl(
         searchKeywords: String,
         platforms: Set<DiscoveryPlatform>,
         page: Int,
+        forceRefresh: Boolean,
     ): Flow<PaginatedDiscoveryRepositories> =
         flow {
             val cacheCategory = "topic_${searchKeywords.hashCode()}"
-            val localCached =
-                cacheManager.get<PaginatedDiscoveryRepositories>(
-                    cacheKey(
-                        category = cacheCategory,
-                        requestedPlatforms = platforms,
-                        page = page,
-                    ),
-                )
-            if (localCached != null && localCached.repos.isNotEmpty()) {
-                logger.debug("Using cached topic repos: ${localCached.repos.size}")
-                emit(localCached)
-                return@flow
+            if (!forceRefresh) {
+                val localCached =
+                    cacheManager.get<PaginatedDiscoveryRepositories>(
+                        cacheKey(
+                            category = cacheCategory,
+                            requestedPlatforms = platforms,
+                            page = page,
+                        ),
+                    )
+                if (localCached != null && localCached.repos.isNotEmpty()) {
+                    logger.debug("Using cached topic repos: ${localCached.repos.size}")
+                    emit(localCached)
+                    return@flow
+                }
             }
 
             emitAll(
                 searchReposWithInstallersFlow(
-                    platforms = platforms,
-                    baseQuery = "$searchKeywords in:name,description,topics stars:>10 archived:false",
-                    sort = "stars",
-                    order = "desc",
-                    startPage = page,
-                    category = cacheCategory,
+                    SearchReposSpec(
+                        platforms = platforms,
+                        baseQuery = "$searchKeywords in:name,description,topics stars:>10 archived:false",
+                        sort = "stars",
+                        startPage = page,
+                        category = cacheCategory,
+                        userInitiated = forceRefresh,
+                    ),
                 ),
             )
         }.flowOn(Dispatchers.IO)
 
-    private fun searchReposWithInstallersFlow(
-        platforms: Set<DiscoveryPlatform>,
-        baseQuery: String,
-        sort: String,
-        order: String,
-        startPage: Int,
-        category: String,
-        desiredCount: Int = 10,
-    ): Flow<PaginatedDiscoveryRepositories> =
+    private fun searchReposWithInstallersFlow(spec: SearchReposSpec): Flow<PaginatedDiscoveryRepositories> =
         flow {
             val results = mutableListOf<GithubRepoSummary>()
-            var currentApiPage = startPage
-            val perPage = 100
-            val semaphore = Semaphore(25)
-            val maxPagesToFetch = 5
+            var currentApiPage = spec.startPage
+            val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
             var pagesFetchedCount = 0
             var lastEmittedCount = 0
 
-            val query = buildSimplifiedQuery(baseQuery, platforms)
-            logger.debug("Query: $query | Sort: $sort | Page: $startPage")
+            val query = buildSimplifiedQuery(spec.baseQuery, spec.platforms)
+            logger.debug("Query: $query | Sort: ${spec.sort} | Page: ${spec.startPage}")
 
-            while (results.size < desiredCount && pagesFetchedCount < maxPagesToFetch) {
+            while (results.size < spec.desiredCount && pagesFetchedCount < MAX_SEARCH_PAGES) {
                 currentCoroutineContext().ensureActive()
+                val pageItems = fetchSearchPage(spec, query, currentApiPage) ?: break
+                if (pageItems.isEmpty()) break
 
-                try {
-                    val response =
-                        httpClient
-                            .executeRequest<GithubRepoSearchResponse> {
-                                get("/search/repositories") {
-                                    parameter("q", query)
-                                    parameter("sort", sort)
-                                    parameter("order", order)
-                                    parameter("per_page", perPage)
-                                    parameter("page", currentApiPage)
-                                }
-                            }.getOrElse { error ->
-                                logger.error("Search request failed: ${error.message}")
-                                throw error
-                            }
-
-                    logger.debug("API Page $currentApiPage: Got ${response.items.size} repos")
-
-                    if (response.items.isEmpty()) {
-                        logger.debug("No more items from API, breaking")
-                        break
-                    }
-
-                    val candidates =
-                        response.items
-                            .map { repo -> repo to calculatePlatformScore(repo) }
-                            .filter { it.second > 0 }
-                            .take(50)
-                            .map { it.first }
-
-                    logger.debug("Checking ${candidates.size} candidates for installers")
-
-                    coroutineScope {
-                        val deferredResults =
-                            candidates.map { repo ->
-                                async {
-                                    semaphore.withPermit {
-                                        withTimeoutOrNull(5000.milliseconds) {
-                                            checkRepoHasInstallers(repo)
-                                        }
-                                    }
-                                }
-                            }
-
-                        for (deferred in deferredResults) {
-                            currentCoroutineContext().ensureActive()
-
-                            val result = deferred.await()
-                            if (result != null) {
-                                results.add(result)
-                                logger.debug("Found installer repo: ${result.fullName} (${results.size}/$desiredCount)")
-
-                                if (results.size % 3 == 0 || results.size >= desiredCount) {
-                                    val newItems = results.subList(lastEmittedCount, results.size)
-
-                                    if (newItems.isNotEmpty()) {
-                                        val paginatedResult =
-                                            PaginatedDiscoveryRepositories(
-                                                repos = newItems.toList(),
-                                                hasMore = true,
-                                                nextPageIndex = currentApiPage + 1,
-                                            )
-                                        emit(paginatedResult)
-                                        logger.debug("Emitted ${newItems.size} repos (total: ${results.size})")
-                                        lastEmittedCount = results.size
-                                    }
-                                }
-
-                                if (results.size >= desiredCount) {
-                                    logger.debug("Reached desired count, breaking")
-                                    break
-                                }
-                            }
-                        }
-                    }
-
-                    if (results.size >= desiredCount || response.items.size < perPage) {
-                        logger.debug("Breaking: results=${results.size}, response size=${response.items.size}")
-                        break
-                    }
-
-                    currentApiPage++
-                    pagesFetchedCount++
-                } catch (_: RateLimitException) {
-                    logger.error("Rate limited during search")
-                    break
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.error("Search failed: ${e.message}")
-                    e.printStackTrace()
-                    break
-                }
+                val verified = verifyCandidates(selectPlatformCandidates(pageItems), semaphore)
+                lastEmittedCount = appendAndEmitVerified(verified, results, lastEmittedCount, spec.desiredCount, currentApiPage)
+                if (results.size >= spec.desiredCount || pageItems.size < SEARCH_PER_PAGE) break
+                currentApiPage++
+                pagesFetchedCount++
             }
 
-            if (results.size > lastEmittedCount) {
-                val finalBatch = results.subList(lastEmittedCount, results.size)
-                val finalHasMore =
-                    pagesFetchedCount < maxPagesToFetch && results.size >= desiredCount
-                val finalResult =
-                    PaginatedDiscoveryRepositories(
-                        repos = finalBatch.toList(),
-                        hasMore = finalHasMore,
-                        nextPageIndex = if (finalHasMore) currentApiPage + 1 else currentApiPage,
-                    )
-                emit(finalResult)
-                logger.debug("Final emit: ${finalBatch.size} repos (total: ${results.size})")
-            } else if (results.isEmpty()) {
-                emit(
-                    PaginatedDiscoveryRepositories(
-                        repos = emptyList(),
-                        hasMore = false,
-                        nextPageIndex = currentApiPage,
-                    ),
-                )
-                logger.debug("No results found")
-            }
-
+            emitFinalSearchBatch(spec, results, lastEmittedCount, pagesFetchedCount, currentApiPage)
             if (results.isNotEmpty()) {
                 val allResults =
                     PaginatedDiscoveryRepositories(
                         repos = results.toList(),
-                        hasMore = pagesFetchedCount < maxPagesToFetch && results.size >= desiredCount,
+                        hasMore = pagesFetchedCount < MAX_SEARCH_PAGES && results.size >= spec.desiredCount,
                         nextPageIndex = currentApiPage + 1,
                     )
                 cacheManager.put(
-                    key =
-                        cacheKey(
-                            category = category,
-                            requestedPlatforms = platforms,
-                            page = startPage,
-                        ),
+                    key = cacheKey(spec.category, spec.platforms, spec.startPage),
                     value = allResults,
                     ttlMillis = HOME_REPOS,
                 )
-                logger.debug("Cached ${results.size} repos for $category page $startPage")
+                logger.debug("Cached ${results.size} repos for ${spec.category} page ${spec.startPage}")
             }
         }.flowOn(Dispatchers.IO)
+
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<PaginatedDiscoveryRepositories>.appendAndEmitVerified(
+        verified: List<GithubRepoSummary>,
+        results: MutableList<GithubRepoSummary>,
+        initialEmittedCount: Int,
+        desiredCount: Int,
+        currentApiPage: Int,
+    ): Int {
+        var lastEmitted = initialEmittedCount
+        for (repo in verified) {
+            results.add(repo)
+            if (results.size % EMIT_BATCH_SIZE == 0 || results.size >= desiredCount) {
+                val batch = results.subList(lastEmitted, results.size).toList()
+                if (batch.isNotEmpty()) {
+                    emit(PaginatedDiscoveryRepositories(batch, hasMore = true, nextPageIndex = currentApiPage + 1))
+                    lastEmitted = results.size
+                }
+            }
+            if (results.size >= desiredCount) break
+        }
+        return lastEmitted
+    }
+
+    private suspend fun fetchSearchPage(
+        spec: SearchReposSpec,
+        query: String,
+        apiPage: Int,
+    ): List<GithubRepoNetworkModel>? =
+        try {
+            val searchTraffic =
+                if (apiPage == 1) NetworkTrafficClass.InteractiveUi else NetworkTrafficClass.BatchScan
+            val demand =
+                if (searchTraffic == NetworkTrafficClass.InteractiveUi) {
+                    TaskDemand.ForegroundNeeded
+                } else {
+                    TaskDemand.NormalProgress
+                }
+            networkRunner
+                .runGithubResult(
+                    owner = OWNER,
+                    operationId = "home-search:${spec.category}:$apiPage",
+                    source = NetworkSource.Browse,
+                    trafficClass = searchTraffic,
+                    demand = demand,
+                    userInitiated = spec.userInitiated,
+                ) {
+                    httpClient.executeRequest<GithubRepoSearchResponse> {
+                        get("/search/repositories") {
+                            parameter("q", query)
+                            parameter("sort", spec.sort)
+                            parameter("order", spec.order)
+                            parameter("per_page", SEARCH_PER_PAGE)
+                            parameter("page", apiPage)
+                        }
+                    }
+                }.getOrThrow()
+                .items
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            throw e
+        } catch (_: RateLimitException) {
+            logger.error("Rate limited during search")
+            null
+        } catch (e: Exception) {
+            logger.error("Search failed: ${e.message}")
+            null
+        }
+
+    private fun selectPlatformCandidates(items: List<GithubRepoNetworkModel>): List<GithubRepoNetworkModel> =
+        items
+            .map { repo -> repo to calculatePlatformScore(repo) }
+            .filter { it.second > 0 }
+            .take(MAX_CANDIDATES_PER_PAGE)
+            .map { it.first }
+
+    private suspend fun verifyCandidates(
+        candidates: List<GithubRepoNetworkModel>,
+        semaphore: Semaphore,
+    ): List<GithubRepoSummary> =
+        coroutineScope {
+            candidates
+                .map { repo ->
+                    async {
+                        semaphore.withPermit {
+                            withTimeoutOrNull(VERIFY_TIMEOUT_MS.milliseconds) {
+                                checkRepoHasInstallers(repo)
+                            }
+                        }
+                    }
+                }.mapNotNull { deferred ->
+                    currentCoroutineContext().ensureActive()
+                    deferred.await()
+                }
+        }
+
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<PaginatedDiscoveryRepositories>.emitFinalSearchBatch(
+        spec: SearchReposSpec,
+        results: List<GithubRepoSummary>,
+        lastEmittedCount: Int,
+        pagesFetchedCount: Int,
+        currentApiPage: Int,
+    ) {
+        if (results.size > lastEmittedCount) {
+            val finalBatch = results.subList(lastEmittedCount, results.size).toList()
+            val finalHasMore = pagesFetchedCount < MAX_SEARCH_PAGES && results.size >= spec.desiredCount
+            emit(
+                PaginatedDiscoveryRepositories(
+                    repos = finalBatch,
+                    hasMore = finalHasMore,
+                    nextPageIndex = if (finalHasMore) currentApiPage + 1 else currentApiPage,
+                ),
+            )
+        } else if (results.isEmpty()) {
+            emit(PaginatedDiscoveryRepositories(emptyList(), hasMore = false, nextPageIndex = currentApiPage))
+        }
+    }
 
     private fun buildSimplifiedQuery(
         baseQuery: String,
@@ -616,11 +546,19 @@ class HomeRepositoryImpl(
     private suspend fun checkRepoHasInstallers(repo: GithubRepoNetworkModel): GithubRepoSummary? {
         return try {
             val allReleases =
-                httpClient
-                    .executeRequest<List<GithubReleaseNetworkModel>> {
-                        get("/repos/${repo.owner.login}/${repo.name}/releases") {
-                            header("Accept", "application/vnd.github.v3+json")
-                            parameter("per_page", 10)
+                networkRunner
+                    .runGithubResult(
+                        owner = OWNER,
+                        operationId = "home-releases:${repo.owner.login}/${repo.name}",
+                        source = NetworkSource.Browse,
+                        trafficClass = NetworkTrafficClass.BatchScan,
+                        demand = TaskDemand.SpareCapacityOnly,
+                    ) {
+                        httpClient.executeRequest<List<GithubReleaseNetworkModel>> {
+                            get("/repos/${repo.owner.login}/${repo.name}/releases") {
+                                header("Accept", "application/vnd.github.v3+json")
+                                parameter("per_page", 10)
+                            }
                         }
                     }.getOrNull() ?: return null
 
@@ -686,16 +624,27 @@ class HomeRepositoryImpl(
         cacheManager.get<GithubRepoSummary>(cacheKey)?.let { return it }
         return try {
             val result =
-                httpClient
-                    .executeRequest<RepoByIdNetwork> {
-                        get("/repositories/$id") {
-                            header("Accept", "application/vnd.github+json")
+                networkRunner
+                    .runGithubResult(
+                        owner = OWNER,
+                        operationId = "home-repo-id:$id",
+                        source = NetworkSource.Browse,
+                        trafficClass = NetworkTrafficClass.InteractiveUi,
+                        demand = TaskDemand.ForegroundNeeded,
+                    ) {
+                        httpClient.executeRequest<RepoByIdNetwork> {
+                            get("/repositories/$id") {
+                                header("Accept", "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
                     .toSummary()
             cacheManager.put(cacheKey, result, HOME_REPOS)
             result
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            cacheManager.getStale<GithubRepoSummary>(cacheKey)?.let { return it }
             throw e
         } catch (e: Throwable) {
             cacheManager.getStale<GithubRepoSummary>(cacheKey)?.let { return it }
@@ -726,4 +675,13 @@ class HomeRepositoryImpl(
             releasesUrl = "https://api.github.com/repos/$fullName/releases{/id}",
             updatedAt = updatedAt,
         )
+
+    private companion object {
+        const val OWNER = "HomeRepository"
+        const val SEARCH_PER_PAGE = 100
+        const val MAX_SEARCH_PAGES = 5
+        const val MAX_CANDIDATES_PER_PAGE = 50
+        const val EMIT_BATCH_SIZE = 3
+        const val VERIFY_TIMEOUT_MS = 5000L
+    }
 }

@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.scheduling
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import zed.rainxch.core.data.network.BackendRateLimitTracker
 import zed.rainxch.core.domain.model.error.RateLimitInfo
@@ -27,6 +28,14 @@ internal interface EgressCooldownSource {
         host: String,
         nowMonotonicMs: Long,
     ): Boolean = false
+
+    fun githubCredentialGroup(): String = "github-core:anon"
+
+    fun forgejoCredentialGroup(host: String): String = "forgejo:${host.trim().lowercase()}:anon"
+
+    val credentialChangeGeneration: StateFlow<Long>? get() = null
+
+    fun activeCooldownExpiriesMs(nowMonotonicMs: Long): List<Long> = emptyList()
 }
 
 internal class DefaultEgressCooldownSource(
@@ -101,6 +110,36 @@ internal class DefaultEgressCooldownSource(
                     false
                 }
             }
+        }
+
+    override fun githubCredentialGroup(): String = credentialTracker.githubCredentialGroup()
+
+    override fun forgejoCredentialGroup(host: String): String = credentialTracker.forgejoCredentialGroup(host)
+
+    override val credentialChangeGeneration: StateFlow<Long>
+        get() = credentialTracker.changeGeneration
+
+    override fun activeCooldownExpiriesMs(nowMonotonicMs: Long): List<Long> =
+        synchronized(lock) {
+            val current = rateLimitRepository.getCurrentRateLimit()
+            syncRepoProjectionLocked(current, nowMonotonicMs)
+            syncBackendTrackerProjectionLocked(backendSnapshotProvider(), nowMonotonicMs)
+            val group = credentialTracker.githubCredentialGroup()
+            val githubUntil =
+                if (current != null && current.resource in GITHUB_RESOURCES && githubRepoSlot.originGroup == group) {
+                    githubRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
+                } else {
+                    null
+                }
+            val backendRepoUntil =
+                if (current != null && current.resource == BACKEND_GROUP) {
+                    backendRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
+                } else {
+                    null
+                }
+            val backendTrackerUntil = backendTrackerSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
+            val backendUntil = listOfNotNull(backendRepoUntil, backendTrackerUntil).maxOrNull()
+            listOfNotNull(githubUntil, backendUntil)
         }
 
     @Suppress("ReturnCount")

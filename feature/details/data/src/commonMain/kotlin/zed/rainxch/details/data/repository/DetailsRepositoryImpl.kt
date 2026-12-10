@@ -23,24 +23,18 @@ import zed.rainxch.core.data.dto.UserProfileNetwork
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
-import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.GitHubClientProvider
-import zed.rainxch.core.data.network.RateLimitedException
-import zed.rainxch.core.data.network.RefreshBudgetExhaustedException
-import zed.rainxch.core.data.network.RefreshCooldownException
-import zed.rainxch.core.data.network.RepoArchivedException
-import zed.rainxch.core.data.network.RepoNotFoundException
 import zed.rainxch.core.data.network.executeRequest
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
-import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.account.github.GithubUserProfile
 import zed.rainxch.core.domain.model.error.RateLimitException
-import zed.rainxch.core.domain.model.error.RefreshError
-import zed.rainxch.core.domain.model.error.RefreshException
-import zed.rainxch.core.domain.utils.RepoIdCodec
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.details.data.dto.AttestationsResponse
 import zed.rainxch.details.data.utils.ReadmeLocalizationHelper
 import zed.rainxch.details.data.utils.preprocessMarkdown
@@ -60,8 +54,11 @@ class DetailsRepositoryImpl(
     private val cacheManager: CacheManager,
     private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry,
     private val tokenStore: TokenStore,
+    gateway: NetworkGateway? = null,
+    monotonicNowMs: (() -> Long)? = null,
 ) : DetailsRepository {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val gw = DetailsGatewayHelper(gateway, monotonicNowMs)
 
     private suspend fun isSignedIn(): Boolean =
         try {
@@ -75,31 +72,6 @@ class DetailsRepositoryImpl(
         } catch (_: Exception) {
             false
         }
-
-    private fun zed.rainxch.core.data.dto.ForgejoRepoNetworkModel.toForgejoSummary(sourceHost: String): GithubRepoSummary =
-        GithubRepoSummary(
-            id = RepoIdCodec.encode(sourceHost, id),
-            name = name,
-            fullName = fullName ?: "${owner.login}/$name",
-            owner =
-                GithubUser(
-                    id = owner.id,
-                    login = owner.login,
-                    avatarUrl = owner.avatarUrl,
-                    htmlUrl = owner.htmlUrl,
-                ),
-            description = description,
-            htmlUrl = htmlUrl,
-            stargazersCount = starsCount,
-            forksCount = forksCount,
-            language = language,
-            topics = null,
-            releasesUrl = "$htmlUrl/releases",
-            updatedAt = updatedAt ?: "",
-            pushedAt = pushedAt,
-            defaultBranch = defaultBranch ?: "main",
-            sourceHost = sourceHost,
-        )
 
     @Serializable
     private data class CachedReadme(
@@ -117,30 +89,6 @@ class DetailsRepositoryImpl(
 
     private fun BackendRepoResponse.toBackendSummary(): GithubRepoSummary = toSummary()
 
-    private fun RepoByIdNetwork.toGithubRepoSummary(): GithubRepoSummary =
-        GithubRepoSummary(
-            id = id,
-            name = name,
-            fullName = fullName,
-            owner =
-                GithubUser(
-                    id = owner.id,
-                    login = owner.login,
-                    avatarUrl = owner.avatarUrl,
-                    htmlUrl = owner.htmlUrl,
-                ),
-            description = description,
-            htmlUrl = htmlUrl,
-            stargazersCount = stars,
-            forksCount = forks,
-            language = language,
-            topics = topics,
-            releasesUrl = "https://api.github.com/repos/${owner.login}/$name/releases{/id}",
-            updatedAt = updatedAt,
-            pushedAt = pushedAt,
-            defaultBranch = defaultBranch,
-        )
-
     override suspend fun getRepositoryById(id: Long): GithubRepoSummary {
         val cacheKey = "details:repo_id:$id"
 
@@ -150,14 +98,17 @@ class DetailsRepositoryImpl(
         }
 
         return try {
+            val signedIn = isSignedIn()
             val result =
-                httpClient
-                    .executeRequest<RepoByIdNetwork> {
-                        get("/repositories/$id") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                gw
+                    .github("details-repo-id:$id", isSignedIn = signedIn) {
+                        httpClient.executeRequest<RepoByIdNetwork> {
+                            get("/repositories/$id") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
-                    .toGithubRepoSummary()
+                    .toDetailsGithubRepoSummary()
             cacheManager.put(cacheKey, result, REPO_DETAILS)
             result
         } catch (e: CancellationException) {
@@ -184,7 +135,8 @@ class DetailsRepositoryImpl(
             return cached
         }
 
-        val backendResult = backendApiClient.getRepo(owner, name)
+        val signedIn = isSignedIn()
+        val backendResult = gw.backend("details-repo:$owner/$name", hasNextHop = signedIn) { backendApiClient.getRepo(owner, name) }
         backendResult.fold(
             onSuccess = { backendRepo ->
                 logger.debug("Backend hit for repo $owner/$name")
@@ -193,7 +145,7 @@ class DetailsRepositoryImpl(
                 return result
             },
             onFailure = { e ->
-                if (!shouldFallbackToGithubOrRethrow(e, isSignedIn())) {
+                if (!shouldFallbackToGithubOrRethrow(e, signedIn)) {
                     cacheManager.getStale<GithubRepoSummary>(cacheKey)?.let { stale ->
                         logger.debug("Backend 4xx for $owner/$name, serving stale cache")
                         return stale
@@ -206,13 +158,15 @@ class DetailsRepositoryImpl(
 
         return try {
             val result =
-                httpClient
-                    .executeRequest<RepoByIdNetwork> {
-                        get("/repos/$owner/$name") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                gw
+                    .github("details-repo-gh:$owner/$name", isSignedIn = signedIn) {
+                        httpClient.executeRequest<RepoByIdNetwork> {
+                            get("/repos/$owner/$name") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
-                    .toGithubRepoSummary()
+                    .toDetailsGithubRepoSummary()
 
             cacheManager.put(cacheKey, result, REPO_DETAILS)
             result
@@ -231,55 +185,32 @@ class DetailsRepositoryImpl(
         owner: String,
         name: String,
     ): GithubRepoSummary {
-        val outcome = backendApiClient.refreshRepo(owner, name)
-        outcome.exceptionOrNull()?.let { throw it.toRefreshException() }
-        val backendRepo = outcome.getOrThrow()
-        val result = backendRepo.toBackendSummary()
-        val cacheKey = "details:repo:$owner/$name"
-        cacheManager.put(cacheKey, result, REPO_DETAILS)
-        cacheManager.invalidate("details:repo_id:${result.id}")
-        cacheManager.invalidate("details:stats:v3:$owner/$name")
-        cacheManager.invalidate("details:latest_release:$owner/$name")
-        cacheManager.invalidate("details:releases:$owner/$name")
-        return result
-    }
-
-    private fun Throwable.toRefreshException(): Throwable =
-        when (this) {
-            is CancellationException -> {
-                this
-            }
-
-            is RefreshCooldownException -> {
-                RefreshException(RefreshError.COOLDOWN, retryAfterSeconds)
-            }
-
-            is RefreshBudgetExhaustedException -> {
-                RefreshException(RefreshError.BUDGET_EXHAUSTED, retryAfterSeconds)
-            }
-
-            is RateLimitedException -> {
-                RefreshException(RefreshError.COOLDOWN, retryAfterSeconds)
-            }
-
-            is RepoArchivedException -> {
-                RefreshException(RefreshError.ARCHIVED)
-            }
-
-            is RepoNotFoundException -> {
-                RefreshException(RefreshError.NOT_FOUND)
-            }
-
-            is BackendException -> {
-                RefreshException(
-                    if (statusCode in 500..599) RefreshError.UPSTREAM else RefreshError.GENERIC,
-                )
-            }
-
-            else -> {
-                RefreshException(RefreshError.GENERIC)
+        val repoKey = "$owner/$name".lowercase()
+        gw.refreshGate.checkAllowed(repoKey)
+        var cancelled = false
+        return try {
+            val outcome =
+                gw.backend("details-refresh:$owner/$name", userInitiated = true) {
+                    backendApiClient.refreshRepo(owner, name)
+                }
+            outcome.exceptionOrNull()?.let { throw it.toDetailsRefreshException() }
+            val backendRepo = outcome.getOrThrow()
+            val result = backendRepo.toBackendSummary()
+            cacheManager.put("details:repo:$owner/$name", result, REPO_DETAILS)
+            cacheManager.invalidate("details:repo_id:${result.id}")
+            cacheManager.invalidate("details:stats:v3:$owner/$name")
+            cacheManager.invalidate("details:latest_release:$owner/$name")
+            cacheManager.invalidate("details:releases:$owner/$name")
+            result
+        } catch (e: CancellationException) {
+            cancelled = true
+            throw e
+        } finally {
+            if (!cancelled) {
+                gw.refreshGate.recordTerminal(repoKey)
             }
         }
+    }
 
     override suspend fun getLatestPublishedRelease(
         owner: String,
@@ -299,12 +230,15 @@ class DetailsRepositoryImpl(
         }
 
         return try {
+            val signedIn = isSignedIn()
             val releases =
-                httpClient
-                    .executeRequest<List<ReleaseNetwork>> {
-                        get("/repos/$owner/$repo/releases") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
-                            parameter("per_page", 10)
+                gw
+                    .github("details-latest:$owner/$repo", isSignedIn = signedIn) {
+                        httpClient.executeRequest<List<ReleaseNetwork>> {
+                            get("/repos/$owner/$repo/releases") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                                parameter("per_page", 10)
+                            }
                         }
                     }.getOrNull() ?: return null
 
@@ -346,6 +280,16 @@ class DetailsRepositoryImpl(
         return if (cached != null && cachedAt != null) CachedReleases(cached, cachedAt) else null
     }
 
+    private data class ReleaseReadRequest(
+        val owner: String,
+        val repo: String,
+        val defaultBranch: String,
+        val cacheKey: String,
+        val allowStale: Boolean,
+        val userInitiated: Boolean = false,
+        val signedIn: Boolean? = null,
+    )
+
     override suspend fun getAllReleases(
         owner: String,
         repo: String,
@@ -357,140 +301,166 @@ class DetailsRepositoryImpl(
     ): List<GithubRelease> {
         if (sourceHost != null) return getForgejoAllReleases(owner, repo, sourceHost)
         val cacheKey = "details:releases:$owner/$repo"
-
-        if (!bypassCache) {
-            cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }?.let { cached ->
-                logger.debug("Cache hit for all releases $owner/$repo: ${cached.size} releases")
-                return cached
+        val cached =
+            if (!bypassCache) {
+                cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }
+            } else {
+                null
             }
+        if (cached != null) {
+            logger.debug("Cache hit for all releases $owner/$repo: ${cached.size} releases")
+            return cached
         }
 
-        // The backend answers from a copy up to an hour old with no way to force it, so a user-asked read tries the host first.
-        var triedDirect = false
-        if (preferDirectSource) {
-            triedDirect = true
-            val direct =
-                try {
-                    readReleasesFromGitHub(owner, repo, defaultBranch, cacheKey, allowStale = false)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    logger.debug(
-                        "Direct releases read failed for $owner/$repo (${t.message}), trying the backend",
-                    )
-                    emptyList()
-                }
-            if (direct.isNotEmpty()) return direct
-        }
-
-        val backendResult = backendApiClient.getReleases(owner, repo)
-        backendResult.fold(
-            onSuccess = { releases ->
-                val result =
-                    releases
-                        .filter { it.draft != true }
-                        .map { release ->
-                            release
-                                .copy(
-                                    body = processReleaseBody(release.body, owner, repo, defaultBranch),
-                                ).toDomain()
-                        }.sortedByDescending { it.publishedAt }
-                if (result.isNotEmpty()) {
-                    cacheManager.put(cacheKey, result, RELEASES)
-                    return result
-                }
-                // The backend's copy can lag behind the host, so an empty answer is checked there unless the host was just read.
-                return if (triedDirect) result else readDirectWhenBackendEmpty(owner, repo, defaultBranch, cacheKey, allowStale)
-            },
-            onFailure = { e ->
-                if (!shouldFallbackToGithubOrRethrow(e, isSignedIn()) || triedDirect) {
-                    if (allowStale) {
-                        cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { stale ->
-                            logger.debug("Backend 4xx for releases $owner/$repo, serving stale cache")
-                            return stale
-                        }
-                    }
-                    throw e
-                }
-                logger.debug("Backend infra error for releases $owner/$repo (${e.message}), falling back to GitHub")
-            },
-        )
-
-        return readReleasesFromGitHub(owner, repo, defaultBranch, cacheKey, allowStale)
+        val req =
+            ReleaseReadRequest(
+                owner = owner,
+                repo = repo,
+                defaultBranch = defaultBranch,
+                cacheKey = cacheKey,
+                allowStale = allowStale,
+                userInitiated = bypassCache || preferDirectSource,
+                signedIn = isSignedIn(),
+            )
+        return fetchAllReleasesWithFallback(req, preferDirectSource)
     }
 
-    // Only a rate limit fails this read. Any other host failure, such as a blocked api.github.com, keeps the backend's empty answer.
-    private suspend fun readDirectWhenBackendEmpty(
+    private suspend fun fetchAllReleasesWithFallback(
+        req: ReleaseReadRequest,
+        preferDirectSource: Boolean,
+    ): List<GithubRelease> {
+        var directDenied: GatewayAccessDeniedException? = null
+        if (preferDirectSource) {
+            val directAttempt = tryDirectReleasesRead(req)
+            if (directAttempt.releases.isNotEmpty()) return directAttempt.releases
+            directDenied = directAttempt.denied
+        }
+
+        val backendResult =
+            gw.backend(
+                operationId = "details-releases:${req.owner}/${req.repo}",
+                userInitiated = req.userInitiated,
+                hasNextHop = req.signedIn == true && !preferDirectSource,
+            ) {
+                backendApiClient.getReleases(req.owner, req.repo)
+            }
+        return if (backendResult.isSuccess) {
+            resolveBackendReleases(req, backendResult.getOrThrow(), preferDirectSource)
+        } else {
+            resolveBackendReleasesFailure(
+                req = req,
+                error = backendResult.exceptionOrNull() ?: IllegalStateException("backend failed"),
+                triedDirect = preferDirectSource,
+                directDenied = directDenied,
+            )
+        }
+    }
+
+    private data class DirectReadAttempt(
+        val releases: List<GithubRelease> = emptyList(),
+        val denied: GatewayAccessDeniedException? = null,
+    )
+
+    private suspend fun tryDirectReleasesRead(req: ReleaseReadRequest): DirectReadAttempt =
+        try {
+            DirectReadAttempt(releases = readReleasesFromGitHub(req.copy(allowStale = false)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            DirectReadAttempt(denied = e)
+        } catch (t: Throwable) {
+            logger.debug("Direct releases read failed for ${req.owner}/${req.repo} (${t.message}), trying the backend")
+            DirectReadAttempt()
+        }
+
+    private suspend fun resolveBackendReleases(
+        req: ReleaseReadRequest,
+        releases: List<ReleaseNetwork>,
+        triedDirect: Boolean,
+    ): List<GithubRelease> {
+        val result = mapReleaseList(releases, req.owner, req.repo, req.defaultBranch)
+        if (result.isNotEmpty()) {
+            cacheManager.put(req.cacheKey, result, RELEASES)
+            return result
+        }
+        return if (triedDirect) result else readDirectWhenBackendEmpty(req)
+    }
+
+    private suspend fun resolveBackendReleasesFailure(
+        req: ReleaseReadRequest,
+        error: Throwable,
+        triedDirect: Boolean,
+        directDenied: GatewayAccessDeniedException?,
+    ): List<GithubRelease> {
+        val shouldFallback = shouldFallbackToGithubOrRethrow(error, req.signedIn == true) && !triedDirect
+        if (shouldFallback) {
+            logger.debug("Backend infra error for releases ${req.owner}/${req.repo} (${error.message}), falling back to GitHub")
+            return readReleasesFromGitHub(req)
+        }
+        val stale = if (req.allowStale) cacheManager.getStale<List<GithubRelease>>(req.cacheKey) else null
+        return stale ?: throw (directDenied ?: error)
+    }
+
+    private fun mapReleaseList(
+        releases: List<ReleaseNetwork>,
         owner: String,
         repo: String,
         defaultBranch: String,
-        cacheKey: String,
-        allowStale: Boolean,
     ): List<GithubRelease> =
+        releases
+            .filter { it.draft != true }
+            .map { release ->
+                release
+                    .copy(body = processReleaseBody(release.body, owner, repo, defaultBranch))
+                    .toDomain()
+            }.sortedByDescending { it.publishedAt }
+
+    // Only a rate limit fails this read. Any other host failure, such as a blocked api.github.com, keeps the backend's empty answer.
+    private suspend fun readDirectWhenBackendEmpty(req: ReleaseReadRequest): List<GithubRelease> =
         try {
-            readReleasesFromGitHub(owner, repo, defaultBranch, cacheKey, allowStale)
+            readReleasesFromGitHub(req)
         } catch (e: CancellationException) {
             throw e
         } catch (e: RateLimitException) {
             throw e
         } catch (t: Throwable) {
-            logger.debug("Direct releases read failed for empty backend $owner/$repo: ${t.message}")
+            logger.debug("Direct releases read failed for empty backend ${req.owner}/${req.repo}: ${t.message}")
             emptyList()
         }
 
-    private suspend fun readReleasesFromGitHub(
-        owner: String,
-        repo: String,
-        defaultBranch: String,
-        cacheKey: String,
-        allowStale: Boolean,
-    ): List<GithubRelease> {
-        return try {
+    private suspend fun readReleasesFromGitHub(req: ReleaseReadRequest): List<GithubRelease> =
+        try {
             val releases =
-                httpClient
-                    .executeRequest<List<ReleaseNetwork>> {
-                        get("/repos/$owner/$repo/releases") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
-                            parameter("per_page", 30)
+                gw
+                    .github("details-releases-gh:${req.owner}/${req.repo}", userInitiated = req.userInitiated, isSignedIn = req.signedIn) {
+                        httpClient.executeRequest<List<ReleaseNetwork>> {
+                            get("/repos/${req.owner}/${req.repo}/releases") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                                parameter("per_page", 30)
+                            }
                         }
                     }.getOrThrow()
 
-            val result =
-                releases
-                    .filter { it.draft != true }
-                    .map { release ->
-                        release
-                            .copy(
-                                body = processReleaseBody(release.body, owner, repo, defaultBranch),
-                            ).toDomain()
-                    }.sortedByDescending { it.publishedAt }
-
+            val result = mapReleaseList(releases, req.owner, req.repo, req.defaultBranch)
             if (result.isNotEmpty()) {
-                cacheManager.put(cacheKey, result, RELEASES)
+                cacheManager.put(req.cacheKey, result, RELEASES)
             }
             result
         } catch (e: CancellationException) {
             throw e
         } catch (e: SerializationException) {
-            logger.error("Failed to parse releases for $owner/$repo: ${e.message}", e)
-            if (allowStale) {
-                cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { stale ->
-                    logger.debug("Serving stale cache for releases $owner/$repo after parse failure")
-                    return stale
-                }
-            }
-            throw e
-        } catch (e: CancellationException) {
-            throw e
+            logger.error("Failed to parse releases for ${req.owner}/${req.repo}: ${e.message}", e)
+            fallbackStaleReleasesOrThrow(req, e)
         } catch (e: Exception) {
-            if (allowStale) {
-                cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { stale ->
-                    logger.debug("Network error, using stale cache for releases $owner/$repo")
-                    return stale
-                }
-            }
-            throw e
+            fallbackStaleReleasesOrThrow(req, e)
         }
+
+    private suspend fun fallbackStaleReleasesOrThrow(
+        req: ReleaseReadRequest,
+        error: Exception,
+    ): List<GithubRelease> {
+        val stale = if (req.allowStale) cacheManager.getStale<List<GithubRelease>>(req.cacheKey) else null
+        return stale ?: throw error
     }
 
     private fun processReleaseBody(
@@ -524,7 +494,10 @@ class DetailsRepositoryImpl(
             return Triple(cached.content, cached.languageCode, cached.path)
         }
 
-        val backendResult = backendApiClient.getReadme(owner, repo)
+        val backendResult =
+            gw.backend("details-readme:$owner/$repo", demand = TaskDemand.NormalProgress, hasNextHop = true) {
+                backendApiClient.getReadme(owner, repo)
+            }
         backendResult.fold(
             onSuccess = { dto ->
                 val processed = processReadmeFromBackend(dto, owner, repo, defaultBranch)
@@ -605,9 +578,11 @@ class DetailsRepositoryImpl(
 
         return try {
             val rawMarkdown =
-                httpClient
-                    .executeRequest<String> {
-                        get("$baseUrl$path")
+                gw
+                    .raw("$baseUrl$path", "details-readme-raw:$owner/$repo") {
+                        httpClient.executeRequest<String> {
+                            get("$baseUrl$path")
+                        }
                     }.getOrNull()
 
             if (rawMarkdown != null) {
@@ -642,7 +617,11 @@ class DetailsRepositoryImpl(
             return cached
         }
 
-        val backendResult = backendApiClient.getRepo(owner, repo)
+        val signedIn = isSignedIn()
+        val backendResult =
+            gw.backend("details-stats:$owner/$repo", demand = TaskDemand.NormalProgress, hasNextHop = signedIn) {
+                backendApiClient.getRepo(owner, repo)
+            }
         backendResult.fold(
             onSuccess = { backendRepo ->
                 logger.debug("Backend hit for repo stats $owner/$repo")
@@ -658,7 +637,7 @@ class DetailsRepositoryImpl(
                 return result
             },
             onFailure = { e ->
-                if (!shouldFallbackToGithubOrRethrow(e, isSignedIn())) {
+                if (!shouldFallbackToGithubOrRethrow(e, signedIn)) {
                     cacheManager.getStale<RepoStats>(cacheKey)?.let { stale ->
                         logger.debug("Backend 4xx for stats $owner/$repo, serving stale cache")
                         return stale
@@ -672,10 +651,12 @@ class DetailsRepositoryImpl(
         return try {
             logger.debug("Backend miss for stats $owner/$repo, falling back to GitHub API")
             val info =
-                httpClient
-                    .executeRequest<RepoInfoNetwork> {
-                        get("/repos/$owner/$repo") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                gw
+                    .github("details-stats-gh:$owner/$repo", demand = TaskDemand.NormalProgress, isSignedIn = signedIn) {
+                        httpClient.executeRequest<RepoInfoNetwork> {
+                            get("/repos/$owner/$repo") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
 
@@ -709,15 +690,19 @@ class DetailsRepositoryImpl(
             return cached
         }
 
-        val backendResult = backendApiClient.getUser(username)
+        val signedIn = isSignedIn()
+        val backendResult =
+            gw.backend("details-profile:$username", demand = TaskDemand.NormalProgress, hasNextHop = signedIn) {
+                backendApiClient.getUser(username)
+            }
         backendResult.fold(
             onSuccess = { user ->
-                val result = user.toDomainProfile()
+                val result = user.toDetailsDomainProfile()
                 cacheManager.put(cacheKey, result, USER_PROFILE)
                 return result
             },
             onFailure = { e ->
-                if (!shouldFallbackToGithubOrRethrow(e, isSignedIn())) {
+                if (!shouldFallbackToGithubOrRethrow(e, signedIn)) {
                     cacheManager.getStale<GithubUserProfile>(cacheKey)?.let { stale ->
                         logger.debug("Backend 4xx for profile $username, serving stale cache")
                         return stale
@@ -730,14 +715,16 @@ class DetailsRepositoryImpl(
 
         return try {
             val user =
-                httpClient
-                    .executeRequest<UserProfileNetwork> {
-                        get("/users/$username") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                gw
+                    .github("details-profile-gh:$username", demand = TaskDemand.NormalProgress, isSignedIn = signedIn) {
+                        httpClient.executeRequest<UserProfileNetwork> {
+                            get("/users/$username") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
 
-            val result = user.toDomainProfile()
+            val result = user.toDetailsDomainProfile()
             cacheManager.put(cacheKey, result, USER_PROFILE)
             result
         } catch (e: CancellationException) {
@@ -751,23 +738,6 @@ class DetailsRepositoryImpl(
         }
     }
 
-    private fun UserProfileNetwork.toDomainProfile(): GithubUserProfile =
-        GithubUserProfile(
-            id = id,
-            login = login,
-            name = name,
-            bio = bio,
-            avatarUrl = avatarUrl,
-            htmlUrl = htmlUrl,
-            followers = followers,
-            following = following,
-            publicRepos = publicRepos,
-            location = location,
-            company = company,
-            blog = blog,
-            twitterUsername = twitterUsername,
-        )
-
     private suspend fun getForgejoRepository(
         owner: String,
         name: String,
@@ -778,10 +748,10 @@ class DetailsRepositoryImpl(
         val client = forgejoClientRegistry.clientFor(sourceHost)
         return try {
             val result =
-                client
-                    .getRepository(owner, name)
+                gw
+                    .forgejo(sourceHost, "details-fj-repo:$owner/$name") { client.getRepository(owner, name) }
                     .getOrThrow()
-                    .toForgejoSummary(sourceHost)
+                    .toDetailsForgejoSummary(sourceHost)
             cacheManager.put(cacheKey, result, REPO_DETAILS)
             result
         } catch (e: CancellationException) {
@@ -801,7 +771,11 @@ class DetailsRepositoryImpl(
         cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return it }
         val client = forgejoClientRegistry.clientFor(sourceHost)
         return try {
-            val releases = client.getReleases(owner, repo).getOrNull().orEmpty()
+            val releases =
+                gw
+                    .forgejo(sourceHost, "details-fj-releases:$owner/$repo") { client.getReleases(owner, repo) }
+                    .getOrNull()
+                    .orEmpty()
             val result =
                 releases
                     .filter { it.draft != true }
@@ -848,14 +822,21 @@ class DetailsRepositoryImpl(
         val client = forgejoClientRegistry.clientFor(sourceHost)
 
         val dto =
-            client.getContentsFile(owner, repo, "README.md", defaultBranch).getOrNull()
-                ?: client
-                    .listContentsRoot(owner, repo, defaultBranch)
-                    .getOrNull()
+            gw
+                .forgejo(sourceHost, "details-fj-readme:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                    client.getContentsFile(owner, repo, "README.md", defaultBranch)
+                }.getOrNull()
+                ?: gw
+                    .forgejo(sourceHost, "details-fj-root:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                        client.listContentsRoot(owner, repo, defaultBranch)
+                    }.getOrNull()
                     ?.firstOrNull { entry ->
                         entry.type == "file" && entry.name?.let { READMEFileNameRegex.matches(it) } == true
                     }?.let { entry ->
-                        client.getContentsFile(owner, repo, entry.path ?: entry.name!!, defaultBranch).getOrNull()
+                        gw
+                            .forgejo(sourceHost, "details-fj-readme-alt:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                                client.getContentsFile(owner, repo, entry.path ?: entry.name!!, defaultBranch)
+                            }.getOrNull()
                     }
                 ?: run {
                     cacheManager.getStale<CachedReadme>(cacheKey)?.let {
@@ -899,9 +880,13 @@ class DetailsRepositoryImpl(
         cacheManager.get<RepoStats>(cacheKey)?.let { return it }
         val client = forgejoClientRegistry.clientFor(sourceHost)
         return try {
-            val info = client.getRepository(owner, repo).getOrThrow()
+            val info =
+                gw
+                    .forgejo(sourceHost, "details-fj-stats:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                        client.getRepository(owner, repo)
+                    }.getOrThrow()
 
-            val license = detectForgejoLicense(client, owner, repo, info.defaultBranch ?: "main")
+            val license = detectForgejoLicense(sourceHost, client, owner, repo, info.defaultBranch ?: "main")
             val downloads = sumForgejoReleaseDownloads(sourceHost, owner, repo)
             val result =
                 RepoStats(
@@ -923,47 +908,38 @@ class DetailsRepositoryImpl(
 
     @OptIn(ExperimentalEncodingApi::class)
     private suspend fun detectForgejoLicense(
+        sourceHost: String,
         client: zed.rainxch.core.data.network.ForgejoApiClient,
         owner: String,
         repo: String,
         ref: String,
     ): String? {
         val candidates = listOf("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING")
-        val dto =
-            candidates.firstNotNullOfOrNull { name ->
-                client.getContentsFile(owner, repo, name, ref).getOrNull()
-            } ?: return null
-        val raw = dto.content ?: return null
+        val raw =
+            candidates
+                .firstNotNullOfOrNull { name ->
+                    gw
+                        .forgejo(
+                            host = sourceHost,
+                            operationId = "details-fj-license:$owner/$repo:$name",
+                            trafficClass = NetworkTrafficClass.BatchScan,
+                            demand = TaskDemand.SpareCapacityOnly,
+                        ) {
+                            client.getContentsFile(owner, repo, name, ref)
+                        }.getOrNull()
+                }?.content
         val text =
-            try {
-                Base64.Mime
-                    .decode(raw)
-                    .decodeToString()
-                    .take(400)
-            } catch (e: IllegalArgumentException) {
-                return null
+            raw?.let { encoded ->
+                try {
+                    Base64.Mime
+                        .decode(encoded)
+                        .decodeToString()
+                        .take(400)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
             }
-        return spdxFromLicenseHeader(text)
-    }
-
-    private fun spdxFromLicenseHeader(text: String): String? {
-        val upper = text.uppercase()
-        return when {
-            upper.contains("GNU AFFERO GENERAL PUBLIC LICENSE") && upper.contains("VERSION 3") -> "AGPL-3.0"
-            upper.contains("GNU LESSER GENERAL PUBLIC LICENSE") && upper.contains("VERSION 3") -> "LGPL-3.0"
-            upper.contains("GNU LESSER GENERAL PUBLIC LICENSE") && upper.contains("VERSION 2.1") -> "LGPL-2.1"
-            upper.contains("GNU GENERAL PUBLIC LICENSE") && upper.contains("VERSION 3") -> "GPL-3.0"
-            upper.contains("GNU GENERAL PUBLIC LICENSE") && upper.contains("VERSION 2") -> "GPL-2.0"
-            upper.contains("APACHE LICENSE") && upper.contains("VERSION 2.0") -> "Apache-2.0"
-            upper.contains("MIT LICENSE") || (upper.startsWith("MIT ") && upper.contains("PERMISSION")) -> "MIT"
-            upper.contains("BSD 3-CLAUSE") || upper.contains("BSD-3-CLAUSE") -> "BSD-3-Clause"
-            upper.contains("BSD 2-CLAUSE") || upper.contains("BSD-2-CLAUSE") -> "BSD-2-Clause"
-            upper.contains("MOZILLA PUBLIC LICENSE") && upper.contains("VERSION 2.0") -> "MPL-2.0"
-            upper.contains("THE UNLICENSE") || upper.contains("UNLICENSE") -> "Unlicense"
-            upper.contains("CREATIVE COMMONS") && upper.contains("CC0") -> "CC0-1.0"
-            upper.contains("EUROPEAN UNION PUBLIC LICENCE") -> "EUPL-1.2"
-            else -> null
-        }
+        return text?.let { spdxFromLicenseHeader(it) }
     }
 
     private suspend fun sumForgejoReleaseDownloads(
@@ -998,10 +974,17 @@ class DetailsRepositoryImpl(
     ): Boolean =
         try {
             val response =
-                httpClient
-                    .executeRequest<AttestationsResponse> {
-                        get("/repos/$owner/$repo/attestations/sha256:$sha256Digest") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                gw
+                    .github(
+                        operationId = "details-attestations:$owner/$repo",
+                        trafficClass = NetworkTrafficClass.BatchScan,
+                        demand = TaskDemand.SpareCapacityOnly,
+                        isSignedIn = isSignedIn(),
+                    ) {
+                        httpClient.executeRequest<AttestationsResponse> {
+                            get("/repos/$owner/$repo/attestations/sha256:$sha256Digest") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrNull()
             response != null && response.attestations.isNotEmpty()
@@ -1024,9 +1007,11 @@ class DetailsRepositoryImpl(
 
         return try {
             val rawMarkdown =
-                httpClient
-                    .executeRequest<String> {
-                        get(fetchUrl)
+                gw
+                    .raw(fetchUrl, "details-raw-md:$fetchUrl") {
+                        httpClient.executeRequest<String> {
+                            get(fetchUrl)
+                        }
                     }.getOrNull()
 
             if (rawMarkdown != null) {

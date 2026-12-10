@@ -9,6 +9,10 @@ import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.dto.AnnouncementsResponseDto
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.GatewayNetworkRunner
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.announcement.Announcement
@@ -18,6 +22,7 @@ import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.AnnouncementsCacheStore
 import zed.rainxch.core.domain.repository.AnnouncementsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.AppVersionInfo
 import kotlin.time.Clock
 
@@ -27,8 +32,10 @@ class AnnouncementsRepositoryImpl(
     private val cacheStore: AnnouncementsCacheStore,
     private val localizationManager: LocalizationManager,
     private val appVersionInfo: AppVersionInfo,
+    gateway: NetworkGateway? = null,
 ) : AnnouncementsRepository {
     private val logger = Logger.withTag("AnnouncementsRepository")
+    private val networkRunner = GatewayNetworkRunner(gateway)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -78,7 +85,16 @@ class AnnouncementsRepositoryImpl(
     )
 
     override suspend fun refresh(): Result<Unit> {
-        val result = backendApiClient.getAnnouncements()
+        val result =
+            networkRunner.runBackendResult(
+                owner = "AnnouncementsRepository",
+                operationId = "announcements-refresh",
+                source = NetworkSource.Browse,
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                demand = TaskDemand.ForegroundNeeded,
+            ) {
+                backendApiClient.getAnnouncements()
+            }
         return result.fold(
             onSuccess = { dto ->
                 try {

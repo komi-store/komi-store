@@ -14,6 +14,7 @@ val devProfileModule =
                 platform = get(),
                 installedAppsDao = get(),
                 favouritesRepository = get(),
+                gateway = get(),
             )
         }
     }

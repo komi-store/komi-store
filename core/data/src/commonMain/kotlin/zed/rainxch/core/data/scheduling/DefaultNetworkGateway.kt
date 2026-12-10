@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 // 3-state per-host health gates, per-source caps, JS dynamic sources, and leak recovery.
 @Suppress("TooManyFunctions", "LongParameterList", "TooGenericExceptionCaught", "LargeClass")
 internal class DefaultNetworkGateway(
-    cooldownSource: EgressCooldownSource,
+    private val cooldownSource: EgressCooldownSource,
     internal val monotonicClock: MonotonicClock,
     internal val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
     internal val scope: CoroutineScope? = null,
@@ -83,10 +84,28 @@ internal class DefaultNetworkGateway(
             },
         )
 
+    init {
+        val targetScope = scope
+        val credGenFlow = cooldownSource.credentialChangeGeneration
+        if (targetScope != null && credGenFlow != null) {
+            targetScope.launch {
+                credGenFlow.drop(1).collect {
+                    notifyCredentialsChanged()
+                }
+            }
+        }
+    }
+
     override val config: NetworkGatewayConfig get() = configState.value
     override val availabilitySignals: SharedFlow<Unit> = availabilitySignalsMutable.asSharedFlow()
     override val statusFlow: StateFlow<GatewayUiStatus> = statusTracker.statusFlow
     override val networkGeneration: Long get() = networkGen
+
+    override fun currentMonotonicMs(): Long = monotonicClock.nowMs()
+
+    override fun githubCredentialGroup(): String = cooldownSource.githubCredentialGroup()
+
+    override fun forgejoCredentialGroup(host: String): String = cooldownSource.forgejoCredentialGroup(host)
 
     internal suspend fun channelSnapshot(host: String): ChannelGate.Snapshot =
         mutex.withLock {
@@ -393,6 +412,17 @@ internal class DefaultNetworkGateway(
             wakeNextWaitersLocked()
             refreshStatusLocked(nowMs)
             availabilitySignalsMutable.tryEmit(Unit)
+        }
+    }
+
+    override suspend fun notifyCredentialsChanged() {
+        mutex.withLock {
+            val nowMs = syncClockAndFencesLocked()
+            if (!cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
+                anonymousDirectRestricted = false
+            }
+            refreshStatusLocked(nowMs)
+            _availabilitySignals.tryEmit(Unit)
         }
     }
 
@@ -737,6 +767,10 @@ internal class DefaultNetworkGateway(
     }
 
     internal fun refreshStatusLocked(nowMs: Long) {
+        if (anonymousDirectRestricted && !cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
+            anonymousDirectRestricted = false
+        }
+        cooldownAndFreeze.pruneExpiredAdapterCooldowns(nowMs)
         val hasSoftState =
             channelGate.hasResettableSoftState(nowMs) ||
                 connectivity.offlineSuspended ||
@@ -750,6 +784,27 @@ internal class DefaultNetworkGateway(
             hasResettableSoftState = hasSoftState,
             networkGeneration = networkGen,
         )
+        cooldownAndFreeze.scheduleExpiryRefresh(
+            nowMs = nowMs,
+            coroScope = scope,
+            delayFn = delayFn,
+            onExpired = ::onCooldownExpiryTimer,
+        )
+    }
+
+    private suspend fun onCooldownExpiryTimer(targetExpiryMs: Long) {
+        withContext(NonCancellable) {
+            mutex.withLock {
+                val nowMs = syncClockAndFencesLocked()
+                if (nowMs < targetExpiryMs) {
+                    cooldownAndFreeze.markExpiryStalled(targetExpiryMs)
+                } else {
+                    cooldownAndFreeze.clearExpiryStall()
+                    refreshStatusLocked(nowMs)
+                    _availabilitySignals.tryEmit(Unit)
+                }
+            }
+        }
     }
 
     private fun claimPiggybackProbeLocked(

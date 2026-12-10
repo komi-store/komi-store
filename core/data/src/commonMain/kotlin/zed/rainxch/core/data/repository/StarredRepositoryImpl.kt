@@ -30,11 +30,16 @@ import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.StarredRepoDao
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.gitHubJson
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -46,10 +51,13 @@ class StarredRepositoryImpl(
     private val platform: Platform,
     private val clientProvider: GitHubClientProvider,
     private val backendApiClient: zed.rainxch.core.data.network.BackendApiClient,
+    gateway: NetworkGateway? = null,
 ) : StarredRepository {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val networkRunner = GatewayNetworkRunner(gateway)
 
     companion object {
+        private const val OWNER = "StarredRepository"
         private const val SYNC_THRESHOLD_MS = 24 * 60 * 60 * 1000L
         private const val STARRED_MEDIA_TYPE = "application/vnd.github.star+json"
     }
@@ -68,27 +76,38 @@ class StarredRepositoryImpl(
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
-                val response =
-                    if (starred) {
-                        httpClient.put("/user/starred/$owner/$repo") {
-                            header("Content-Length", "0")
+                networkRunner.runGithubHttp(
+                    owner = OWNER,
+                    operationId = "starred-set:$owner/$repo",
+                    source = NetworkSource.Details,
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = true,
+                    request = {
+                        if (starred) {
+                            httpClient.put("/user/starred/$owner/$repo") {
+                                header("Content-Length", "0")
+                            }
+                        } else {
+                            httpClient.delete("/user/starred/$owner/$repo")
                         }
-                    } else {
-                        httpClient.delete("/user/starred/$owner/$repo")
-                    }
-                when {
-                    response.status.isSuccess() -> {
-                        Result.success(Unit)
-                    }
+                    },
+                    decode = { response ->
+                        when {
+                            response.status.isSuccess() -> {
+                                Result.success(Unit)
+                            }
 
-                    response.status.value == 401 -> {
-                        Result.failure(Exception("Authentication required. Please sign in with GitHub."))
-                    }
+                            response.status.value == 401 -> {
+                                Result.failure(Exception("Authentication required. Please sign in with GitHub."))
+                            }
 
-                    else -> {
-                        Result.failure(Exception("Failed to update star: ${response.status.description}"))
-                    }
-                }
+                            else -> {
+                                Result.failure(Exception("Failed to update star: ${response.status.description}"))
+                            }
+                        }
+                    },
+                )
             } catch (e: RateLimitException) {
                 Result.failure(e)
             } catch (e: CancellationException) {
@@ -113,24 +132,35 @@ class StarredRepositoryImpl(
                 val perPage = 100
 
                 while (true) {
-                    val response =
-                        httpClient.get("/users/$sanitized/starred") {
-                            header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
-                            parameter("per_page", perPage)
-                            parameter("page", page)
-                        }
-
-                    if (!response.status.isSuccess()) {
-                        val reason =
-                            when (response.status.value) {
-                                404 -> "User '$sanitized' not found."
-                                403 -> "GitHub rate limit reached. Try again later or sign in."
-                                else -> "Failed to fetch stars: ${response.status.description}"
-                            }
-                        return@withContext Result.failure(Exception(reason))
-                    }
-
-                    val repos = parseStarredPage(gitHubJson, response.body())
+                    val pageResult =
+                        networkRunner.runGithubHttp(
+                            owner = OWNER,
+                            operationId = "starred-user:$sanitized:$page",
+                            source = NetworkSource.Browse,
+                            trafficClass = NetworkTrafficClass.BatchScan,
+                            demand = TaskDemand.NormalProgress,
+                            request = {
+                                httpClient.get("/users/$sanitized/starred") {
+                                    header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
+                                    parameter("per_page", perPage)
+                                    parameter("page", page)
+                                }
+                            },
+                            decode = { response ->
+                                if (!response.status.isSuccess()) {
+                                    val reason =
+                                        when (response.status.value) {
+                                            404 -> "User '$sanitized' not found."
+                                            403 -> "GitHub rate limit reached. Try again later or sign in."
+                                            else -> "Failed to fetch stars: ${response.status.description}"
+                                        }
+                                    Result.failure<List<GitHubStarredResponseWithTimestamp>>(Exception(reason))
+                                } else {
+                                    Result.success(parseStarredPage(gitHubJson, response.body()))
+                                }
+                            },
+                        )
+                    val repos = pageResult.getOrElse { return@withContext Result.failure(it) }
                     if (repos.isEmpty()) break
                     allRepos.addAll(repos.map { it.repo.copy(starredAt = it.starredAt) })
                     if (repos.size < perPage) break
@@ -140,7 +170,7 @@ class StarredRepositoryImpl(
                 val now = Clock.System.now().toEpochMilliseconds()
                 val results =
                     coroutineScope {
-                        val semaphore = Semaphore(25)
+                        val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
                         allRepos
                             .map { repo ->
                                 async {
@@ -207,25 +237,39 @@ class StarredRepositoryImpl(
                 val perPage = 100
 
                 while (true) {
-                    val response =
-                        httpClient.get("/user/starred") {
-                            header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
-                            parameter("per_page", perPage)
-                            parameter("page", page)
-                        }
-
-                    if (!response.status.isSuccess()) {
-                        if (response.status.value == 401) {
-                            return@withContext Result.failure(
-                                Exception("Authentication required. Please sign in with GitHub."),
-                            )
-                        }
-                        return@withContext Result.failure(
-                            Exception("Failed to fetch starred repos: ${response.status.description}"),
+                    val pageResult =
+                        networkRunner.runGithubHttp(
+                            owner = OWNER,
+                            operationId = "starred-sync:$page",
+                            source = NetworkSource.Browse,
+                            trafficClass = NetworkTrafficClass.BatchScan,
+                            demand = TaskDemand.NormalProgress,
+                            userInitiated = forceRefresh,
+                            request = {
+                                httpClient.get("/user/starred") {
+                                    header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
+                                    parameter("per_page", perPage)
+                                    parameter("page", page)
+                                }
+                            },
+                            decode = { response ->
+                                if (!response.status.isSuccess()) {
+                                    if (response.status.value == 401) {
+                                        Result.failure<List<GitHubStarredResponseWithTimestamp>>(
+                                            Exception("Authentication required. Please sign in with GitHub."),
+                                        )
+                                    } else {
+                                        Result.failure(
+                                            Exception("Failed to fetch starred repos: ${response.status.description}"),
+                                        )
+                                    }
+                                } else {
+                                    Result.success(parseStarredPage(gitHubJson, response.body()))
+                                }
+                            },
                         )
-                    }
 
-                    val repos = parseStarredPage(gitHubJson, response.body())
+                    val repos = pageResult.getOrElse { return@withContext Result.failure(it) }
 
                     if (repos.isEmpty()) break
 
@@ -239,7 +283,7 @@ class StarredRepositoryImpl(
                 val starredRepos = mutableListOf<zed.rainxch.core.domain.model.repository.StarredRepository>()
 
                 coroutineScope {
-                    val semaphore = Semaphore(25)
+                    val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
                     val deferredResults =
                         allRepos.map { repo ->
                             async {
@@ -309,66 +353,63 @@ class StarredRepositoryImpl(
         }
     }
 
-    private fun matchesAnyPlatform(assetName: String): Boolean {
-        val name = assetName.lowercase()
-        return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
-            name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
-            name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
-    }
-
     private suspend fun checkForValidAssets(
         owner: String,
         repo: String,
         matcher: (String) -> Boolean = ::matchesPlatform,
     ): StableReleaseInfo? {
-        val backendResult = backendApiClient.getReleases(owner, repo, perPage = 10)
-        backendResult.fold(
-            onSuccess = { releases ->
-                val stable =
-                    releases.firstOrNull { it.draft != true && it.prerelease != true }
-                        ?: return null
-                if (stable.assets.isEmpty()) return null
-                return if (stable.assets.any { asset -> matcher(asset.name) }) {
-                    StableReleaseInfo(version = stable.tagName, url = stable.htmlUrl)
-                } else {
-                    null
-                }
-            },
-            onFailure = { error ->
-                if (!zed.rainxch.core.data.network
-                        .shouldFallbackToGithubOrRethrow(error)
-                ) {
-                    return null
-                }
-            },
-        )
-
-        return try {
-            val releasesResponse =
-                httpClient.get("/repos/$owner/$repo/releases") {
-                    header("Accept", "application/vnd.github.v3+json")
-                    parameter("per_page", 10)
-                }
-
-            if (!releasesResponse.status.isSuccess()) {
-                return null
+        val backendResult =
+            networkRunner.runBackendResult(
+                owner = OWNER,
+                operationId = "starred-rel:$owner/$repo",
+                source = NetworkSource.Browse,
+                trafficClass = NetworkTrafficClass.BatchScan,
+                demand = TaskDemand.SpareCapacityOnly,
+                hasNextHop = true,
+            ) {
+                backendApiClient.getReleases(owner, repo, perPage = 10)
             }
+        if (backendResult.isSuccess) {
+            return pickValidStableFromBackend(backendResult.getOrThrow(), matcher)
+        }
+        val backendError = backendResult.exceptionOrNull()
+        val canFallback =
+            backendError == null ||
+                zed.rainxch.core.data.network
+                    .shouldFallbackToGithubOrRethrow(backendError)
+        return if (canFallback) {
+            checkForValidAssetsFromGithub(owner, repo, matcher)
+        } else {
+            null
+        }
+    }
 
-            val allReleases: List<GithubReleaseNetworkModel> = releasesResponse.body()
-
-            val stableRelease =
-                allReleases.firstOrNull {
-                    it.draft != true && it.prerelease != true
-                } ?: return null
-
-            if (stableRelease.assets.isEmpty()) {
-                return null
-            }
-
-            val relevantAssets =
-                stableRelease.assets.filter { asset -> matcher(asset.name) }
-
-            if (relevantAssets.isNotEmpty()) {
+    private suspend fun checkForValidAssetsFromGithub(
+        owner: String,
+        repo: String,
+        matcher: (String) -> Boolean,
+    ): StableReleaseInfo? =
+        try {
+            val allReleases =
+                networkRunner.runGithubHttp(
+                    owner = OWNER,
+                    operationId = "starred-rel-gh:$owner/$repo",
+                    source = NetworkSource.Browse,
+                    trafficClass = NetworkTrafficClass.BatchScan,
+                    demand = TaskDemand.SpareCapacityOnly,
+                    request = {
+                        httpClient.get("/repos/$owner/$repo/releases") {
+                            header("Accept", "application/vnd.github.v3+json")
+                            parameter("per_page", 10)
+                        }
+                    },
+                    decode = { response ->
+                        if (!response.status.isSuccess()) null else response.body<List<GithubReleaseNetworkModel>>()
+                    },
+                )
+            val stableRelease = allReleases?.firstOrNull { it.draft != true && it.prerelease != true }
+            val hasMatch = stableRelease != null && stableRelease.assets.any { asset -> matcher(asset.name) }
+            if (hasMatch) {
                 StableReleaseInfo(version = stableRelease.tagName, url = stableRelease.htmlUrl)
             } else {
                 null
@@ -381,12 +422,6 @@ class StarredRepositoryImpl(
             Logger.w(e) { "Failed to check valid assets for $owner/$repo" }
             null
         }
-    }
-
-    private data class StableReleaseInfo(
-        val version: String?,
-        val url: String?,
-    )
 
     @Serializable
     private data class GithubReleaseNetworkModel(
@@ -402,6 +437,27 @@ class StarredRepositoryImpl(
     private data class AssetNetworkModel(
         val name: String,
     )
+}
+
+private data class StableReleaseInfo(
+    val version: String?,
+    val url: String?,
+)
+
+private fun pickValidStableFromBackend(
+    releases: List<zed.rainxch.core.data.dto.ReleaseNetwork>,
+    matcher: (String) -> Boolean,
+): StableReleaseInfo? {
+    val stable = releases.firstOrNull { it.draft != true && it.prerelease != true }
+    val hasMatch = stable != null && stable.assets.any { asset -> matcher(asset.name) }
+    return if (hasMatch) StableReleaseInfo(version = stable.tagName, url = stable.htmlUrl) else null
+}
+
+private fun matchesAnyPlatform(assetName: String): Boolean {
+    val name = assetName.lowercase()
+    return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
+        name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
+        name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
 }
 
 // A malformed starred_at would otherwise cancel the sync's coroutineScope; it costs only the

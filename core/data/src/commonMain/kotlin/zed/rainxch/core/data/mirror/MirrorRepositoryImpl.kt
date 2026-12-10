@@ -24,7 +24,11 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import zed.rainxch.core.data.dto.MirrorEntry
 import zed.rainxch.core.data.dto.MirrorListResponse
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorApiClient
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.secure.MigrationEntry
 import zed.rainxch.core.data.secure.migrateDataStoreToKSafe
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
@@ -34,6 +38,7 @@ import zed.rainxch.core.domain.model.mirror.MirrorType
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
 import zed.rainxch.core.domain.repository.MirrorRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safeGetFlow
@@ -46,7 +51,9 @@ class MirrorRepositoryImpl(
     private val apiClient: MirrorApiClient,
     private val latencyProbe: MirrorLatencyProbe,
     appScope: CoroutineScope,
+    gateway: NetworkGateway? = null,
 ) : MirrorRepository {
+    private val networkRunner = GatewayNetworkRunner(gateway)
     private val json = Json { ignoreUnknownKeys = true }
     private val cacheTtlMs = 60L * 60 * 1000
 
@@ -100,9 +107,16 @@ class MirrorRepositoryImpl(
     override fun observeCatalog(): Flow<List<MirrorConfig>> = _catalog.asStateFlow()
 
     override suspend fun refreshCatalog(): Result<Unit> =
-        apiClient
-            .fetchList()
-            .onSuccess { response ->
+        networkRunner
+            .runBackendResult(
+                owner = "MirrorRepository",
+                operationId = "mirrors-list",
+                source = NetworkSource.Browse,
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                demand = TaskDemand.NormalProgress,
+            ) {
+                apiClient.fetchList()
+            }.onSuccess { response ->
                 val configs = response.mirrors.map { it.toDomain() }.withBundledDirect()
                 val previousCatalog = _catalog.value
                 _catalog.value = configs

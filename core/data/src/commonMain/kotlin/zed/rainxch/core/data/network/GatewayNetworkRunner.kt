@@ -1,0 +1,666 @@
+package zed.rainxch.core.data.network
+
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.isSuccess
+import io.ktor.util.network.UnresolvedAddressException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
+import zed.rainxch.core.data.scheduling.AdapterSignal
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.reviews.ReviewError
+import zed.rainxch.core.domain.model.reviews.ReviewException
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.TaskDemand
+
+class GatewayRefusedException(
+    val failureCode: FailureCode,
+    val reason: String = failureCode.wireName,
+) : Exception(reason)
+
+class GatewaySwitchHopException(
+    val failureCode: FailureCode,
+    val retryAfterMs: Long? = null,
+    val reason: String = failureCode.wireName,
+) : Exception(reason)
+
+// Executes repository HTTP calls through NetworkGateway pools with automatic lease release on
+// response completion, 6-signal classification, CancellationException rethrow, and FailFast notices.
+@Suppress("TooGenericExceptionCaught", "LongParameterList", "TooManyFunctions")
+class GatewayNetworkRunner(
+    private val gateway: NetworkGateway? = null,
+) {
+    fun batchConcurrencyCap(maxParallel: Int = DEFAULT_BATCH_PARALLEL): Int =
+        gateway?.maxGlobalConcurrent?.coerceIn(1, maxParallel) ?: maxParallel
+
+    fun currentMonotonicMs(): Long = gateway?.currentMonotonicMs() ?: 0L
+
+    suspend fun <T> execute(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        classifyResult: (T) -> AdapterSignal = { AdapterSignal.Ok },
+        classifyError: (Throwable) -> AdapterSignal = ::classifyThrowableSignal,
+        block: suspend () -> T,
+    ): T {
+        val activeGateway = gateway ?: return block()
+        val lease = acquireLease(activeGateway, egress, context)
+        var released = false
+        var signal: AdapterSignal = AdapterSignal.Ok
+        return try {
+            val value = block()
+            signal = classifyResult(value)
+            value
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                if (!released) {
+                    released = true
+                    activeGateway.release(lease)
+                }
+                activeGateway.reportSignal(
+                    egress = egress,
+                    signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                    context = context,
+                )
+            }
+            throw e
+        } catch (e: Exception) {
+            signal = classifyError(e)
+            withContext(NonCancellable) {
+                if (!released) {
+                    released = true
+                    activeGateway.release(lease)
+                }
+                activeGateway.reportSignal(egress = egress, signal = signal, context = context)
+            }
+            throw e
+        } finally {
+            if (!released) {
+                released = true
+                activeGateway.release(lease)
+            }
+        }.also {
+            activeGateway.reportSignal(egress = egress, signal = signal, context = context)
+        }
+    }
+
+    suspend fun <T> runHttpResponse(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        request: suspend () -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T {
+        var capturedSignal: AdapterSignal = AdapterSignal.Ok
+        return execute(
+            egress = egress,
+            context = context,
+            classifyResult = { capturedSignal },
+            block = {
+                val response = request()
+                capturedSignal = classifyHttpResponseSignal(response)
+                decode(response)
+            },
+        )
+    }
+
+    suspend fun <T> runBackendResult(
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        hasNextHop: Boolean = false,
+        block: suspend () -> Result<T>,
+    ): Result<T> {
+        val egress =
+            NetworkEgress(
+                host = BACKEND_HOST,
+                credentialGroup = BACKEND_GROUP,
+                trafficClass = trafficClass,
+                source = source,
+                sourceKey = BACKEND_GROUP,
+            )
+        val context =
+            NetworkAttemptContext(
+                operationId = operationId,
+                owner = owner,
+                demand = demand,
+                userInitiated = userInitiated,
+                hasNextHop = hasNextHop,
+            )
+        return try {
+            execute(
+                egress = egress,
+                context = context,
+                classifyResult = { result -> classifyBackendResultSignal(result, hasNextHop) },
+                classifyError = { error -> classifyBackendThrowableSignal(error, hasNextHop) },
+                block = block,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            Result.failure(e)
+        } catch (e: GatewaySwitchHopException) {
+            Result.failure(e)
+        } catch (e: GatewayRefusedException) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun <T> runGithub(
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        isSignedInOverride: Boolean? = null,
+        classifyResult: (T) -> AdapterSignal = { AdapterSignal.Ok },
+        block: suspend () -> T,
+    ): T =
+        execute(
+            egress = githubEgress(source, trafficClass, isSignedInOverride),
+            context =
+                NetworkAttemptContext(
+                    operationId = operationId,
+                    owner = owner,
+                    demand = demand,
+                    userInitiated = userInitiated,
+                ),
+            classifyResult = classifyResult,
+            block = block,
+        )
+
+    suspend fun <T> runGithubResult(
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        isSignedInOverride: Boolean? = null,
+        block: suspend () -> Result<T>,
+    ): Result<T> =
+        execute(
+            egress = githubEgress(source, trafficClass, isSignedInOverride),
+            context =
+                NetworkAttemptContext(
+                    operationId = operationId,
+                    owner = owner,
+                    demand = demand,
+                    userInitiated = userInitiated,
+                ),
+            classifyResult = ::classifyResultSignal,
+            block = block,
+        )
+
+    suspend fun <T> runGithubHttp(
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        isSignedInOverride: Boolean? = null,
+        request: suspend () -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T =
+        runHttpResponse(
+            egress = githubEgress(source, trafficClass, isSignedInOverride),
+            context =
+                NetworkAttemptContext(
+                    operationId = operationId,
+                    owner = owner,
+                    demand = demand,
+                    userInitiated = userInitiated,
+                ),
+            request = request,
+            decode = decode,
+        )
+
+    suspend fun <T> runForgejoResult(
+        host: String,
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        block: suspend () -> Result<T>,
+    ): Result<T> {
+        val normalized = host.trim().lowercase()
+        val credentialGroup = gateway?.forgejoCredentialGroup(normalized) ?: "forgejo:$normalized:anon"
+        val egress =
+            NetworkEgress(
+                host = normalized,
+                credentialGroup = credentialGroup,
+                trafficClass = trafficClass,
+                source = source,
+                sourceKey = "forgejo:$normalized",
+            )
+        val context =
+            NetworkAttemptContext(
+                operationId = operationId,
+                owner = owner,
+                demand = demand,
+                userInitiated = userInitiated,
+            )
+        return try {
+            execute(
+                egress = egress,
+                context = context,
+                classifyResult = ::classifyResultSignal,
+                block = block,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            Result.failure(e)
+        } catch (e: GatewayRefusedException) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun <T> runHostHttp(
+        host: String,
+        credentialGroup: String,
+        sourceKey: String,
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        request: suspend () -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T =
+        runHttpResponse(
+            egress =
+                NetworkEgress(
+                    host = host,
+                    credentialGroup = credentialGroup,
+                    trafficClass = trafficClass,
+                    source = source,
+                    sourceKey = sourceKey,
+                ),
+            context =
+                NetworkAttemptContext(
+                    operationId = operationId,
+                    owner = owner,
+                    demand = demand,
+                    userInitiated = userInitiated,
+                ),
+            request = request,
+            decode = decode,
+        )
+
+    private fun githubEgress(
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass,
+        isSignedInOverride: Boolean?,
+    ): NetworkEgress {
+        val baseGroup = gateway?.githubCredentialGroup() ?: GITHUB_ANON_GROUP
+        val group =
+            when (isSignedInOverride) {
+                true -> if (baseGroup.endsWith(ANON_SUFFIX)) GITHUB_AUTH_FALLBACK_GROUP else baseGroup
+                false -> GITHUB_ANON_GROUP
+                null -> baseGroup
+            }
+        return NetworkEgress(
+            host = GITHUB_HOST,
+            credentialGroup = group,
+            trafficClass = trafficClass,
+            source = source,
+            sourceKey = GITHUB_HOST,
+        )
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun acquireLease(
+        activeGateway: NetworkGateway,
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+    ): NetworkGateway.Lease {
+        var waitAttempts = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            when (val admission = activeGateway.admit(egress, context)) {
+                is NetworkGateway.Admission.Grant -> {
+                    return admission.lease
+                }
+
+                is NetworkGateway.Admission.FailFast,
+                is NetworkGateway.Admission.SwitchHop,
+                -> {
+                    throw refusalException(admission)
+                }
+
+                is NetworkGateway.Admission.WaitSignal -> {
+                    waitAttempts++
+                    checkWaitBudget(waitAttempts, FailureCode.ResourceStuck, "waitSignalTimeout:${admission.bucketId}")
+                    withTimeoutOrNull(WAIT_POLL_MS) {
+                        activeGateway.availabilitySignals.first()
+                    }
+                }
+
+                is NetworkGateway.Admission.DeferUntil -> {
+                    waitAttempts++
+                    checkWaitBudget(waitAttempts, FailureCode.CooldownActive, "deferTimeout:${admission.reason}")
+                    val nowMs = activeGateway.currentMonotonicMs()
+                    val delayMs =
+                        if (nowMs > 0L) {
+                            (admission.monotonicAtMs - nowMs).coerceIn(1L, MAX_DEFER_STEP_MS)
+                        } else {
+                            DEFAULT_DEFER_STEP_MS
+                        }
+                    delay(delayMs)
+                }
+            }
+        }
+    }
+
+    private fun checkWaitBudget(
+        attempts: Int,
+        code: FailureCode,
+        reason: String,
+    ) {
+        if (attempts > MAX_WAIT_ATTEMPTS) {
+            throw GatewayRefusedException(code, reason)
+        }
+    }
+
+    private fun refusalException(admission: NetworkGateway.Admission): Exception =
+        when (admission) {
+            is NetworkGateway.Admission.FailFast -> {
+                mapFailFast(admission)
+            }
+
+            is NetworkGateway.Admission.SwitchHop -> {
+                GatewaySwitchHopException(
+                    failureCode = admission.code,
+                    retryAfterMs = admission.retryAfterMs,
+                    reason = admission.reason,
+                )
+            }
+
+            else -> {
+                GatewayRefusedException(FailureCode.ResourceStuck, "unexpectedRefusal")
+            }
+        }
+
+    private fun mapFailFast(admission: NetworkGateway.Admission.FailFast): Exception =
+        when (admission.code) {
+            FailureCode.AuthRequired -> {
+                GatewayAccessDeniedException(
+                    notice = GatewayAccessNotice.AuthRequired,
+                    failureCode = admission.code,
+                    reason = admission.reason,
+                )
+            }
+
+            FailureCode.CooldownActive -> {
+                GatewayAccessDeniedException(
+                    notice = GatewayAccessNotice.CooldownActive(admission.retryAfterMs ?: 0L),
+                    failureCode = admission.code,
+                    reason = admission.reason,
+                )
+            }
+
+            else -> {
+                GatewayRefusedException(
+                    failureCode = admission.code,
+                    reason = admission.reason,
+                )
+            }
+        }
+
+    companion object {
+        const val GITHUB_HOST = "api.github.com"
+        const val RAW_GITHUB_HOST = "raw.githubusercontent.com"
+        const val BACKEND_GROUP = "backend"
+        val BACKEND_HOST: String =
+            BACKEND_ORIGIN
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore('/')
+
+        private const val GITHUB_ANON_GROUP = "github-core:anon"
+        private const val GITHUB_AUTH_FALLBACK_GROUP = "github-core:auth#live"
+        private const val ANON_SUFFIX = ":anon"
+        private const val DEFAULT_BATCH_PARALLEL = 6
+        private const val WAIT_POLL_MS = 50L
+        private const val DEFAULT_DEFER_STEP_MS = 50L
+        private const val MAX_DEFER_STEP_MS = 5_000L
+        private const val MAX_WAIT_ATTEMPTS = 600
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_GONE = 410
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val HTTP_SERVER_MIN = 500
+        private const val HTTP_SERVER_MAX = 599
+
+        fun defaultDemandFor(trafficClass: NetworkTrafficClass): TaskDemand =
+            when (trafficClass) {
+                NetworkTrafficClass.InteractiveUi,
+                NetworkTrafficClass.AuthControl,
+                -> TaskDemand.ForegroundNeeded
+
+                NetworkTrafficClass.BatchScan -> TaskDemand.SpareCapacityOnly
+
+                NetworkTrafficClass.MediaProbe,
+                NetworkTrafficClass.Metadata,
+                NetworkTrafficClass.BulkTransfer,
+                -> TaskDemand.NormalProgress
+            }
+
+        fun extractHost(
+            url: String,
+            fallback: String,
+        ): String =
+            url
+                .substringAfter("://", "")
+                .substringBefore('/')
+                .substringBefore(':')
+                .lowercase()
+                .ifBlank { fallback }
+
+        fun classifyResultSignal(result: Result<*>): AdapterSignal =
+            if (result.isSuccess) {
+                AdapterSignal.Ok
+            } else {
+                classifyThrowableSignal(result.exceptionOrNull() ?: IllegalStateException("unknown"))
+            }
+
+        fun classifyBackendResultSignal(
+            result: Result<*>,
+            hasNextHop: Boolean,
+        ): AdapterSignal =
+            if (result.isSuccess) {
+                AdapterSignal.Ok
+            } else {
+                classifyBackendThrowableSignal(
+                    error = result.exceptionOrNull() ?: IllegalStateException("unknown"),
+                    hasNextHop = hasNextHop,
+                )
+            }
+
+        fun classifyBackendThrowableSignal(
+            error: Throwable,
+            hasNextHop: Boolean,
+        ): AdapterSignal =
+            if (hasNextHop && error is BackendException && error.statusCode == HTTP_NOT_FOUND) {
+                AdapterSignal.SoftGlitch("hopMissFallbackable")
+            } else {
+                classifyThrowableSignal(error)
+            }
+
+        @Suppress("ReturnCount")
+        fun classifyHttpResponseSignal(response: HttpResponse): AdapterSignal {
+            val code = response.status.value
+            if (response.status.isSuccess()) return AdapterSignal.Ok
+            val retryAfter = response.headers["Retry-After"]
+            val resetEpoch = response.headers["X-RateLimit-Reset"]?.toLongOrNull()
+            val remaining = response.headers["X-RateLimit-Remaining"]?.toIntOrNull()
+            val httpDate = response.headers["Date"]
+            if (isRateLimitResponse(code, remaining, retryAfter)) {
+                return AdapterSignal.RateLimited(
+                    retryAfterHeader = retryAfter,
+                    resetEpochSeconds = resetEpoch,
+                    httpDateHeader = httpDate,
+                )
+            }
+            return classifyHttpStatusCode(code)
+        }
+
+        private fun isRateLimitResponse(
+            code: Int,
+            remaining: Int?,
+            retryAfter: String?,
+        ): Boolean = code == HTTP_TOO_MANY_REQUESTS || (code == HTTP_FORBIDDEN && (remaining == 0 || retryAfter != null))
+
+        fun classifyThrowableSignal(error: Throwable): AdapterSignal =
+            classifyRateLimitThrowable(error)
+                ?: when (error) {
+                    is BackendException -> {
+                        classifyHttpStatusCode(error.statusCode)
+                    }
+
+                    is RepoNotFoundException, is RepoArchivedException -> {
+                        AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
+                    }
+
+                    is ReviewException -> {
+                        classifyReviewException(error)
+                    }
+
+                    else -> {
+                        classifyGenericThrowable(error)
+                    }
+                }
+
+        private fun classifyRateLimitThrowable(error: Throwable): AdapterSignal.RateLimited? =
+            when (error) {
+                is RateLimitedException -> {
+                    AdapterSignal.RateLimited(
+                        retryAfterSeconds = error.retryAfterSeconds,
+                        resetEpochSeconds = error.resetEpochSeconds,
+                        httpDateHeader = error.httpDateHeader,
+                    )
+                }
+
+                is RefreshCooldownException -> {
+                    AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
+                }
+
+                is RefreshBudgetExhaustedException -> {
+                    AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
+                }
+
+                is RateLimitException -> {
+                    val info = error.rateLimitInfo
+                    AdapterSignal.RateLimited(
+                        retryAfterSeconds = info.retryAfterSeconds,
+                        resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
+                        httpDateHeader = info.serverDateHeader,
+                    )
+                }
+
+                else -> {
+                    null
+                }
+            }
+
+        private fun classifyGenericThrowable(error: Throwable): AdapterSignal {
+            val parsedStatus = parseHttpStatusFromMessage(error.message)
+            return when {
+                error is SerializationException -> {
+                    AdapterSignal.HardFail(
+                        reason = "invalidPayload",
+                        isConnectivityError = false,
+                    )
+                }
+
+                parsedStatus != null -> {
+                    classifyHttpStatusCode(parsedStatus)
+                }
+
+                else -> {
+                    val name = error::class.simpleName.orEmpty()
+                    AdapterSignal.HardFail(
+                        reason = name.ifEmpty { "httpError" },
+                        isConnectivityError = isConnectivityThrowable(error, name),
+                    )
+                }
+            }
+        }
+
+        private fun isConnectivityThrowable(
+            error: Throwable,
+            simpleName: String,
+        ): Boolean =
+            error is HttpRequestTimeoutException ||
+                error is UnresolvedAddressException ||
+                listOf("IOException", "Socket", "Timeout", "Connect").any { keyword -> simpleName.contains(keyword) }
+
+        private fun classifyReviewException(error: ReviewException): AdapterSignal =
+            when (error.kind) {
+                ReviewError.RATE_LIMITED -> {
+                    AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
+                }
+
+                ReviewError.AUTH_REQUIRED, ReviewError.AUTH_INVALID -> {
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized)
+                }
+
+                ReviewError.REPO_NOT_FOUND, ReviewError.REVIEW_NOT_FOUND -> {
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
+                }
+
+                ReviewError.NETWORK -> {
+                    AdapterSignal.HardFail("reviewNetwork", isConnectivityError = true)
+                }
+
+                ReviewError.UNAVAILABLE -> {
+                    AdapterSignal.HardFail("reviewUnavailable", isConnectivityError = false)
+                }
+
+                else -> {
+                    AdapterSignal.Ok
+                }
+            }
+
+        private fun classifyHttpStatusCode(code: Int): AdapterSignal =
+            when (code) {
+                HTTP_UNAUTHORIZED -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized)
+                HTTP_FORBIDDEN -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden)
+                HTTP_NOT_FOUND, HTTP_GONE -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
+                HTTP_TOO_MANY_REQUESTS -> AdapterSignal.RateLimited()
+                in HTTP_SERVER_MIN..HTTP_SERVER_MAX -> AdapterSignal.HardFail("http$code", isConnectivityError = false)
+                else -> AdapterSignal.SoftGlitch("http$code")
+            }
+
+        private fun parseHttpStatusFromMessage(message: String?): Int? {
+            if (message == null || !message.startsWith("HTTP ")) return null
+            return message
+                .removePrefix("HTTP ")
+                .substringBefore(':')
+                .trim()
+                .toIntOrNull()
+        }
+    }
+}

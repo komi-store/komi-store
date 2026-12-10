@@ -2,12 +2,15 @@ package zed.rainxch.core.data.network
 
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 fun shouldFallbackToGithubOrRethrow(cause: Throwable): Boolean =
     when (cause) {
         is CancellationException -> throw cause
+        is GatewayAccessDeniedException -> throw cause
+        is GatewaySwitchHopException -> true
         is RateLimitedException -> throw cause.toDomainRateLimitException()
         is BackendException -> cause.statusCode in 500..599
         else -> true
@@ -20,6 +23,14 @@ fun shouldFallbackToGithubOrRethrow(
     when (cause) {
         is CancellationException -> {
             throw cause
+        }
+
+        is GatewayAccessDeniedException -> {
+            throw cause
+        }
+
+        is GatewaySwitchHopException -> {
+            isSignedIn
         }
 
         is RateLimitedException -> {
