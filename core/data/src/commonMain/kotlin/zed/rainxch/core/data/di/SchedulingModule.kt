@@ -2,6 +2,7 @@ package zed.rainxch.core.data.di
 
 import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
+import zed.rainxch.core.data.download.AtomicFileFinalizer
 import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.network.CoilHttpClientProvider
@@ -128,6 +129,12 @@ private fun Module.registerSceneAndMediaPolicies() {
 
     single {
         DownloadFileKeyLock(
+            reporter = get(),
+        )
+    }
+
+    single {
+        AtomicFileFinalizer(
             reporter = get(),
         )
     }

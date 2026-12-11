@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import org.koin.dsl.module
 import zed.rainxch.core.data.diagnostics.DesktopDiagnosticSessionController
 import zed.rainxch.core.data.diagnostics.JvmDiagnosticSink
+import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
+import zed.rainxch.core.data.download.DesktopDownloadStoragePreflight
+import zed.rainxch.core.data.download.DownloadStoragePreflight
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
@@ -45,6 +48,7 @@ import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.system.ApkInspector
@@ -64,6 +68,19 @@ actual val corePlatformModule =
             DesktopShutdownFlushRegistry()
         }
 
+        single<DownloadTargetResolver> {
+            val files = get<FileLocationsProvider>()
+            DefaultDownloadTargetResolver(
+                defaultDirProvider = { files.userDownloadsDir() },
+            )
+        }
+
+        single<DownloadStoragePreflight> {
+            DesktopDownloadStoragePreflight(
+                reporter = get(),
+            )
+        }
+
         single<Downloader> {
             DesktopDownloader(
                 files = get(),
@@ -74,6 +91,9 @@ actual val corePlatformModule =
                 diagnosticReporter = get(),
                 fileKeyLock = get(),
                 shutdownFlushRegistry = get(),
+                targetResolver = get(),
+                storagePreflight = get(),
+                atomicFileFinalizer = get(),
             )
         }
 

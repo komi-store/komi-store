@@ -30,11 +30,8 @@ class DownloadGatewayExecutor(
     private val digestVerifier: DigestVerifier,
     private val activeTransferTracker: ActiveTransferTracker = NoOpActiveTransferTracker,
     private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
-    private val onFinalizePart: suspend (File, File, File, String) -> Unit = { partFile, destination, metaFile, _ ->
-        DownloadTransferSupport.moveAtomicDefault(partFile, destination)
-        metaFile.delete()
-    },
-    private val onSpacePreflight: suspend (File, Long, Long, String) -> Unit = { _, _, _, _ -> },
+    private val storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
+    private val atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(),
 ) {
     suspend fun executeDownload(
         request: DownloadTransferRequest,
@@ -157,6 +154,16 @@ class DownloadGatewayExecutor(
         val resumeFrom = DownloadTransferSupport.preparePartialForAttempt(files, stored, request.identity)
         if (DownloadTransferSupport.tryReuseCompletedFile(files, request.identity, digestVerifier, emit)) return
 
+        val declaredSize = request.identity?.size ?: -1L
+        if (declaredSize > 0L) {
+            storagePreflight.ensureSpaceForDownload(
+                targetDir = request.targetDir,
+                expectedTotalBytes = declaredSize,
+                reusablePartBytes = resumeFrom,
+                downloadId = request.downloadId,
+            )
+        }
+
         val bodyResult =
             executeRedirectChain(
                 request = request,
@@ -180,7 +187,7 @@ class DownloadGatewayExecutor(
             throw IOException("Incomplete download: got $finalLength of $total bytes")
         }
 
-        onFinalizePart(files.partFile, files.destination, files.metaFile, request.downloadId)
+        atomicFileFinalizer.finalizePart(files.partFile, files.destination, files.metaFile, request.downloadId)
         val finalPercent =
             total?.takeIf { it > 0L }?.let { ((finalLength * PERCENT_SCALE) / it).toInt() } ?: FULL_PERCENT
         emit(DownloadProgress(finalLength, total, finalPercent))
@@ -383,7 +390,7 @@ class DownloadGatewayExecutor(
         val reusableBytes = if (append) hop.resumeFrom else 0L
         val total = header.totalBytes
         if (total != null && total > 0L) {
-            onSpacePreflight(request.targetDir, total, reusableBytes, request.downloadId)
+            runSpacePreflightInHop(request, total, reusableBytes)
         }
 
         val identitySnapshot =
@@ -418,6 +425,27 @@ class DownloadGatewayExecutor(
             )
         }
         return AdapterSignal.Ok to HopOutcome.Completed(StreamOutcome(totalBytes = total))
+    }
+
+    private suspend fun runSpacePreflightInHop(
+        request: DownloadTransferRequest,
+        totalBytes: Long,
+        reusableBytes: Long,
+    ) {
+        try {
+            storagePreflight.ensureSpaceForDownload(
+                targetDir = request.targetDir,
+                expectedTotalBytes = totalBytes,
+                reusablePartBytes = reusableBytes,
+                downloadId = request.downloadId,
+            )
+        } catch (e: DownloadFailureException) {
+            // Local storage exhaustion must never poison remote host connectivity health.
+            throw HopClassifiedFailure(
+                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                e,
+            )
+        }
     }
 
     @Suppress("LongParameterList", "ReturnCount")

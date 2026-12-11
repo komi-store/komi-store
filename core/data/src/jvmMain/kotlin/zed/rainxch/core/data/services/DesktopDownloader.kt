@@ -12,14 +12,19 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.download.AtomicFileFinalizer
+import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
+import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.download.DownloadGatewayExecutor
 import zed.rainxch.core.data.download.DownloadHttpCall
 import zed.rainxch.core.data.download.DownloadHttpRequest
 import zed.rainxch.core.data.download.DownloadHttpResponse
 import zed.rainxch.core.data.download.DownloadStallWatchdog
+import zed.rainxch.core.data.download.DownloadStoragePreflight
 import zed.rainxch.core.data.download.DownloadTransferRequest
 import zed.rainxch.core.data.download.NoOpActiveTransferTracker
+import zed.rainxch.core.data.download.NoOpDownloadStoragePreflight
 import zed.rainxch.core.data.download.OrphanPolicy
 import zed.rainxch.core.data.download.OrphanVerdict
 import zed.rainxch.core.data.download.PartialNaming
@@ -29,13 +34,19 @@ import zed.rainxch.core.data.network.Socks5AuthSocketFactory
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadTargetResolver
+import zed.rainxch.core.domain.network.DownloadTargetSnapshot
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.network.TargetDirectoryStatus
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import java.io.File
 import java.io.InputStream
 import java.net.InetSocketAddress
@@ -44,16 +55,19 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "TooManyFunctions")
 class DesktopDownloader(
     private val files: FileLocationsProvider,
     private val tokenStore: TokenStore,
     private val digestVerifier: DigestVerifier,
     private val gateway: NetworkGateway? = null,
     monotonicClock: MonotonicClock? = null,
-    diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     private val fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(diagnosticReporter),
     shutdownFlushRegistry: DesktopShutdownFlushRegistry? = null,
+    private val targetResolver: DownloadTargetResolver? = null,
+    storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
+    atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(diagnosticReporter),
 ) : Downloader {
     private val activeDownloads = ConcurrentHashMap<String, DownloadHttpCall>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
@@ -78,6 +92,8 @@ class DesktopDownloader(
             stallWatchdog = stallWatchdog,
             digestVerifier = digestVerifier,
             activeTransferTracker = shutdownFlushRegistry ?: NoOpActiveTransferTracker,
+            storagePreflight = storagePreflight,
+            atomicFileFinalizer = atomicFileFinalizer,
         )
 
     private fun downloadClient(): OkHttpClient {
@@ -158,13 +174,19 @@ class DesktopDownloader(
         suggestedFileName: String?,
         bypassMirror: Boolean,
         identity: AssetIdentity?,
+    ): Flow<DownloadProgress> = download(url, suggestedFileName, bypassMirror, identity, targetDirSnapshot = null)
+
+    override fun download(
+        url: String,
+        suggestedFileName: String?,
+        bypassMirror: Boolean,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
     ): Flow<DownloadProgress> =
         flow {
-            val dir = File(files.userDownloadsDir())
-            if (!dir.exists()) dir.mkdirs()
-
-            val safeName = resolveSafeName(url, suggestedFileName)
             val downloadId = UUID.randomUUID().toString()
+            val dir = resolveWritableTargetDir(targetDirSnapshot, downloadId)
+            val safeName = resolveSafeName(url, suggestedFileName)
             Logger.d { "Starting download: $url (id=$downloadId, partial=${PartialNaming.part(safeName)})" }
 
             idsByName.computeIfAbsent(safeName) { ConcurrentHashMap.newKeySet() }.add(downloadId)
@@ -199,6 +221,59 @@ class DesktopDownloader(
                 }
             }
         }.flowOn(Dispatchers.IO)
+
+    private suspend fun resolveWritableTargetDir(
+        targetDirSnapshot: String?,
+        downloadId: String,
+    ): File {
+        val snapshot =
+            when {
+                targetDirSnapshot != null -> {
+                    DownloadTargetSnapshot(
+                        directoryPath = targetDirSnapshot,
+                        isCustomDirectory = targetDirSnapshot != files.userDownloadsDir(),
+                    )
+                }
+
+                targetResolver != null -> {
+                    targetResolver.resolveForNewDownload()
+                }
+
+                else -> {
+                    val dir = File(files.userDownloadsDir())
+                    if (!dir.exists()) dir.mkdirs()
+                    return dir
+                }
+            }
+        val status =
+            targetResolver?.verifyWritable(snapshot)
+                ?: DefaultDownloadTargetResolver.defaultDirectoryProbe(File(snapshot.directoryPath))
+        if (status is TargetDirectoryStatus.Unavailable) {
+            // Never silently fall back to another volume when the resolved target is unavailable.
+            diagnosticReporter.report(
+                SchedulingFallbackEvent(
+                    fallbackKind = FALLBACK_TARGET_UNAVAILABLE,
+                    severity = DiagnosticSeverity.WARN,
+                    outcome = "failed",
+                    detailCode = FailureCode.InsufficientStorage.wireName,
+                    operationId = "dl:$downloadId",
+                    stage = "download-target-resolve",
+                    extraData =
+                        mapOf(
+                            "targetDir" to snapshot.directoryPath,
+                            "isCustomDirectory" to snapshot.isCustomDirectory.toString(),
+                            "reason" to status.reason,
+                        ),
+                ),
+            )
+            throw DownloadFailureException(
+                failureCode = FailureCode.InsufficientStorage,
+                targetDirectoryUnavailable = true,
+                message = "Download target directory unavailable (${snapshot.directoryPath}): ${status.reason}",
+            )
+        }
+        return File(snapshot.directoryPath)
+    }
 
     private fun resolveSafeName(
         url: String,
@@ -311,9 +386,15 @@ class DesktopDownloader(
             file.absolutePath
         }
 
-    override suspend fun getDownloadedFilePath(fileName: String): String? =
+    override suspend fun getDownloadedFilePath(fileName: String): String? = getDownloadedFilePath(fileName, targetDirSnapshot = null)
+
+    override suspend fun getDownloadedFilePath(
+        fileName: String,
+        targetDirSnapshot: String?,
+    ): String? =
         withContext(Dispatchers.IO) {
-            val file = File(files.userDownloadsDir(), fileName)
+            val dir = File(targetDirSnapshot ?: files.userDownloadsDir())
+            val file = File(dir, fileName)
             if (file.exists() && file.length() > 0) file.absolutePath else null
         }
 
@@ -329,10 +410,15 @@ class DesktopDownloader(
             true
         }
 
-    override suspend fun discardPartial(fileName: String): Boolean =
+    override suspend fun discardPartial(fileName: String): Boolean = discardPartial(fileName, targetDirSnapshot = null)
+
+    override suspend fun discardPartial(
+        fileName: String,
+        targetDirSnapshot: String?,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             cancelDownload(fileName)
-            val dir = File(files.userDownloadsDir())
+            val dir = File(targetDirSnapshot ?: files.userDownloadsDir())
             val fileKey = "${dir.absolutePath}|$fileName"
             fileKeyLock.withFileKeyLock(fileKey = fileKey) {
                 deletePartialPair(dir, fileName)
@@ -378,5 +464,6 @@ class DesktopDownloader(
     private companion object {
         private const val CONNECT_TIMEOUT_SECONDS = 30L
         private const val READ_WRITE_TIMEOUT_SECONDS = 60L
+        private const val FALLBACK_TARGET_UNAVAILABLE = "DownloadTargetUnavailable"
     }
 }

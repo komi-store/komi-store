@@ -8,10 +8,13 @@ import java.nio.file.attribute.PosixFilePermission
 
 class DesktopFileLocationsProvider(
     private val platform: Platform,
+    private val appDownloadsDirOverride: File? = null,
+    private val userDownloadsDirOverride: File? = null,
+    private val tempCacheDirOverride: File? = null,
 ) : FileLocationsProvider {
     override fun appDownloadsDir(): String {
         val baseDir =
-            when (platform) {
+            appDownloadsDirOverride ?: when (platform) {
                 Platform.WINDOWS -> {
                     val appData =
                         System.getenv("LOCALAPPDATA")
@@ -69,7 +72,7 @@ class DesktopFileLocationsProvider(
     override fun userDownloadsDir(): String {
         val appSubdirName = "Komi Store Downloads"
         val downloadsDir =
-            when (platform) {
+            userDownloadsDirOverride ?: when (platform) {
                 Platform.WINDOWS -> {
                     val userProfile =
                         System.getenv("USERPROFILE")
@@ -106,19 +109,37 @@ class DesktopFileLocationsProvider(
         return downloadsDir.absolutePath
     }
 
-    override fun getCacheSizeBytes(): Long {
-        val appDir = File(appDownloadsDir())
-        val userDir = File(userDownloadsDir())
-        return calculateDirSize(appDir) + calculateDirSize(userDir)
-    }
+    // Keep cache clearing strictly isolated from download directories so clearing app cache
+    // never deletes in-flight .part files or completed packages in userDownloadsDir/appDownloadsDir.
+    fun tempCacheDir(): File =
+        tempCacheDirOverride ?: when (platform) {
+            Platform.WINDOWS -> {
+                val appData =
+                    System.getenv("LOCALAPPDATA")
+                        ?: (System.getProperty("user.home") + "\\AppData\\Local")
+                File(appData, "GithubStore\\Cache")
+            }
 
-    override fun clearCacheFiles(): Boolean {
-        val appDir = File(appDownloadsDir())
-        val userDir = File(userDownloadsDir())
-        val appCleared = deleteDirectoryContents(appDir)
-        val userCleared = deleteDirectoryContents(userDir)
-        return appCleared && userCleared
-    }
+            Platform.MACOS -> {
+                val home = System.getProperty("user.home")
+                File(home, "Library/Caches/GithubStore/TempCache")
+            }
+
+            Platform.LINUX -> {
+                val cacheHome =
+                    System.getenv("XDG_CACHE_HOME")
+                        ?: (System.getProperty("user.home") + "/.cache")
+                File(cacheHome, "githubstore/temp_cache")
+            }
+
+            else -> {
+                File(System.getProperty("user.home"), ".githubstore/temp_cache")
+            }
+        }
+
+    override fun getCacheSizeBytes(): Long = calculateDirSize(tempCacheDir())
+
+    override fun clearCacheFiles(): Boolean = deleteDirectoryContents(tempCacheDir())
 
     private fun calculateDirSize(dir: File): Long {
         if (!dir.exists()) return 0L

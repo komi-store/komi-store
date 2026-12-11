@@ -30,6 +30,7 @@ import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.system.DownloadOrchestrator
@@ -47,6 +48,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.time.Clock
 
+@Suppress("LongParameterList")
 class DefaultDownloadOrchestrator(
     private val downloader: Downloader,
     private val multiSourceDownloader: MultiSourceDownloader,
@@ -58,6 +60,7 @@ class DefaultDownloadOrchestrator(
     private val appScope: CoroutineScope,
     private val systemInstallSerializer: SystemInstallSerializer,
     private val tokenStore: TokenStore,
+    private val targetResolver: DownloadTargetResolver? = null,
 ) : DownloadOrchestrator {
     private companion object {
         private const val DEFAULT_MAX_CONCURRENT = 3
@@ -82,49 +85,28 @@ class DefaultDownloadOrchestrator(
 
     override suspend fun enqueue(spec: DownloadSpec): String {
         val id = generateId()
-        val initial =
-            OrchestratedDownload(
-                id = id,
-                packageName = spec.packageName,
-                repoOwner = spec.repoOwner,
-                repoName = spec.repoName,
-                repoId = spec.repoId,
-                sourceHost = spec.sourceHost,
-                repoOwnerAvatarUrl = spec.repoOwnerAvatarUrl,
-                repoDescription = spec.repoDescription,
-                displayAppName = spec.displayAppName,
-                assetName = spec.asset.name,
-                assetSize = spec.asset.size,
-                assetId = spec.asset.id,
-                assetDigest = spec.asset.digest,
-                downloadUrl = spec.asset.downloadUrl,
-                releaseTag = spec.releaseTag,
-                releaseId = spec.releaseId,
-                filePath = null,
-                installPolicy = spec.installPolicy,
-                stage = DownloadStage.Queued,
-                progressPercent = null,
-            )
+        val lockedSpec = lockTargetDir(spec)
+        val initial = buildInitialEntry(lockedSpec, id)
         var claimedForSweep: Set<String>? = null
         val job: Job
         stateMutex.withLock {
-            val existing = _downloads.value[spec.packageName]
+            val existing = _downloads.value[lockedSpec.packageName]
             if (existing != null && existing.stage != DownloadStage.Failed &&
                 existing.stage != DownloadStage.Cancelled &&
                 existing.stage != DownloadStage.Paused &&
                 existing.stage != DownloadStage.Completed &&
                 !existing.lostItsFile()
             ) {
-                if (existing.installPolicy != spec.installPolicy &&
-                    existing.installPolicy.priority < spec.installPolicy.priority
+                if (existing.installPolicy != lockedSpec.installPolicy &&
+                    existing.installPolicy.priority < lockedSpec.installPolicy.priority
                 ) {
                     _downloads.update { state ->
-                        state + (spec.packageName to existing.copy(installPolicy = spec.installPolicy))
+                        state + (lockedSpec.packageName to existing.copy(installPolicy = lockedSpec.installPolicy))
                     }
                 }
                 return existing.id
             }
-            _downloads.update { it + (spec.packageName to initial) }
+            _downloads.update { it + (lockedSpec.packageName to initial) }
             if (!orphanSweepStarted) {
                 orphanSweepStarted = true
                 claimedForSweep =
@@ -133,14 +115,51 @@ class DefaultDownloadOrchestrator(
                         .toSet()
             }
             // Start lazily after registering in activeJobs so an immediate cancel() cannot miss this job.
-            job = createDownloadJob(spec, id)
-            activeJobs[spec.packageName] = job
+            job = createDownloadJob(lockedSpec, id)
+            activeJobs[lockedSpec.packageName] = job
         }
 
         claimedForSweep?.let(::launchOrphanSweep)
         job.start()
         return id
     }
+
+    private suspend fun lockTargetDir(spec: DownloadSpec): DownloadSpec {
+        val resolved = spec.targetDirSnapshot ?: targetResolver?.resolveForNewDownload()?.directoryPath
+        return if (resolved != null && spec.targetDirSnapshot == null) {
+            spec.copy(targetDirSnapshot = resolved)
+        } else {
+            spec
+        }
+    }
+
+    private fun buildInitialEntry(
+        spec: DownloadSpec,
+        id: String,
+    ): OrchestratedDownload =
+        OrchestratedDownload(
+            id = id,
+            packageName = spec.packageName,
+            repoOwner = spec.repoOwner,
+            repoName = spec.repoName,
+            repoId = spec.repoId,
+            sourceHost = spec.sourceHost,
+            repoOwnerAvatarUrl = spec.repoOwnerAvatarUrl,
+            repoDescription = spec.repoDescription,
+            displayAppName = spec.displayAppName,
+            assetName = spec.asset.name,
+            assetSize = spec.asset.size,
+            assetId = spec.asset.id,
+            assetDigest = spec.asset.digest,
+            downloadUrl = spec.asset.downloadUrl,
+            releaseTag = spec.releaseTag,
+            releaseId = spec.releaseId,
+            filePath = null,
+            installPolicy = spec.installPolicy,
+            stage = DownloadStage.Queued,
+            progressPercent = null,
+            targetDirSnapshot = spec.targetDirSnapshot,
+        )
 
     private fun createDownloadJob(
         spec: DownloadSpec,
@@ -256,7 +275,7 @@ class DefaultDownloadOrchestrator(
 
         val effectiveSpec = fetchAsset(spec, scopedName, id)
         val filePath =
-            downloader.getDownloadedFilePath(scopedName)
+            downloadedPath(scopedName, effectiveSpec.targetDirSnapshot)
                 ?: error("Downloaded file missing: $scopedName")
 
         updateEntry(spec.packageName, onlyId = id) {
@@ -309,7 +328,13 @@ class DefaultDownloadOrchestrator(
         streamProgress(
             failedSpec.packageName,
             id,
-            downloader.download(apiUrl, scopedName, bypassMirror = true, identity = identity),
+            downloadDirect(
+                url = apiUrl,
+                scopedName = scopedName,
+                bypassMirror = true,
+                identity = identity,
+                targetDirSnapshot = failedSpec.targetDirSnapshot,
+            ),
         )
     }
 
@@ -328,7 +353,7 @@ class DefaultDownloadOrchestrator(
             streamProgress(
                 spec.packageName,
                 id,
-                multiSourceDownloader.download(spec.asset.downloadUrl, scopedName, identity = identity),
+                downloadMultiSource(spec.asset.downloadUrl, scopedName, identity, spec.targetDirSnapshot),
             )
             spec
         } catch (e: CancellationException) {
@@ -350,11 +375,12 @@ class DefaultDownloadOrchestrator(
     ): DownloadSpec {
         // The same-name replacement covers a rebuilt asset. A renamed one only shows up when
         // the app's tracked release is resolved again, so fall back to that before giving up.
-        val refetched = assetSourceRefetcher.refetch(spec) ?: resolveTrackedReplacement(spec)
-        if (refetched == null) {
+        val refetchedRaw = assetSourceRefetcher.refetch(spec) ?: resolveTrackedReplacement(spec)
+        if (refetchedRaw == null) {
             retryViaAuthenticatedAssetApi(failure, spec, scopedName, identity, id)
             return spec
         }
+        val refetched = refetchedRaw.copy(targetDirSnapshot = spec.targetDirSnapshot)
         Logger.w(failure) {
             "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
                 "the repository now offers it at ${refetched.releaseTag}, retrying"
@@ -381,10 +407,11 @@ class DefaultDownloadOrchestrator(
             streamProgress(
                 spec.packageName,
                 id,
-                multiSourceDownloader.download(
+                downloadMultiSource(
                     refetched.asset.downloadUrl,
                     scopedName,
-                    identity = refetchedIdentity,
+                    refetchedIdentity,
+                    refetched.targetDirSnapshot,
                 ),
             )
         } catch (retry: CancellationException) {
@@ -424,10 +451,11 @@ class DefaultDownloadOrchestrator(
     private suspend fun discardCorruptDownload(
         failedFilePath: String,
         scopedName: String,
+        targetDirSnapshot: String?,
     ) {
         runCatching { java.io.File(failedFilePath).delete() }
         try {
-            downloader.discardPartial(scopedName)
+            discardPartialFor(scopedName, targetDirSnapshot)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -442,7 +470,7 @@ class DefaultDownloadOrchestrator(
         failedFilePath: String,
         id: String,
     ): String? {
-        discardCorruptDownload(failedFilePath, scopedName)
+        discardCorruptDownload(failedFilePath, scopedName, effectiveSpec.targetDirSnapshot)
         updateEntry(spec.packageName, onlyId = id) {
             it.copy(progressPercent = 0, bytesDownloaded = 0L)
         }
@@ -457,7 +485,13 @@ class DefaultDownloadOrchestrator(
             streamProgress(
                 spec.packageName,
                 id,
-                downloader.download(sourceUrl, scopedName, bypassMirror = true, identity = identity),
+                downloadDirect(
+                    url = sourceUrl,
+                    scopedName = scopedName,
+                    bypassMirror = true,
+                    identity = identity,
+                    targetDirSnapshot = effectiveSpec.targetDirSnapshot,
+                ),
             )
         } catch (e: CancellationException) {
             throw e
@@ -467,7 +501,7 @@ class DefaultDownloadOrchestrator(
             return null
         }
         val refetchedPath =
-            downloader.getDownloadedFilePath(scopedName)
+            downloadedPath(scopedName, effectiveSpec.targetDirSnapshot)
                 ?: error("Downloaded file missing after re-fetch: $scopedName")
         val stillMismatched =
             effectiveSpec.asset.digest?.let { digestVerifier.verify(refetchedPath, it) }
@@ -901,9 +935,55 @@ class DefaultDownloadOrchestrator(
                 installPolicy = entry.installPolicy,
                 releaseTag = entry.releaseTag,
                 releaseId = entry.releaseId,
+                targetDirSnapshot = entry.targetDirSnapshot,
             )
         enqueue(spec)
     }
+
+    private fun downloadDirect(
+        url: String,
+        scopedName: String,
+        bypassMirror: Boolean,
+        identity: AssetIdentity,
+        targetDirSnapshot: String?,
+    ): Flow<DownloadProgress> =
+        if (targetDirSnapshot == null) {
+            downloader.download(url, scopedName, bypassMirror = bypassMirror, identity = identity)
+        } else {
+            downloader.download(url, scopedName, bypassMirror, identity, targetDirSnapshot)
+        }
+
+    private fun downloadMultiSource(
+        url: String,
+        scopedName: String,
+        identity: AssetIdentity,
+        targetDirSnapshot: String?,
+    ): Flow<DownloadProgress> =
+        if (targetDirSnapshot == null) {
+            multiSourceDownloader.download(url, scopedName, identity = identity)
+        } else {
+            multiSourceDownloader.download(url, scopedName, identity, targetDirSnapshot)
+        }
+
+    private suspend fun downloadedPath(
+        scopedName: String,
+        targetDirSnapshot: String?,
+    ): String? =
+        if (targetDirSnapshot == null) {
+            downloader.getDownloadedFilePath(scopedName)
+        } else {
+            downloader.getDownloadedFilePath(scopedName, targetDirSnapshot)
+        }
+
+    private suspend fun discardPartialFor(
+        scopedName: String,
+        targetDirSnapshot: String?,
+    ): Boolean =
+        if (targetDirSnapshot == null) {
+            downloader.discardPartial(scopedName)
+        } else {
+            downloader.discardPartial(scopedName, targetDirSnapshot)
+        }
 
     override suspend fun discard(packageName: String) {
         val entry = _downloads.value[packageName]
@@ -915,7 +995,7 @@ class DefaultDownloadOrchestrator(
             val scopedName =
                 AssetFileName.scoped(entry.repoOwner, entry.repoName, entry.assetName)
             try {
-                downloader.discardPartial(scopedName)
+                discardPartialFor(scopedName, entry.targetDirSnapshot)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

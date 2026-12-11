@@ -66,15 +66,13 @@ class AndroidFileLocationsProvider(
 
     }
 
-    override fun getCacheSizeBytes(): Long {
-        val dir = File(appDownloadsDir())
-        return calculateDirSize(dir)
-    }
+    // Keep cache clearing strictly isolated from download directories so clearing app cache
+    // never deletes in-flight .part files or completed packages.
+    private fun tempCacheDir(): File = File(context.cacheDir, TEMP_CACHE_SUBDIR)
 
-    override fun clearCacheFiles(): Boolean {
-        val dir = File(appDownloadsDir())
-        return deleteDirectoryContents(dir)
-    }
+    override fun getCacheSizeBytes(): Long = calculateDirSize(tempCacheDir())
+
+    override fun clearCacheFiles(): Boolean = deleteDirectoryContents(tempCacheDir())
 
     private fun calculateDirSize(dir: File): Long {
         if (!dir.exists()) return 0L
@@ -101,5 +99,6 @@ class AndroidFileLocationsProvider(
 
     private companion object {
         const val TAG = "AndroidFileLocations"
+        const val TEMP_CACHE_SUBDIR = "komi_temp_cache"
     }
 }

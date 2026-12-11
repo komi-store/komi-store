@@ -1,0 +1,85 @@
+package zed.rainxch.core.data.download
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import java.io.File
+import java.nio.file.FileSystemException
+
+// Finalizes a completed .part file into its destination path after streams and gateway leases
+// are closed. Retries transient NTFS / antivirus lock collisions with bounded backoff and keeps
+// the .part file intact if locks persist so the user does not lose downloaded bytes.
+class AtomicFileFinalizer(
+    private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    private val backoffDelaysMs: List<Long> = DEFAULT_BACKOFF_DELAYS_MS,
+    private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
+    private val moveAction: (File, File) -> Unit = DownloadTransferSupport::moveAtomicDefault,
+) {
+    suspend fun finalizePart(
+        partFile: File,
+        destination: File,
+        metaFile: File,
+        downloadId: String,
+    ) {
+        var lastLockError: FileSystemException? = null
+        val totalAttempts = backoffDelaysMs.size + 1
+        for (attempt in 0 until totalAttempts) {
+            currentCoroutineContext().ensureActive()
+            try {
+                moveAction(partFile, destination)
+                metaFile.delete()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FileSystemException) {
+                lastLockError = e
+                val delayMs = backoffDelaysMs.getOrNull(attempt) ?: break
+                delayFn(delayMs)
+            }
+        }
+        reportLocked(partFile, destination, downloadId, lastLockError)
+        throw DownloadFailureException(
+            failureCode = FailureCode.ResourceStuck,
+            message =
+                "Destination file remained locked after ${backoffDelaysMs.size} rename retries: " +
+                    destination.absolutePath,
+            cause = lastLockError,
+        )
+    }
+
+    private fun reportLocked(
+        partFile: File,
+        destination: File,
+        downloadId: String,
+        error: FileSystemException?,
+    ) {
+        reporter.report(
+            SchedulingFallbackEvent(
+                fallbackKind = FALLBACK_FINALIZE_LOCKED,
+                severity = DiagnosticSeverity.WARN,
+                outcome = "failed",
+                detailCode = FailureCode.ResourceStuck.wireName,
+                operationId = "dl:$downloadId",
+                stage = "download-atomic-finalize",
+                extraData =
+                    mapOf(
+                        "partFile" to partFile.name,
+                        "destination" to destination.absolutePath,
+                        "retries" to backoffDelaysMs.size.toString(),
+                        "error" to (error?.message ?: error?.javaClass?.simpleName.orEmpty()),
+                    ),
+            ),
+        )
+    }
+
+    companion object {
+        val DEFAULT_BACKOFF_DELAYS_MS: List<Long> = listOf(100L, 300L, 800L)
+        const val FALLBACK_FINALIZE_LOCKED = "DownloadFinalizeLocked"
+    }
+}
