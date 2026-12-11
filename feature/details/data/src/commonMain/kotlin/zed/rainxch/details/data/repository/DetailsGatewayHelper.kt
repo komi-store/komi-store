@@ -13,6 +13,9 @@ import zed.rainxch.core.data.network.RefreshBudgetExhaustedException
 import zed.rainxch.core.data.network.RefreshCooldownException
 import zed.rainxch.core.data.network.RepoArchivedException
 import zed.rainxch.core.data.network.RepoNotFoundException
+import zed.rainxch.core.data.scheduling.AdapterSignal
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
@@ -102,6 +105,33 @@ internal class DetailsGatewayHelper(
             block = block,
         )
 
+    suspend fun <T> backendProbe(
+        operationId: String,
+        demand: TaskDemand = TaskDemand.ForegroundNeeded,
+        hasNextHop: Boolean = false,
+        classifyResult: (T) -> AdapterSignal,
+        block: suspend () -> T,
+    ): T =
+        runner.execute(
+            egress =
+                NetworkEgress(
+                    host = GatewayNetworkRunner.BACKEND_HOST,
+                    credentialGroup = GatewayNetworkRunner.BACKEND_GROUP,
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    source = NetworkSource.Details,
+                    sourceKey = GatewayNetworkRunner.BACKEND_GROUP,
+                ),
+            context =
+                NetworkAttemptContext(
+                    operationId = operationId,
+                    owner = OWNER,
+                    demand = demand,
+                    hasNextHop = hasNextHop,
+                ),
+            classifyResult = classifyResult,
+            block = block,
+        )
+
     suspend fun <T> github(
         operationId: String,
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
@@ -118,6 +148,25 @@ internal class DetailsGatewayHelper(
             demand = demand,
             userInitiated = userInitiated,
             isSignedInOverride = isSignedIn,
+            block = block,
+        )
+
+    suspend fun <T> githubProbe(
+        operationId: String,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = GatewayNetworkRunner.defaultDemandFor(trafficClass),
+        isSignedIn: Boolean? = null,
+        classifyResult: (T) -> AdapterSignal,
+        block: suspend () -> T,
+    ): T =
+        runner.runGithub(
+            owner = OWNER,
+            operationId = operationId,
+            source = NetworkSource.Details,
+            trafficClass = trafficClass,
+            demand = demand,
+            isSignedInOverride = isSignedIn,
+            classifyResult = classifyResult,
             block = block,
         )
 

@@ -276,6 +276,27 @@ class BackendApiClient(
             }
         }
 
+    suspend fun getLatestRelease(
+        owner: String,
+        name: String,
+    ): Result<ReleaseNetwork> =
+        safeCall {
+            val token = currentUserGithubToken()
+            val response =
+                httpClient.get("releases/$owner/$name/latest") {
+                    if (token != null) header(X_GITHUB_TOKEN_HEADER, token)
+                    timeout {
+                        requestTimeoutMillis = 15_000
+                        socketTimeoutMillis = 15_000
+                    }
+                }
+            when {
+                response.status.isSuccess() -> Result.success(response.body())
+                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
+                else -> Result.failure(BackendException(response.status.value))
+            }
+        }
+
     suspend fun getReadme(
         owner: String,
         name: String,
