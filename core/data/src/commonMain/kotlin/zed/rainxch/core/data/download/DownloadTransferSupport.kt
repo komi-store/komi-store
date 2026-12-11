@@ -1,0 +1,592 @@
+package zed.rainxch.core.data.download
+
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.data.network.GatewayNetworkRunner
+import zed.rainxch.core.data.network.GithubAssetAuth
+import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.AdapterSignal
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.domain.model.installation.DownloadProgress
+import zed.rainxch.core.domain.network.AssetIdentity
+import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.TaskDemand
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+data class DownloadHttpRequest(
+    val url: String,
+    val host: String,
+    val rangeHeader: String?,
+    val includeAuth: Boolean,
+)
+
+interface DownloadHttpResponse : AutoCloseable {
+    val statusCode: Int
+    val contentLength: Long
+
+    fun header(name: String): String?
+
+    fun openBodyStream(): InputStream
+}
+
+interface DownloadHttpCall {
+    fun execute(): DownloadHttpResponse
+
+    fun cancel()
+
+    fun isCanceled(): Boolean
+}
+
+data class DownloadTransferRequest(
+    val downloadId: String,
+    val initialUrl: String,
+    val safeName: String,
+    val targetDir: File,
+    val bypassMirror: Boolean,
+    val identity: AssetIdentity?,
+    val isMirrorAttempt: Boolean = false,
+)
+
+interface ActiveTransferTracker {
+    fun onStreamOpened(
+        downloadId: String,
+        flushAction: () -> Unit,
+    )
+
+    fun onStreamClosed(downloadId: String)
+}
+
+object NoOpActiveTransferTracker : ActiveTransferTracker {
+    override fun onStreamOpened(
+        downloadId: String,
+        flushAction: () -> Unit,
+    ) = Unit
+
+    override fun onStreamClosed(downloadId: String) = Unit
+}
+
+internal data class TransferFiles(
+    val destination: File,
+    val partFile: File,
+    val metaFile: File,
+)
+
+internal class HopClassifiedFailure(
+    val signal: AdapterSignal,
+    val error: Exception,
+) : Exception(error)
+
+internal data class HopSpec(
+    val url: String,
+    val host: String,
+    val includeAuth: Boolean,
+    val resumeFrom: Long,
+    val redirectIndex: Int,
+    val isMirrorHop: Boolean,
+)
+
+internal data class ValidatedHeaders(
+    val decision: RangeDecision,
+    val totalBytes: Long?,
+)
+
+internal data class StreamOutcome(
+    val totalBytes: Long?,
+)
+
+internal sealed interface HopOutcome {
+    data class Completed(
+        val streamOutcome: StreamOutcome,
+    ) : HopOutcome
+
+    data class Redirect(
+        val location: String,
+    ) : HopOutcome
+}
+
+internal class RetryBudgetState {
+    var errorAttempts: Int = 0
+    var restartsMade: Int = 0
+    var exemptNetworkReconnects: Int = 0
+    var configReconnects: Int = 0
+}
+
+internal class PartialRestart : Exception()
+
+internal class ExemptReconnectSignal : Exception()
+
+internal class PartialAborted(
+    cause: Throwable,
+) : Exception(cause)
+
+@Suppress("TooGenericExceptionCaught", "TooManyFunctions")
+internal object DownloadTransferSupport {
+    private const val BUFFER_SIZE = 64 * 1024
+    private const val PERCENT_SCALE = 100L
+    private const val FULL_PERCENT = 100
+    private const val HTTP_PARTIAL_CONTENT = 206
+    private const val HTTP_UNAUTHORIZED = 401
+    private const val HTTP_FORBIDDEN = 403
+    private const val HTTP_TOO_MANY_REQUESTS = 429
+    private const val HTTP_SERVER_MIN = 500
+    private const val HTTP_SERVER_MAX = 599
+
+    fun resolveTargetFiles(request: DownloadTransferRequest): TransferFiles =
+        TransferFiles(
+            destination = File(request.targetDir, request.safeName),
+            partFile = File(request.targetDir, PartialNaming.part(request.safeName)),
+            metaFile = File(request.targetDir, PartialNaming.meta(request.safeName)),
+        )
+
+    fun deletePartialFiles(files: TransferFiles) {
+        files.partFile.delete()
+        files.metaFile.delete()
+    }
+
+    fun preparePartialForAttempt(
+        files: TransferFiles,
+        stored: PartialIdentity?,
+        identity: AssetIdentity?,
+    ): Long {
+        val reusable =
+            PartialOwnership.decideReuse(
+                partExists = files.partFile.exists(),
+                partLength = if (files.partFile.exists()) files.partFile.length() else 0L,
+                meta = stored,
+                incoming = identity,
+            ) == PartialReuse.REUSE
+        if (!reusable) {
+            deletePartialFiles(files)
+            if (files.partFile.exists()) {
+                val truncated =
+                    runCatching { FileOutputStream(files.partFile, false).close() }.isSuccess &&
+                        files.partFile.length() == 0L
+                if (!truncated) {
+                    throw IOException(
+                        "Cannot discard a partial that failed its ownership check: ${files.partFile.absolutePath}",
+                    )
+                }
+            }
+        }
+        return if (files.partFile.exists()) files.partFile.length() else 0L
+    }
+
+    suspend fun tryReuseCompletedFile(
+        files: TransferFiles,
+        identity: AssetIdentity?,
+        digestVerifier: DigestVerifier,
+        emit: suspend (DownloadProgress) -> Unit,
+    ): Boolean {
+        val expectedDigest =
+            FinishedFileReuse.digestToVerify(
+                destinationExists = files.destination.exists(),
+                destinationLength = files.destination.length(),
+                expectedDigest = identity?.digest,
+                expectedSize = identity?.size ?: -1L,
+            )
+        val reused =
+            expectedDigest != null &&
+                digestVerifier.verify(files.destination.absolutePath, expectedDigest) == null
+        if (reused) {
+            deletePartialFiles(files)
+            val length = files.destination.length()
+            Logger.d { "Reusing completed file: ${files.destination.absolutePath} ($length bytes)" }
+            emit(DownloadProgress(length, length, FULL_PERCENT))
+        }
+        return reused
+    }
+
+    fun isAppendSizeMismatch(
+        decision: RangeDecision,
+        resumeFrom: Long,
+        stored: PartialIdentity?,
+        total: Long?,
+    ): Boolean =
+        decision == RangeDecision.APPEND &&
+            resumeFrom > 0L &&
+            (stored?.size ?: 0L).let { storedSize -> storedSize > 0L && total != null && storedSize != total }
+
+    fun isIncompleteDownload(
+        written: Long,
+        total: Long?,
+    ): Boolean = written <= 0L || (total != null && total > 0L && written != total)
+
+    fun classifyUnexpectedStatus(
+        code: Int,
+        isMirrorHop: Boolean,
+        files: TransferFiles,
+    ): HopClassifiedFailure {
+        if (PartialDisposal.shouldDiscardPartial(code, explicitDiscard = false)) {
+            deletePartialFiles(files)
+            val signal =
+                if (isMirrorHop) {
+                    AdapterSignal.SoftGlitch("mirrorAssetMiss")
+                } else {
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.AssetLinkExpired)
+                }
+            return HopClassifiedFailure(signal, AssetSourceGoneException(code))
+        }
+        return when (code) {
+            HTTP_UNAUTHORIZED -> {
+                HopClassifiedFailure(
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized),
+                    DownloadFailureException(FailureCode.AuthRequired, message = "HTTP $code"),
+                )
+            }
+
+            HTTP_FORBIDDEN -> {
+                HopClassifiedFailure(
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden),
+                    DownloadFailureException(FailureCode.AuthRequired, message = "HTTP $code"),
+                )
+            }
+
+            in HTTP_SERVER_MIN..HTTP_SERVER_MAX -> {
+                HopClassifiedFailure(
+                    AdapterSignal.HardFail("http$code", isConnectivityError = false),
+                    IOException("Unexpected code $code"),
+                )
+            }
+
+            else -> {
+                HopClassifiedFailure(
+                    AdapterSignal.SoftGlitch("http$code"),
+                    IOException("Unexpected code $code"),
+                )
+            }
+        }
+    }
+
+    @Suppress("LongParameterList")
+    suspend fun streamBodyToPart(
+        downloadId: String,
+        response: DownloadHttpResponse,
+        files: TransferFiles,
+        append: Boolean,
+        base: Long,
+        total: Long?,
+        identitySnapshot: PartialIdentity,
+        watchdogSession: DownloadStallWatchdog.Session?,
+        activeTransferTracker: ActiveTransferTracker,
+        emit: suspend (DownloadProgress) -> Unit,
+    ): Long {
+        val flushLock = Any()
+        var downloaded = base
+        response.openBodyStream().use { input ->
+            BufferedOutputStream(FileOutputStream(files.partFile, append), BUFFER_SIZE).use { output ->
+                activeTransferTracker.onStreamOpened(downloadId) {
+                    synchronized(flushLock) {
+                        output.flush()
+                        writeIdentity(files.metaFile, identitySnapshot.copy(offset = downloaded))
+                    }
+                }
+                try {
+                    downloaded =
+                        copyLoop(
+                            input = input,
+                            output = output,
+                            flushLock = flushLock,
+                            base = base,
+                            total = total,
+                            watchdogSession = watchdogSession,
+                            emit = emit,
+                        )
+                    synchronized(flushLock) { output.flush() }
+                } finally {
+                    activeTransferTracker.onStreamClosed(downloadId)
+                }
+            }
+        }
+        return downloaded
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun copyLoop(
+        input: InputStream,
+        output: BufferedOutputStream,
+        flushLock: Any,
+        base: Long,
+        total: Long?,
+        watchdogSession: DownloadStallWatchdog.Session?,
+        emit: suspend (DownloadProgress) -> Unit,
+    ): Long {
+        val buffer = ByteArray(BUFFER_SIZE)
+        val throttle = ProgressThrottle()
+        var downloaded = base
+        var bytesRead: Int
+        while (input.read(buffer).also { bytesRead = it } != -1) {
+            watchdogSession?.onBytesReceived(bytesRead)
+            synchronized(flushLock) {
+                output.write(buffer, 0, bytesRead)
+                downloaded += bytesRead
+            }
+            val percent = total?.takeIf { it > 0L }?.let { ((downloaded * PERCENT_SCALE) / it).toInt() }
+            val progress = DownloadProgress(downloaded, total, percent)
+            if (throttle.shouldEmit(progress)) emit(progress)
+        }
+        return downloaded
+    }
+
+    fun resolveTotalBytes(
+        response: DownloadHttpResponse,
+        resumeFrom: Long,
+        contentRange: ContentRange?,
+    ): Long? {
+        val declared = contentRange?.total
+        if (declared != null && declared > 0L) return declared
+        val contentLength = response.contentLength
+        return when {
+            contentLength <= 0L -> null
+            response.statusCode == HTTP_PARTIAL_CONTENT -> resumeFrom + contentLength
+            else -> contentLength
+        }
+    }
+
+    fun isRateLimited(response: DownloadHttpResponse): Boolean {
+        val code = response.statusCode
+        val remaining = response.header("X-RateLimit-Remaining")?.toIntOrNull()
+        val retryAfter = response.header("Retry-After")
+        return code == HTTP_TOO_MANY_REQUESTS ||
+            (code == HTTP_FORBIDDEN && (remaining == 0 || retryAfter != null))
+    }
+
+    fun resolveRedirectUrl(
+        baseUrl: String,
+        location: String,
+    ): String = URI(baseUrl).resolve(location).toString()
+
+    fun readIdentity(metaFile: File): PartialIdentity? =
+        try {
+            if (metaFile.exists()) PartialIdentity.parse(metaFile.readText()) else null
+        } catch (e: Exception) {
+            Logger.w(e) { "Unreadable sidecar ${metaFile.name}; treating the partial as unattributable" }
+            null
+        }
+
+    fun writeIdentity(
+        metaFile: File,
+        identity: PartialIdentity,
+    ) {
+        try {
+            metaFile.writeText(identity.serialize())
+        } catch (e: Exception) {
+            Logger.w(e) { "Failed to persist sidecar ${metaFile.name}" }
+        }
+    }
+
+    fun moveAtomicDefault(
+        source: File,
+        target: File,
+    ) {
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+internal object DownloadHopPolicy {
+    private const val MAX_ADMISSION_WAITS = 600
+    private const val WAIT_SIGNAL_POLL_MS = 50L
+    private const val DEFAULT_DEFER_STEP_MS = 50L
+    private const val MAX_DEFER_STEP_MS = 5_000L
+
+    fun requireRedirectLocation(
+        response: DownloadHttpResponse,
+        code: Int,
+    ): String =
+        response.header("Location")?.takeIf { it.isNotBlank() }
+            ?: throw HopClassifiedFailure(
+                AdapterSignal.HardFail("redirectMissingLocation", isConnectivityError = false),
+                IOException("Redirect $code missing Location header"),
+            )
+
+    fun validateDownloadHeaders(
+        response: DownloadHttpResponse,
+        hop: HopSpec,
+        files: TransferFiles,
+        stored: PartialIdentity?,
+    ): ValidatedHeaders {
+        val failure = checkHeaderFailure(response, hop, files, stored)
+        if (failure != null) throw failure
+        val contentRange = ContentRange.parse(response.header("Content-Range"))
+        val decision = RangeRequest.decide(response.statusCode, hop.resumeFrom, contentRange)
+        val total = DownloadTransferSupport.resolveTotalBytes(response, hop.resumeFrom, contentRange)
+        return ValidatedHeaders(decision = decision, totalBytes = total)
+    }
+
+    @Suppress("ReturnCount")
+    private fun checkHeaderFailure(
+        response: DownloadHttpResponse,
+        hop: HopSpec,
+        files: TransferFiles,
+        stored: PartialIdentity?,
+    ): HopClassifiedFailure? {
+        if (DownloadTransferSupport.isRateLimited(response)) {
+            val signal =
+                AdapterSignal.RateLimited(
+                    retryAfterHeader = response.header("Retry-After"),
+                    resetEpochSeconds = response.header("X-RateLimit-Reset")?.toLongOrNull(),
+                    httpDateHeader = response.header("Date"),
+                )
+            return HopClassifiedFailure(
+                signal,
+                DownloadFailureException(FailureCode.CooldownActive, message = "HTTP ${response.statusCode} from ${hop.host}"),
+            )
+        }
+        val contentRange = ContentRange.parse(response.header("Content-Range"))
+        val decision = RangeRequest.decide(response.statusCode, hop.resumeFrom, contentRange)
+        if (decision == RangeDecision.RESTART) {
+            DownloadTransferSupport.deletePartialFiles(files)
+            return HopClassifiedFailure(AdapterSignal.SoftGlitch("rangeRestart"), PartialRestart())
+        }
+        if (decision == RangeDecision.UNEXPECTED) {
+            return DownloadTransferSupport.classifyUnexpectedStatus(response.statusCode, hop.isMirrorHop, files)
+        }
+        val total = DownloadTransferSupport.resolveTotalBytes(response, hop.resumeFrom, contentRange)
+        if (DownloadTransferSupport.isAppendSizeMismatch(decision, hop.resumeFrom, stored, total)) {
+            DownloadTransferSupport.deletePartialFiles(files)
+            return HopClassifiedFailure(AdapterSignal.SoftGlitch("rangeSizeMismatch"), PartialRestart())
+        }
+        return null
+    }
+
+    @Suppress("ReturnCount")
+    suspend fun acquireBulkLease(
+        gateway: NetworkGateway?,
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        isCancelled: () -> Boolean,
+        delayFn: suspend (Long) -> Unit,
+    ): NetworkGateway.Lease? {
+        val activeGateway = gateway ?: return null
+        var waitAttempts = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            ensureNotCancelled(isCancelled)
+            when (val admission = activeGateway.admit(egress, context)) {
+                is NetworkGateway.Admission.Grant -> {
+                    return admission.lease
+                }
+
+                is NetworkGateway.Admission.FailFast -> {
+                    failAdmission(admission.code, admission.reason)
+                }
+
+                is NetworkGateway.Admission.SwitchHop -> {
+                    failAdmission(admission.code, admission.reason)
+                }
+
+                is NetworkGateway.Admission.WaitSignal -> {
+                    waitAttempts++
+                    checkWaitBudget(waitAttempts, FailureCode.ResourceStuck, admission.reason)
+                    withTimeoutOrNull(WAIT_SIGNAL_POLL_MS) {
+                        activeGateway.availabilitySignals.first()
+                    }
+                }
+
+                is NetworkGateway.Admission.DeferUntil -> {
+                    waitAttempts++
+                    checkWaitBudget(waitAttempts, FailureCode.CooldownActive, admission.reason)
+                    val nowMs = activeGateway.currentMonotonicMs()
+                    val waitMs =
+                        if (nowMs > 0L) {
+                            (admission.monotonicAtMs - nowMs).coerceIn(1L, MAX_DEFER_STEP_MS)
+                        } else {
+                            DEFAULT_DEFER_STEP_MS
+                        }
+                    delayFn(waitMs)
+                }
+            }
+        }
+    }
+
+    private fun ensureNotCancelled(isCancelled: () -> Boolean) {
+        if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
+    }
+
+    private fun failAdmission(
+        code: FailureCode,
+        reason: String,
+    ): Nothing = throw DownloadFailureException(code, message = reason)
+
+    private fun checkWaitBudget(
+        waitAttempts: Int,
+        code: FailureCode,
+        reason: String,
+    ) {
+        if (waitAttempts > MAX_ADMISSION_WAITS) {
+            throw DownloadFailureException(code, message = reason)
+        }
+    }
+
+    suspend fun buildAttemptContext(
+        request: DownloadTransferRequest,
+        hop: HopSpec,
+    ): NetworkAttemptContext {
+        val isBackground = currentCoroutineContext()[BackgroundRequest] != null
+        val demand = if (isBackground) TaskDemand.SpareCapacityOnly else TaskDemand.NormalProgress
+        return NetworkAttemptContext(
+            operationId = "dl:${request.downloadId}",
+            owner = if (isBackground) "auto-update" else "download",
+            attemptId = "hop-${hop.redirectIndex}-${hop.host}",
+            demand = demand,
+            userInitiated = !isBackground,
+            hasNextHop = hop.isMirrorHop,
+        )
+    }
+
+    suspend fun buildEgress(
+        gateway: NetworkGateway?,
+        hop: HopSpec,
+    ): NetworkEgress {
+        val isBackground = currentCoroutineContext()[BackgroundRequest] != null
+        val credentialGroup =
+            if (hop.includeAuth && GithubAssetAuth.isGithubHost(hop.url)) {
+                gateway?.githubCredentialGroup() ?: "download:${hop.host}"
+            } else {
+                "download:${hop.host}"
+            }
+        return NetworkEgress(
+            host = hop.host,
+            credentialGroup = credentialGroup,
+            trafficClass = NetworkTrafficClass.BulkTransfer,
+            source = if (isBackground) NetworkSource.UpdateCheck else NetworkSource.Details,
+            sourceKey = hop.host,
+        )
+    }
+
+    fun isMirrorHost(
+        request: DownloadTransferRequest,
+        host: String,
+        redirectIndex: Int,
+    ): Boolean {
+        val eligible = !request.bypassMirror && redirectIndex == 0
+        val templateHost = ProxyManager.currentMirrorTemplate()?.let { GatewayNetworkRunner.extractHost(it, "") }
+        return eligible &&
+            (request.isMirrorAttempt || (!templateHost.isNullOrEmpty() && templateHost.equals(host, ignoreCase = true)))
+    }
+}

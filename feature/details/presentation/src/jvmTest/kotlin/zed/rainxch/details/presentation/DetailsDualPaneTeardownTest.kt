@@ -51,7 +51,6 @@ import zed.rainxch.core.domain.model.reviews.ReviewVote
 import zed.rainxch.core.domain.model.reviews.ReviewsPage
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.model.system.SystemArchitecture
-import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -928,11 +927,6 @@ class DetailsDualPaneTeardownTest {
                 override fun onAppResumed() = Unit
             }
 
-        val downloader =
-            Proxy.newProxyInstance(
-                Downloader::class.java.classLoader,
-                arrayOf(Downloader::class.java),
-            ) { _, _, _ -> null } as Downloader
         val installer =
             Proxy.newProxyInstance(
                 Installer::class.java.classLoader,
@@ -984,7 +978,6 @@ class DetailsDualPaneTeardownTest {
             repoParam = "app",
             sourceHostParam = null,
             detailsRepository = detailsRepo,
-            downloader = downloader,
             installer = installer,
             platform = Platform.ANDROID,
             helper = browserHelper,

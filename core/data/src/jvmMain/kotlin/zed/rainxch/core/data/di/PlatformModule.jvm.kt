@@ -26,6 +26,7 @@ import zed.rainxch.core.data.services.DesktopInstallerStatusProvider
 import zed.rainxch.core.data.services.DesktopLocalizationManager
 import zed.rainxch.core.data.services.DesktopPackageMonitor
 import zed.rainxch.core.data.services.DesktopPendingInstallNotifier
+import zed.rainxch.core.data.services.DesktopShutdownFlushRegistry
 import zed.rainxch.core.data.services.DesktopUpdateScheduleManager
 import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.data.services.LocalizationManager
@@ -59,11 +60,20 @@ import zed.rainxch.core.domain.system.UpdateScheduleManager
 actual val corePlatformModule =
     module {
 
+        single {
+            DesktopShutdownFlushRegistry()
+        }
+
         single<Downloader> {
             DesktopDownloader(
                 files = get(),
                 tokenStore = get(),
                 digestVerifier = get(),
+                gateway = get(),
+                monotonicClock = get(),
+                diagnosticReporter = get(),
+                fileKeyLock = get(),
+                shutdownFlushRegistry = get(),
             )
         }
 

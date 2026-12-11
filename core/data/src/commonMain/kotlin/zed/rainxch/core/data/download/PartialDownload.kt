@@ -38,12 +38,16 @@ data class PartialIdentity(
     val assetId: Long,
     val digest: String?,
     val size: Long,
+    val offset: Long? = null,
 ) {
     fun serialize(): String =
         buildString {
             append("assetId=").append(assetId).append('\n')
             append("digest=").append(digest.orEmpty()).append('\n')
             append("size=").append(size).append('\n')
+            if (offset != null) {
+                append("offset=").append(offset).append('\n')
+            }
         }
 
     companion object {
@@ -51,6 +55,7 @@ data class PartialIdentity(
             var assetId: Long? = null
             var size: Long? = null
             var digest: String? = null
+            var offset: Long? = null
 
             for (rawLine in text.lineSequence()) {
                 val line = rawLine.trim()
@@ -63,12 +68,13 @@ data class PartialIdentity(
                     "assetId" -> assetId = value.toLongOrNull()
                     "size" -> size = value.toLongOrNull()
                     "digest" -> digest = value.takeIf { it.isNotEmpty() }
+                    "offset" -> offset = value.toLongOrNull()
                 }
             }
 
             val parsedId = assetId ?: return null
             val parsedSize = size ?: return null
-            return PartialIdentity(assetId = parsedId, digest = digest, size = parsedSize)
+            return PartialIdentity(assetId = parsedId, digest = digest, size = parsedSize, offset = offset)
         }
     }
 }

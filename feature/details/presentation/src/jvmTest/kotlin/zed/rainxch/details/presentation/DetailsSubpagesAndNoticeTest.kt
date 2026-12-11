@@ -33,7 +33,6 @@ import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.system.Platform
-import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -573,11 +572,6 @@ class DetailsSubpagesAndNoticeTest {
                 override fun onAppResumed() = Unit
             }
 
-        val downloader =
-            Proxy.newProxyInstance(
-                Downloader::class.java.classLoader,
-                arrayOf(Downloader::class.java),
-            ) { _, _, _ -> null } as Downloader
         val installer =
             Proxy.newProxyInstance(
                 Installer::class.java.classLoader,
@@ -615,7 +609,6 @@ class DetailsSubpagesAndNoticeTest {
             repoParam = "app",
             sourceHostParam = null,
             detailsRepository = detailsRepo,
-            downloader = downloader,
             installer = installer,
             platform = Platform.ANDROID,
             helper = browserHelper,

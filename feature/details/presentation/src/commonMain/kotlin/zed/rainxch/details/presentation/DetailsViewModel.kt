@@ -50,7 +50,6 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.model.system.Platform
-import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -141,13 +140,13 @@ import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 // The backend serves a copy up to an hour old, so re-reading a younger list can't return anything newer.
 private const val RELEASES_REVALIDATE_MIN_AGE_MS = 60L * 60L * 1000L
 
+@Suppress("LongParameterList")
 class DetailsViewModel(
     private val repositoryId: Long,
     private val ownerParam: String,
     private val repoParam: String,
     private val sourceHostParam: String?,
     private val detailsRepository: DetailsRepository,
-    private val downloader: Downloader,
     private val installer: Installer,
     private val platform: Platform,
     private val helper: BrowserHelper,
@@ -1348,96 +1347,224 @@ class DetailsViewModel(
         }
     }
 
+    private enum class ExternalHandoffTarget {
+        ExternalInstaller,
+        AppManager,
+    }
+
     private fun installViaExternalApp() {
+        launchHostedExternalDownload(ExternalHandoffTarget.ExternalInstaller)
+    }
+
+    private fun launchHostedExternalDownload(target: ExternalHandoffTarget) {
+        val spec = buildExternalDownloadSpec() ?: return
         currentDownloadJob?.cancel()
-        val job =
+        currentAssetName = spec.asset.name
+        appendLog(
+            assetName = spec.asset.name,
+            size = spec.asset.size,
+            tag = spec.releaseTag,
+            result =
+                when (target) {
+                    ExternalHandoffTarget.ExternalInstaller -> LogResult.DownloadStarted
+                    ExternalHandoffTarget.AppManager -> LogResult.PreparingForAppManager
+                },
+        )
+        _state.update {
+            it.copy(
+                downloadError = null,
+                installError = null,
+                downloadProgressPercent = null,
+                downloadStage = DownloadStage.DOWNLOADING,
+                downloadedBytes = 0L,
+                totalBytes = spec.asset.size,
+            )
+        }
+
+        // Downloads run in appScope via DownloadOrchestrator so leaving Details never cuts them;
+        // only this UI observer cancels when the ViewModel is cleared.
+        currentDownloadJob =
             viewModelScope.launch {
                 try {
-                    val primary = _state.value.primaryAsset
-                    val release = _state.value.selectedRelease
-
-                    if (primary != null && release != null) {
-                        currentAssetName = primary.name
-
-                        appendLog(
-                            assetName = primary.name,
-                            size = primary.size,
-                            tag = release.tagName,
-                            result = LogResult.DownloadStarted,
-                        )
-
-                        _state.value =
-                            _state.value.copy(
-                                downloadError = null,
-                                installError = null,
-                                downloadProgressPercent = null,
-                                downloadStage = DownloadStage.DOWNLOADING,
-                            )
-
-                        downloader
-                            .download(primary.downloadUrl, primary.name)
-                            .collect { p ->
-                                _state.value =
-                                    _state.value.copy(downloadProgressPercent = p.percent)
-                                if (p.percent == 100) {
-                                    _state.value =
-                                        _state.value.copy(downloadStage = DownloadStage.VERIFYING)
-                                }
-                            }
-
-                        val filePath =
-                            downloader.getDownloadedFilePath(primary.name)
-                                ?: throw IllegalStateException("Downloaded file not found")
-
-                        appendLog(
-                            assetName = primary.name,
-                            size = primary.size,
-                            tag = release.tagName,
-                            result = LogResult.Downloaded,
-                        )
-
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
-                        currentAssetName = null
-
-                        installer.openWithExternalInstaller(filePath)
-
-                        appendLog(
-                            assetName = primary.name,
-                            size = primary.size,
-                            tag = release.tagName,
-                            result = LogResult.OpenedInExternalInstaller,
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    logger.debug("Install with external app cancelled")
-                    _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
-                    currentAssetName = null
-                    throw e
+                    downloadOrchestrator.enqueue(spec)
+                    observeExternalHandoffEntry(
+                        packageKey = spec.packageName,
+                        assetName = spec.asset.name,
+                        sizeBytes = spec.asset.size,
+                        releaseTag = spec.releaseTag,
+                        target = target,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
-                    logger.error("Failed to install with external app: ${t.message}")
-                    _state.value =
-                        _state.value.copy(
-                            downloadStage = DownloadStage.IDLE,
-                            installError = t.message,
-                        )
-                    currentAssetName = null
+                    handleExternalHandoffFailure(
+                        target = target,
+                        assetName = spec.asset.name,
+                        sizeBytes = spec.asset.size,
+                        releaseTag = spec.releaseTag,
+                        message = t.message,
+                    )
+                }
+            }
+    }
 
-                    _state.value.primaryAsset?.let { asset ->
-                        _state.value.selectedRelease?.let { release ->
-                            appendLog(
-                                assetName = asset.name,
-                                size = asset.size,
-                                tag = release.tagName,
-                                result = Error(t.message),
-                            )
-                        }
+    private fun buildExternalDownloadSpec(): DownloadSpec? {
+        val state = _state.value
+        val packageKey = orchestratorKey()
+        if (packageKey == NO_ORCHESTRATOR_KEY) return null
+        val primary = state.primaryAsset
+        val release = state.selectedRelease
+        val repository = state.repository
+        return if (primary != null && release != null && repository != null) {
+            DownloadSpec(
+                packageName = packageKey,
+                repoOwner = repository.owner.login,
+                repoName = repository.name,
+                repoId = repository.id,
+                sourceHost = sourceHostParam,
+                repoOwnerAvatarUrl = repository.owner.avatarUrl,
+                repoDescription = repository.description,
+                asset = primary,
+                displayAppName = repository.name,
+                installPolicy = InstallPolicy.ExternalHandoff,
+                releaseTag = release.tagName,
+                releaseId = release.id,
+            )
+        } else {
+            null
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun observeExternalHandoffEntry(
+        packageKey: String,
+        assetName: String,
+        sizeBytes: Long,
+        releaseTag: String,
+        target: ExternalHandoffTarget,
+    ) {
+        var handoffFired = false
+        downloadOrchestrator
+            .observe(packageKey)
+            .transformWhile { entry ->
+                emit(entry)
+                entry == null ||
+                    entry.stage.phase == DownloadStagePhase.Live ||
+                    entry.stage == OrchestratorStage.Paused
+            }.collect { entry ->
+                if (entry == null) {
+                    _state.update { it.copy(downloadStage = DownloadStage.IDLE, downloadProgressPercent = null) }
+                    currentAssetName = null
+                    return@collect
+                }
+                _state.update {
+                    it.copy(
+                        downloadProgressPercent = entry.progressPercent,
+                        downloadedBytes = entry.bytesDownloaded,
+                        totalBytes = entry.totalBytes ?: sizeBytes,
+                    )
+                }
+                when (entry.stage) {
+                    OrchestratorStage.Queued, OrchestratorStage.Downloading -> {
+                        _state.update { it.copy(downloadStage = DownloadStage.DOWNLOADING) }
+                    }
+
+                    OrchestratorStage.Paused -> {
+                        _state.update { it.copy(downloadStage = DownloadStage.PAUSED) }
+                    }
+
+                    OrchestratorStage.AwaitingInstall -> {
+                        if (handoffFired) return@collect
+                        handoffFired = true
+                        val filePath =
+                            entry.filePath ?: error("Downloaded file not found")
+                        appendLog(
+                            assetName = assetName,
+                            size = sizeBytes,
+                            tag = entry.releaseTag,
+                            result = LogResult.Downloaded,
+                        )
+                        _state.update { it.copy(downloadStage = DownloadStage.IDLE) }
+                        currentAssetName = null
+                        dispatchExternalHandoff(target, filePath, assetName, sizeBytes, entry.releaseTag)
+                        downloadOrchestrator.dismiss(packageKey)
+                    }
+
+                    OrchestratorStage.Failed -> {
+                        handleExternalHandoffFailure(target, assetName, sizeBytes, releaseTag, entry.errorMessage)
+                    }
+
+                    OrchestratorStage.Cancelled, OrchestratorStage.Completed, OrchestratorStage.Installing -> {
+                        _state.update { it.copy(downloadStage = DownloadStage.IDLE) }
+                        currentAssetName = null
                     }
                 }
             }
+    }
 
-        currentDownloadJob = job
+    private fun dispatchExternalHandoff(
+        target: ExternalHandoffTarget,
+        filePath: String,
+        assetName: String,
+        sizeBytes: Long,
+        releaseTag: String,
+    ) {
+        when (target) {
+            ExternalHandoffTarget.ExternalInstaller -> {
+                installer.openWithExternalInstaller(filePath)
+                appendLog(
+                    assetName = assetName,
+                    size = sizeBytes,
+                    tag = releaseTag,
+                    result = LogResult.OpenedInExternalInstaller,
+                )
+            }
+
+            ExternalHandoffTarget.AppManager -> {
+                installer.openInAppManager(
+                    filePath = filePath,
+                    onOpenInstaller = {
+                        viewModelScope.launch {
+                            _events.send(DetailsEvent.OnOpenRepositoryInApp(APP_MANAGER_REPO_ID))
+                        }
+                    },
+                )
+                appendLog(
+                    assetName = assetName,
+                    size = sizeBytes,
+                    tag = releaseTag,
+                    result = LogResult.OpenedInAppManager,
+                )
+            }
+        }
+    }
+
+    private fun handleExternalHandoffFailure(
+        target: ExternalHandoffTarget,
+        assetName: String,
+        sizeBytes: Long,
+        releaseTag: String,
+        message: String?,
+    ) {
+        val label =
+            when (target) {
+                ExternalHandoffTarget.ExternalInstaller -> "install with external app"
+                ExternalHandoffTarget.AppManager -> "open in AppManager"
+            }
+        logger.error("Failed to $label: $message")
+        _state.update {
+            it.copy(
+                downloadStage = DownloadStage.IDLE,
+                installError = message,
+            )
+        }
+        currentAssetName = null
+        appendLog(
+            assetName = assetName,
+            size = sizeBytes,
+            tag = releaseTag,
+            result = Error(message),
+        )
     }
 
     private fun openExternalInstaller() {
@@ -1542,95 +1669,7 @@ class DetailsViewModel(
             .toImmutableSet()
 
     private fun openAppManager() {
-        currentDownloadJob?.cancel()
-        currentDownloadJob =
-            viewModelScope.launch {
-                try {
-                    val primary = _state.value.primaryAsset
-                    val release = _state.value.selectedRelease
-
-                    if (primary != null && release != null) {
-                        currentAssetName = primary.name
-
-                        appendLog(
-                            assetName = primary.name,
-                            size = primary.size,
-                            tag = release.tagName,
-                            result = LogResult.PreparingForAppManager,
-                        )
-
-                        _state.value =
-                            _state.value.copy(
-                                downloadError = null,
-                                installError = null,
-                                downloadProgressPercent = null,
-                                downloadStage = DownloadStage.DOWNLOADING,
-                            )
-
-                        downloader.download(primary.downloadUrl, primary.name).collect { p ->
-                            _state.value =
-                                _state.value.copy(downloadProgressPercent = p.percent)
-                            if (p.percent == 100) {
-                                _state.value =
-                                    _state.value.copy(downloadStage = DownloadStage.VERIFYING)
-                            }
-                        }
-
-                        val filePath =
-                            downloader.getDownloadedFilePath(primary.name)
-                                ?: throw IllegalStateException("Downloaded file not found")
-
-                        appendLog(
-                            assetName = primary.name,
-                            size = primary.size,
-                            tag = release.tagName,
-                            result = LogResult.Downloaded,
-                        )
-
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
-                        currentAssetName = null
-
-                        installer.openInAppManager(
-                            filePath = filePath,
-                            onOpenInstaller = {
-                                viewModelScope.launch {
-                                    _events.send(
-                                        DetailsEvent.OnOpenRepositoryInApp(APP_MANAGER_REPO_ID),
-                                    )
-                                }
-                            },
-                        )
-
-                        appendLog(
-                            assetName = primary.name,
-                            size = primary.size,
-                            tag = release.tagName,
-                            result = LogResult.OpenedInAppManager,
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    logger.error("Failed to open in AppManager: ${t.message}")
-                    _state.value =
-                        _state.value.copy(
-                            downloadStage = DownloadStage.IDLE,
-                            installError = t.message,
-                        )
-                    currentAssetName = null
-
-                    _state.value.primaryAsset?.let { asset ->
-                        _state.value.selectedRelease?.let { release ->
-                            appendLog(
-                                assetName = asset.name,
-                                size = asset.size,
-                                tag = release.tagName,
-                                result = Error(t.message),
-                            )
-                        }
-                    }
-                }
-            }
+        launchHostedExternalDownload(ExternalHandoffTarget.AppManager)
     }
 
     private fun openObtainium() {
