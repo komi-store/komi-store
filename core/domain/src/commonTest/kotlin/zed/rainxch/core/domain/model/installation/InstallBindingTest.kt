@@ -213,9 +213,9 @@ class InstallBindingTest {
     }
 
     @Test
-    fun markPendingKeepsTheInstalledIdentityUntilTheBuildLands() {
+    fun stageInstallKeepsTheInstalledIdentityUntilTheBuildLands() {
         val after =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
                 assetDigest = "sha256:aaa",
@@ -226,9 +226,9 @@ class InstallBindingTest {
     }
 
     @Test
-    fun markPendingParksTheTargetIdentity() {
+    fun stageInstallParksTheTargetIdentity() {
         val after =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
                 assetDigest = "sha256:aaa",
@@ -259,7 +259,7 @@ class InstallBindingTest {
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.0.0",
@@ -296,7 +296,7 @@ class InstallBindingTest {
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "1.5.0",
@@ -315,14 +315,14 @@ class InstallBindingTest {
     @Test
     fun resolvePendingKeepsTheInstalledIdentityWhenTheInstallWasCancelled() {
         val parked =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
                 assetDigest = "sha256:aaa",
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "1.0.0",
@@ -339,14 +339,14 @@ class InstallBindingTest {
     @Test
     fun resolvePendingNeverPromotesAParkedIdentityWithoutAKnownTarget() {
         val parked =
-            app(latestVersionCode = null).markPending(
+            app(latestVersionCode = null).stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
                 assetDigest = "sha256:aaa",
             )
 
         val cancelled =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "1.0.0",
@@ -357,7 +357,7 @@ class InstallBindingTest {
         assertEquals(9002L, cancelled.installedAssetId)
 
         val moved =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "2.0.0",
@@ -372,14 +372,14 @@ class InstallBindingTest {
     @Test
     fun resolvePendingNeverBindsAParkedIdentityToADifferentBuild() {
         val parked =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
                 assetDigest = "sha256:aaa",
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.1.0",
@@ -396,7 +396,7 @@ class InstallBindingTest {
     fun confirmInstallDropsAParkedTargetIdentity() {
         val after =
             app()
-                .markPending(releaseId = 7001L, assetId = 7002L, assetDigest = "sha256:aaa")
+                .stageInstall(releaseId = 7001L, assetId = 7002L, assetDigest = "sha256:aaa")
                 .confirmInstall(
                     tag = "2.0.0",
                     releaseId = 8001L,
@@ -417,7 +417,7 @@ class InstallBindingTest {
     }
 
     @Test
-    fun clearPendingDropsTheParkedTargetIdentity() {
+    fun clearInstallDropsTheParkedTargetIdentity() {
         val parked =
             app().copy(
                 isPendingInstall = true,
@@ -425,7 +425,7 @@ class InstallBindingTest {
                 pendingInstallAssetId = 7002L,
                 pendingInstallAssetDigest = "sha256:aaa",
             )
-        val after = parked.clearPending()
+        val after = parked.clearInstall()
         assertEquals(null, after.pendingInstallReleaseId)
         assertEquals(null, after.pendingInstallAssetId)
         assertEquals(null, after.pendingInstallAssetDigest)

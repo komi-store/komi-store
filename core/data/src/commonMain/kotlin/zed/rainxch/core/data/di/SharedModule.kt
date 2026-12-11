@@ -150,6 +150,7 @@ val coreModule =
                 packageMonitor = get(),
                 digestVerifier = get(),
                 diagnosticReporter = get(),
+                logger = get(),
             )
         }
 

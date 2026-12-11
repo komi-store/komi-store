@@ -28,8 +28,10 @@ import zed.rainxch.core.data.services.shizuku.ShizukuServiceManager
 import zed.rainxch.core.data.services.shizuku.model.ShizukuStatus
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
-import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
+import zed.rainxch.core.domain.network.AssetIdentity
+import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -44,6 +46,7 @@ class AutoUpdateWorker(
     private val installedAppsRepository: InstalledAppsRepository by inject()
     private val installer: Installer by inject()
     private val downloader: Downloader by inject()
+    private val digestVerifier: DigestVerifier by inject()
     private val tweaksRepository: TweaksRepository by inject()
     private val shizukuServiceManager: ShizukuServiceManager by inject()
     private val dhizukuServiceManager: DhizukuServiceManager by inject()
@@ -172,12 +175,30 @@ class AutoUpdateWorker(
             }
         }
 
+        val identity =
+            AssetIdentity(
+                assetId = app.latestAssetId ?: 0L,
+                digest = app.latestAssetDigest,
+                size = app.latestAssetSize ?: -1L,
+            )
+
         Logger.d { "AutoUpdateWorker: Downloading $assetName for ${app.appName}" }
-        downloader.download(assetUrl, assetName).collect { }
+        downloader.download(assetUrl, assetName, identity = identity).collect { }
 
         val filePath =
             downloader.getDownloadedFilePath(assetName)
                 ?: throw IllegalStateException("Downloaded file not found for ${app.appName}")
+
+        val expectedDigest = app.latestAssetDigest
+        if (expectedDigest != null) {
+            val mismatch = digestVerifier.verify(filePath, expectedDigest)
+            if (mismatch != null) {
+                Logger.w {
+                    "AutoUpdateWorker: digest mismatch for ${app.appName} ($mismatch), blocking auto-update"
+                }
+                error("Asset digest verification failed for ${app.appName}, blocking auto-update: $mismatch")
+            }
+        }
 
         val apkInfo =
             installer.getApkInfoExtractor().extractPackageInfo(filePath)
@@ -217,11 +238,13 @@ class AutoUpdateWorker(
         if (currentApp != null) {
             installedAppsRepository.updateApp(
                 currentApp
-                    .markPending(
+                    .stageInstall(
                         releaseId = currentApp.latestReleaseId,
                         assetId = currentApp.latestAssetId,
                         assetDigest = currentApp.latestAssetDigest,
                         releasePublishedAt = currentApp.latestReleasePublishedAt,
+                        startedAt = System.currentTimeMillis(),
+                        pendingInstallVersionCode = apkInfo?.versionCode,
                     ).withLatestSnapshot(
                         version = latestVersion,
                         assetName = assetName,

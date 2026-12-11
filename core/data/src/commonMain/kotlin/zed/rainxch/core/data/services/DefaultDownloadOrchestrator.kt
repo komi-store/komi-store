@@ -21,7 +21,7 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
-import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -514,12 +514,14 @@ class DefaultDownloadOrchestrator(
             if (apkInfo.packageName != spec.packageName) return false
             installedAppsRepository.updateApp(
                 app
-                    .markPending(
+                    .stageInstall(
                         releaseId = releaseId,
                         assetId = spec.asset.id,
                         assetDigest = spec.asset.digest,
                         releasePublishedAt =
                             app.latestReleasePublishedAt.takeIf { app.latestReleaseId == spec.releaseId },
+                        startedAt = System.currentTimeMillis(),
+                        pendingInstallVersionCode = apkInfo.versionCode,
                     ).withLatestSnapshot(
                         version = spec.releaseTag,
                         assetName = spec.asset.name,
@@ -552,8 +554,9 @@ class DefaultDownloadOrchestrator(
                 null
             }
         val releasePublishedAt = parkedReleasePublishedAt(spec)
+        val parkedVersionCode = parkedVersionCode(filePath, spec.packageName)
         try {
-            installedAppsRepository.markAwaitingInstall(
+            installedAppsRepository.stageInstall(
                 packageName = spec.packageName,
                 path = filePath,
                 version = spec.releaseTag,
@@ -562,11 +565,16 @@ class DefaultDownloadOrchestrator(
                 assetId = spec.asset.id.takeIf { it > 0L },
                 releasePublishedAt = releasePublishedAt,
                 assetDigest = downloadedDigest,
+                versionCode = parkedVersionCode,
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "Orchestrator: failed to persist pending install path" }
+            // Do not announce a park that the DB does not know about: without the path the row
+            // can never be settled and the user sees a pending install that cannot finish.
+            markFailed(spec.packageName, e.message)
+            return
         }
         if (notify) {
             pendingInstallNotifier.notifyPending(
@@ -579,6 +587,19 @@ class DefaultDownloadOrchestrator(
         }
         updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
     }
+
+    private suspend fun parkedVersionCode(
+        filePath: String,
+        packageName: String,
+    ): Long? =
+        try {
+            installer.getApkInfoExtractor().extractPackageInfo(filePath)?.versionCode
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: could not extract version code for $packageName" }
+            null
+        }
 
     private suspend fun parkedReleasePublishedAt(spec: DownloadSpec): String? =
         try {
@@ -684,6 +705,15 @@ class DefaultDownloadOrchestrator(
             }
 
             if (entry.stage == DownloadStage.AwaitingInstall) {
+                // Cancelling the park must drop the parked identity and its start time too:
+                // a leftover would be adopted by the next unrelated install.
+                try {
+                    installedAppsRepository.updatePendingStatus(packageName, false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
+                }
                 try {
                     installedAppsRepository.setPendingInstallFilePath(packageName, null)
                 } catch (e: CancellationException) {
@@ -787,6 +817,47 @@ class DefaultDownloadOrchestrator(
                     }
                 }
             }
+            if (entry.stage == DownloadStage.Failed) {
+                clearPendingRecordOnDiscard(packageName)
+            }
+        }
+    }
+
+    // cancel() only clears the pending record of a park that reached AwaitingInstall, so a park
+    // that failed on its way there would keep an identity and a path no install can settle.
+    private suspend fun clearPendingRecordOnDiscard(packageName: String) {
+        clearPendingIdentityOnDiscard(packageName)
+        clearPendingPathOnDiscard(packageName)
+        clearPendingNotificationOnDiscard(packageName)
+    }
+
+    private suspend fun clearPendingIdentityOnDiscard(packageName: String) {
+        try {
+            installedAppsRepository.updatePendingStatus(packageName, false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending identity on discard" }
+        }
+    }
+
+    private suspend fun clearPendingPathOnDiscard(packageName: String) {
+        try {
+            installedAppsRepository.setPendingInstallFilePath(packageName, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending path on discard" }
+        }
+    }
+
+    private suspend fun clearPendingNotificationOnDiscard(packageName: String) {
+        try {
+            pendingInstallNotifier.clearPending(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear notification on discard" }
         }
     }
 
@@ -813,6 +884,18 @@ class DefaultDownloadOrchestrator(
         return runStandaloneInstall(packageName, filePath, ext, entry)
     }
 
+    // The APK is about to be handed to the installer: start the settle window from here,
+    // not from a download that may have been deferred for days.
+    private suspend fun markInstallHandoff(packageName: String) {
+        try {
+            installedAppsRepository.recordInstallHandoff(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to record the install hand-off for $packageName" }
+        }
+    }
+
     private suspend fun runStandaloneInstall(
         packageName: String,
         filePath: String,
@@ -825,6 +908,7 @@ class DefaultDownloadOrchestrator(
         return try {
             installer.ensurePermissionsOrThrow(ext)
             systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
+            markInstallHandoff(packageName)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
             adoptUntrackedDownload(entry, filePath, outcome)
@@ -864,6 +948,7 @@ class DefaultDownloadOrchestrator(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun adoptUntrackedDownload(
         entry: OrchestratedDownload?,
         filePath: String,
@@ -895,9 +980,12 @@ class DefaultDownloadOrchestrator(
                     repoDescription = entry.repoDescription,
                     primaryLanguage = null,
                     repoUrl = "https://${entry.sourceHost ?: "github.com"}/${entry.repoOwner}/${entry.repoName}",
-                    installedVersion = entry.releaseTag,
-                    installedAssetName = entry.assetName,
-                    installedAssetUrl = entry.downloadUrl,
+                    // A pending hand-off has not installed anything yet: keep the target in the
+                    // pending fields and leave the installed identity unset until the system
+                    // proves the package landed.
+                    installedVersion = if (isPending) "" else entry.releaseTag,
+                    installedAssetName = entry.assetName.takeUnless { isPending },
+                    installedAssetUrl = entry.downloadUrl.takeUnless { isPending },
                     latestVersion = null,
                     latestAssetName = null,
                     latestAssetUrl = null,
@@ -913,13 +1001,20 @@ class DefaultDownloadOrchestrator(
                     systemArchitecture = installer.detectSystemArchitecture().name,
                     fileExtension = entry.assetName.substringAfterLast('.', ""),
                     isPendingInstall = isPending,
-                    installedVersionName = apkInfo.versionName,
-                    installedVersionCode = apkInfo.versionCode,
-                    installedAssetId = entry.assetId.takeIf { it > 0L },
-                    installedAssetDigest = entry.assetDigest,
+                    installedVersionName = apkInfo.versionName.takeUnless { isPending },
+                    installedVersionCode = if (isPending) 0L else apkInfo.versionCode,
+                    installedReleaseId = entry.releaseId.takeUnless { isPending },
+                    installedAssetId = entry.assetId.takeIf { !isPending && it > 0L },
+                    installedAssetDigest = entry.assetDigest.takeUnless { isPending },
+                    boundAt = now.takeUnless { isPending },
                     pendingInstallFilePath = filePath.takeIf { isPending },
                     pendingInstallVersion = entry.releaseTag.takeIf { isPending },
                     pendingInstallAssetName = entry.assetName.takeIf { isPending },
+                    pendingInstallReleaseId = entry.releaseId.takeIf { isPending },
+                    pendingInstallAssetId = entry.assetId.takeIf { isPending && it > 0L },
+                    pendingInstallAssetDigest = entry.assetDigest.takeIf { isPending },
+                    pendingInstallStartedAt = now.takeIf { isPending },
+                    pendingInstallVersionCode = apkInfo.versionCode.takeIf { isPending },
                     sourceHost = entry.sourceHost,
                 ),
             )

@@ -3,6 +3,7 @@ package zed.rainxch.core.domain.utils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class VersionMathTest {
@@ -480,5 +481,27 @@ class VersionMathTest {
                 previousLatestTag = "nightly",
             ),
         )
+    }
+
+    @Test
+    fun asset_version_in_name_ignores_the_path_prefix_and_strips_the_extension() {
+        assertEquals("1.2.3", VersionMath.assetVersionInName("assets/app-1.2.3.apk"))
+        assertEquals("1.2.3", VersionMath.assetVersionInName("app-v1.2.3.apk"))
+        assertEquals("1.2.3", VersionMath.assetVersionInName("app-1.2.3.zip"))
+        assertNull(VersionMath.assetVersionInName("app.apk"))
+        assertNull(VersionMath.assetVersionInName(null))
+    }
+
+    @Test
+    fun asset_version_in_name_keeps_a_numeric_tail() {
+        assertEquals("1.2.3", VersionMath.assetVersionInName("app-1.2.3"))
+        assertEquals("1.2.3.4", VersionMath.assetVersionInName("app-1.2.3.4"))
+    }
+
+    @Test
+    fun asset_versions_compare_numerically_with_missing_parts_as_zero() {
+        assertEquals(0, VersionMath.compareAssetVersions("1.0", "1.0.0"))
+        assertTrue(VersionMath.compareAssetVersions("1.10", "1.2") > 0)
+        assertTrue(VersionMath.compareAssetVersions("1.2", "1.10") < 0)
     }
 }

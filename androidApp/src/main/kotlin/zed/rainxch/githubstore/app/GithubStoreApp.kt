@@ -28,7 +28,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.normalizeInstalledTag
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.resolvePendingFromSystem
+import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
@@ -307,7 +307,7 @@ class GithubStoreApp : Application() {
                 }
 
                 is PendingInstallResolution.Reached -> {
-                    repo.updateApp(existing.resolvePendingFromSystem(resolution))
+                    repo.updateApp(existing.settleInstallFromSystem(resolution))
                     try {
                         val disposal =
                             repo.discardParkedInstall(packageName, existing.pendingInstallFilePath)

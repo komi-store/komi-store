@@ -2,7 +2,7 @@ package zed.rainxch.apps.presentation
 
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.core.domain.model.installation.InstalledApp
-import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.DownloadStagePhase
@@ -52,7 +52,7 @@ internal fun InstalledApp.markDownloadedUpdate(
     versionName: String?,
     versionCode: Long?,
 ): InstalledApp =
-    markPending(
+    stageInstall(
         releaseId = download.releaseId,
         assetId = download.assetId,
         assetDigest = download.assetDigest,

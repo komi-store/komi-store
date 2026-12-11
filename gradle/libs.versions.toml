@@ -58,6 +58,9 @@ jsystemthemedetector = "3.9.1"
 work = "2.11.1"
 resources="1.12.2"
 
+# Testing
+robolectric = "4.18.1"
+
 ktlint = "1.8.0"
 spotless = "8.10.4"
 detekt = "1.23.8"
@@ -91,6 +94,9 @@ androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "a
 androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidx-test-espresso" }
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidx-test-uiautomator" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose-ui-test" }
+
+# Testing
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 # Kotlinx
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
@@ -185,6 +191,7 @@ material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "m
 
 # WorkManager
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 
 # Shizuku
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }

@@ -5,7 +5,10 @@ interface KomiStoreLogger {
 
     fun info(message: String)
 
-    fun warn(message: String)
+    fun warn(
+        message: String,
+        throwable: Throwable? = null,
+    )
 
     fun error(
         message: String,
