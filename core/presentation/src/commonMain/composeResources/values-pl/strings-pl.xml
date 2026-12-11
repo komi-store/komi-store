@@ -1660,4 +1660,10 @@
     <string name="gateway_cooldown_active_message">Zapytania są chwilowo wstrzymane z powodu limitów. Spróbuj ponownie za %1$d s.</string>
     <string name="gateway_cooldown_active_message_short">Zapytania są chwilowo wstrzymane z powodu limitów. Spróbuj ponownie za chwilę.</string>
     <string name="gateway_notice_retry">Ponów</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README i informacje o wydaniach</string>
+    <string name="tweaks_detail_auto_load_sections_description">Wczytywane automatycznie po otwarciu strony szczegółów. Po wyłączeniu są pobierane i przetwarzane dopiero po naciśnięciu Wczytaj zawartość.</string>
+    <string name="details_sections_deferred_title">README i informacje o wydaniach</string>
+    <string name="details_sections_deferred_body">Nie wczytano ich jeszcze. Wczytaj zawartość pobiera je i pokazuje dla tego repozytorium.</string>
+    <string name="details_sections_deferred_load">Wczytaj zawartość</string>
 </resources>

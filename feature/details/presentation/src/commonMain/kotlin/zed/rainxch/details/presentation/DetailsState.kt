@@ -32,6 +32,7 @@ import zed.rainxch.details.presentation.model.TranslationTarget
 @Immutable
 data class DetailsState(
     val isLoading: Boolean = true,
+    val areSectionsPending: Boolean = true,
     val isCurrentUserOwner: Boolean = false,
     val isRefreshing: Boolean = false,
     val refreshCooldownUntilEpochMs: Long? = null,
@@ -51,6 +52,7 @@ data class DetailsState(
     val stats: RepoStats? = null,
     val readmeMarkdown: String? = null,
     val readmeLanguage: String? = null,
+    val sectionsLoad: SectionsLoad = SectionsLoad(),
     val installLogs: ImmutableList<InstallLogItem> = persistentListOf(),
     val isDownloading: Boolean = false,
     val downloadProgressPercent: Int? = null,

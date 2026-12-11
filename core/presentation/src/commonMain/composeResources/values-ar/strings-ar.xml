@@ -1700,4 +1700,10 @@
     <string name="gateway_cooldown_active_message">تم إيقاف الطلبات مؤقتًا بسبب حدود المعدّل. حاول مرة أخرى خلال %1$d ثانية.</string>
     <string name="gateway_cooldown_active_message_short">تم إيقاف الطلبات مؤقتًا بسبب حدود المعدّل. يرجى المحاولة مرة أخرى قريبًا.</string>
     <string name="gateway_notice_retry">إعادة المحاولة</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README وملاحظات الإصدار</string>
+    <string name="tweaks_detail_auto_load_sections_description">تُحمَّل تلقائيًا عند فتح صفحة التفاصيل. عند الإيقاف تُجلب وتُحلَّل فقط بعد النقر على تحميل المحتوى.</string>
+    <string name="details_sections_deferred_title">README وملاحظات الإصدار</string>
+    <string name="details_sections_deferred_body">لم يتم تحميلها بعد. تحميل المحتوى يجلبها ويعرضها لهذا المستودع.</string>
+    <string name="details_sections_deferred_load">تحميل المحتوى</string>
 </resources>

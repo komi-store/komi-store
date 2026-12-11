@@ -1660,4 +1660,10 @@
     <string name="gateway_cooldown_active_message">Запросы ненадолго приостановлены из-за ограничений скорости. Повторите через %1$d с.</string>
     <string name="gateway_cooldown_active_message_short">Запросы ненадолго приостановлены из-за ограничений скорости. Повторите попытку чуть позже.</string>
     <string name="gateway_notice_retry">Повторить</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README и заметки о выпуске</string>
+    <string name="tweaks_detail_auto_load_sections_description">Загружаются автоматически при открытии страницы сведений. Если выключено, они получаются и разбираются только после нажатия Загрузить содержимое.</string>
+    <string name="details_sections_deferred_title">README и заметки о выпуске</string>
+    <string name="details_sections_deferred_body">Ещё не загружены. Загрузить содержимое получит и покажет их для этого репозитория.</string>
+    <string name="details_sections_deferred_load">Загрузить содержимое</string>
 </resources>

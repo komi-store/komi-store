@@ -68,6 +68,7 @@ internal fun RawDetailsState.toView(): DetailsState {
 
     return DetailsState(
         isLoading = isLoading,
+        areSectionsPending = areSectionsPending,
         isCurrentUserOwner = isCurrentUserOwner,
         isRefreshing = isRefreshing,
         refreshCooldownUntilEpochMs = refreshCooldownUntilEpochMs,
@@ -87,6 +88,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         stats = stats,
         readmeMarkdown = displayedReadme,
         readmeLanguage = displayedReadmeLanguage,
+        sectionsLoad = sectionsLoad,
         installLogs = installLogs.toImmutableList(),
         isDownloading = isDownloading,
         downloadProgressPercent = downloadProgressPercent,

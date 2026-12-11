@@ -1653,4 +1653,10 @@
     <string name="gateway_cooldown_active_message">Le richieste sono brevemente in pausa a causa dei limiti di frequenza. Riprova tra %1$d s.</string>
     <string name="gateway_cooldown_active_message_short">Le richieste sono brevemente in pausa a causa dei limiti di frequenza. Riprova tra poco.</string>
     <string name="gateway_notice_retry">Riprova</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README e note di aggiornamento</string>
+    <string name="tweaks_detail_auto_load_sections_description">Caricati automaticamente quando si apre una pagina dei dettagli. Se disattivato, vengono scaricati e analizzati solo dopo Carica contenuti.</string>
+    <string name="details_sections_deferred_title">README e note di aggiornamento</string>
+    <string name="details_sections_deferred_body">Non ancora caricati. Carica contenuti li scarica e li mostra per questo repository.</string>
+    <string name="details_sections_deferred_load">Carica contenuti</string>
 </resources>

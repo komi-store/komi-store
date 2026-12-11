@@ -447,6 +447,7 @@ class DetailsSubpagesAndNoticeTest {
                 when (method.name) {
                     "getAutoTranslateEnabled" -> flowOf(false)
                     "getShowPreReleases" -> flowOf(false)
+                    "getDetailAutoLoadSections" -> flowOf(true)
                     else -> emptyFlow<Any>()
                 }
             } as TweaksRepository

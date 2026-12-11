@@ -1605,4 +1605,10 @@
     <string name="gateway_cooldown_active_message">因請求頻率受限已暫停連線，請於 %1$d 秒後重試。</string>
     <string name="gateway_cooldown_active_message_short">因請求頻率受限已暫停連線，請稍後重試。</string>
     <string name="gateway_notice_retry">重試</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README 與發行說明</string>
+    <string name="tweaks_detail_auto_load_sections_description">開啟詳情頁時自動載入。關閉後，只有點按載入內容才會取得並解析它們。</string>
+    <string name="details_sections_deferred_title">README 與發行說明</string>
+    <string name="details_sections_deferred_body">尚未載入。點按載入內容即可取得並顯示此儲存庫的內容。</string>
+    <string name="details_sections_deferred_load">載入內容</string>
 </resources>

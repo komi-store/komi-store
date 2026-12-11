@@ -809,6 +809,7 @@ class DetailsDualPaneTeardownTest {
                     "getAppLanguage" -> flowOf("zh")
                     "getShowPreReleases" -> flowOf(false)
                     "getShowAllPlatforms" -> flowOf(false)
+                    "getDetailAutoLoadSections" -> flowOf(true)
                     else -> emptyFlow<Any>()
                 }
             } as TweaksRepository

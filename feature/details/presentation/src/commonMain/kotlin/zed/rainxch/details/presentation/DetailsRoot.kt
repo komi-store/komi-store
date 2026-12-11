@@ -75,7 +75,6 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
-import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
 import zed.rainxch.core.presentation.components.refresh.KomiPullToRefresh
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -93,6 +92,8 @@ import zed.rainxch.core.presentation.utils.rememberIconSeedColor
 import zed.rainxch.details.presentation.components.ApkInspectSheet
 import zed.rainxch.details.presentation.components.PlatformHandoffSheet
 import zed.rainxch.details.presentation.components.sections.about
+import zed.rainxch.details.presentation.components.sections.deferredSections
+import zed.rainxch.details.presentation.components.sections.detailsSkeleton
 import zed.rainxch.details.presentation.components.sections.header
 import zed.rainxch.details.presentation.components.sections.logs
 import zed.rainxch.details.presentation.components.sections.releaseChannel
@@ -577,17 +578,6 @@ fun DetailsScreen(
         },
         toastState = toastState
     ) { innerPadding ->
-        if (state.isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                KomiLoadingIndicator()
-            }
-
-            return@KomiScaffold
-        }
-
         if (state.repository == null && state.accessNotice != null) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
@@ -674,69 +664,79 @@ fun DetailsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        state.accessNotice?.let { notice ->
-                            item(key = "gateway_access_notice") {
-                                GatewayAccessNoticeBanner(
-                                    notice = notice.toUi(),
-                                    onSignInClick = onNavigateToAuthentication,
-                                    onRetryClick = { onAction(DetailsAction.Refresh) },
+                        if (state.repository == null) {
+                            detailsSkeleton()
+                        } else {
+                            state.accessNotice?.let { notice ->
+                                item(key = "gateway_access_notice") {
+                                    GatewayAccessNoticeBanner(
+                                        notice = notice.toUi(),
+                                        onSignInClick = onNavigateToAuthentication,
+                                        onRetryClick = { onAction(DetailsAction.Refresh) },
+                                    )
+                                }
+                            }
+
+                            header(
+                                state = state,
+                                onAction = onAction,
+                            )
+
+                            if (state.sectionsLoad.showsCard) {
+                                deferredSections(
+                                    load = state.sectionsLoad,
+                                    onLoad = { onAction(DetailsAction.LoadDeferredSections) },
                                 )
                             }
-                        }
 
-                        header(
-                            state = state,
-                            onAction = onAction,
-                        )
-
-                        state.stats?.let { stats ->
-                            stats(
-                                repoStats = stats,
-                                onOpenIssues = onOpenIssues,
-                                onOpenSecurity = onOpenSecurity,
-                            )
-                        }
-
-                        releaseChannel(
-                            state = state,
-                            onAction = onAction,
-                        )
-
-                        state.selectedRelease?.let { release ->
-                            whatsNew(
-                                release = release,
-                                isExpanded = state.isWhatsNewExpanded,
-                                onToggleExpanded = { onAction(DetailsAction.ToggleWhatsNewExpanded) },
-                                collapsedHeight = collapsedSectionHeight,
-                                measuredHeightPx = state.whatsNewMeasuredHeightPx,
-                                onMeasured = { onAction(DetailsAction.OnWhatsNewMeasured(it)) },
-                                onReadMore = onReadMoreWhatsNew,
-                            )
-                        }
-
-                        if (onOpenReviews != null) {
-                            state.reviewSummary?.let { summary ->
-                                reviews(
-                                    summary = summary,
-                                    topReviews = state.topReviews,
-                                    canWrite = !state.isCurrentUserOwner,
-                                    onRate = { rating -> onOpenReviews(rating) },
-                                    onSeeAll = { onOpenReviews(null) },
+                            state.stats?.let { stats ->
+                                stats(
+                                    repoStats = stats,
+                                    onOpenIssues = onOpenIssues,
+                                    onOpenSecurity = onOpenSecurity,
                                 )
                             }
-                        }
 
-                        state.readmeMarkdown?.let {
-                            about(
-                                readmeMarkdown = state.readmeMarkdown,
-                                readmeLanguage = state.readmeLanguage,
-                                onTranslateLanguage = onTranslateLanguage,
+                            releaseChannel(
+                                state = state,
+                                onAction = onAction,
                             )
-                        }
 
+                            state.selectedRelease?.let { release ->
+                                whatsNew(
+                                    release = release,
+                                    isExpanded = state.isWhatsNewExpanded,
+                                    onToggleExpanded = { onAction(DetailsAction.ToggleWhatsNewExpanded) },
+                                    collapsedHeight = collapsedSectionHeight,
+                                    measuredHeightPx = state.whatsNewMeasuredHeightPx,
+                                    onMeasured = { onAction(DetailsAction.OnWhatsNewMeasured(it)) },
+                                    onReadMore = onReadMoreWhatsNew,
+                                )
+                            }
 
-                        if (state.installLogs.isNotEmpty()) {
-                            logs(state)
+                            if (onOpenReviews != null) {
+                                state.reviewSummary?.let { summary ->
+                                    reviews(
+                                        summary = summary,
+                                        topReviews = state.topReviews,
+                                        canWrite = !state.isCurrentUserOwner,
+                                        onRate = { rating -> onOpenReviews(rating) },
+                                        onSeeAll = { onOpenReviews(null) },
+                                    )
+                                }
+                            }
+
+                            state.readmeMarkdown?.let {
+                                about(
+                                    readmeMarkdown = state.readmeMarkdown,
+                                    readmeLanguage = state.readmeLanguage,
+                                    onTranslateLanguage = onTranslateLanguage,
+                                )
+                            }
+
+                            if (state.installLogs.isNotEmpty()) {
+                                logs(state)
+                            }
                         }
                     }
                 }

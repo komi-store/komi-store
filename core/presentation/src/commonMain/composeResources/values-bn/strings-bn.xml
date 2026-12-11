@@ -1639,4 +1639,10 @@
     <string name="gateway_cooldown_active_message">রেট লিমিটের কারণে অনুরোধগুলো সাময়িকভাবে স্থগিত আছে। %1$d সেকেন্ড পর আবার চেষ্টা করুন।</string>
     <string name="gateway_cooldown_active_message_short">রেট লিমিটের কারণে অনুরোধগুলো সাময়িকভাবে স্থগিত আছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।</string>
     <string name="gateway_notice_retry">আবার চেষ্টা করুন</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README ও রিলিজ নোট</string>
+    <string name="tweaks_detail_auto_load_sections_description">বিস্তারিত পৃষ্ঠা খোলার সময় স্বয়ংক্রিয়ভাবে লোড হয়। বন্ধ থাকলে কনটেন্ট লোড করুন চাপার পরেই এগুলো আনা ও বিশ্লেষণ করা হয়।</string>
+    <string name="details_sections_deferred_title">README ও রিলিজ নোট</string>
+    <string name="details_sections_deferred_body">এখনও লোড হয়নি। কনটেন্ট লোড করুন এই রিপোজিটরির জন্য এনে দেখাবে।</string>
+    <string name="details_sections_deferred_load">কনটেন্ট লোড করুন</string>
 </resources>

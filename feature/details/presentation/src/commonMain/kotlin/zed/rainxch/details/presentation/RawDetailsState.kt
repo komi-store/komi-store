@@ -27,6 +27,8 @@ import zed.rainxch.details.presentation.model.TranslationTarget
 
 internal data class RawDetailsState(
     val isLoading: Boolean = true,
+    // True from header first paint until full releases/sections settle, preventing false empty states.
+    val areSectionsPending: Boolean = true,
     val isCurrentUserOwner: Boolean = false,
     val isRefreshing: Boolean = false,
     val refreshCooldownUntilEpochMs: Long? = null,
@@ -46,6 +48,7 @@ internal data class RawDetailsState(
     val stats: RepoStats? = null,
     val readmeMarkdown: String? = null,
     val readmeLanguage: String? = null,
+    val sectionsLoad: SectionsLoad = SectionsLoad(),
     val installLogs: List<InstallLogItem> = emptyList(),
     val isDownloading: Boolean = false,
     val downloadProgressPercent: Int? = null,

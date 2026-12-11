@@ -1619,4 +1619,10 @@
     <string name="gateway_cooldown_active_message">Les requêtes sont brièvement suspendues en raison des limites de débit. Réessayez dans %1$d s.</string>
     <string name="gateway_cooldown_active_message_short">Les requêtes sont brièvement suspendues en raison des limites de débit. Veuillez réessayer sous peu.</string>
     <string name="gateway_notice_retry">Réessayer</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README et notes de version</string>
+    <string name="tweaks_detail_auto_load_sections_description">Chargés automatiquement à l’ouverture d’une page de détails. Désactivé, ils sont récupérés et analysés seulement après Charger le contenu.</string>
+    <string name="details_sections_deferred_title">README et notes de version</string>
+    <string name="details_sections_deferred_body">Pas encore chargés. Charger le contenu les récupère et les affiche pour ce dépôt.</string>
+    <string name="details_sections_deferred_load">Charger le contenu</string>
 </resources>

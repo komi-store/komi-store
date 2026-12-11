@@ -256,6 +256,8 @@ class DetailsExternalDownloadHostTest {
         object : TweaksRepository by proxyStub(TweaksRepository::class.java) {
             override fun getShowAllPlatforms(): Flow<Boolean> = flowOf(false)
 
+            override fun getDetailAutoLoadSections(): Flow<Boolean> = flowOf(true)
+
             override fun getApkInspectCoachmarkShown(): Flow<Boolean> = flowOf(true)
 
             override fun getChannelChipCoachmarkShown(): Flow<Boolean> = flowOf(true)
