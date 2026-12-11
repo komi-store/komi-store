@@ -2,6 +2,7 @@ package zed.rainxch.core.domain.diagnostics
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,95 +11,116 @@ import kotlin.test.assertTrue
 
 class DiagnosticRecorderTest {
     @Test
-    fun default_capture_records_warn_and_error_only() =
+    fun records_all_four_levels_and_filters_without_changing_recording() =
         runBlocking {
             val sink = RecordingSink()
             val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
 
-            recorder.report(event(severity = DiagnosticSeverity.INFO, outcome = "info"))
-            recorder.report(event(severity = DiagnosticSeverity.WARN, outcome = "warn"))
-            recorder.report(event(severity = DiagnosticSeverity.ERROR, outcome = "error"))
+            DiagnosticSeverity.entries.forEach { level ->
+                recorder.report(event(level))
+            }
+            awaitRecords(recorder, 4)
 
-            val export = recorder.buildExport()
+            val all = recorder.query(DiagnosticFilter())
+            assertEquals(4, all.records.size)
             assertEquals(
-                2,
-                export.records
-                    .lines()
-                    .filter { it.isNotBlank() }
-                    .size,
+                setOf(DiagnosticSeverity.DEBUG, DiagnosticSeverity.INFO, DiagnosticSeverity.WARN, DiagnosticSeverity.ERROR),
+                all.records.map { it.level }.toSet(),
             )
-            assertFalse(export.records.contains("\"outcome\":\"info\""))
-            assertTrue(export.records.contains("\"outcome\":\"warn\""))
-            assertTrue(export.records.contains("\"outcome\":\"error\""))
+
+            val visible = recorder.query(DiagnosticFilter(levels = setOf(DiagnosticSeverity.WARN, DiagnosticSeverity.ERROR)))
+            assertEquals(2, visible.records.size)
+            assertEquals(4, recorder.query(DiagnosticFilter()).records.size)
         }
 
     @Test
-    fun temporary_capture_expires_back_to_warn() =
-        runBlocking {
-            var now = 1_000L
-            val sink = RecordingSink()
-            val recorder =
-                DiagnosticRecorder(
-                    sink = sink,
-                    scope = CoroutineScope(Dispatchers.Unconfined),
-                    now = { now },
-                )
-            recorder.setTemporaryLevel(DiagnosticSeverity.INFO, durationMs = 100)
-            recorder.report(event(severity = DiagnosticSeverity.INFO, outcome = "captured"))
-
-            now += 101
-            recorder.report(event(severity = DiagnosticSeverity.INFO, outcome = "expired"))
-
-            val export = recorder.buildExport()
-            assertEquals(DiagnosticSeverity.WARN, export.captureLevel)
-            assertTrue(export.records.contains("\"outcome\":\"captured\""))
-            assertFalse(export.records.contains("\"outcome\":\"expired\""))
-        }
-
-    @Test
-    fun redacts_and_serializes_typed_event_envelope() =
+    fun one_shared_budget_clear_removes_every_level() =
         runBlocking {
             val sink = RecordingSink()
             val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
 
-            recorder.report(
-                event(
-                    severity = DiagnosticSeverity.WARN,
-                    outcome = "warn",
-                    reasonCode = "token=secret",
-                ),
-            )
+            assertTrue(recorder.setRetentionCapacity(DiagnosticCapacity(10)))
+            assertEquals(10L * 1024L * 1024L, DiagnosticCapacity(10).bytes)
 
-            val export = recorder.buildExport()
-            assertTrue(export.records.contains("\"schemaVersion\":1"))
-            assertTrue(export.records.contains("\"event\":\"db.migrationOutcome\""))
-            assertTrue(export.records.contains("[REDACTED]"))
-            assertFalse(export.records.contains("secret"))
+            DiagnosticSeverity.entries.forEach { recorder.report(event(it)) }
+            awaitRecords(recorder, 4)
+            assertTrue(recorder.clearHistory())
+            assertEquals(0, recorder.query(DiagnosticFilter()).records.size)
+            assertTrue(sink.content.isEmpty())
         }
+
+    @Test
+    fun operation_id_filter_is_exact() =
+        runBlocking {
+            val recorder = DiagnosticRecorder(RecordingSink(), CoroutineScope(Dispatchers.Unconfined))
+            recorder.report(event(DiagnosticSeverity.INFO, operationId = "op-1"))
+            recorder.report(event(DiagnosticSeverity.INFO, operationId = "op-2"))
+            awaitRecords(recorder, 2)
+
+            val page = recorder.query(DiagnosticFilter(operationId = "op-1"))
+            assertEquals(1, page.records.size)
+            assertTrue(
+                page.records
+                    .single()
+                    .line
+                    .contains("op-1"),
+            )
+            assertFalse(
+                page.records
+                    .single()
+                    .line
+                    .contains("op-2"),
+            )
+        }
+
+    private suspend fun awaitRecords(
+        recorder: DiagnosticRecorder,
+        count: Int,
+    ) {
+        repeat(100) {
+            if (recorder.query(DiagnosticFilter(), limit = 100).records.size >= count) return
+            delay(5)
+        }
+        error("recorder did not flush $count records")
+    }
 
     private fun event(
-        severity: DiagnosticSeverity,
-        outcome: String,
-        reasonCode: String? = null,
+        level: DiagnosticSeverity,
+        operationId: String = "op-${level.name.lowercase()}",
     ): DbMigrationOutcome =
         DbMigrationOutcome(
-            outcome = outcome,
-            severity = severity,
+            outcome = level.name.lowercase(),
+            severity = level,
             migrationKind = "upgrade",
             targetVersion = 26,
             sourceVersion = 25,
             backupAvailable = true,
-            operationId = "op-1",
-            reasonCode = reasonCode,
+            operationId = operationId,
         )
 
     private class RecordingSink : DiagnosticSink {
-        private val records = mutableListOf<String>()
+        val content = StringBuilder()
 
-        override suspend fun append(record: String) {
-            records += record
+        override suspend fun append(
+            record: String,
+            maxBytes: Long,
+        ) {
+            content.append(record).append('\n')
         }
 
-        override suspend fun read(): String = records.joinToString("\n")
+        override suspend fun read(): String = content.toString()
+
+        override suspend fun usedBytes(): Long = content.length.toLong()
+
+        override suspend fun trim(maxBytes: Long) {
+            if (content.length <= maxBytes) return
+            val retained = content.toString().takeLast(maxBytes.toInt())
+            content.clear()
+            content.append(retained)
+        }
+
+        override suspend fun clear() {
+            content.clear()
+        }
     }
 }
