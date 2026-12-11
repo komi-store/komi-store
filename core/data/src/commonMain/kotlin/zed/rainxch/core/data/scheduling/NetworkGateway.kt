@@ -110,6 +110,9 @@ interface NetworkGateway : GatewayStatusObserver {
 
     fun activeCountForSource(sourceKey: String): Int = 0
 
+    // Non-blocking snapshot check for background batch workers to yield before starting new items.
+    fun hasActiveForegroundWork(): Boolean = false
+
     fun effectiveCapForSource(
         sourceKey: String,
         host: String = sourceKey,

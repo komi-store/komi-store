@@ -14,6 +14,7 @@ internal class GatewayBucketLedger {
     private val hostUiCounts = mutableMapOf<String, Int>()
     private val hostNonUiCounts = mutableMapOf<String, Int>()
     private val sourceKeyActiveSnapshot = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val foregroundActiveSnapshot = MutableStateFlow(0)
     private val requestWindows = mutableMapOf<String, ArrayDeque<Long>>()
     private var nextLeaseId = 1L
     var activeControlCount: Int = 0
@@ -24,6 +25,12 @@ internal class GatewayBucketLedger {
     fun activePoolCount(pool: DataPoolKind): Int = poolCounts[pool] ?: 0
 
     fun activeCountForSource(sourceKey: String): Int = sourceKeyActiveSnapshot.value[sourceKey] ?: 0
+
+    fun hasActiveForegroundWork(): Boolean = foregroundActiveSnapshot.value > 0
+
+    private fun refreshForegroundSnapshot() {
+        foregroundActiveSnapshot.value = activeControlCount + (poolCounts[DataPoolKind.InteractiveUi] ?: 0)
+    }
 
     fun reserveControlPool(
         egress: NetworkEgress,
@@ -39,6 +46,7 @@ internal class GatewayBucketLedger {
             )
         }
         activeControlCount += 1
+        refreshForegroundSnapshot()
         val lease =
             registerLease(
                 LeaseSpec(
@@ -187,6 +195,7 @@ internal class GatewayBucketLedger {
         if (disposeHandle) record.completionHandle?.dispose()
         if (record.isControlPool) {
             activeControlCount = maxOf(0, activeControlCount - 1)
+            refreshForegroundSnapshot()
         } else {
             for (key in record.bucketKeys) decrement(key)
             record.pool?.let { decrementPoolAndHost(it, record.host) }
@@ -211,6 +220,7 @@ internal class GatewayBucketLedger {
         poolCounts[pool] = (poolCounts[pool] ?: 0) + 1
         if (pool == DataPoolKind.InteractiveUi) {
             hostUiCounts[host] = (hostUiCounts[host] ?: 0) + 1
+            refreshForegroundSnapshot()
         } else {
             hostNonUiCounts[host] = (hostNonUiCounts[host] ?: 0) + 1
         }
@@ -225,6 +235,9 @@ internal class GatewayBucketLedger {
         val hostMap = if (pool == DataPoolKind.InteractiveUi) hostUiCounts else hostNonUiCounts
         val nextHost = (hostMap[host] ?: 0) - 1
         if (nextHost <= 0) hostMap.remove(host) else hostMap[host] = nextHost
+        if (pool == DataPoolKind.InteractiveUi) {
+            refreshForegroundSnapshot()
+        }
     }
 
     fun activeLease(leaseId: Long): LeaseRecord? = activeLeases[leaseId]

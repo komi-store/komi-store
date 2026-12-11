@@ -83,6 +83,11 @@ class DefaultDownloadOrchestrator(
             .map { it[packageName] }
             .distinctUntilChanged()
 
+    override fun hasActiveUserDownload(): Boolean =
+        _downloads.value.values.any { entry ->
+            entry.stage == DownloadStage.Queued || entry.stage == DownloadStage.Downloading
+        }
+
     override suspend fun enqueue(spec: DownloadSpec): String {
         val id = generateId()
         val lockedSpec = lockTargetDir(spec)

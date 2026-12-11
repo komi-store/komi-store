@@ -158,6 +158,8 @@ internal class DefaultNetworkGateway(
 
     override fun activeCountForSource(sourceKey: String): Int = ledger.activeCountForSource(sourceKey)
 
+    override fun hasActiveForegroundWork(): Boolean = ledger.hasActiveForegroundWork()
+
     override fun effectiveCapForSource(
         sourceKey: String,
         host: String,
