@@ -139,6 +139,7 @@ class TweaksAndMirrorControlTest {
                 withTimeout(5_000L) { while (!vm.state.value.masterProxyForm.isTestInProgress) delay(10L) }
                 vm.onAction(TweaksAction.OnConnectionMasterExpandToggle)
                 probeHarness.awaitIdle()
+                withTimeout(5_000L) { while (vm.state.value.masterProxyForm.isTestInProgress) delay(10L) }
                 assertFalse(vm.state.value.masterProxyForm.isTestInProgress)
                 assertTrue(probeHarness.cancelledTests.get() >= 3)
 
@@ -193,6 +194,14 @@ class TweaksAndMirrorControlTest {
         }
         cancelTrigger()
         harness.awaitIdle()
+        withTimeout(5_000L) {
+            while (vm.state.value
+                    .formFor(scope)
+                    .isTestInProgress
+            ) {
+                delay(10L)
+            }
+        }
         assertFalse(
             vm.state.value
                 .formFor(scope)
