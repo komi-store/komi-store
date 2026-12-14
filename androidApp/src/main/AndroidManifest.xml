@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- AndroidConnectivityJudge reads active-network capabilities; normal permission, no runtime prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Android 17: requested at runtime when a proxy, forge or LibreTranslate host is on the LAN -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 

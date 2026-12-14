@@ -4,8 +4,10 @@ import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.repository.InstalledAppsRepositoryImpl
 import zed.rainxch.core.data.repository.InstalledAppsWindowCheckRunner
+import zed.rainxch.core.data.scheduling.ChannelGate
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
 import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
@@ -13,15 +15,28 @@ import zed.rainxch.core.data.scheduling.EgressCooldownSource
 import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.PackageTarget
+import zed.rainxch.core.data.scheduling.TokenFreeChannelProber
 import zed.rainxch.core.data.scheduling.UpdateEgress
 import zed.rainxch.core.data.scheduling.UpdateTasksImpl
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
 import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 
+private fun Module.registerSchedulingProber() {
+    single<ChannelGate.Prober> {
+        TokenFreeChannelProber(
+            proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            appScope = get(),
+        )
+    }
+}
+
 internal fun Module.registerSchedulingGateway() {
+    registerSchedulingProber()
+
     single {
         CredentialGenerationTracker(
             tokenStore = get(),
@@ -45,6 +60,8 @@ internal fun Module.registerSchedulingGateway() {
             monotonicClock = get(),
             reporter = get(),
             scope = get(),
+            channelProber = get(),
+            connectivityJudge = get(),
         )
     }
 

@@ -282,7 +282,8 @@ internal class ChannelGate {
         entry.cleanSuccesses = 0
         entry.pendingProbeConfirmation = false
         entry.lastTriedAtMs = nowMs
-        entry.suspendedAtMs = nowMs
+        // Anchor the 20m expiry to the first trip; later probe failures or 5xx storms must not refresh it.
+        entry.suspendedAtMs = entry.suspendedAtMs ?: nowMs
         entry.suspendedUntilMs = nowMs + banCooldownMs(entry.probeFailures)
         entry.suspendedReason = reason
     }

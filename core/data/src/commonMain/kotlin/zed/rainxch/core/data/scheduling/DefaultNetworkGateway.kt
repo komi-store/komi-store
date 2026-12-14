@@ -279,6 +279,9 @@ internal class DefaultNetworkGateway(
                 }
 
                 else -> {
+                    if (check is ChannelGate.AdmitCheck.Suspended) {
+                        maybeLaunchSelfWakeProbeLocked(egress.host, nowMs)
+                    }
                     val refusal = mapGateRefusal(check, context.hasNextHop)
                     val stateWire =
                         if (check is ChannelGate.AdmitCheck.Suspended) ChannelGate.HealthState.Suspended.wireName else null
@@ -671,6 +674,20 @@ internal class DefaultNetworkGateway(
                 }
             }
         }
+    }
+
+    @Suppress("ReturnCount")
+    private fun maybeLaunchSelfWakeProbeLocked(
+        host: String,
+        nowMs: Long,
+    ) {
+        if (probeInFlight || scope == null) return
+        val snapshot = channelGate.snapshot(host, nowMs)
+        if (snapshot.state != ChannelGate.HealthState.Suspended) return
+        val suspendedUntilMs = snapshot.suspendedUntilMs ?: return
+        if (nowMs < suspendedUntilMs) return
+        probeInFlight = true
+        launchPiggybackProbe(host)
     }
 
     private suspend fun runConnectivityJudgement(hostsInWindow: Set<String>) {

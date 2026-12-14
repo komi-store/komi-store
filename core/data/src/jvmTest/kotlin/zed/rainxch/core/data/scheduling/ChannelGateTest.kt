@@ -88,6 +88,51 @@ class ChannelGateTest {
         }
 
     @Test
+    fun repeated_probe_failures_and_retrips_do_not_refresh_first_ban_time_and_20m_expiry_still_applies() {
+        val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+        val gate = ChannelGate()
+
+        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+            gate.onHardFail("h1", clock.nowMs(), isConnectivityError = false)
+        }
+        val firstTripAtMs = clock.nowMs()
+        assertEquals(ChannelGate.HealthState.Suspended, gate.snapshot("h1", firstTripAtMs).state)
+
+        // Probe failures and later hard-fail re-trips extend cooldowns but never the 20m total window.
+        clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_0_MS)
+        gate.onProbeResult("h1", succeeded = false, nowMs = clock.nowMs())
+        clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_1_MS)
+        gate.onProbeResult("h1", succeeded = false, nowMs = clock.nowMs())
+        clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_2_MS)
+        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+            gate.onHardFail("h1", clock.nowMs(), isConnectivityError = false)
+        }
+        val retripped = gate.snapshot("h1", clock.nowMs())
+        assertEquals(ChannelGate.HealthState.Suspended, retripped.state)
+        assertEquals(clock.nowMs() + ChannelGate.BAN_COOLDOWN_TIER_2_MS, retripped.suspendedUntilMs)
+
+        val expiryAtMs = firstTripAtMs + ChannelGate.MAX_BAN_EXPIRY_MS
+        assertEquals(ChannelGate.HealthState.Suspended, gate.snapshot("h1", expiryAtMs - 1L).state)
+        assertEquals(ChannelGate.HealthState.Cautious, gate.snapshot("h1", expiryAtMs).state)
+
+        // Expiry cleared the first trip time, so a fresh trip starts a new 20m window.
+        clock.advanceMs(expiryAtMs - clock.nowMs())
+        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+            gate.onHardFail("h1", clock.nowMs(), isConnectivityError = false)
+        }
+        val freshTripAtMs = clock.nowMs()
+        assertEquals(ChannelGate.HealthState.Suspended, gate.snapshot("h1", freshTripAtMs).state)
+        assertEquals(
+            ChannelGate.HealthState.Suspended,
+            gate.snapshot("h1", freshTripAtMs + ChannelGate.MAX_BAN_EXPIRY_MS - 1L).state,
+        )
+        assertEquals(
+            ChannelGate.HealthState.Cautious,
+            gate.snapshot("h1", freshTripAtMs + ChannelGate.MAX_BAN_EXPIRY_MS).state,
+        )
+    }
+
+    @Test
     fun ban_pool_selection_orders_by_probe_failures_then_last_tried_at_and_piggybacks_single_flight_probe() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
