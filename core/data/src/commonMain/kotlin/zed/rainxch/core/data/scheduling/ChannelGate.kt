@@ -104,49 +104,79 @@ internal class ChannelGate {
         return entry.toSnapshot(host)
     }
 
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    fun previewAdmit(request: AdmitRequest): AdmitCheck {
+        val entry = entries[request.host]
+        if ((entry?.activeZombies ?: 0) >= request.baseCap) {
+            return AdmitCheck.SaturatedByZombies
+        }
+
+        val effectiveState =
+            when {
+                entry == null -> HealthState.Cautious
+
+                entry.state == HealthState.Suspended &&
+                    entry.suspendedAtMs != null &&
+                    request.nowMs - entry.suspendedAtMs!! >= MAX_BAN_EXPIRY_MS -> HealthState.Cautious
+
+                else -> entry.state
+            }
+        val isPrefetch =
+            request.demand == TaskDemand.SpareCapacityOnly || request.source == NetworkSource.Prefetch
+        if (effectiveState == HealthState.Suspended) {
+            if (isPrefetch) return AdmitCheck.PrefetchBlocked
+            if (!request.userInitiated) return AdmitCheck.Suspended
+            return AdmitCheck.Allow(
+                effectiveHostCap = minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT),
+                state = HealthState.Cautious,
+                brokeIce = true,
+            )
+        }
+        if (isPrefetch && effectiveState != HealthState.Normal) {
+            return AdmitCheck.PrefetchBlocked
+        }
+        val cap =
+            if (effectiveState == HealthState.Cautious) {
+                minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT)
+            } else {
+                request.baseCap
+            }
+        return AdmitCheck.Allow(effectiveHostCap = cap, state = effectiveState)
+    }
+
+    fun commitAdmit(request: AdmitRequest) {
+        val created = !entries.containsKey(request.host)
+        val entry = entries.getOrPut(request.host) { Entry() }
+        val expired = expireBanIfDue(entry, request.nowMs)
+        if (created || expired) publishCapSnapshots()
+    }
+
+    fun commitIceBreak(
+        host: String,
+        nowMs: Long,
+    ) {
+        val entry = entries.getOrPut(host) { Entry() }
+        entry.state = HealthState.Cautious
+        entry.pendingProbeConfirmation = true
+        entry.cleanSuccesses = 0
+        entry.hardFailures = 0
+        entry.lastTriedAtMs = nowMs
+        entry.suspendedUntilMs = null
+        entry.suspendedAtMs = null
+        publishCapSnapshots()
+    }
+
     @Suppress("ReturnCount")
     fun checkAdmit(request: AdmitRequest): AdmitCheck {
         val created = !entries.containsKey(request.host)
         val entry = entries.getOrPut(request.host) { Entry() }
         val expired = expireBanIfDue(entry, request.nowMs)
         if (created || expired) publishCapSnapshots()
-
-        if (entry.activeZombies >= request.baseCap) {
-            return AdmitCheck.SaturatedByZombies
+        val preview = previewAdmit(request)
+        if (preview is AdmitCheck.Allow && preview.brokeIce) {
+            commitIceBreak(request.host, request.nowMs)
         }
-
-        val isPrefetch =
-            request.demand == TaskDemand.SpareCapacityOnly || request.source == NetworkSource.Prefetch
-        if (entry.state == HealthState.Suspended) {
-            if (isPrefetch) return AdmitCheck.PrefetchBlocked
-            if (!request.userInitiated) return AdmitCheck.Suspended
-            // Single-shot user ice-break enters Cautious without clearing probeFailures until real wins.
-            entry.state = HealthState.Cautious
-            entry.pendingProbeConfirmation = true
-            entry.cleanSuccesses = 0
-            entry.hardFailures = 0
-            entry.lastTriedAtMs = request.nowMs
-            entry.suspendedUntilMs = null
-            entry.suspendedAtMs = null
-            publishCapSnapshots()
-            return AdmitCheck.Allow(
-                effectiveHostCap = minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT),
-                state = entry.state,
-                brokeIce = true,
-            )
-        }
-
-        if (isPrefetch && entry.state != HealthState.Normal) {
-            return AdmitCheck.PrefetchBlocked
-        }
-
-        val cap =
-            if (entry.state == HealthState.Cautious) {
-                minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT)
-            } else {
-                request.baseCap
-            }
-        return AdmitCheck.Allow(effectiveHostCap = cap, state = entry.state)
+        return preview
     }
 
     fun onOk(host: String) {

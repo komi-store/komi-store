@@ -14,6 +14,7 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.utils.ResolvedRelease
 
 internal data class AwaitingInstallWrite(
@@ -112,10 +113,17 @@ internal class FakeInstalledAppsRepository(
 
     override suspend fun getAppByPackage(packageName: String): InstalledApp? = tracked
 
-    override suspend fun checkForUpdates(packageName: String): Boolean = false
+    override suspend fun checkForUpdates(
+        packageName: String,
+        demand: TaskDemand?,
+        userInitiated: Boolean,
+    ): Boolean = false
 
-    override suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult =
-        UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
+    override suspend fun checkForUpdatesResult(
+        packageName: String,
+        demand: TaskDemand?,
+        userInitiated: Boolean,
+    ): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
     override suspend fun checkForUpdatesWithReleases(
         packageName: String,
@@ -152,7 +160,10 @@ internal class FakeInstalledAppsRepository(
 
     override suspend fun isAppInstalled(repoId: Long): Boolean = false
 
-    override suspend fun checkAllForUpdates() = Unit
+    override suspend fun checkAllForUpdates(
+        demand: TaskDemand,
+        userInitiated: Boolean,
+    ) = Unit
 
     override suspend fun updateAppVersion(
         packageName: String,

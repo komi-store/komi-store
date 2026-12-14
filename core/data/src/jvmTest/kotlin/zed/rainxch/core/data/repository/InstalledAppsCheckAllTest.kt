@@ -7,12 +7,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
 import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
@@ -29,7 +31,7 @@ import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
-import zed.rainxch.core.data.scheduling.WindowHopResult
+import zed.rainxch.core.data.scheduling.WindowFetchResult
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
@@ -80,11 +82,11 @@ class InstalledAppsCheckAllTest {
     fun a_failed_package_is_kept_as_a_failure_not_as_an_empty_success() =
         withRepo(
             fetcher =
-                FakeWindowFetcher { app, _, _ ->
+                FakeWindowFetcher { app, _ ->
                     if (app.packageName == PKG_B) {
-                        WindowHopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable))
+                        WindowFetchResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable))
                     } else {
-                        WindowHopResult.Releases(updateWindow())
+                        WindowFetchResult.Releases(updateWindow())
                     }
                 },
         ) { repo, db ->
@@ -112,10 +114,10 @@ class InstalledAppsCheckAllTest {
         val fetchStarted = CompletableDeferred<Unit>()
         val fetchRelease = CompletableDeferred<Unit>()
         val fetcher =
-            FakeWindowFetcher { _, _, _ ->
+            FakeWindowFetcher { _, _ ->
                 fetchStarted.complete(Unit)
                 fetchRelease.await()
-                WindowHopResult.Releases(updateWindow())
+                WindowFetchResult.Releases(updateWindow())
             }
         withRepo(fetcher = fetcher) { repo, db ->
             db.installedAppDao.insertApp(testApp(packageName = PKG_A))
@@ -135,21 +137,47 @@ class InstalledAppsCheckAllTest {
     }
 
     @Test
-    fun check_for_updates_result_reads_background_request_from_coroutine_context() {
-        val fetcher = FakeWindowFetcher { _, _, _ -> WindowHopResult.Releases(updateWindow()) }
+    fun check_for_updates_derives_demand_from_an_active_background_request_and_keeps_explicit_arguments() {
+        val backgroundMarkers = mutableListOf<Boolean>()
+        val fetcher =
+            FakeWindowFetcher { _, _ ->
+                backgroundMarkers += currentCoroutineContext().isBackgroundRequestActive()
+                WindowFetchResult.Releases(updateWindow())
+            }
         withRepo(fetcher = fetcher) { repo, db ->
-            db.installedAppDao.insertApp(testApp(packageName = PKG_A))
-            db.installedAppDao.insertApp(testApp(packageName = PKG_B))
+            listOf(PKG_A, PKG_B, PKG_C, PKG_D).forEach { packageName ->
+                db.installedAppDao.insertApp(testApp(packageName = packageName))
+            }
 
             withContext(BackgroundRequest()) {
                 repo.checkForUpdatesResult(PKG_A)
             }
-            repo.checkForUpdatesResult(PKG_B)
+            withContext(BackgroundRequest { false }) {
+                repo.checkForUpdatesResult(PKG_B)
+            }
+            repo.checkForUpdates(PKG_C, demand = TaskDemand.ForegroundNeeded, userInitiated = true)
+            withContext(BackgroundRequest()) {
+                repo.checkForUpdatesResult(
+                    packageName = PKG_D,
+                    demand = TaskDemand.SpareCapacityOnly,
+                    userInitiated = true,
+                )
+            }
 
-            val bgContext = fetcher.contexts.first()
-            val fgContext = fetcher.contexts.last()
-            assertEquals(TaskDemand.NormalProgress, bgContext.demand)
-            assertEquals(TaskDemand.ForegroundNeeded, fgContext.demand)
+            val contextsByPackage = fetcher.calls.zip(fetcher.contexts).toMap()
+            val backgroundContext = assertNotNull(contextsByPackage[PKG_A])
+            assertEquals(TaskDemand.NormalProgress, backgroundContext.demand)
+            assertFalse(backgroundContext.userInitiated)
+            val inactiveBackgroundContext = assertNotNull(contextsByPackage[PKG_B])
+            assertEquals(TaskDemand.ForegroundNeeded, inactiveBackgroundContext.demand)
+            assertFalse(inactiveBackgroundContext.userInitiated)
+            val explicitForegroundContext = assertNotNull(contextsByPackage[PKG_C])
+            assertEquals(TaskDemand.ForegroundNeeded, explicitForegroundContext.demand)
+            assertTrue(explicitForegroundContext.userInitiated)
+            val explicitSpareContext = assertNotNull(contextsByPackage[PKG_D])
+            assertEquals(TaskDemand.SpareCapacityOnly, explicitSpareContext.demand)
+            assertTrue(explicitSpareContext.userInitiated)
+            assertEquals(listOf(true, false, false, true), backgroundMarkers)
         }
     }
 
@@ -164,10 +192,10 @@ class InstalledAppsCheckAllTest {
             val egress = NetworkEgress("api.github.com", "github-core:anon", NetworkTrafficClass.Metadata, NetworkSource.UpdateCheck)
             val probeGranted = CompletableDeferred<Boolean>()
             val fetcher =
-                FakeWindowFetcher { _, _, context ->
+                FakeWindowFetcher { _, context ->
                     val granted = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress, context))
                     try {
-                        WindowHopResult.Releases(sameVersionWindow())
+                        WindowFetchResult.Releases(sameVersionWindow())
                     } finally {
                         gateway.release(granted.lease)
                     }
@@ -237,7 +265,7 @@ class InstalledAppsCheckAllTest {
         )
     }
 
-    private fun releasesFetcher(): UpdateWindowFetcher = FakeWindowFetcher { _, _, _ -> WindowHopResult.Releases(updateWindow()) }
+    private fun releasesFetcher(): UpdateWindowFetcher = FakeWindowFetcher { _, _ -> WindowFetchResult.Releases(updateWindow()) }
 
     private fun TaskOutcome<UpdateSummary>.awaitSummary(): UpdateSummary =
         when (this) {
@@ -285,6 +313,8 @@ class InstalledAppsCheckAllTest {
     private companion object {
         const val PKG_A = "com.example.a"
         const val PKG_B = "com.example.b"
+        const val PKG_C = "com.example.c"
+        const val PKG_D = "com.example.d"
         const val PKG_DISABLED = "com.example.disabled"
         const val OCT_1 = "2026-10-01T00:00:00Z"
     }

@@ -28,6 +28,7 @@ internal class CheckAllRunner(
     private val enabledPackages: suspend () -> List<PackageTarget>,
     private val reporter: DiagnosticReporter,
     private val sourceEffectiveCap: (String) -> Int = { Int.MAX_VALUE },
+    private val isTargetFrozen: (PackageTarget) -> Boolean = { false },
 ) {
     constructor(
         inFlightCap: Int,
@@ -119,6 +120,10 @@ internal class CheckAllRunner(
             }
 
             LoopEvent.WatchdogExpired -> {
+                if (state.allUnfinishedTargetsFrozen(isTargetFrozen)) {
+                    armWatchdog(state)
+                    return null
+                }
                 UpdateTasksDiagnostics.reportFallback(
                     reporter = reporter,
                     fallbackKind = "ZeroProgressWatchdog",
@@ -203,6 +208,7 @@ internal class CheckAllRunner(
         private val activeBySource = LinkedHashMap<String, Int>()
         private val packageSourceKey = LinkedHashMap<String, String>()
         val activeHandles = LinkedHashMap<String, TaskHandle<UpdateCheckResult>>()
+        val activeTargets = LinkedHashMap<String, PackageTarget>()
         val watcherJobs = LinkedHashMap<String, Job>()
         val resultsByPackage = LinkedHashMap<String, PackageCheckResult>()
         val completedEvents = Channel<PackageCheckResult>(Channel.UNLIMITED)
@@ -245,6 +251,7 @@ internal class CheckAllRunner(
             handle: TaskHandle<UpdateCheckResult>,
         ) {
             val key = target.channelKey
+            activeTargets[target.packageName] = target
             packageSourceKey[target.packageName] = key
             activeBySource[key] = (activeBySource[key] ?: 0) + 1
             activeHandles[target.packageName] = handle
@@ -252,6 +259,7 @@ internal class CheckAllRunner(
 
         fun recordCompletion(result: PackageCheckResult) {
             activeHandles.remove(result.packageName)
+            activeTargets.remove(result.packageName)
             watcherJobs.remove(result.packageName)
             packageSourceKey.remove(result.packageName)?.let { key ->
                 val next = (activeBySource[key] ?: 0) - 1
@@ -268,6 +276,14 @@ internal class CheckAllRunner(
             completedEvents.close()
             watchdogExpired.close()
         }
+
+        fun allUnfinishedTargetsFrozen(isFrozen: (PackageTarget) -> Boolean): Boolean {
+            val unfinished =
+                pendingTargets() + activeTargets.values.toList()
+            return unfinished.isNotEmpty() && unfinished.all(isFrozen)
+        }
+
+        private fun pendingTargets(): List<PackageTarget> = pendingBuckets.values.flatMap { it }
     }
 
     private companion object {

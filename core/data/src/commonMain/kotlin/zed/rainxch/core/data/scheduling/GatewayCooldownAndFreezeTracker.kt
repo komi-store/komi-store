@@ -116,7 +116,6 @@ internal class GatewayCooldownAndFreezeTracker(
     fun effectiveCooldown(
         egress: NetworkEgress,
         nowMs: Long,
-        channelGate: ChannelGate,
     ): ActiveCooldown? {
         val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
         val key = CooldownKey(egress.host, egress.credentialGroup)
@@ -135,9 +134,29 @@ internal class GatewayCooldownAndFreezeTracker(
                 if (adapterEntry != null) {
                     adapterCooldowns.remove(key)
                     publishAdapterCooldownSnapshot()
-                    channelGate.onRateLimited(egress.host)
                 }
                 null
+            }
+        return listOfNotNull(sourceCooldown, adapterCooldown).maxByOrNull { it.untilMonotonicMs }
+    }
+
+    // Read-only view for waiter wake classification; never prunes or emits diagnostics.
+    fun previewEffectiveCooldown(
+        egress: NetworkEgress,
+        nowMs: Long,
+    ): ActiveCooldown? {
+        val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
+        val adapterEntry = adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)]
+        val adapterCooldown =
+            adapterEntry?.takeIf { nowMs < it.untilMonotonicMs }?.let { entry ->
+                ActiveCooldown(
+                    untilMonotonicMs = entry.untilMonotonicMs,
+                    remainingMs = entry.untilMonotonicMs - nowMs,
+                    isAccountScoped = entry.isAccountScoped,
+                    wasClamped = false,
+                    clampReason = null,
+                    newlyObservedClamp = false,
+                )
             }
         return listOfNotNull(sourceCooldown, adapterCooldown).maxByOrNull { it.untilMonotonicMs }
     }

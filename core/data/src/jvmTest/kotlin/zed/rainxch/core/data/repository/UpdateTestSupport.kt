@@ -166,7 +166,6 @@ internal fun testRepository(
             monotonicClock = monotonicClock,
             gateway = gateway,
             reporter = diagnosticReporter,
-            deferJitterMs = { 0L },
         )
     return InstalledAppsRepositoryImpl(
         database = db,

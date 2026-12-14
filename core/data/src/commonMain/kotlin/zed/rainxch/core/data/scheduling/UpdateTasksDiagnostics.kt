@@ -24,8 +24,13 @@ internal object UpdateTasksDiagnostics {
                 outcome = outcomeName(result),
                 severity = if (result is TaskOutcome.Failed) DiagnosticSeverity.WARN else DiagnosticSeverity.INFO,
                 taskKey = op.taskKey,
-                demand = op.demandAtRun.name.lowercase(),
-                userInitiated = op.userInitiatedAtRun,
+                demand =
+                    if (op.ranAtLeastOnce) {
+                        op.demandAtRun.name.lowercase()
+                    } else {
+                        op.effectiveDemand().name.lowercase()
+                    },
+                userInitiated = if (op.ranAtLeastOnce) op.userInitiatedAtRun else op.isUserInitiated(),
                 failureCode = failure?.code?.wireName,
                 operationId = op.operationId,
                 parentOperationId = op.parentOperationId,

@@ -10,7 +10,13 @@ data class NetworkAttemptContext(
     val demand: TaskDemand = TaskDemand.NormalProgress,
     val userInitiated: Boolean = false,
     val hasNextHop: Boolean = false,
+    val demandProvider: (() -> TaskDemand)? = null,
+    val userInitiatedProvider: (() -> Boolean)? = null,
 ) {
     val isComplete: Boolean
         get() = operationId.isNotBlank() && owner.isNotBlank()
+
+    fun effectiveDemand(): TaskDemand = demandProvider?.invoke() ?: demand
+
+    fun effectiveUserInitiated(): Boolean = userInitiatedProvider?.invoke() ?: userInitiated
 }

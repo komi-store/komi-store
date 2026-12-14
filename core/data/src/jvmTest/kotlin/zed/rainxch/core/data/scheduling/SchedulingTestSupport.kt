@@ -165,8 +165,8 @@ internal class FakeHostTokenRepository : HostTokenRepository {
 }
 
 internal class FakeWindowFetcher(
-    private val onFetch: suspend (InstalledAppEntity, Int, NetworkAttemptContext) -> WindowHopResult = { _, _, _ ->
-        WindowHopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable))
+    private val onFetch: suspend (InstalledAppEntity, NetworkAttemptContext) -> WindowFetchResult = { _, _ ->
+        WindowFetchResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable))
     },
 ) : UpdateWindowFetcher {
     val calls = mutableListOf<String>()
@@ -182,16 +182,15 @@ internal class FakeWindowFetcher(
             )
         }
 
-    override suspend fun fetchHop(
+    override suspend fun fetchWindow(
         app: InstalledAppEntity,
-        hopIndex: Int,
         context: NetworkAttemptContext,
         onHostSelected: (String) -> Unit,
-    ): WindowHopResult {
+    ): WindowFetchResult {
         synchronized(this) {
             calls += app.packageName
             contexts += context
         }
-        return onFetch(app, hopIndex, context)
+        return onFetch(app, context)
     }
 }

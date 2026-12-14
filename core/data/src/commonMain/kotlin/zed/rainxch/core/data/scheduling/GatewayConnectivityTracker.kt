@@ -13,22 +13,18 @@ internal class GatewayConnectivityTracker {
     fun canIceBreak(
         context: NetworkAttemptContext,
         key: String,
-    ): Boolean {
-        val parentId = context.parentOperationId
-        return when {
-            !context.userInitiated -> false
-            parentId == null -> true
-            else -> key !in (parentIceBreakKeys[parentId] ?: emptySet())
+    ): Boolean =
+        when {
+            !context.effectiveUserInitiated() -> false
+            else -> key !in (parentIceBreakKeys[scopeKey(context)] ?: emptySet())
         }
-    }
 
     fun markIceBreakUsed(
         context: NetworkAttemptContext,
         key: String,
     ) {
-        if (!context.userInitiated) return
-        val parentId = context.parentOperationId ?: return
-        parentIceBreakKeys.getOrPut(parentId) { mutableSetOf() }.add(key)
+        if (!context.effectiveUserInitiated()) return
+        parentIceBreakKeys.getOrPut(scopeKey(context)) { mutableSetOf() }.add(key)
         while (parentIceBreakKeys.size > MAX_TRACKED_PARENTS) {
             val oldest = parentIceBreakKeys.keys.firstOrNull() ?: break
             parentIceBreakKeys.remove(oldest)
@@ -67,10 +63,14 @@ internal class GatewayConnectivityTracker {
         if (verdict == ConnectivityJudge.Verdict.Offline) {
             channelGate.exonerateHosts(hostsInWindow - rateLimitedHosts)
             offlineSuspended = true
+        } else {
+            offlineSuspended = false
         }
         failures.clear()
         rateLimitedHosts.clear()
     }
+
+    fun lastJudgementAtMs(): Long? = lastProbeAtMs
 
     fun onNetworkGenerationChanged() {
         offlineSuspended = false
@@ -89,6 +89,8 @@ internal class GatewayConnectivityTracker {
         val host: String,
         val atMs: Long,
     )
+
+    private fun scopeKey(context: NetworkAttemptContext): String = context.parentOperationId ?: context.operationId
 
     private companion object {
         const val MAX_TRACKED_PARENTS = 64

@@ -47,27 +47,52 @@ internal object SourceConcurrencyPolicy {
         sequenceOf: (T) -> Long,
         capacity: SourceCapacityLookup,
     ): T? {
-        val runnable =
-            candidates
-                .asSequence()
-                .filter { item ->
-                    val key = sourceKeyOf(item)
-                    key == null || (capacity.effectiveCapOf(key) > 0 && capacity.activeCountOf(key) < capacity.effectiveCapOf(key))
-                }.sortedWith(
-                    compareByDescending<T> { demandOf(it).priority }
-                        .thenBy { item -> sourceKeyOf(item)?.let { capacity.activeCountOf(it) } ?: 0 }
-                        .thenBy { sequenceOf(it) },
-                ).firstOrNull()
-        if (runnable != null) return runnable
+        var best: T? = null
+        var bestRank: RankKey? = null
+        var fallback: T? = null
+        var fallbackRank: FallbackRankKey? = null
+        for (item in candidates) {
+            val demandPriority = demandOf(item).priority
+            val sourceKey = sourceKeyOf(item)
+            val activeCount = sourceKey?.let(capacity.activeCountOf) ?: 0
+            val effectiveCap = sourceKey?.let(capacity.effectiveCapOf) ?: Int.MAX_VALUE
+            val sequence = sequenceOf(item)
+            if (sourceKey == null || (effectiveCap > 0 && activeCount < effectiveCap)) {
+                val rank = RankKey(demandPriority, activeCount, sequence)
+                if (bestRank == null || rank.isBetterThan(bestRank)) {
+                    best = item
+                    bestRank = rank
+                }
+            } else if (effectiveCap <= 0) {
+                val rank = FallbackRankKey(demandPriority, sequence)
+                if (fallbackRank == null || rank.isBetterThan(fallbackRank)) {
+                    fallback = item
+                    fallbackRank = rank
+                }
+            }
+        }
+        return best ?: fallback
+    }
 
-        return candidates
-            .asSequence()
-            .filter { item ->
-                val key = sourceKeyOf(item)
-                key != null && capacity.effectiveCapOf(key) <= 0
-            }.sortedWith(
-                compareByDescending<T> { demandOf(it).priority }
-                    .thenBy { sequenceOf(it) },
-            ).firstOrNull()
+    private data class RankKey(
+        val demandPriority: Int,
+        val activeCount: Int,
+        val sequence: Long,
+    ) {
+        fun isBetterThan(other: RankKey): Boolean =
+            demandPriority > other.demandPriority ||
+                (
+                    demandPriority == other.demandPriority &&
+                        (activeCount < other.activeCount || (activeCount == other.activeCount && sequence < other.sequence))
+                )
+    }
+
+    private data class FallbackRankKey(
+        val demandPriority: Int,
+        val sequence: Long,
+    ) {
+        fun isBetterThan(other: FallbackRankKey): Boolean =
+            demandPriority > other.demandPriority ||
+                (demandPriority == other.demandPriority && sequence < other.sequence)
     }
 }

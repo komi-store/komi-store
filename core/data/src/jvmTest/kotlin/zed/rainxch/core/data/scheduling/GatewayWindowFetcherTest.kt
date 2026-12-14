@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.ForgejoClientRegistry
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.RateLimitedException
 import zed.rainxch.core.data.network.createPlatformHttpClient
 import zed.rainxch.core.data.repository.GithubWindowResponse
@@ -27,16 +28,19 @@ import zed.rainxch.core.data.repository.OFFLINE_PROXY
 import zed.rainxch.core.data.repository.testApp
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class GatewayWindowFetcherTest {
     @Test
     fun hop_lease_is_released_before_reporting_signal_and_before_next_hop_admission(): Unit =
         runBlocking {
             val gateway = RecordingGateway()
+            val selectedHosts = mutableListOf<String>()
             val fetcher =
                 fetcher(
                     gateway = gateway,
@@ -44,19 +48,26 @@ class GatewayWindowFetcherTest {
                     githubFetch = { GithubWindowResponse.Success(emptyList()) },
                 )
 
-            val hop0 = fetcher.fetchHop(testApp(), hopIndex = 0, context = CONTEXT)
-            assertIs<WindowHopResult.SwitchHop>(hop0)
-            assertEquals(listOf(UpdateEgress.BACKEND_HOST), gateway.admissions.map { it.host })
-            assertEquals(0, gateway.active)
-            assertEquals(listOf(0), gateway.activeAtSignal)
-            assertIs<AdapterSignal.HardFail>(gateway.signals.single().second)
+            assertEquals(
+                listOf(
+                    UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
+                    UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST),
+                ),
+                fetcher.routeFor(testApp()),
+            )
 
-            val hop1 = fetcher.fetchHop(testApp(), hopIndex = 1, context = CONTEXT)
-            assertIs<WindowHopResult.Releases>(hop1)
+            val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
             assertEquals(listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST), gateway.admissions.map { it.host })
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST), selectedHosts)
             assertEquals(listOf(0, 0), gateway.activeAtAdmission)
+            assertEquals(listOf(0, 0), gateway.activeAtSignal)
             assertEquals(0, gateway.active)
-            assertIs<AdapterSignal.Ok>(gateway.signals.last().second)
+            assertEquals(2, gateway.releaseCount)
+            assertEquals(2, gateway.signals.size)
+            assertIs<AdapterSignal.HardFail>(gateway.signals[0].second)
+            assertIs<AdapterSignal.Ok>(gateway.signals[1].second)
         }
 
     @Test
@@ -67,6 +78,7 @@ class GatewayWindowFetcherTest {
                     nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
                 }
             var backendCalled = false
+            val selectedHosts = mutableListOf<String>()
             val fetcher =
                 fetcher(
                     gateway = gateway,
@@ -74,60 +86,114 @@ class GatewayWindowFetcherTest {
                         backendCalled = true
                         Result.success(emptyList())
                     },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
                 )
 
-            val result = fetcher.fetchHop(testApp(), hopIndex = 0, context = CONTEXT)
+            val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
 
-            val wait = assertIs<WindowHopResult.WaitSignal>(result)
-            assertEquals("host:backend", wait.bucketId)
-            assertEquals(1, gateway.admissions.size)
+            // A WaitSignal refused by withLease is no longer a caller-visible verdict: the route ends
+            // with TerminalFailure(ResourceStuck) and the refused hop never runs upstream or holds a lease.
+            val failed = assertIs<WindowFetchResult.TerminalFailure>(result)
+            assertEquals(FailureCode.ResourceStuck, failed.failure.code)
+            assertEquals("busy", failed.failure.detail)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), gateway.admissions.map { it.host })
+            assertEquals(0, gateway.active)
             assertEquals(0, gateway.releaseCount)
             assertTrue(!backendCalled)
+            assertTrue(selectedHosts.isEmpty())
+            assertTrue(gateway.signals.isEmpty())
+        }
+
+    @Test
+    fun refused_defer_until_admission_maps_to_cooldown_terminal_failure() =
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    nextAdmission =
+                        NetworkGateway.Admission.DeferUntil(monotonicAtMs = 5_000L, reason = "cooldown")
+                }
+            var backendCalled = false
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    backendFetch = {
+                        backendCalled = true
+                        Result.success(emptyList())
+                    },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result = fetcher.fetchWindow(testApp(), CONTEXT)
+
+            // DeferUntil is absorbed by withLease: a refused deferred admission becomes CooldownActive.
+            val failed = assertIs<WindowFetchResult.TerminalFailure>(result)
+            assertEquals(FailureCode.CooldownActive, failed.failure.code)
+            assertEquals("cooldown", failed.failure.detail)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), gateway.admissions.map { it.host })
+            assertEquals(0, gateway.active)
+            assertEquals(0, gateway.releaseCount)
+            assertTrue(!backendCalled)
+            assertTrue(gateway.signals.isEmpty())
         }
 
     @Test
     fun backend_404_three_way_classification_distinguishes_signed_in_vs_anonymous_and_authoritative_404() =
         runBlocking {
-            val gateway = RecordingGateway()
-            val tokenStore = FakeTokenStore(initialToken = "gho_authed")
+            val authedGateway = RecordingGateway()
             val authedFetcher =
                 fetcher(
-                    gateway = gateway,
-                    tokenStore = tokenStore,
+                    gateway = authedGateway,
+                    tokenStore = FakeTokenStore(initialToken = "gho_authed"),
                     backendFetch = { Result.failure(BackendException(404)) },
                     githubFetch = { GithubWindowResponse.NotFound },
                 )
 
-            // Signed-in Backend 404 -> SoftGlitch("hopMissFallbackable") + SwitchHop to GitHub!
-            val signedInBackend404 = authedFetcher.fetchHop(testApp(), hopIndex = 0, context = CONTEXT)
-            assertIs<WindowHopResult.SwitchHop>(signedInBackend404)
-            val backendSignal = assertIs<AdapterSignal.SoftGlitch>(gateway.signals.last().second)
+            // Signed-in Backend 404 -> SoftGlitch("hopMissFallbackable") -> GitHub fallback; the
+            // authoritative GitHub 404 then terminates the run with TargetNotFound.
+            val signedInResult = authedFetcher.fetchWindow(testApp(), CONTEXT)
+
+            val signedInFailure = assertIs<WindowFetchResult.TerminalFailure>(signedInResult)
+            assertEquals(FailureCode.TargetNotFound, signedInFailure.failure.code)
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                authedGateway.admissions.map { it.host },
+            )
+            assertEquals(2, authedGateway.signals.size)
+            val backendSignal = assertIs<AdapterSignal.SoftGlitch>(authedGateway.signals[0].second)
             assertEquals("hopMissFallbackable", backendSignal.reason)
-
-            // Authoritative GitHub 404 -> TargetTerminal(TargetNotFound) + TerminalFailure(TargetNotFound)!
-            val github404 = authedFetcher.fetchHop(testApp(), hopIndex = 1, context = CONTEXT)
-            assertEquals(FailureCode.TargetNotFound, assertIs<WindowHopResult.TerminalFailure>(github404).failure.code)
-            val ghSignal = assertIs<AdapterSignal.TargetTerminal>(gateway.signals.last().second)
+            val ghSignal = assertIs<AdapterSignal.TargetTerminal>(authedGateway.signals[1].second)
             assertEquals(AdapterSignal.TerminalKind.TargetNotFound, ghSignal.kind)
+            assertEquals(0, authedGateway.active)
 
-            // Anonymous Backend 404 -> TargetTerminal(TargetNotFound) + TerminalFailure(TargetNotFound), no switch!
+            // Anonymous Backend 404 -> TargetTerminal(TargetNotFound), terminating before GitHub.
             val anonGateway = RecordingGateway()
             val anonFetcher =
                 fetcher(
                     gateway = anonGateway,
                     tokenStore = FakeTokenStore(initialToken = null),
                     backendFetch = { Result.failure(BackendException(404)) },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
                 )
-            val anonBackend404 = anonFetcher.fetchHop(testApp(), hopIndex = 0, context = CONTEXT)
-            assertEquals(FailureCode.TargetNotFound, assertIs<WindowHopResult.TerminalFailure>(anonBackend404).failure.code)
-            val anonSignal = assertIs<AdapterSignal.TargetTerminal>(anonGateway.signals.last().second)
+
+            val anonResult = anonFetcher.fetchWindow(testApp(), CONTEXT)
+
+            val anonFailure = assertIs<WindowFetchResult.TerminalFailure>(anonResult)
+            assertEquals(FailureCode.TargetNotFound, anonFailure.failure.code)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), anonGateway.admissions.map { it.host })
+            val anonSignal = assertIs<AdapterSignal.TargetTerminal>(anonGateway.signals.single().second)
             assertEquals(AdapterSignal.TerminalKind.TargetNotFound, anonSignal.kind)
+            assertEquals(0, anonGateway.active)
         }
 
     @Test
     fun github_fake_200_html_hijack_reports_hard_fail() =
         runBlocking {
-            val gateway = RecordingGateway()
+            val gateway =
+                RecordingGateway().apply {
+                    // A refused backend admission advances the route to GitHub without a backend signal.
+                    nextAdmission = NetworkGateway.Admission.SwitchHop(FailureCode.NetworkUnreachable)
+                }
+            val selectedHosts = mutableListOf<String>()
             val htmlClient =
                 HttpClient(
                     MockEngine {
@@ -142,13 +208,21 @@ class GatewayWindowFetcherTest {
                 }
             try {
                 val fetcher = fetcher(gateway = gateway, githubClient = htmlClient)
-                val result = fetcher.fetchHop(testApp(), hopIndex = 1, context = CONTEXT)
+                val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
 
-                val failed = assertIs<WindowHopResult.TerminalFailure>(result)
+                val failed = assertIs<WindowFetchResult.TerminalFailure>(result)
                 assertEquals(FailureCode.NetworkUnreachable, failed.failure.code)
                 assertEquals("fake200HtmlHijack", failed.failure.detail)
+                assertEquals(
+                    listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                    gateway.admissions.map { it.host },
+                )
+                assertEquals(listOf(UpdateEgress.GITHUB_HOST), selectedHosts)
+                assertEquals(0, gateway.active)
+                assertEquals(1, gateway.releaseCount)
                 val signal = assertIs<AdapterSignal.HardFail>(gateway.signals.single().second)
                 assertEquals("fake200HtmlHijack", signal.reason)
+                assertTrue(!signal.isConnectivityError)
             } finally {
                 htmlClient.close()
             }
@@ -157,10 +231,10 @@ class GatewayWindowFetcherTest {
     @Test
     fun backend_429_reports_rate_limited_and_switches_to_github_while_401_terminates_auth_required() =
         runBlocking {
-            val gateway = RecordingGateway()
+            val rateLimitGateway = RecordingGateway()
             val rateLimitedFetcher =
                 fetcher(
-                    gateway = gateway,
+                    gateway = rateLimitGateway,
                     backendFetch = {
                         Result.failure(
                             RateLimitedException(
@@ -169,23 +243,46 @@ class GatewayWindowFetcherTest {
                             ),
                         )
                     },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
                 )
 
-            val hop0 = rateLimitedFetcher.fetchHop(testApp(), hopIndex = 0, context = CONTEXT)
-            assertEquals(FailureCode.CooldownActive, assertIs<WindowHopResult.SwitchHop>(hop0).code)
-            assertIs<AdapterSignal.RateLimited>(gateway.signals.last().second)
+            val rateLimitedResult = rateLimitedFetcher.fetchWindow(testApp(), CONTEXT)
 
+            assertTrue(assertIs<WindowFetchResult.Releases>(rateLimitedResult).releases.isEmpty())
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                rateLimitGateway.admissions.map { it.host },
+            )
+            assertEquals(2, rateLimitGateway.signals.size)
+            val rateSignal = assertIs<AdapterSignal.RateLimited>(rateLimitGateway.signals[0].second)
+            assertEquals(120L, rateSignal.retryAfterSeconds)
+            assertEquals("Wed, 21 Oct 2015 07:28:00 GMT", rateSignal.httpDateHeader)
+            assertIs<AdapterSignal.Ok>(rateLimitGateway.signals[1].second)
+            assertEquals(0, rateLimitGateway.active)
+
+            val authGateway =
+                RecordingGateway().apply {
+                    nextAdmission = NetworkGateway.Admission.SwitchHop(FailureCode.NetworkUnreachable)
+                }
             val unauthorizedFetcher =
                 fetcher(
-                    gateway = gateway,
+                    gateway = authGateway,
                     githubFetch = { GithubWindowResponse.Unauthorized },
                 )
-            val hop1 = unauthorizedFetcher.fetchHop(testApp(), hopIndex = 1, context = CONTEXT)
-            assertEquals(FailureCode.AuthRequired, assertIs<WindowHopResult.TerminalFailure>(hop1).failure.code)
+
+            val unauthorizedResult = unauthorizedFetcher.fetchWindow(testApp(), CONTEXT)
+
+            val unauthorizedFailure = assertIs<WindowFetchResult.TerminalFailure>(unauthorizedResult)
+            assertEquals(FailureCode.AuthRequired, unauthorizedFailure.failure.code)
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                authGateway.admissions.map { it.host },
+            )
             assertEquals(
                 AdapterSignal.TerminalKind.Unauthorized,
-                assertIs<AdapterSignal.TargetTerminal>(gateway.signals.last().second).kind,
+                assertIs<AdapterSignal.TargetTerminal>(authGateway.signals.single().second).kind,
             )
+            assertEquals(0, authGateway.active)
         }
 
     @Test
@@ -204,16 +301,327 @@ class GatewayWindowFetcherTest {
                 )
 
             val app = testApp().copy(sourceHost = "codeberg.org")
-            assertEquals(1, fetcher.routeFor(app).size)
-            val result = fetcher.fetchHop(app, hopIndex = 0, context = CONTEXT)
+            assertEquals(
+                listOf(UpdateHop(UpdateHopKind.Forgejo, "codeberg.org")),
+                fetcher.routeFor(app),
+            )
+            val result = fetcher.fetchWindow(app, CONTEXT)
 
-            assertEquals(FailureCode.TargetNotFound, assertIs<WindowHopResult.TerminalFailure>(result).failure.code)
+            assertEquals(
+                FailureCode.TargetNotFound,
+                assertIs<WindowFetchResult.TerminalFailure>(result).failure.code,
+            )
             assertEquals("codeberg.org", gateway.admissions.single().host)
             assertEquals("forgejo:codeberg.org:auth#1", gateway.admissions.single().credentialGroup)
             assertEquals(
                 AdapterSignal.TerminalKind.TargetNotFound,
                 assertIs<AdapterSignal.TargetTerminal>(gateway.signals.single().second).kind,
             )
+            assertEquals(0, gateway.active)
+        }
+
+    @Test
+    fun backend_http_status_exception_uses_the_same_status_classification_as_backend_exception() =
+        runBlocking {
+            val signedInGateway = RecordingGateway()
+            val signedInFetcher =
+                fetcher(
+                    gateway = signedInGateway,
+                    tokenStore = FakeTokenStore(initialToken = "gho_authed"),
+                    backendFetch = { Result.failure(HttpStatusException(404, "Not Found")) },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val signedInResult = signedInFetcher.fetchWindow(testApp(), CONTEXT)
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(signedInResult).releases.isEmpty())
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                signedInGateway.admissions.map { it.host },
+            )
+            assertEquals(2, signedInGateway.signals.size)
+            val backendSignal = assertIs<AdapterSignal.SoftGlitch>(signedInGateway.signals[0].second)
+            assertEquals("hopMissFallbackable", backendSignal.reason)
+            assertIs<AdapterSignal.Ok>(signedInGateway.signals[1].second)
+            assertEquals(0, signedInGateway.active)
+
+            val unauthorizedGateway = RecordingGateway()
+            val unauthorizedFetcher =
+                fetcher(
+                    gateway = unauthorizedGateway,
+                    backendFetch = { Result.failure(HttpStatusException(401, "Unauthorized")) },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val unauthorizedResult = unauthorizedFetcher.fetchWindow(testApp(), CONTEXT)
+
+            val unauthorizedFailure = assertIs<WindowFetchResult.TerminalFailure>(unauthorizedResult)
+            assertEquals(FailureCode.AuthRequired, unauthorizedFailure.failure.code)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), unauthorizedGateway.admissions.map { it.host })
+            val unauthorizedSignal = assertIs<AdapterSignal.TargetTerminal>(unauthorizedGateway.signals.single().second)
+            assertEquals(AdapterSignal.TerminalKind.Unauthorized, unauthorizedSignal.kind)
+            assertEquals(0, unauthorizedGateway.active)
+        }
+
+    @Test
+    fun forgejo_failure_accepts_http_status_exception_in_addition_to_legacy_http_prefix_message() =
+        runBlocking {
+            val gateway = RecordingGateway()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    forgejoFetch = { _, _ -> Result.failure(HttpStatusException(404, "Not Found")) },
+                )
+
+            val result = fetcher.fetchWindow(testApp().copy(sourceHost = "codeberg.org"), CONTEXT)
+
+            assertEquals(
+                FailureCode.TargetNotFound,
+                assertIs<WindowFetchResult.TerminalFailure>(result).failure.code,
+            )
+            assertEquals("codeberg.org", gateway.admissions.single().host)
+            assertEquals(
+                AdapterSignal.TerminalKind.TargetNotFound,
+                assertIs<AdapterSignal.TargetTerminal>(gateway.signals.single().second).kind,
+            )
+            assertEquals(0, gateway.active)
+        }
+
+    @Test
+    fun hop_switch_reports_retrying_hop_wait_and_grants_once_per_executed_hop() =
+        runBlocking {
+            val gateway = RecordingGateway()
+            val events = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    backendFetch = { Result.failure(BackendException(503)) },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { events += "host:$it" },
+                    onWait = { events += "wait:${it.wireName}" },
+                    onGranted = { events += "granted" },
+                )
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(
+                listOf(
+                    "granted",
+                    "host:${UpdateEgress.BACKEND_HOST}",
+                    "wait:${TaskWaitReason.RetryingHop.wireName}",
+                    "granted",
+                    "host:${UpdateEgress.GITHUB_HOST}",
+                ),
+                events,
+            )
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                gateway.admissions.map { it.host },
+            )
+            assertEquals(2, gateway.releaseCount)
+            assertEquals(0, gateway.active)
+        }
+
+    @Test
+    fun smart_overflow_primary_grant_reuses_the_admitted_lease_without_re_admission_or_double_release() =
+        runBlocking {
+            val gateway = RecordingGateway()
+            var backendCalls = 0
+            val selectedHosts = mutableListOf<String>()
+            val grants = mutableListOf<Unit>()
+            val waits = mutableListOf<TaskWaitReason>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    smartOverflowEnabled = true,
+                    backendFetch = {
+                        backendCalls += 1
+                        Result.success(emptyList())
+                    },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                    onWait = { waits += it },
+                    onGranted = { grants += Unit },
+                )
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), gateway.admissions.map { it.host })
+            assertEquals(listOf(0), gateway.activeAtAdmission)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), selectedHosts)
+            assertEquals(1, backendCalls)
+            assertEquals(1, grants.size)
+            assertTrue(waits.isEmpty())
+            assertEquals(1, gateway.releaseCount)
+            assertEquals(0, gateway.active)
+            val signal = assertIs<AdapterSignal.Ok>(gateway.signals.single().second)
+            assertEquals(AdapterSignal.Ok, signal)
+        }
+
+    @Test
+    fun queued_request_rechecks_before_network_and_returns_check_disabled_without_sending() =
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    waitReasonOnLease = TaskWaitReason.WaitingSlot
+                }
+            var backendCalls = 0
+            var rechecks = 0
+            val waits = mutableListOf<TaskWaitReason>()
+            val selectedHosts = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    backendFetch = {
+                        backendCalls += 1
+                        Result.success(emptyList())
+                    },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                    onWait = { waits += it },
+                    beforeNetwork = {
+                        rechecks += 1
+                        false
+                    },
+                )
+
+            assertEquals(WindowFetchResult.CheckDisabled, result)
+            assertEquals(listOf(TaskWaitReason.WaitingSlot), waits)
+            assertEquals(1, rechecks)
+            assertEquals(0, backendCalls)
+            assertTrue(selectedHosts.isEmpty())
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), gateway.admissions.map { it.host })
+            assertEquals(1, gateway.releaseCount)
+            assertEquals(0, gateway.active)
+            assertTrue(gateway.signals.isEmpty(), "a check-disabled hop must not report a network signal")
+        }
+
+    @Test
+    fun smart_overflow_primary_grant_switch_hop_does_not_re_admit_backend(): Unit =
+        runBlocking {
+            val gateway = RecordingGateway()
+            val waits = mutableListOf<TaskWaitReason>()
+            val grants = mutableListOf<Unit>()
+            val selectedHosts = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    smartOverflowEnabled = true,
+                    backendFetch = { Result.failure(BackendException(503)) },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                    onWait = { waits += it },
+                    onGranted = { grants += Unit },
+                )
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                gateway.admissions.map { it.host },
+            )
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST), selectedHosts)
+            assertEquals(listOf(TaskWaitReason.RetryingHop), waits)
+            assertEquals(2, grants.size)
+            assertEquals(2, gateway.releaseCount)
+            assertEquals(0, gateway.active)
+            val backendSignal = assertIs<AdapterSignal.HardFail>(gateway.signals[0].second)
+            assertEquals("http503", backendSignal.reason)
+            assertIs<AdapterSignal.Ok>(gateway.signals[1].second)
+        }
+
+    @Test
+    fun queued_request_runs_network_after_one_recheck_when_still_enabled(): Unit =
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    waitReasonOnLease = TaskWaitReason.WaitingSlot
+                }
+            var backendCalls = 0
+            var rechecks = 0
+            val selectedHosts = mutableListOf<String>()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    backendFetch = {
+                        backendCalls += 1
+                        Result.success(emptyList())
+                    },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                    beforeNetwork = {
+                        rechecks += 1
+                        true
+                    },
+                )
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(1, rechecks)
+            assertEquals(1, backendCalls)
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), selectedHosts)
+            assertEquals(1, gateway.releaseCount)
+            assertEquals(0, gateway.active)
+            assertIs<AdapterSignal.Ok>(gateway.signals.single().second)
+        }
+
+    @Test
+    fun unqueued_request_does_not_call_the_before_network_recheck() =
+        runBlocking {
+            val gateway = RecordingGateway()
+            var rechecks = 0
+            var backendCalls = 0
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    backendFetch = {
+                        backendCalls += 1
+                        Result.success(emptyList())
+                    },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    beforeNetwork = {
+                        rechecks += 1
+                        false
+                    },
+                )
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(0, rechecks)
+            assertEquals(1, backendCalls)
+            assertEquals(1, gateway.releaseCount)
+            assertEquals(0, gateway.active)
         }
 
     @Test
@@ -224,30 +632,35 @@ class GatewayWindowFetcherTest {
                     nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
                 }
             val selectedHosts = mutableListOf<String>()
+            var backendCalled = false
             val fetcher =
                 fetcher(
                     gateway = gateway,
                     smartOverflowEnabled = true,
+                    backendFetch = {
+                        backendCalled = true
+                        Result.success(emptyList())
+                    },
                     githubFetch = { GithubWindowResponse.Success(emptyList()) },
                 )
 
-            val result =
-                fetcher.fetchHop(
-                    app = testApp(),
-                    hopIndex = 0,
-                    context = CONTEXT,
-                    onHostSelected = { selectedHosts += it },
-                )
+            val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
 
-            assertIs<WindowHopResult.Releases>(result)
-            assertEquals(listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST), gateway.admissions.map { it.host })
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                gateway.admissions.map { it.host },
+            )
             assertEquals(listOf(UpdateEgress.GITHUB_HOST), selectedHosts)
             assertEquals(0, gateway.active)
+            assertEquals(1, gateway.releaseCount)
+            assertIs<AdapterSignal.Ok>(gateway.signals.single().second)
+            assertTrue(!backendCalled)
         }
     }
 
     @Test
-    fun smart_overflow_failure_falls_back_to_primary_wait_signal_and_restores_primary_host() {
+    fun smart_overflow_failure_falls_back_to_primary_lease_and_restores_primary_host() {
         runBlocking {
             val gateway =
                 RecordingGateway().apply {
@@ -258,21 +671,31 @@ class GatewayWindowFetcherTest {
                 fetcher(
                     gateway = gateway,
                     smartOverflowEnabled = true,
+                    backendFetch = { Result.success(emptyList()) },
                     githubFetch = { GithubWindowResponse.ServerError(503) },
                 )
 
-            val result =
-                fetcher.fetchHop(
-                    app = testApp(),
-                    hopIndex = 0,
-                    context = CONTEXT,
-                    onHostSelected = { selectedHosts += it },
-                )
+            val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
 
-            val wait = assertIs<WindowHopResult.WaitSignal>(result)
-            assertEquals("host:backend", wait.bucketId)
-            assertEquals(listOf(UpdateEgress.GITHUB_HOST, UpdateEgress.BACKEND_HOST), selectedHosts)
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST, UpdateEgress.BACKEND_HOST),
+                gateway.admissions.map { it.host },
+            )
+            // Overflow selects GitHub; after its failure the fetcher restores the primary host before
+            // queueing the primary lease, and granting that lease selects the primary host again.
+            assertEquals(
+                listOf(UpdateEgress.GITHUB_HOST, UpdateEgress.BACKEND_HOST, UpdateEgress.BACKEND_HOST),
+                selectedHosts,
+            )
+            assertEquals(listOf(0, 0, 0), gateway.activeAtAdmission)
+            assertEquals(listOf(0, 0), gateway.activeAtSignal)
             assertEquals(0, gateway.active)
+            assertEquals(2, gateway.releaseCount)
+            assertEquals(2, gateway.signals.size)
+            val overflowSignal = assertIs<AdapterSignal.HardFail>(gateway.signals[0].second)
+            assertEquals("http503", overflowSignal.reason)
+            assertIs<AdapterSignal.Ok>(gateway.signals[1].second)
         }
     }
 
@@ -298,10 +721,9 @@ class GatewayWindowFetcherTest {
 
             val job =
                 async {
-                    fetcher.fetchHop(
-                        app = testApp(),
-                        hopIndex = 0,
-                        context = CONTEXT,
+                    fetcher.fetchWindow(
+                        testApp(),
+                        CONTEXT,
                         onHostSelected = { selectedHosts += it },
                     )
                 }
@@ -315,8 +737,17 @@ class GatewayWindowFetcherTest {
             }
 
             assertTrue(cancelled)
-            assertEquals(UpdateEgress.GITHUB_HOST, selectedHosts.last())
+            assertEquals(listOf(UpdateEgress.GITHUB_HOST), selectedHosts)
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST),
+                gateway.admissions.map { it.host },
+            )
             assertEquals(0, gateway.active)
+            assertEquals(1, gateway.releaseCount)
+            assertEquals(
+                AdapterSignal.TerminalKind.CleanCancelled,
+                assertIs<AdapterSignal.TargetTerminal>(gateway.signals.single().second).kind,
+            )
         }
     }
 
@@ -377,6 +808,7 @@ class GatewayWindowFetcherTest {
         var releaseCount = 0
             private set
         var nextAdmission: NetworkGateway.Admission? = null
+        var waitReasonOnLease: TaskWaitReason? = null
         private var nextLeaseId = 1L
 
         override val config: NetworkGatewayConfig = NetworkGatewayConfig()
@@ -401,6 +833,30 @@ class GatewayWindowFetcherTest {
         override suspend fun release(lease: NetworkGateway.Lease) {
             releaseCount += 1
             active = maxOf(0, active - 1)
+        }
+
+        override suspend fun <T> withLease(
+            egress: NetworkEgress,
+            context: NetworkAttemptContext,
+            onWait: (TaskWaitReason) -> Unit,
+            onGranted: () -> Unit,
+            block: suspend () -> T,
+        ): NetworkGateway.LeaseOutcome<T> {
+            waitReasonOnLease?.let(onWait)
+            return when (val admission = admit(egress, context)) {
+                is NetworkGateway.Admission.Grant -> {
+                    try {
+                        onGranted()
+                        NetworkGateway.LeaseOutcome.Executed(block())
+                    } finally {
+                        release(admission.lease)
+                    }
+                }
+
+                else -> {
+                    NetworkGateway.LeaseOutcome.Refused(admission)
+                }
+            }
         }
 
         override suspend fun reportSignal(

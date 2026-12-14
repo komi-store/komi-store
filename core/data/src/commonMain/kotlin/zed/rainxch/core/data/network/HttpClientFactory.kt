@@ -120,9 +120,7 @@ suspend inline fun <reified T> HttpClient.executeRequest(crossinline block: susp
         if (response.status.isSuccess()) {
             Result.success(response.body<T>())
         } else {
-            Result.failure(
-                Exception("HTTP ${response.status.value}: ${response.status.description}"),
-            )
+            Result.failure(HttpStatusException(response.status.value, response.status.description))
         }
     } catch (e: RateLimitException) {
         throw e

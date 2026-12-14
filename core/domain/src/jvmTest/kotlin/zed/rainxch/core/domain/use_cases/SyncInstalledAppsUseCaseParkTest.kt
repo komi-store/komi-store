@@ -20,6 +20,7 @@ import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.PackageMonitor
 
 private data class DiscardCall(
@@ -429,6 +430,8 @@ class SyncInstalledAppsUseCaseParkTest {
 
         override suspend fun checkForUpdatesResult(
             packageName: String,
+            demand: TaskDemand?,
+            userInitiated: Boolean,
         ): zed.rainxch.core.domain.model.update.UpdateCheckResult =
             zed.rainxch.core.domain.model.update.UpdateCheckResult(
                 zed.rainxch.core.domain.model.update.UpdateAvailability.UpToDate,
@@ -505,9 +508,16 @@ class SyncInstalledAppsUseCaseParkTest {
             apps = apps.filterNot { it.packageName == packageName }
         }
 
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
+        override suspend fun checkForUpdates(
+            packageName: String,
+            demand: TaskDemand?,
+            userInitiated: Boolean,
+        ): Boolean = false
 
-        override suspend fun checkAllForUpdates() = Unit
+        override suspend fun checkAllForUpdates(
+            demand: TaskDemand,
+            userInitiated: Boolean,
+        ) = Unit
 
         override suspend fun updateAppVersion(
             packageName: String,

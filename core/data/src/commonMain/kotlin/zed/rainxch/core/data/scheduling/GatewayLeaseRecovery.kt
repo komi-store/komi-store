@@ -1,0 +1,101 @@
+package zed.rainxch.core.data.scheduling
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+
+// Terminal lease recovery is deliberately separate from cancellation-driven zombie monitoring:
+// when a holder Job truly terminates, any lease it still owns is reclaimed exactly once here.
+internal fun DefaultNetworkGateway.recoverLeakedLease(leaseId: Long) {
+    // A completion callback runs synchronously when the holder Job ends; reclaim the slot right
+    // away when the mutex is free so callers observing Job completion immediately see the slot.
+    if (mutex.tryLock()) {
+        try {
+            recoverLeakedLeaseLocked(leaseId)
+        } finally {
+            mutex.unlock()
+        }
+        return
+    }
+    val targetScope = scope
+    if (targetScope == null) {
+        return
+    }
+    targetScope.launch {
+        withContext(NonCancellable) {
+            mutex.withLock { recoverLeakedLeaseLocked(leaseId) }
+        }
+    }
+}
+
+internal fun DefaultNetworkGateway.scheduleZombieMonitor(leaseId: Long) {
+    val targetScope = scope ?: return
+    targetScope.launch {
+        delayFn(DefaultNetworkGateway.ZOMBIE_LEASE_TIMEOUT_MS)
+        withContext(NonCancellable) {
+            mutex.withLock { monitorZombieLeaseLocked(leaseId) }
+        }
+    }
+}
+
+internal fun DefaultNetworkGateway.monitorZombieLeaseLocked(leaseId: Long) {
+    val record = ledger.activeLease(leaseId) ?: return
+    if (record.isZombie) return
+    record.isZombie = true
+    val nowMs = monotonicClock.nowMs()
+    val isMedia = record.trafficClass == NetworkTrafficClass.MediaProbe
+    if (isMedia) {
+        ledger.reclaimZombieLease(leaseId)
+    } else {
+        channelGate.onZombieChanged(record.host, delta = 1, crashed = false, nowMs = nowMs)
+    }
+    NetworkGatewayDiagnostics.reportFallback(
+        reporter = reporter,
+        fallbackKind = "StopTimedOut",
+        severity = DiagnosticSeverity.WARN,
+        outcome = if (isMedia) "reclaimed" else "zombie",
+        host = record.host,
+        detailCode = if (isMedia) "mediaLeaseZombie" else "leaseZombie",
+        operationId = record.operationId,
+        parentOperationId = record.parentOperationId,
+        stage = "network-lease",
+        extraData =
+            mapOf(
+                "leaseId" to leaseId.toString(),
+                "trafficClass" to record.trafficClass.name,
+            ),
+    )
+    refreshStatusLocked(nowMs)
+    wakeNextWaitersLocked()
+    availabilitySignalsMutable.tryEmit(Unit)
+}
+
+internal fun DefaultNetworkGateway.recoverLeakedLeaseLocked(leaseId: Long) {
+    val record = ledger.releaseLease(leaseId, disposeHandle = false) ?: return
+    val nowMs = monotonicClock.nowMs()
+    if (record.isZombie && record.trafficClass != NetworkTrafficClass.MediaProbe) {
+        channelGate.onZombieChanged(
+            host = record.host,
+            delta = -1,
+            crashed = true,
+            nowMs = nowMs,
+        )
+    }
+    if (!record.isZombie) {
+        NetworkGatewayDiagnostics.reportFallback(
+            reporter = reporter,
+            fallbackKind = "LeaseLeakRecovered",
+            severity = DiagnosticSeverity.ERROR,
+            host = record.host,
+            operationId = record.operationId,
+            parentOperationId = record.parentOperationId,
+            stage = "network-lease",
+            extraData = mapOf("leaseId" to leaseId.toString()),
+        )
+    }
+    refreshStatusLocked(nowMs)
+    wakeNextWaitersLocked()
+    availabilitySignalsMutable.tryEmit(Unit)
+}

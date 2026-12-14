@@ -11,7 +11,7 @@ import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
 import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
-import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.data.update.storedResult
@@ -109,16 +109,25 @@ class InstalledAppsRepositoryImpl internal constructor(
             ?.updateCheckMetadataJson
             ?.let(UpdateCheckMetadataCodec::decode)
 
-    override suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdatesResult(packageName).isUpdateAvailable
+    override suspend fun checkForUpdates(
+        packageName: String,
+        demand: TaskDemand?,
+        userInitiated: Boolean,
+    ): Boolean = checkForUpdatesResult(packageName, demand, userInitiated).isUpdateAvailable
 
-    override suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult {
-        val demand =
-            if (currentCoroutineContext()[BackgroundRequest] != null) {
-                TaskDemand.NormalProgress
-            } else {
-                TaskDemand.ForegroundNeeded
-            }
-        val handle = updateTasks.checkWindow(packageName, demand = demand, userInitiated = false)
+    override suspend fun checkForUpdatesResult(
+        packageName: String,
+        demand: TaskDemand?,
+        userInitiated: Boolean,
+    ): UpdateCheckResult {
+        val resolvedDemand =
+            demand
+                ?: if (currentCoroutineContext().isBackgroundRequestActive()) {
+                    TaskDemand.NormalProgress
+                } else {
+                    TaskDemand.ForegroundNeeded
+                }
+        val handle = updateTasks.checkWindow(packageName, demand = resolvedDemand, userInitiated = userInitiated)
         return when (val outcome = handle.await()) {
             is TaskOutcome.Completed -> {
                 outcome.value
@@ -154,8 +163,11 @@ class InstalledAppsRepositoryImpl internal constructor(
 
     override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? = windowCheckRunner.resolveTrackedRelease(packageName)
 
-    override suspend fun checkAllForUpdates() {
-        when (val outcome = updateTasks.checkAll(demand = TaskDemand.NormalProgress, userInitiated = false).await()) {
+    override suspend fun checkAllForUpdates(
+        demand: TaskDemand,
+        userInitiated: Boolean,
+    ) {
+        when (val outcome = updateTasks.checkAll(demand = demand, userInitiated = userInitiated).await()) {
             is TaskOutcome.Completed -> {
                 val summary = outcome.value
                 logger.info(

@@ -379,6 +379,30 @@ class ChannelGateTest {
             assertEquals(FailureCode.CooldownActive, accountStillBlocked.code)
         }
 
+    @Test
+    fun preview_does_not_consume_ice_break_until_commit() {
+        val gate = ChannelGate()
+        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+            gate.onHardFail("h1", 1_000L, isConnectivityError = false)
+        }
+        val request =
+            ChannelGate.AdmitRequest(
+                host = "h1",
+                baseCap = 2,
+                nowMs = 1_000L,
+                userInitiated = true,
+                demand = TaskDemand.ForegroundNeeded,
+                source = NetworkSource.UpdateCheck,
+            )
+
+        val preview = assertIs<ChannelGate.AdmitCheck.Allow>(gate.previewAdmit(request))
+        assertTrue(preview.brokeIce)
+        assertEquals(ChannelGate.HealthState.Suspended, gate.snapshot("h1", 1_000L).state)
+
+        gate.commitIceBreak("h1", 1_000L)
+        assertEquals(ChannelGate.HealthState.Cautious, gate.snapshot("h1", 1_000L).state)
+    }
+
     private fun newGateway(
         clock: FakeMonotonicClock = FakeMonotonicClock(),
         reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),

@@ -91,11 +91,10 @@ internal object GatewayPoolLedger {
         totalDataCap: Int,
         budgets: Map<DataPoolKind, PoolBudget>,
         activeByPool: (DataPoolKind) -> Int,
-        totalZombies: Int,
     ): PoolBlock? {
         val totalActive = DataPoolKind.entries.sumOf { activeByPool(it) }
-        if (totalActive + totalZombies >= totalDataCap) {
-            return PoolBlock("global", totalActive + totalZombies, totalDataCap)
+        if (totalActive >= totalDataCap) {
+            return PoolBlock("global", totalActive, totalDataCap)
         }
         val budget = budgets.getValue(pool)
         val poolActive = activeByPool(pool)
@@ -112,7 +111,7 @@ internal object GatewayPoolLedger {
                 val kindActive = activeByPool(kind)
                 val kindMin = budgets.getValue(kind).minGuaranteed
                 (kindActive - kindMin).coerceAtLeast(0)
-            } + totalZombies
+            }
         return if (sharedUsed < sharedCapacity) {
             null
         } else {
@@ -127,9 +126,8 @@ internal object GatewayPoolLedger {
         effectiveHostCap: Int,
         hostUiActive: Int,
         hostNonUiActive: Int,
-        hostZombies: Int,
     ): PoolBlock? {
-        val total = hostUiActive + hostNonUiActive + hostZombies
+        val total = hostUiActive + hostNonUiActive
         if (total >= effectiveHostCap) {
             return PoolBlock("host:$host", total, effectiveHostCap)
         }
@@ -137,7 +135,7 @@ internal object GatewayPoolLedger {
             return null
         }
         val hostSharedCap = effectiveHostCap - HOST_UI_MIN_GUARANTEED
-        val hostSharedUsed = hostNonUiActive + (hostUiActive - HOST_UI_MIN_GUARANTEED).coerceAtLeast(0) + hostZombies
+        val hostSharedUsed = hostNonUiActive + (hostUiActive - HOST_UI_MIN_GUARANTEED).coerceAtLeast(0)
         if (pool == DataPoolKind.InteractiveUi && hostUiActive < HOST_UI_MIN_GUARANTEED) {
             return null
         }

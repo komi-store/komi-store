@@ -37,24 +37,8 @@ internal object UpdateTasksHelper {
         }
     }
 
-    fun resolveSourceActiveCount(
-        sourceKey: String,
-        gateway: NetworkGateway?,
-    ): Int {
-        if (gateway == null) return 0
-        return if (sourceKey == DEFAULT_GITHUB_CHANNEL) {
-            gateway.activeCountForSource(UpdateEgress.BACKEND_HOST) +
-                gateway.activeCountForSource(UpdateEgress.GITHUB_HOST)
-        } else {
-            gateway.activeCountForSource(sourceKey)
-        }
-    }
-
     fun upToDateOutcome(): TaskOutcome.Completed<UpdateCheckResult> =
         TaskOutcome.Completed(UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE))
-
-    fun zombieEgress(host: String): NetworkEgress =
-        NetworkEgress(host, "zombie:$host", NetworkTrafficClass.BatchScan, NetworkSource.UpdateCheck, sourceKey = host)
 
     fun immediateFailedHandle(failure: TaskFailure): TaskHandle<UpdateSummary> =
         object : TaskHandle<UpdateSummary> {

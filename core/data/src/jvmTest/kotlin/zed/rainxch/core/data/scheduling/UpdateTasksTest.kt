@@ -23,14 +23,17 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
+import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTaskOutcomeEvent
 import zed.rainxch.core.domain.scheduling.UpdateTaskStopEvent
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +43,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass", "LongMethod")
 class UpdateTasksTest {
     @Test
     fun two_callers_for_the_same_package_share_one_execution() =
@@ -85,77 +89,112 @@ class UpdateTasksTest {
         }
 
     @Test
-    fun foreground_join_escalates_queued_stage() =
+    fun foreground_join_escalates_live_demand_and_reevaluates_gateway_waiters() =
         withTasks { scope ->
-            val releaseA = CompletableDeferred<Unit>()
-            val aStarted = CompletableDeferred<Unit>()
+            val gateway = SignalRecordingGateway(newGateway(scope))
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val captured = CompletableDeferred<WindowCheckRequest>()
             val checker =
                 RecordingChecker { req ->
-                    if (req.packageName == PKG_A) {
-                        aStarted.complete(Unit)
-                        releaseA.await()
-                    }
+                    captured.complete(req)
+                    started.complete(Unit)
+                    release.await()
                     completed()
                 }
-            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A), PackageTarget(PKG_B), PackageTarget(PKG_C)), inFlightCap = 1)
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)), gateway = gateway)
 
-            val a = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
-            aStarted.await()
-            val c = tasks.checkWindow(PKG_C, TaskDemand.NormalProgress)
-            val b = tasks.checkWindow(PKG_B, TaskDemand.NormalProgress)
-            val bForeground = tasks.checkWindow(PKG_B, TaskDemand.ForegroundNeeded)
-            delay(50)
-            releaseA.complete(Unit)
+            val base = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+            started.await()
+            val request = captured.await()
+            assertEquals(TaskDemand.NormalProgress, request.demand)
+            assertFalse(request.userInitiated)
+            assertEquals(TaskDemand.NormalProgress, request.demandProvider?.invoke())
+            assertFalse(request.userInitiatedProvider?.invoke() == true)
+            val reevaluatesAfterStart = gateway.reevaluateCalls.get()
 
-            a.await()
-            b.await()
-            bForeground.await()
-            c.await()
-            assertEquals(listOf(PKG_A, PKG_B, PKG_C), checker.calls)
+            val foreground = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            assertEquals(TaskDemand.NormalProgress, request.demand, "the running request keeps its launch snapshot")
+            assertFalse(request.userInitiated, "the running request keeps its launch snapshot")
+            assertEquals(TaskDemand.ForegroundNeeded, request.demandProvider?.invoke())
+            assertTrue(request.userInitiatedProvider?.invoke() == true)
+            assertTrue(
+                gateway.reevaluateCalls.get() > reevaluatesAfterStart,
+                "a foreground join must ask the gateway to re-evaluate queued waiters",
+            )
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { base.await() })
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { foreground.await() })
+            assertEquals(listOf(PKG_A), checker.calls, "Join must not start a second checker")
         }
 
     @Test
-    fun detaching_foreground_join_restores_remaining_demand_order() =
+    fun detaching_foreground_join_restores_live_demand_without_restarting_execution() =
         withTasks { scope ->
-            val releaseA = CompletableDeferred<Unit>()
-            val aStarted = CompletableDeferred<Unit>()
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val captured = CompletableDeferred<WindowCheckRequest>()
             val checker =
                 RecordingChecker { req ->
-                    if (req.packageName == PKG_A) {
-                        aStarted.complete(Unit)
-                        releaseA.await()
-                    }
+                    captured.complete(req)
+                    started.complete(Unit)
+                    release.await()
                     completed()
                 }
-            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A), PackageTarget(PKG_B), PackageTarget(PKG_C)), inFlightCap = 1)
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
 
-            val a = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
-            aStarted.await()
-            val c = tasks.checkWindow(PKG_C, TaskDemand.NormalProgress)
-            val b = tasks.checkWindow(PKG_B, TaskDemand.NormalProgress)
-            val bFg = tasks.checkWindow(PKG_B, TaskDemand.ForegroundNeeded)
-            delay(40)
-            bFg.detachWait()
-            releaseA.complete(Unit)
+            val base = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+            started.await()
+            val request = captured.await()
+            val foregroundJoin = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            assertEquals(TaskDemand.ForegroundNeeded, request.demandProvider?.invoke())
+            assertTrue(request.userInitiatedProvider?.invoke() == true)
 
-            a.await()
-            b.await()
-            c.await()
-            assertEquals(listOf(PKG_A, PKG_C, PKG_B), checker.calls)
+            foregroundJoin.detachWait()
+            assertEquals(TaskDemand.NormalProgress, request.demandProvider?.invoke())
+            assertFalse(request.userInitiatedProvider.invoke())
+            assertFalse(base.stage.value is TaskStage.Terminal)
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { base.await() })
+            assertEquals(listOf(PKG_A), checker.calls, "detaching a joiner must not restart the shared run")
         }
 
     @Test
-    fun background_demand_preserves_background_request_coroutine_context_while_foreground_does_not() =
+    fun background_demand_preserves_background_request_context_and_foreground_join_deactivates_it() =
         withTasks { scope ->
             val seenBackground = mutableMapOf<String, Boolean>()
+            val markerActiveAtStart = CompletableDeferred<Boolean>()
+            val markerActiveAfterEscalation = CompletableDeferred<Boolean>()
+            val aStarted = CompletableDeferred<Unit>()
+            val releaseA = CompletableDeferred<Unit>()
             val checker =
                 RecordingChecker { req ->
-                    seenBackground[req.packageName] = currentCoroutineContext()[BackgroundRequest] != null
+                    val marker = currentCoroutineContext()[BackgroundRequest]
+                    seenBackground[req.packageName] = marker != null
+                    if (req.packageName == PKG_A) {
+                        aStarted.complete(Unit)
+                        markerActiveAtStart.complete(marker?.isActive?.invoke() == true)
+                        releaseA.await()
+                        markerActiveAfterEscalation.complete(marker?.isActive?.invoke() == true)
+                    }
                     completed()
                 }
             val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A), PackageTarget(PKG_B)))
 
-            tasks.checkWindow(PKG_A, TaskDemand.NormalProgress).await()
+            val a = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
+            aStarted.await()
+            assertTrue(markerActiveAtStart.await())
+            val foregroundJoin = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            releaseA.complete(Unit)
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { a.await() })
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { foregroundJoin.await() })
+            assertFalse(
+                markerActiveAfterEscalation.await(),
+                "a live foreground join must deactivate the dynamic background marker",
+            )
+
             tasks.checkWindow(PKG_B, TaskDemand.ForegroundNeeded).await()
 
             assertEquals(true, seenBackground[PKG_A])
@@ -163,29 +202,127 @@ class UpdateTasksTest {
         }
 
     @Test
-    fun queued_cancel_executes_zero_times_and_rapid_cancel_never_hangs() =
+    fun window_stage_stays_queued_at_launch_and_follows_checker_wait_and_granted_callbacks() =
         withTasks { scope ->
-            val releaseA = CompletableDeferred<Unit>()
-            val aStarted = CompletableDeferred<Unit>()
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val captured = CompletableDeferred<WindowCheckRequest>()
             val checker =
                 RecordingChecker { req ->
-                    if (req.packageName == PKG_A) {
-                        aStarted.complete(Unit)
-                        releaseA.await()
+                    captured.complete(req)
+                    started.complete(Unit)
+                    release.await()
+                    completed()
+                }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
+
+            val handle = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded)
+            started.await()
+            val request = captured.await()
+
+            // Launch must not fabricate Running: the stage stays Queued until the checker reports a grant.
+            assertEquals(TaskStage.Queued(TaskWaitReason.WaitingSlot), handle.stage.value)
+
+            request.onWait(TaskWaitReason.WaitingCooldown)
+            assertEquals(TaskStage.Queued(TaskWaitReason.WaitingCooldown), handle.stage.value)
+
+            request.onGranted()
+            assertEquals(TaskStage.Running(completedCount = 0, totalCount = 1), handle.stage.value)
+
+            request.onWait(TaskWaitReason.RetryingHop)
+            assertEquals(TaskStage.Queued(TaskWaitReason.RetryingHop), handle.stage.value)
+
+            request.onGranted()
+            assertEquals(TaskStage.Running(completedCount = 0, totalCount = 1), handle.stage.value)
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { handle.await() })
+            assertEquals(TaskStage.Terminal, handle.stage.value)
+
+            // A late grant from a finished operation must not resurrect a non-terminal stage.
+            request.onGranted()
+            assertEquals(TaskStage.Terminal, handle.stage.value)
+        }
+
+    @Test
+    fun window_granted_callback_does_not_override_stopping_after_stop_requested() =
+        withTasks { scope ->
+            val started = CompletableDeferred<Unit>()
+            val afterCancel = CompletableDeferred<Unit>()
+            val grantedAfterStop = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker { req ->
+                    started.complete(Unit)
+                    withContext(NonCancellable) {
+                        afterCancel.await()
+                        req.onGranted()
+                        grantedAfterStop.complete(Unit)
+                        release.await()
                     }
                     completed()
                 }
-            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A), PackageTarget(PKG_B)), inFlightCap = 1)
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
 
-            val a = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
-            aStarted.await()
-            val b = tasks.checkWindow(PKG_B, TaskDemand.NormalProgress)
-            tasks.cancelWindow(PKG_B)
+            val handle = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded)
+            started.await()
+            tasks.cancelWindow(PKG_A)
+            assertEquals(TaskStage.Stopping, handle.stage.value)
 
-            assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { b.await() })
-            assertFalse(checker.calls.contains(PKG_B))
+            afterCancel.complete(Unit)
+            grantedAfterStop.await()
+            assertEquals(
+                TaskStage.Stopping,
+                handle.stage.value,
+                "a granted callback racing with stop must not overwrite Stopping with Running",
+            )
 
-            // Rapid submit + immediate cancel loop proves no CoroutineStart.LAZY cancellation hang.
+            release.complete(Unit)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { handle.await() })
+            assertEquals(TaskStage.Terminal, handle.stage.value)
+        }
+
+    @Test
+    fun cancelling_pending_replacement_executes_zero_times() =
+        withTasks { scope ->
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    completed()
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    pendingReplacementTimeoutMs = 30_000L,
+                )
+
+            val original = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
+            started.await()
+            tasks.cancelWindow(PKG_A)
+
+            // The same-key caller queues as pending behind the stopping op and is cancelled before it ever runs.
+            val replacement = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded)
+            tasks.cancelWindow(PKG_A)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { replacement.await() })
+            assertEquals(listOf(PKG_A), checker.calls)
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { original.await() })
+            assertEquals(listOf(PKG_A), checker.calls)
+        }
+
+    @Test
+    fun rapid_submit_and_cancel_never_hangs() =
+        withTasks { scope ->
+            val checker = RecordingChecker { completed() }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
+
+            // Rapid submit + immediate cancel loop proves no cancellation before start can hang.
             repeat(20) { idx ->
                 val pkg = "rapid.$idx"
                 val handle = tasks.checkWindow(pkg, TaskDemand.NormalProgress)
@@ -193,13 +330,10 @@ class UpdateTasksTest {
                 val outcome = withTimeout(1_000L) { handle.await() }
                 assertTrue(outcome is TaskOutcome.Cancelled || outcome is TaskOutcome.Completed)
             }
-
-            releaseA.complete(Unit)
-            assertIs<TaskOutcome.Completed<*>>(a.await())
         }
 
     @Test
-    fun stop_timeout_reports_warn_keeps_stopping_and_same_key_l1_l2_recheck_returns_resource_stuck() =
+    fun stop_timeout_reports_warn_keeps_stopping_and_pending_replacement_times_out_as_resource_stuck() =
         withTasks { scope ->
             val reporter = RecordingDiagnosticReporter()
             val started = CompletableDeferred<Unit>()
@@ -215,58 +349,94 @@ class UpdateTasksTest {
                     scope = scope,
                     checker = checker,
                     packages = listOf(PackageTarget(PKG_A)),
-                    stopTimeoutMs = 60L,
-                    zombieL1Ms = 40L,
-                    zombieL2Ms = 60L,
+                    stopTimeoutMs = 40L,
+                    pendingReplacementTimeoutMs = 80L,
                     reporter = reporter,
                 )
 
             val stuckHandle = tasks.checkWindow(PKG_A)
             started.await()
             tasks.cancelWindow(PKG_A)
-            delay(120)
+            delay(200)
 
-            // Must stay Stopping (never fabricate Terminal) and report WARN StopTimedOut.
+            // Stop confirmation is diagnostic-only: the op must stay Stopping (never fabricate Terminal).
             assertEquals(TaskStage.Stopping, stuckHandle.stage.value)
-            assertTrue(
+            val stopTimeout =
                 reporter.events
                     .filterIsInstance<SchedulingFallbackEvent>()
-                    .any { it.fallbackKind == "StopTimedOut" && it.severity == DiagnosticSeverity.WARN },
-            )
+                    .single { it.fallbackKind == "StopTimedOut" }
+            assertEquals(DiagnosticSeverity.WARN, stopTimeout.severity)
+            assertNull(stopTimeout.host)
             assertTrue(
                 reporter.events
                     .filterIsInstance<UpdateTaskStopEvent>()
-                    .any { it.outcome == "stopWaitTimedOut" && it.severity == DiagnosticSeverity.WARN },
+                    .any { it.outcome == "stopWaitTimedOut" && it.severity == DiagnosticSeverity.WARN && it.waitMs == 40L },
             )
-
-            // New same-key request waits L1 + L2 without occupying a slot, then reports WARN ZombieResourceStuck -> ResourceStuck!
-            val replacement = tasks.checkWindow(PKG_A)
-            val repOutcome = withTimeout(2_000L) { replacement.await() }
-            val failed = assertIs<TaskOutcome.Failed>(repOutcome)
-            assertEquals(FailureCode.ResourceStuck, failed.error.code)
             assertTrue(
                 reporter.events
                     .filterIsInstance<SchedulingFallbackEvent>()
-                    .any { it.fallbackKind == "ZombieResourceStuck" && it.severity == DiagnosticSeverity.WARN },
+                    .none { it.fallbackKind == "ZombieResourceStuck" },
+                "no replacement has been queued yet",
             )
+
+            // A same-key request waits in pending for pendingReplacementTimeoutMs, then reports ResourceStuck.
+            val replacement = tasks.checkWindow(PKG_A)
+            val failed = assertIs<TaskOutcome.Failed>(withTimeout(2_000L) { replacement.await() })
+            assertEquals(FailureCode.ResourceStuck, failed.error.code)
+            assertEquals("zombieStuck", failed.error.detail)
+            val zombieStuck =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .single { it.fallbackKind == "ZombieResourceStuck" }
+            assertEquals(DiagnosticSeverity.WARN, zombieStuck.severity)
+            assertEquals(FailureCode.ResourceStuck.wireName, zombieStuck.detailCode)
+            assertEquals("80", zombieStuck.extraData["timeoutMs"])
+            assertEquals(listOf(PKG_A), checker.calls, "the stuck replacement must never enter the checker")
 
             // When the uncooperative task eventually finishes, it settles Cancelled cleanly.
             release.complete(Unit)
             assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { stuckHandle.await() })
+            assertEquals(listOf(PKG_A), checker.calls)
         }
 
     @Test
-    fun pump_skips_deferred_or_blocked_candidate_and_slow_heartbeat_recovers_missed_wakeup() =
+    fun window_waits_in_real_gateway_queue_without_task_requeue_or_slow_heartbeat() =
         withTasks { scope ->
-            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
             val reporter = RecordingDiagnosticReporter()
-            val aAttempts = AtomicInteger(0)
+            val gateway: NetworkGateway =
+                newGateway(
+                    scope = scope,
+                    clock = FakeMonotonicClock(initialMonotonicMs = 1_000L),
+                    reporter = reporter,
+                    config = singleSlotConfig(),
+                )
+            val aHolding = CompletableDeferred<Unit>()
+            val bEntered = CompletableDeferred<Unit>()
+            val bDone = CompletableDeferred<Unit>()
+            val releaseA = CompletableDeferred<Unit>()
             val checker =
                 RecordingChecker { req ->
-                    if (req.packageName == PKG_A && aAttempts.incrementAndGet() == 1) {
-                        WindowCheckOutcome.WaitSignal(bucketId = "host:a", reason = "host:a:1/1")
-                    } else {
-                        completed()
+                    val context = requestContext(req)
+                    when (req.packageName) {
+                        PKG_A -> {
+                            executedOutcome(
+                                gateway.withLease(hostEgress(), context) {
+                                    aHolding.complete(Unit)
+                                    releaseA.await()
+                                    completed()
+                                },
+                            )
+                        }
+
+                        else -> {
+                            bEntered.complete(Unit)
+                            executedOutcome(
+                                gateway.withLease(hostEgress(), context) {
+                                    bDone.complete(Unit)
+                                    completed()
+                                },
+                            )
+                        }
                     }
                 }
             val tasks =
@@ -275,23 +445,32 @@ class UpdateTasksTest {
                     checker = checker,
                     packages = listOf(PackageTarget(PKG_A), PackageTarget(PKG_B)),
                     inFlightCap = 1,
-                    slowHeartbeatMs = 80L,
-                    clock = clock,
                     reporter = reporter,
+                    gateway = gateway,
                 )
 
-            val a = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
-            val b = tasks.checkWindow(PKG_B, TaskDemand.NormalProgress)
+            val a = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded)
+            aHolding.await()
+            val b = tasks.checkWindow(PKG_B, TaskDemand.ForegroundNeeded)
+            bEntered.await()
+            withTimeout(1_000L) {
+                while (!hasGatewayWaitSignal(reporter)) delay(5)
+            }
+            assertFalse(bDone.isCompleted, "B must wait inside the gateway queue")
 
-            // B must complete immediately while A is skipped on WaitSignal!
+            // Both checkers are active under inFlightCap=1: waiting happens in the gateway, not the task layer.
+            assertEquals(2, checker.maxRunning)
+            assertEquals(listOf(PKG_A, PKG_B), checker.calls)
+
+            releaseA.complete(Unit)
+            assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { a.await() })
             assertIs<TaskOutcome.Completed<*>>(withTimeout(1_000L) { b.await() })
-            // No gateway signal is fired (simulating a missed wakeup); slow heartbeat recovers A + reports WARN!
-            assertIs<TaskOutcome.Completed<*>>(withTimeout(2_000L) { a.await() })
-            assertEquals(listOf(PKG_A, PKG_B, PKG_A), checker.calls)
+            assertEquals(listOf(PKG_A, PKG_B), checker.calls, "gateway queueing must not re-run the checker")
             assertTrue(
                 reporter.events
                     .filterIsInstance<SchedulingFallbackEvent>()
-                    .any { it.fallbackKind == "MissedWakeupRecovered" && it.severity == DiagnosticSeverity.WARN },
+                    .none { it.fallbackKind == "MissedWakeupRecovered" },
+                "no task-layer slow heartbeat / missed-wakeup fallback may fire: ${reporter.events}",
             )
         }
 
@@ -356,7 +535,6 @@ class UpdateTasksTest {
                     enabledPackages = { synchronized(currentPackages) { currentPackages.toList() } },
                     logger = NoopLogger,
                     monotonicClock = FakeMonotonicClock(),
-                    deferJitterMs = { 0L },
                 )
 
             val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
@@ -462,7 +640,7 @@ class UpdateTasksTest {
     fun check_all_propagates_parent_operation_id_to_child_windows_and_events() =
         withTasks { scope ->
             val reporter = RecordingDiagnosticReporter()
-            val seenParents = mutableMapOf<String, String?>()
+            val seenParents = Collections.synchronizedMap(mutableMapOf<String, String?>())
             val checker =
                 RecordingChecker { req ->
                     seenParents[req.packageName] = req.parentOperationId
@@ -497,7 +675,7 @@ class UpdateTasksTest {
         }
 
     @Test
-    fun zombie_exit_race_promotes_pending_atomically_so_third_caller_joins_without_duplicate_run() =
+    fun stopping_exit_race_promotes_pending_atomically_so_third_caller_joins_without_duplicate_run() =
         withTasks { scope ->
             val firstStarted = CompletableDeferred<Unit>()
             val allowFirstExit = CompletableDeferred<Unit>()
@@ -527,8 +705,6 @@ class UpdateTasksTest {
                     checker = checker,
                     packages = listOf(PackageTarget(PKG_A)),
                     stopTimeoutMs = 40L,
-                    zombieL1Ms = 300L,
-                    zombieL2Ms = 300L,
                 )
 
             val first = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
@@ -536,7 +712,7 @@ class UpdateTasksTest {
             tasks.cancelWindow(PKG_A)
             delay(20)
 
-            // Replacement queues behind stopping op1.
+            // Replacement queues behind stopping op1 and waits up to the default 8s replacement timeout.
             val second = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded)
             delay(20)
 
@@ -557,27 +733,19 @@ class UpdateTasksTest {
         }
 
     @Test
-    fun hop_zero_stop_timeout_reports_zombie_plus_one_and_minus_one_on_real_gateway() =
+    fun stop_timeout_reports_diagnostics_without_gateway_zombie_signal() =
         withTasks { scope ->
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
             val reporter = RecordingDiagnosticReporter()
-            val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
-            val cooldownSource = DefaultEgressCooldownSource(FakeRateLimitRepository(), tracker, clock)
-            val realGateway =
-                DefaultNetworkGateway(
-                    cooldownSource = cooldownSource,
-                    monotonicClock = clock,
-                    reporter = reporter,
-                    scope = scope,
-                )
+            val realGateway = newGateway(scope, clock, reporter)
+            val gateway = SignalRecordingGateway(realGateway)
 
             val started = CompletableDeferred<Unit>()
-            val releaseZombie = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
             val checker =
-                RecordingChecker { req ->
-                    req.onHostSelected("codeberg.org")
+                RecordingChecker {
                     started.complete(Unit)
-                    withContext(NonCancellable) { releaseZombie.await() }
+                    withContext(NonCancellable) { release.await() }
                     completed()
                 }
             val tasks =
@@ -588,30 +756,95 @@ class UpdateTasksTest {
                     stopTimeoutMs = 50L,
                     clock = clock,
                     reporter = reporter,
-                    gateway = realGateway,
+                    gateway = gateway,
                 )
 
             val handle = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded)
             started.await()
             tasks.cancelWindow(PKG_A)
+            delay(200)
 
-            withTimeout(2_000L) {
-                while (realGateway.channelSnapshot("codeberg.org").activeZombies != 1) delay(15)
-            }
-            assertEquals(1, realGateway.channelSnapshot("codeberg.org").activeZombies)
-            assertTrue(
+            // Stop timeout is diagnostic-only: the task layer no longer attributes a host or reports ZombieChanged.
+            assertEquals(TaskStage.Stopping, handle.stage.value)
+            val stopTimeout =
                 reporter.events
                     .filterIsInstance<SchedulingFallbackEvent>()
-                    .any { it.fallbackKind == "StopTimedOut" && it.host == "codeberg.org" },
+                    .single { it.fallbackKind == "StopTimedOut" }
+            assertEquals(DiagnosticSeverity.WARN, stopTimeout.severity)
+            assertNull(stopTimeout.host)
+            assertTrue(
+                gateway.signals.isEmpty(),
+                "stop timeout must not report gateway zombie signals: ${gateway.signals}",
             )
-
-            releaseZombie.complete(Unit)
-            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { handle.await() })
-            withTimeout(2_000L) {
-                while (realGateway.channelSnapshot("codeberg.org").activeZombies != 0) delay(15)
-            }
             assertEquals(0, realGateway.channelSnapshot("codeberg.org").activeZombies)
+            assertTrue(gateway.reevaluateCalls.get() > 0)
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { handle.await() })
+            assertEquals(0, realGateway.channelSnapshot("codeberg.org").activeZombies)
+            assertTrue(
+                gateway.signals.isEmpty(),
+                "late release must not report gateway zombie signals: ${gateway.signals}",
+            )
         }
+
+    @Test
+    fun cancelled_before_run_window_reports_live_demand_and_user_initiated() =
+        withTasks { scope ->
+            val reporter = RecordingDiagnosticReporter()
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    completed()
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    pendingReplacementTimeoutMs = 30_000L,
+                    reporter = reporter,
+                )
+
+            val original = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+            started.await()
+            tasks.cancelWindow(PKG_A)
+
+            // The replacement is still pending (never launched); its live waiter demand must drive diagnostics.
+            val replacement = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            delay(20)
+            tasks.cancelWindow(PKG_A)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { replacement.await() })
+
+            val cancelledBeforeRun =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .single { it.taskKey == "update-window:$PKG_A" }
+            assertEquals("cancelled", cancelledBeforeRun.outcome)
+            assertEquals("foregroundneeded", cancelledBeforeRun.demand)
+            assertTrue(cancelledBeforeRun.userInitiated)
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(1_000L) { original.await() })
+            val outcomes =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .filter { it.taskKey == "update-window:$PKG_A" }
+            assertEquals(2, outcomes.size)
+            val ranOutcome = outcomes.single { it.operationId != cancelledBeforeRun.operationId }
+            assertEquals("cancelled", ranOutcome.outcome)
+            assertEquals("normalprogress", ranOutcome.demand)
+            assertFalse(ranOutcome.userInitiated)
+            assertEquals(listOf(PKG_A), checker.calls)
+        }
+
+    @Test
+    fun pending_replacement_default_timeout_is_eight_seconds() {
+        assertEquals(8_000L, UpdateTasksImpl.DEFAULT_PENDING_REPLACEMENT_TIMEOUT_MS)
+    }
 
     @Test
     fun check_all_trailing_delta_package_is_protected_by_zero_progress_watchdog() =
@@ -640,7 +873,6 @@ class UpdateTasksTest {
                     reporter = reporter,
                     inFlightCap = 1,
                     zeroProgressTimeoutMs = 80L,
-                    deferJitterMs = { 0L },
                 )
 
             val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
@@ -679,9 +911,7 @@ class UpdateTasksTest {
         packages: List<PackageTarget>,
         inFlightCap: Int = 6,
         stopTimeoutMs: Long = 5_000L,
-        zombieL1Ms: Long = 2_000L,
-        zombieL2Ms: Long = 6_000L,
-        slowHeartbeatMs: Long = 2_000L,
+        pendingReplacementTimeoutMs: Long = UpdateTasksImpl.DEFAULT_PENDING_REPLACEMENT_TIMEOUT_MS,
         zeroProgressTimeoutMs: Long = 45_000L,
         clock: MonotonicClock = FakeMonotonicClock(),
         reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
@@ -697,12 +927,68 @@ class UpdateTasksTest {
             reporter = reporter,
             inFlightCap = inFlightCap,
             stopConfirmTimeoutMs = stopTimeoutMs,
-            zombieL1WaitMs = zombieL1Ms,
-            zombieL2WaitMs = zombieL2Ms,
-            slowHeartbeatIntervalMs = slowHeartbeatMs,
+            pendingReplacementTimeoutMs = pendingReplacementTimeoutMs,
             zeroProgressTimeoutMs = zeroProgressTimeoutMs,
-            deferJitterMs = { 0L },
         )
+
+    private fun requestContext(request: WindowCheckRequest): NetworkAttemptContext =
+        NetworkAttemptContext(
+            operationId = request.operationId,
+            owner = "UpdateTasks",
+            attemptId = "window",
+            parentOperationId = request.parentOperationId,
+            demand = request.demand,
+            userInitiated = request.userInitiated,
+            demandProvider = request.demandProvider,
+            userInitiatedProvider = request.userInitiatedProvider,
+        )
+
+    private fun hostEgress(): NetworkEgress =
+        NetworkEgress(
+            host = "api.github.com",
+            credentialGroup = "github-core:anon",
+            trafficClass = NetworkTrafficClass.Metadata,
+            source = NetworkSource.UpdateCheck,
+        )
+
+    private fun newGateway(
+        scope: CoroutineScope,
+        clock: MonotonicClock = FakeMonotonicClock(),
+        reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
+        config: NetworkGatewayConfig = NetworkGatewayConfig(),
+    ): DefaultNetworkGateway {
+        val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
+        val cooldownSource = DefaultEgressCooldownSource(FakeRateLimitRepository(), tracker, clock)
+        return DefaultNetworkGateway(
+            cooldownSource = cooldownSource,
+            monotonicClock = clock,
+            reporter = reporter,
+            scope = scope,
+            initialConfig = config,
+        )
+    }
+
+    // One global slot: the last emergency slot only wakes real ForegroundNeeded waiters, matching UpdateTasks demand.
+    private fun singleSlotConfig(): NetworkGatewayConfig =
+        NetworkGatewayConfig(
+            controlPoolMaxConcurrent = 1,
+            globalMaxConcurrent = 1,
+            hostMaxConcurrent = 1,
+            credentialGroupMaxConcurrent = 1,
+            trafficClassMaxConcurrent = 1,
+            sourceMaxConcurrent = 1,
+        )
+
+    private fun executedOutcome(outcome: NetworkGateway.LeaseOutcome<WindowCheckOutcome>): WindowCheckOutcome =
+        when (outcome) {
+            is NetworkGateway.LeaseOutcome.Executed -> outcome.value
+            is NetworkGateway.LeaseOutcome.Refused -> error("unexpected gateway refusal: ${outcome.admission}")
+        }
+
+    private fun hasGatewayWaitSignal(reporter: RecordingDiagnosticReporter): Boolean =
+        reporter.events
+            .filterIsInstance<NetworkAdmissionOutcome>()
+            .any { it.decision == "waitSignal" }
 
     private fun completed(updateAvailable: Boolean = false): WindowCheckOutcome =
         WindowCheckOutcome.Completed(
@@ -711,6 +997,29 @@ class UpdateTasksTest {
                 reason = if (updateAvailable) UpdateReason.VERSION_ADVANCED else UpdateReason.UP_TO_DATE,
             ),
         )
+
+    private class SignalRecordingGateway(
+        private val delegate: DefaultNetworkGateway,
+    ) : NetworkGateway by delegate {
+        private val lock = Any()
+        private val recorded = mutableListOf<AdapterSignal>()
+        val signals: List<AdapterSignal> get() = synchronized(lock) { recorded.toList() }
+        val reevaluateCalls = AtomicInteger(0)
+
+        override suspend fun reevaluateWaiters() {
+            reevaluateCalls.incrementAndGet()
+            delegate.reevaluateWaiters()
+        }
+
+        override suspend fun reportSignal(
+            egress: NetworkEgress,
+            signal: AdapterSignal,
+            context: NetworkAttemptContext?,
+        ) {
+            synchronized(lock) { recorded += signal }
+            delegate.reportSignal(egress, signal, context)
+        }
+    }
 
     private class RecordingChecker(
         private val behavior: suspend (WindowCheckRequest) -> WindowCheckOutcome,
@@ -737,6 +1046,5 @@ class UpdateTasksTest {
     private companion object {
         const val PKG_A = "com.example.a"
         const val PKG_B = "com.example.b"
-        const val PKG_C = "com.example.c"
     }
 }

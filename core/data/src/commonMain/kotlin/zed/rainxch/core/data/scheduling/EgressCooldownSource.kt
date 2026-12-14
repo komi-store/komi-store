@@ -84,9 +84,7 @@ internal class DefaultEgressCooldownSource(
                     val current = rateLimitRepository.getCurrentRateLimit()
                     syncRepoProjectionLocked(current, nowMonotonicMs)
                     val group = credentialTracker.githubCredentialGroup()
-                    current != null &&
-                        current.resource in GITHUB_RESOURCES &&
-                        githubRepoSlot.originGroup == group &&
+                    githubRepoSlot.originGroup == group &&
                         githubRepoSlot.isActiveAt(nowMonotonicMs)
                 }
 
@@ -112,7 +110,6 @@ internal class DefaultEgressCooldownSource(
     ): ActiveCooldown? {
         val current = rateLimitRepository.getCurrentRateLimit()
         syncRepoProjectionLocked(current, nowMonotonicMs)
-        if (current == null || current.resource !in GITHUB_RESOURCES) return null
         // Logging in or rotating a token changes the credential generation, isolating old cooldowns.
         if (githubRepoSlot.originGroup != credentialGroup) return null
         return githubRepoSlot.toActiveCooldown(
@@ -127,12 +124,7 @@ internal class DefaultEgressCooldownSource(
 
         val repoInfo = rateLimitRepository.getCurrentRateLimit()
         syncRepoProjectionLocked(repoInfo, nowMonotonicMs)
-        val repoCooldown =
-            if (repoInfo != null && repoInfo.resource == BACKEND_GROUP) {
-                backendRepoSlot.toActiveCooldown(nowMonotonicMs, isAccountScoped = false)
-            } else {
-                null
-            }
+        val repoCooldown = backendRepoSlot.toActiveCooldown(nowMonotonicMs, isAccountScoped = false)
 
         return listOfNotNull(trackerCooldown, repoCooldown).maxByOrNull { it.untilMonotonicMs }
     }

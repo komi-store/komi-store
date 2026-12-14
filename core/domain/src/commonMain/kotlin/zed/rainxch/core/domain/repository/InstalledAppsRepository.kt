@@ -8,6 +8,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.utils.ResolvedRelease
 
 interface InstalledAppsRepository {
@@ -33,11 +34,19 @@ interface InstalledAppsRepository {
 
     suspend fun deleteInstalledApp(packageName: String)
 
-    suspend fun checkForUpdates(packageName: String): Boolean
+    suspend fun checkForUpdates(
+        packageName: String,
+        demand: TaskDemand? = null,
+        userInitiated: Boolean = false,
+    ): Boolean
 
     suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? = null
 
-    suspend fun checkForUpdatesResult(packageName: String): UpdateCheckResult
+    suspend fun checkForUpdatesResult(
+        packageName: String,
+        demand: TaskDemand? = null,
+        userInitiated: Boolean = false,
+    ): UpdateCheckResult
 
     // checkForUpdates on a release list the caller already read. A list without this app's
     // release changes nothing.
@@ -63,7 +72,10 @@ interface InstalledAppsRepository {
 
     suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease?
 
-    suspend fun checkAllForUpdates()
+    suspend fun checkAllForUpdates(
+        demand: TaskDemand = TaskDemand.NormalProgress,
+        userInitiated: Boolean = false,
+    )
 
     @Suppress("LongParameterList")
     suspend fun updateAppVersion(

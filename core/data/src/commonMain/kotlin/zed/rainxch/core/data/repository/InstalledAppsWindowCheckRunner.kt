@@ -1,6 +1,8 @@
 package zed.rainxch.core.data.repository
 
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
@@ -10,12 +12,11 @@ import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
-import zed.rainxch.core.data.scheduling.UpdateHop
 import zed.rainxch.core.data.scheduling.UpdateWindowChecker
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
 import zed.rainxch.core.data.scheduling.WindowCheckOutcome
 import zed.rainxch.core.data.scheduling.WindowCheckRequest
-import zed.rainxch.core.data.scheduling.WindowHopResult
+import zed.rainxch.core.data.scheduling.WindowFetchResult
 import zed.rainxch.core.data.update.UpdateGateway
 import zed.rainxch.core.data.update.UpdateSnapshot
 import zed.rainxch.core.data.update.UpdateStore
@@ -31,8 +32,6 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
-import zed.rainxch.core.domain.scheduling.FailureCode
-import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.utils.AssetFilter
@@ -43,6 +42,7 @@ import kotlin.random.Random
 private const val RELEASE_WINDOW = 50
 private const val HEX_RADIX = 16
 private const val NETWORK_CONTEXT_OWNER = "UpdateTasks"
+private const val LOCAL_PREPROCESS_CONCURRENCY = 16
 
 // Owns release-window execution, parked-install settling, unmanaged caller-fed checks,
 // and matching preview so InstalledAppsRepositoryImpl stays focused on CRUD and delegation.
@@ -61,6 +61,7 @@ internal class InstalledAppsWindowCheckRunner(
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : UpdateWindowChecker {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val localPreprocessSemaphore = Semaphore(LOCAL_PREPROCESS_CONCURRENCY)
 
     private val parkedInstallSettler =
         ParkedInstallSettler(
@@ -92,15 +93,13 @@ internal class InstalledAppsWindowCheckRunner(
 
     @Suppress("ReturnCount")
     override suspend fun check(request: WindowCheckRequest): WindowCheckOutcome {
-        val stored = installedAppsDao.getAppByPackage(request.packageName) ?: return WindowCheckOutcome.PackageNotTracked
-        if (!stored.updateCheckEnabled) return WindowCheckOutcome.CheckDisabled
-        val snapshot = settleSnapshot(stored) ?: return WindowCheckOutcome.PackageNotTracked
-        val hops = windowFetcher.routeFor(snapshot.app)
-        if (request.hopIndex !in hops.indices) {
-            updateStore.markChecked(request.packageName)
-            return WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable, detail = "routeExhausted"))
-        }
-        request.onHostSelected(hops[request.hopIndex].host)
+        val prepared = localPreprocessSemaphore.withPermit { prepareWindowCheck(request) }
+        val snapshot =
+            when (prepared) {
+                is WindowCheckPreparation.Ready -> prepared.snapshot
+                WindowCheckPreparation.PackageNotTracked -> return WindowCheckOutcome.PackageNotTracked
+                WindowCheckPreparation.CheckDisabled -> return WindowCheckOutcome.CheckDisabled
+            }
         val context =
             NetworkAttemptContext(
                 operationId = request.operationId,
@@ -109,15 +108,51 @@ internal class InstalledAppsWindowCheckRunner(
                 parentOperationId = request.parentOperationId,
                 demand = request.demand,
                 userInitiated = request.userInitiated,
+                demandProvider = request.demandProvider,
+                userInitiatedProvider = request.userInitiatedProvider,
             )
-        val hopResult =
-            windowFetcher.fetchHop(
-                app = snapshot.app,
-                hopIndex = request.hopIndex,
-                context = context,
-                onHostSelected = request.onHostSelected,
-            )
-        return handleHopResult(request, snapshot, hops, hopResult)
+        val recheckEnabled: suspend () -> Boolean = {
+            installedAppsDao.getAppByPackage(request.packageName)?.updateCheckEnabled == true
+        }
+        return when (
+            val fetchResult =
+                windowFetcher.fetchWindowWithCallbacks(
+                    app = snapshot.app,
+                    context = context,
+                    onWait = request.onWait,
+                    onGranted = request.onGranted,
+                    beforeNetwork = { request.beforeNetwork() && recheckEnabled() },
+                )
+        ) {
+            is WindowFetchResult.Releases -> {
+                WindowCheckOutcome.Completed(
+                    updateGateway.check(
+                        snapshot = snapshot,
+                        releases = fetchResult.releases,
+                        recordUnmatched = true,
+                        operationId = request.operationId,
+                    ),
+                )
+            }
+
+            WindowFetchResult.CheckDisabled -> {
+                WindowCheckOutcome.CheckDisabled
+            }
+
+            is WindowFetchResult.TerminalFailure -> {
+                logger.warn("Release window fetch failed for ${request.packageName}: ${fetchResult.failure.reasonCode}")
+                updateStore.markChecked(request.packageName)
+                WindowCheckOutcome.Failed(fetchResult.failure)
+            }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun prepareWindowCheck(request: WindowCheckRequest): WindowCheckPreparation {
+        val stored = installedAppsDao.getAppByPackage(request.packageName) ?: return WindowCheckPreparation.PackageNotTracked
+        if (!stored.updateCheckEnabled) return WindowCheckPreparation.CheckDisabled
+        val snapshot = settleSnapshot(stored) ?: return WindowCheckPreparation.PackageNotTracked
+        return WindowCheckPreparation.Ready(snapshot)
     }
 
     suspend fun checkUnmanagedWithReleases(
@@ -206,50 +241,6 @@ internal class InstalledAppsWindowCheckRunner(
         return MatchingPreview(release = releases.firstOrNull(), matchedAssets = emptyList())
     }
 
-    private suspend fun handleHopResult(
-        request: WindowCheckRequest,
-        snapshot: UpdateSnapshot,
-        hops: List<UpdateHop>,
-        hopResult: WindowHopResult,
-    ): WindowCheckOutcome =
-        when (hopResult) {
-            is WindowHopResult.SwitchHop -> {
-                val nextIndex = request.hopIndex + 1
-                if (nextIndex < hops.size) {
-                    WindowCheckOutcome.AdvanceHop(nextHopIndex = nextIndex, host = hops[nextIndex].host)
-                } else {
-                    logger.warn("Release window hops exhausted for ${request.packageName}: ${hopResult.code.wireName}")
-                    updateStore.markChecked(request.packageName)
-                    WindowCheckOutcome.Failed(TaskFailure(code = hopResult.code, retryAfterMs = hopResult.retryAfterMs))
-                }
-            }
-
-            is WindowHopResult.DeferUntil -> {
-                WindowCheckOutcome.DeferUntil(monotonicAtMs = hopResult.monotonicAtMs, reason = hopResult.reason)
-            }
-
-            is WindowHopResult.WaitSignal -> {
-                WindowCheckOutcome.WaitSignal(bucketId = hopResult.bucketId, reason = hopResult.reason)
-            }
-
-            is WindowHopResult.TerminalFailure -> {
-                logger.warn("Release window fetch failed for ${request.packageName}: ${hopResult.failure.reasonCode}")
-                updateStore.markChecked(request.packageName)
-                WindowCheckOutcome.Failed(hopResult.failure)
-            }
-
-            is WindowHopResult.Releases -> {
-                WindowCheckOutcome.Completed(
-                    updateGateway.check(
-                        snapshot = snapshot,
-                        releases = hopResult.releases,
-                        recordUnmatched = true,
-                        operationId = request.operationId,
-                    ),
-                )
-            }
-        }
-
     private suspend fun settleSnapshot(stored: InstalledAppEntity): UpdateSnapshot? {
         val settled =
             try {
@@ -332,3 +323,13 @@ private suspend fun fetchForgejoWindow(
 private fun upToDateResult(): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
 private fun nextRunnerOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
+
+private sealed interface WindowCheckPreparation {
+    data class Ready(
+        val snapshot: UpdateSnapshot,
+    ) : WindowCheckPreparation
+
+    data object PackageNotTracked : WindowCheckPreparation
+
+    data object CheckDisabled : WindowCheckPreparation
+}

@@ -1,12 +1,16 @@
 package zed.rainxch.core.data.scheduling
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -14,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.network.BackendRateLimitTracker
 import zed.rainxch.core.data.repository.NoopLogger
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
@@ -39,6 +44,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+// Source caps, fair backfill, and the gateway wait queue that replaced WindowExecutionGate.
+// Queue selection, watermark shedding, source fairness, and timeouts are exercised through
+// DefaultNetworkGateway's admission surface (withLease / admit / reevaluateWaiters) and its
+// documented queue configuration (maxQueueCapacity / spareShedWatermark).
+@Suppress("LargeClass", "LongMethod")
 class SourceCapAndBackfillTest {
     @AfterTest
     fun tearDown() {
@@ -118,7 +128,6 @@ class SourceCapAndBackfillTest {
                         gateway = gateway,
                         reporter = reporter,
                         inFlightCap = 16,
-                        maxWaitSignalRetries = 200,
                         zeroProgressTimeoutMs = 25_000L,
                     )
                 val stressJob = launchGatewayMutationStress(workScope, gateway, stressError)
@@ -134,7 +143,9 @@ class SourceCapAndBackfillTest {
                 assertNull(stressError.get(), "Concurrent gateway mutations must not race: ${stressError.get()}")
                 val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(outcome).value
                 assertEquals(200, summary.results.size)
-                assertBackfillAssertions(metrics, updateTasks)
+                assertEquals(190, summary.completed)
+                assertEquals(10, summary.failed)
+                assertBackfillAssertions(metrics)
             } finally {
                 workScope.cancel()
             }
@@ -142,54 +153,418 @@ class SourceCapAndBackfillTest {
     }
 
     @Test
-    fun test_b_bounded_queue_sheds_spare_at_high_watermark_and_rejects_at_hard_cap_with_diagnostics() {
-        val reporter = RecordingDiagnosticReporter()
-        val gate =
-            WindowExecutionGate<String>(
-                capacityProvider = { 1 },
-                maxQueueCapacityProvider = { 8 },
-                spareShedWatermarkProvider = { 0.75 },
-                reporter = reporter,
-            )
+    fun test_b_bounded_queue_sheds_spare_at_high_watermark_and_rejects_at_hard_cap_with_diagnostics() =
+        runBlocking {
+            val reporter = RecordingDiagnosticReporter()
+            val clock = FakeMonotonicClock(initialMonotonicMs = 10_000L)
+            val gateway =
+                DefaultNetworkGateway(
+                    cooldownSource =
+                        DefaultEgressCooldownSource(
+                            FakeRateLimitRepository(),
+                            CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository()),
+                            clock,
+                        ),
+                    monotonicClock = clock,
+                    reporter = reporter,
+                    initialConfig =
+                        NetworkGatewayConfig(
+                            globalMaxConcurrent = 1,
+                            hostMaxConcurrent = 1,
+                            credentialGroupMaxConcurrent = 1,
+                            trafficClassMaxConcurrent = 1,
+                            sourceMaxConcurrent = 1,
+                            maxQueueCapacity = 8,
+                            spareShedWatermark = 0.75,
+                            requestsPerWindow = 500,
+                        ),
+                )
+            val egress =
+                NetworkEgress(
+                    host = "queue.test",
+                    credentialGroup = "cg:queue",
+                    trafficClass = NetworkTrafficClass.BatchScan,
+                    source = NetworkSource.UpdateCheck,
+                    sourceKey = "queue.test",
+                )
+            // Spare/prefetch waiters only reach the queue on a healthy channel; the queue is what sheds them.
+            repeat(ChannelGate.CLEAN_SUCCESSES_FOR_NORMAL) { gateway.reportSignal(egress, AdapterSignal.Ok) }
+            assertEquals(ChannelGate.HealthState.Normal, gateway.channelSnapshot("queue.test").state)
 
-        repeat(6) { idx ->
-            assertEquals(WindowExecutionGate.EnqueueResult.Enqueued, gate.enqueue("fg-$idx", { TaskDemand.ForegroundNeeded }))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val waiterJobs = mutableListOf<Job>()
+            val waiterEntered = AtomicInteger(0)
+            val holderStarted = CompletableDeferred<Unit>()
+            val releaseHolder = CompletableDeferred<Unit>()
+            var holderJob: Job? = null
+            try {
+                holderJob =
+                    scope.launch {
+                        gateway.withLease<Unit>(egress, gatewayContext("holder")) {
+                            holderStarted.complete(Unit)
+                            releaseHolder.await()
+                        }
+                    }
+                withTimeout(2_000L) { holderStarted.await() }
+
+                suspend fun enqueueForeground(id: Int) {
+                    val queued = CompletableDeferred<Unit>()
+                    waiterJobs +=
+                        scope.launch {
+                            gateway.withLease<Unit>(
+                                egress = egress,
+                                context = gatewayContext("fg-$id"),
+                                onWait = { queued.complete(Unit) },
+                            ) {
+                                waiterEntered.incrementAndGet()
+                            }
+                        }
+                    withTimeout(2_000L) { queued.await() }
+                }
+
+                repeat(6) { idx -> enqueueForeground(idx) }
+
+                val spareOutcome =
+                    gateway.withLease<Unit>(
+                        egress = egress,
+                        context = gatewayContext("spare-1", TaskDemand.SpareCapacityOnly),
+                    ) {
+                        error("a shed spare waiter must never run")
+                    }
+                val spareAdmission = assertIs<NetworkGateway.Admission.FailFast>(spareOutcome.refusedAdmission())
+                assertEquals(FailureCode.ResourceStuck, spareAdmission.code)
+                assertEquals("queueWatermarkShed", spareAdmission.reason)
+
+                enqueueForeground(6)
+                enqueueForeground(7)
+
+                val overflowOutcome =
+                    gateway.withLease<Unit>(
+                        egress = egress,
+                        context = gatewayContext("fg-overflow"),
+                    ) {
+                        error("a queue-full waiter must never run")
+                    }
+                val overflowAdmission = assertIs<NetworkGateway.Admission.FailFast>(overflowOutcome.refusedAdmission())
+                assertEquals(FailureCode.ResourceStuck, overflowAdmission.code)
+                assertEquals("queueCapacitySaturated", overflowAdmission.reason)
+
+                assertEquals(0, waiterEntered.get(), "No queued waiter may run while the only slot is held")
+                val fallbacks = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+                assertTrue(fallbacks.any { it.fallbackKind == "QueueWatermarkShed" && it.severity == DiagnosticSeverity.WARN })
+                assertTrue(fallbacks.any { it.fallbackKind == "QueueCapacitySaturated" && it.severity == DiagnosticSeverity.ERROR })
+            } finally {
+                waiterJobs.forEach { it.cancel() }
+                withTimeoutOrNull(5_000L) { waiterJobs.forEach { it.join() } }
+                releaseHolder.complete(Unit)
+                withTimeoutOrNull(2_000L) { holderJob?.join() }
+                scope.cancel()
+            }
         }
-        assertEquals(
-            WindowExecutionGate.EnqueueResult.ShedSpareAtWatermark,
-            gate.enqueue("spare-1", { TaskDemand.SpareCapacityOnly }),
-        )
-        assertEquals(WindowExecutionGate.EnqueueResult.Enqueued, gate.enqueue("fg-6", { TaskDemand.ForegroundNeeded }))
-        assertEquals(WindowExecutionGate.EnqueueResult.Enqueued, gate.enqueue("fg-7", { TaskDemand.ForegroundNeeded }))
-        assertEquals(
-            WindowExecutionGate.EnqueueResult.RejectedQueueFull,
-            gate.enqueue("fg-overflow", { TaskDemand.ForegroundNeeded }),
-        )
-        assertEquals(8, gate.peakQueuedCount)
-        assertEquals(8, gate.pendingSize)
-
-        val fallbacks = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
-        assertTrue(fallbacks.any { it.fallbackKind == "QueueWatermarkShed" && it.severity == DiagnosticSeverity.WARN })
-        assertTrue(fallbacks.any { it.fallbackKind == "QueueCapacitySaturated" && it.severity == DiagnosticSeverity.ERROR })
-    }
 
     @Test
-    fun test_cautious_single_slot_prioritizes_interactive_ui_over_batch_scan() {
-        val gate = WindowExecutionGate<String>(capacity = 1)
-        gate.enqueue("batch-1", { TaskDemand.NormalProgress }, { "api.github.com" })
-        gate.enqueue("spare-1", { TaskDemand.SpareCapacityOnly }, { "api.github.com" })
-        gate.enqueue("batch-2", { TaskDemand.NormalProgress }, { "api.github.com" })
-        gate.enqueue("ui-foreground", { TaskDemand.ForegroundNeeded }, { "api.github.com" })
+    fun test_cautious_single_slot_prioritizes_interactive_ui_over_batch_scan() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 10_000L)
+            val gateway =
+                DefaultNetworkGateway(
+                    cooldownSource =
+                        DefaultEgressCooldownSource(
+                            FakeRateLimitRepository(),
+                            CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository()),
+                            clock,
+                        ),
+                    monotonicClock = clock,
+                    initialConfig =
+                        NetworkGatewayConfig(
+                            globalMaxConcurrent = 2,
+                            hostMaxConcurrent = 2,
+                            credentialGroupMaxConcurrent = 2,
+                            trafficClassMaxConcurrent = 2,
+                            sourceMaxConcurrent = 2,
+                            requestsPerWindow = 500,
+                        ),
+                )
+            val host = "api.github.com"
+            val credentialGroup = "github:auth"
 
-        val chosen =
-            gate.pollNextReady(
-                nowMonotonicMs = 1_000L,
-                currentSignalEpoch = 0L,
-                activeCountForSource = { 0 },
-                effectiveCapForSource = { ChannelGate.CAUTIOUS_MAX_CONCURRENT },
-            )
-        assertEquals("ui-foreground", chosen)
-    }
+            fun egressFor(trafficClass: NetworkTrafficClass) =
+                NetworkEgress(
+                    host = host,
+                    credentialGroup = credentialGroup,
+                    trafficClass = trafficClass,
+                    source = NetworkSource.Browse,
+                    sourceKey = host,
+                )
+            val interactiveEgress = egressFor(NetworkTrafficClass.InteractiveUi)
+            val batchEgress = egressFor(NetworkTrafficClass.BatchScan)
+            // Cold host is Cautious, which pins the whole source to a single slot.
+            assertEquals(ChannelGate.HealthState.Cautious, gateway.channelSnapshot(host).state)
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val acquired = Channel<String>(Channel.UNLIMITED)
+            val waiterJobs = mutableListOf<Job>()
+            try {
+                val holderStarted = CompletableDeferred<Unit>()
+                val releaseHolder = CompletableDeferred<Unit>()
+                val holderJob =
+                    scope.launch {
+                        gateway.withLease<Unit>(interactiveEgress, gatewayContext("holder")) {
+                            holderStarted.complete(Unit)
+                            releaseHolder.await()
+                        }
+                    }
+                withTimeout(2_000L) { holderStarted.await() }
+
+                suspend fun enqueue(
+                    name: String,
+                    egress: NetworkEgress,
+                    demand: TaskDemand,
+                ) {
+                    val queued = CompletableDeferred<Unit>()
+                    waiterJobs +=
+                        scope.launch {
+                            gateway.withLease<Unit>(
+                                egress = egress,
+                                context = gatewayContext(name, demand),
+                                onWait = { queued.complete(Unit) },
+                            ) {
+                                acquired.send(name)
+                            }
+                        }
+                    withTimeout(2_000L) { queued.await() }
+                }
+
+                enqueue("batch-1", batchEgress, TaskDemand.NormalProgress)
+
+                // Prefetch/spare waiters are refused outright on a cautious channel instead of queueing.
+                val spareOutcome =
+                    gateway.withLease<Unit>(
+                        egress = batchEgress,
+                        context = gatewayContext("spare-1", TaskDemand.SpareCapacityOnly),
+                    ) {
+                        error("a prefetch waiter must not run on a cautious channel")
+                    }
+                val spareAdmission = assertIs<NetworkGateway.Admission.FailFast>(spareOutcome.refusedAdmission())
+                assertEquals(FailureCode.NetworkUnreachable, spareAdmission.code)
+                assertEquals("prefetchBlockedInDegradedChannel", spareAdmission.reason)
+
+                enqueue("batch-2", batchEgress, TaskDemand.NormalProgress)
+                enqueue("ui-foreground", interactiveEgress, TaskDemand.ForegroundNeeded)
+
+                assertNull(
+                    withTimeoutOrNull(100L) { acquired.receive() },
+                    "No queued waiter may start while the cautious slot is held",
+                )
+
+                releaseHolder.complete(Unit)
+                withTimeout(2_000L) { holderJob.join() }
+                val order = List(3) { withTimeout(2_000L) { acquired.receive() } }
+                assertEquals(listOf("ui-foreground", "batch-1", "batch-2"), order)
+                withTimeout(2_000L) { waiterJobs.forEach { it.join() } }
+            } finally {
+                waiterJobs.forEach { it.cancel() }
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun test_source_fair_queue_serves_unsaturated_source_while_saturated_source_waits() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 10_000L)
+            val gateway =
+                DefaultNetworkGateway(
+                    cooldownSource =
+                        DefaultEgressCooldownSource(
+                            FakeRateLimitRepository(),
+                            CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository()),
+                            clock,
+                        ),
+                    monotonicClock = clock,
+                    initialConfig =
+                        NetworkGatewayConfig(
+                            globalMaxConcurrent = 2,
+                            hostMaxConcurrent = 2,
+                            credentialGroupMaxConcurrent = 2,
+                            trafficClassMaxConcurrent = 2,
+                            sourceMaxConcurrent = 2,
+                            sourceKeyOverrides = mapOf("api.github.com" to 1),
+                            requestsPerWindow = 500,
+                        ),
+                )
+            val egressA =
+                NetworkEgress(
+                    host = "api.github.com",
+                    credentialGroup = "cg:a",
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    source = NetworkSource.Browse,
+                    sourceKey = "api.github.com",
+                )
+            val egressB =
+                NetworkEgress(
+                    host = "codeberg.org",
+                    credentialGroup = "cg:b",
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    source = NetworkSource.Browse,
+                    sourceKey = "codeberg.org",
+                )
+            listOf(egressA, egressB).forEach { egress ->
+                repeat(ChannelGate.CLEAN_SUCCESSES_FOR_NORMAL) { gateway.reportSignal(egress, AdapterSignal.Ok) }
+                assertEquals(ChannelGate.HealthState.Normal, gateway.channelSnapshot(egress.host).state)
+            }
+            assertEquals(1, gateway.effectiveCapForSource("api.github.com", "api.github.com"))
+            assertEquals(2, gateway.effectiveCapForSource("codeberg.org", "codeberg.org"))
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val acquired = Channel<String>(Channel.UNLIMITED)
+            val holderAStarted = CompletableDeferred<Unit>()
+            val releaseA = CompletableDeferred<Unit>()
+            val holderBStarted = CompletableDeferred<Unit>()
+            val releaseB = CompletableDeferred<Unit>()
+            try {
+                val holderA =
+                    scope.launch {
+                        gateway.withLease<Unit>(egressA, gatewayContext("holder-A")) {
+                            holderAStarted.complete(Unit)
+                            releaseA.await()
+                        }
+                    }
+                val holderB =
+                    scope.launch {
+                        gateway.withLease<Unit>(egressB, gatewayContext("holder-B")) {
+                            holderBStarted.complete(Unit)
+                            releaseB.await()
+                        }
+                    }
+                withTimeout(2_000L) {
+                    holderAStarted.await()
+                    holderBStarted.await()
+                }
+
+                val aQueued = CompletableDeferred<Unit>()
+                val bQueued = CompletableDeferred<Unit>()
+                val aWaiter =
+                    scope.launch {
+                        gateway.withLease<Unit>(
+                            egress = egressA,
+                            context = gatewayContext("A-waiter"),
+                            onWait = { aQueued.complete(Unit) },
+                        ) {
+                            acquired.send("A")
+                        }
+                    }
+                withTimeout(2_000L) { aQueued.await() }
+                val bWaiter =
+                    scope.launch {
+                        gateway.withLease<Unit>(
+                            egress = egressB,
+                            context = gatewayContext("B-waiter"),
+                            onWait = { bQueued.complete(Unit) },
+                        ) {
+                            acquired.send("B")
+                        }
+                    }
+                withTimeout(2_000L) { bQueued.await() }
+
+                // Global slots are full (one A + one B) and both waiters are queued. Source A is pinned at
+                // its cap, so its older waiter must not head-of-line block the unsaturated source B.
+                releaseB.complete(Unit)
+                assertEquals("B", withTimeout(2_000L) { acquired.receive() })
+                assertNull(
+                    withTimeoutOrNull(100L) { acquired.receive() },
+                    "The saturated source A must stay parked",
+                )
+                releaseA.complete(Unit)
+                assertEquals("A", withTimeout(2_000L) { acquired.receive() })
+                withTimeout(2_000L) {
+                    holderA.join()
+                    holderB.join()
+                    aWaiter.join()
+                    bWaiter.join()
+                }
+            } finally {
+                releaseA.complete(Unit)
+                releaseB.complete(Unit)
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun test_queue_wait_times_out_as_resource_stuck_after_30s_for_non_github_source() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 10_000L)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val gateway =
+                    DefaultNetworkGateway(
+                        cooldownSource =
+                            DefaultEgressCooldownSource(
+                                FakeRateLimitRepository(),
+                                CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository()),
+                                clock,
+                            ),
+                        monotonicClock = clock,
+                        scope = scope,
+                        initialConfig =
+                            NetworkGatewayConfig(
+                                globalMaxConcurrent = 1,
+                                hostMaxConcurrent = 1,
+                                credentialGroupMaxConcurrent = 1,
+                                trafficClassMaxConcurrent = 1,
+                                sourceMaxConcurrent = 1,
+                                requestsPerWindow = 500,
+                            ),
+                        // Park the scheduled timeout timer; the test advances the monotonic clock and
+                        // re-evaluates waiters itself instead of sleeping 30 real seconds.
+                        delayFn = { awaitCancellation() },
+                    )
+                val egress =
+                    NetworkEgress(
+                        host = "slow.test",
+                        credentialGroup = "cg:slow",
+                        trafficClass = NetworkTrafficClass.BatchScan,
+                        source = NetworkSource.UpdateCheck,
+                        sourceKey = "slow.test",
+                    )
+                val holderStarted = CompletableDeferred<Unit>()
+                val releaseHolder = CompletableDeferred<Unit>()
+                val holderJob =
+                    scope.launch {
+                        gateway.withLease<Unit>(egress, gatewayContext("holder")) {
+                            holderStarted.complete(Unit)
+                            releaseHolder.await()
+                        }
+                    }
+                withTimeout(2_000L) { holderStarted.await() }
+
+                val queued = CompletableDeferred<Unit>()
+                val waiter =
+                    scope.async {
+                        gateway.withLease<Unit>(
+                            egress = egress,
+                            context = gatewayContext("waiter"),
+                            onWait = { queued.complete(Unit) },
+                        ) {
+                            error("the waiter must not run while the only slot is held")
+                        }
+                    }
+                withTimeout(2_000L) { queued.await() }
+
+                clock.advanceMs(DefaultNetworkGateway.BUSINESS_QUEUE_WAIT_TIMEOUT_MS)
+                gateway.reevaluateWaiters()
+
+                val outcome = withTimeout(2_000L) { waiter.await() }
+                val refusal = assertIs<NetworkGateway.LeaseOutcome.Refused>(outcome)
+                val admission = assertIs<NetworkGateway.Admission.FailFast>(refusal.admission)
+                assertEquals(FailureCode.ResourceStuck, admission.code)
+                assertEquals("queueWaitTimeout", admission.reason)
+
+                releaseHolder.complete(Unit)
+                withTimeout(2_000L) { holderJob.join() }
+            } finally {
+                scope.cancel()
+            }
+        }
 
     @Test
     fun test_r2_cooldown_source_blocks_effective_cap_for_source() {
@@ -231,21 +606,23 @@ class SourceCapAndBackfillTest {
         }
     }
 
-    private fun assertBackfillAssertions(
-        metrics: BackfillMetrics,
-        updateTasks: UpdateTasksImpl,
-    ) {
+    private fun assertBackfillAssertions(metrics: BackfillMetrics) {
         val githubPeak = metrics.peakBySource["api.github.com"]?.get() ?: 0
         assertTrue(githubPeak in 1..3, "Saturated source A must remain capped <= 3, got $githubPeak")
+        listOf("js:plugin-a", "js:plugin-b", "js:plugin-c").forEach { sourceKey ->
+            val peak = metrics.peakBySource[sourceKey]?.get() ?: 0
+            assertTrue(peak in 1..2, "Dynamic source $sourceKey must stay capped <= 2, got $peak")
+        }
         assertTrue(
             metrics.globalPeak.get() in 10..16,
             "Real gateway backfill peak expected 10..16, got ${metrics.globalPeak.get()}",
         )
         assertTrue(metrics.jsStartedWhileGithubPending.get() > 0, "JS sources must backfill before source A finishes")
-        assertTrue(metrics.admittedCalls.get() >= 190, "Must route through real gateway.admit, got ${metrics.admittedCalls.get()}")
-        assertTrue(
-            updateTasks.peakQueuedCountForTest <= 16,
-            "Real UpdateTasksImpl queue peak must stay bounded <= 16, got ${updateTasks.peakQueuedCountForTest}",
+        assertTrue(metrics.admittedCalls.get() >= 190, "Must route through real gateway admission, got ${metrics.admittedCalls.get()}")
+        assertEquals(
+            10,
+            metrics.refusedAdmissions.get(),
+            "Only the suspended hosts may be refused; healthy sources must not be dropped by the queue",
         )
     }
 
@@ -257,7 +634,6 @@ class SourceCapAndBackfillTest {
         UpdateWindowChecker { request ->
             val sourceKey = hostByPackage.getValue(request.packageName)
             val host = if (sourceKey.startsWith("js:")) "$sourceKey.invalid" else sourceKey
-            request.onHostSelected(host)
             val egress =
                 NetworkEgress(
                     host = host,
@@ -270,39 +646,36 @@ class SourceCapAndBackfillTest {
                 NetworkAttemptContext(
                     operationId = request.operationId,
                     owner = "SourceCapAndBackfillTest",
+                    attemptId = "window",
+                    parentOperationId = request.parentOperationId,
                     demand = request.demand,
                     userInitiated = request.userInitiated,
+                    demandProvider = request.demandProvider,
+                    userInitiatedProvider = request.userInitiatedProvider,
                 )
-            when (val admission = gateway.admit(egress, ctx)) {
-                is NetworkGateway.Admission.Grant -> {
-                    executeAdmittedBackfillWork(gateway, egress, admission.lease, sourceKey, metrics)
+            when (
+                val outcome =
+                    gateway.withLease(egress, ctx) {
+                        executeAdmittedBackfillWork(sourceKey, metrics)
+                    }
+            ) {
+                is NetworkGateway.LeaseOutcome.Executed -> {
+                    gateway.reportSignal(egress, AdapterSignal.Ok)
+                    if (sourceKey == "api.github.com") metrics.githubCompleted.incrementAndGet()
+                    WindowCheckOutcome.Completed(dummyUpToDate())
                 }
 
-                is NetworkGateway.Admission.WaitSignal -> {
-                    WindowCheckOutcome.WaitSignal(admission.bucketId, admission.reason)
-                }
-
-                is NetworkGateway.Admission.DeferUntil -> {
-                    WindowCheckOutcome.DeferUntil(admission.monotonicAtMs, admission.reason)
-                }
-
-                is NetworkGateway.Admission.FailFast -> {
-                    WindowCheckOutcome.Failed(TaskFailure(admission.code, admission.retryAfterMs, admission.reason))
-                }
-
-                is NetworkGateway.Admission.SwitchHop -> {
-                    WindowCheckOutcome.Failed(TaskFailure(admission.code, admission.retryAfterMs, admission.reason))
+                is NetworkGateway.LeaseOutcome.Refused -> {
+                    metrics.refusedAdmissions.incrementAndGet()
+                    WindowCheckOutcome.Failed(outcome.admission.toTaskFailure())
                 }
             }
         }
 
     private suspend fun executeAdmittedBackfillWork(
-        gateway: DefaultNetworkGateway,
-        egress: NetworkEgress,
-        lease: NetworkGateway.Lease,
         sourceKey: String,
         metrics: BackfillMetrics,
-    ): WindowCheckOutcome {
+    ) {
         metrics.admittedCalls.incrementAndGet()
         val srcActive = metrics.activeBySource.computeIfAbsent(sourceKey) { AtomicInteger(0) }
         val srcPeak = metrics.peakBySource.computeIfAbsent(sourceKey) { AtomicInteger(0) }
@@ -316,12 +689,32 @@ class SourceCapAndBackfillTest {
         } finally {
             metrics.globalActive.decrementAndGet()
             srcActive.decrementAndGet()
-            gateway.release(lease)
         }
-        gateway.reportSignal(egress, AdapterSignal.Ok)
-        if (sourceKey == "api.github.com") metrics.githubCompleted.incrementAndGet()
-        return WindowCheckOutcome.Completed(dummyUpToDate())
     }
+
+    private fun NetworkGateway.Admission.toTaskFailure(): TaskFailure =
+        when (this) {
+            is NetworkGateway.Admission.FailFast -> TaskFailure(code, retryAfterMs, reason)
+            is NetworkGateway.Admission.SwitchHop -> TaskFailure(code, retryAfterMs, reason)
+            is NetworkGateway.Admission.WaitSignal -> TaskFailure(FailureCode.ResourceStuck, detail = reason)
+            is NetworkGateway.Admission.DeferUntil -> TaskFailure(FailureCode.CooldownActive, detail = reason)
+            is NetworkGateway.Admission.Grant -> TaskFailure(FailureCode.Unexpected, detail = "queuedGrantRefused")
+        }
+
+    private fun NetworkGateway.LeaseOutcome<*>.refusedAdmission(): NetworkGateway.Admission {
+        val refusal = assertIs<NetworkGateway.LeaseOutcome.Refused>(this)
+        return refusal.admission
+    }
+
+    private fun gatewayContext(
+        operationId: String,
+        demand: TaskDemand = TaskDemand.ForegroundNeeded,
+    ): NetworkAttemptContext =
+        NetworkAttemptContext(
+            operationId = operationId,
+            owner = "SourceCapAndBackfillTest",
+            demand = demand,
+        )
 
     private fun launchGatewayMutationStress(
         scope: CoroutineScope,
@@ -483,7 +876,10 @@ class SourceCapAndBackfillTest {
         while (true) {
             when (val admission = gateway.admit(egress, ctx)) {
                 is NetworkGateway.Admission.Grant -> return admission.lease
-                is NetworkGateway.Admission.WaitSignal -> withTimeout(2_000L) { gateway.availabilitySignals.first() }
+
+                // Signals are lossy for a not-yet-subscribed waiter; the bounded wait keeps retrying.
+                is NetworkGateway.Admission.WaitSignal -> withTimeoutOrNull(250L) { gateway.availabilitySignals.first() }
+
                 else -> error("Unexpected admission during burst: $admission")
             }
         }
@@ -514,5 +910,6 @@ class SourceCapAndBackfillTest {
         val jsStartedWhileGithubPending = AtomicInteger(0)
         val githubCompleted = AtomicInteger(0)
         val admittedCalls = AtomicInteger(0)
+        val refusedAdmissions = AtomicInteger(0)
     }
 }
