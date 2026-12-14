@@ -126,17 +126,13 @@ internal class DefaultEgressCooldownSource(
             syncBackendTrackerProjectionLocked(backendSnapshotProvider(), nowMonotonicMs)
             val group = credentialTracker.githubCredentialGroup()
             val githubUntil =
-                if (current != null && current.resource in GITHUB_RESOURCES && githubRepoSlot.originGroup == group) {
+                if (githubRepoSlot.originGroup == group) {
                     githubRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
                 } else {
                     null
                 }
             val backendRepoUntil =
-                if (current != null && current.resource == BACKEND_GROUP) {
-                    backendRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
-                } else {
-                    null
-                }
+                backendRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
             val backendTrackerUntil = backendTrackerSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
             val backendUntil = listOfNotNull(backendRepoUntil, backendTrackerUntil).maxOrNull()
             listOfNotNull(githubUntil, backendUntil)

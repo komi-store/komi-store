@@ -334,54 +334,16 @@ class GatewayNetworkRunner(
         activeGateway: NetworkGateway,
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-    ): NetworkGateway.Lease {
-        var waitAttempts = 0
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            when (val admission = activeGateway.admit(egress, context)) {
-                is NetworkGateway.Admission.Grant -> {
-                    return admission.lease
-                }
+    ): NetworkGateway.Lease =
+        when (val outcome = activeGateway.awaitGrant(egress, context)) {
+            is NetworkGateway.LeaseOutcome.Executed -> {
+                outcome.value
+            }
 
-                is NetworkGateway.Admission.FailFast,
-                is NetworkGateway.Admission.SwitchHop,
-                -> {
-                    throw refusalException(admission)
-                }
-
-                is NetworkGateway.Admission.WaitSignal -> {
-                    waitAttempts++
-                    checkWaitBudget(waitAttempts, FailureCode.ResourceStuck, "waitSignalTimeout:${admission.bucketId}")
-                    withTimeoutOrNull(WAIT_POLL_MS) {
-                        activeGateway.availabilitySignals.first()
-                    }
-                }
-
-                is NetworkGateway.Admission.DeferUntil -> {
-                    waitAttempts++
-                    checkWaitBudget(waitAttempts, FailureCode.CooldownActive, "deferTimeout:${admission.reason}")
-                    val nowMs = activeGateway.currentMonotonicMs()
-                    val delayMs =
-                        if (nowMs > 0L) {
-                            (admission.monotonicAtMs - nowMs).coerceIn(1L, MAX_DEFER_STEP_MS)
-                        } else {
-                            DEFAULT_DEFER_STEP_MS
-                        }
-                    delay(delayMs)
-                }
+            is NetworkGateway.LeaseOutcome.Refused -> {
+                throw refusalException(outcome.admission)
             }
         }
-    }
-
-    private fun checkWaitBudget(
-        attempts: Int,
-        code: FailureCode,
-        reason: String,
-    ) {
-        if (attempts > MAX_WAIT_ATTEMPTS) {
-            throw GatewayRefusedException(code, reason)
-        }
-    }
 
     private fun refusalException(admission: NetworkGateway.Admission): Exception =
         when (admission) {
@@ -442,10 +404,6 @@ class GatewayNetworkRunner(
         private const val GITHUB_AUTH_FALLBACK_GROUP = "github-core:auth#live"
         private const val ANON_SUFFIX = ":anon"
         private const val DEFAULT_BATCH_PARALLEL = 6
-        private const val WAIT_POLL_MS = 50L
-        private const val DEFAULT_DEFER_STEP_MS = 50L
-        private const val MAX_DEFER_STEP_MS = 5_000L
-        private const val MAX_WAIT_ATTEMPTS = 600
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
         private const val HTTP_NOT_FOUND = 404
@@ -503,7 +461,7 @@ class GatewayNetworkRunner(
             error: Throwable,
             hasNextHop: Boolean,
         ): AdapterSignal =
-            if (hasNextHop && error is BackendException && error.statusCode == HTTP_NOT_FOUND) {
+            if (hasNextHop && httpStatusCodeOf(error) == HTTP_NOT_FOUND) {
                 AdapterSignal.SoftGlitch("hopMissFallbackable")
             } else {
                 classifyThrowableSignal(error)
@@ -537,6 +495,10 @@ class GatewayNetworkRunner(
             classifyRateLimitThrowable(error)
                 ?: when (error) {
                     is BackendException -> {
+                        classifyHttpStatusCode(error.statusCode)
+                    }
+
+                    is HttpStatusException -> {
                         classifyHttpStatusCode(error.statusCode)
                     }
 
@@ -662,5 +624,12 @@ class GatewayNetworkRunner(
                 .trim()
                 .toIntOrNull()
         }
+
+        private fun httpStatusCodeOf(error: Throwable): Int? =
+            when (error) {
+                is BackendException -> error.statusCode
+                is HttpStatusException -> error.statusCode
+                else -> null
+            }
     }
 }

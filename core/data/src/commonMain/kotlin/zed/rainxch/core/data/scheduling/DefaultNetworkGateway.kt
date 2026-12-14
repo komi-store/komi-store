@@ -421,8 +421,10 @@ internal class DefaultNetworkGateway(
             if (!cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
                 anonymousDirectRestricted = false
             }
+            waitQueue.clearDeferredReadinessLocked()
+            wakeNextWaitersLocked()
             refreshStatusLocked(nowMs)
-            _availabilitySignals.tryEmit(Unit)
+            availabilitySignalsMutable.tryEmit(Unit)
         }
     }
 
@@ -801,7 +803,8 @@ internal class DefaultNetworkGateway(
                 } else {
                     cooldownAndFreeze.clearExpiryStall()
                     refreshStatusLocked(nowMs)
-                    _availabilitySignals.tryEmit(Unit)
+                    wakeNextWaitersLocked()
+                    availabilitySignalsMutable.tryEmit(Unit)
                 }
             }
         }

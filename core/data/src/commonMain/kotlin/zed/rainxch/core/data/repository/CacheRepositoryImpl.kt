@@ -2,6 +2,7 @@ package zed.rainxch.core.data.repository
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import zed.rainxch.core.data.cache.CacheManager
@@ -14,15 +15,18 @@ class CacheRepositoryImpl(
     private val fileLocationsProvider: FileLocationsProvider,
     private val cacheManager: CacheManager,
 ) : CacheRepository {
+    private val refresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     override fun observeCacheSize(): Flow<Long> =
         flow {
-            val sizeBytes = fileLocationsProvider.getCacheSizeBytes()
-            emit(sizeBytes)
+            emit(fileLocationsProvider.getCacheSizeBytes())
+            refresh.collect { emit(fileLocationsProvider.getCacheSizeBytes()) }
         }.flowOn(Dispatchers.IO)
 
     override suspend fun clearCache() {
         fileLocationsProvider.clearCacheFiles()
         cacheManager.clearAll()
+        refresh.emit(Unit)
         logger.debug("Cache cleared successfully")
     }
 }

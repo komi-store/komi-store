@@ -62,6 +62,7 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -864,7 +865,11 @@ class DetailsViewModel(
                     enabled = newValue,
                 )
 
-                installedAppsRepository.checkForUpdates(app.packageName)
+                installedAppsRepository.checkForUpdates(
+                    packageName = app.packageName,
+                    demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = true,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {

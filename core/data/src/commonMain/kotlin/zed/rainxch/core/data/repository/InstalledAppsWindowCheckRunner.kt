@@ -68,8 +68,8 @@ internal class InstalledAppsWindowCheckRunner(
     gateway: NetworkGateway? = null,
 ) : UpdateWindowChecker {
     private val httpClient: HttpClient get() = clientProvider.client
-    private val localPreprocessSemaphore = Semaphore(LOCAL_PREPROCESS_CONCURRENCY)
     private val networkRunner = GatewayNetworkRunner(gateway)
+    private val localPreprocessSemaphore = Semaphore(LOCAL_PREPROCESS_CONCURRENCY)
 
     private val parkedInstallSettler =
         ParkedInstallSettler(

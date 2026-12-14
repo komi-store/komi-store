@@ -26,10 +26,13 @@ class CacheManager(
         }
 
     @PublishedApi
-    internal val memoryCache = HashMap<String, Pair<Long, String>>()
+    internal val memoryCache = LinkedHashMap<String, Pair<Long, String>>(16, 0.75f, true)
 
     @PublishedApi
     internal val memoryCacheMutex = Mutex()
+
+    @PublishedApi
+    internal var mutationEpoch: Long = 0L
 
     init {
         appScope?.launch {
@@ -66,10 +69,11 @@ class CacheManager(
             }
         }
 
+        val epochBeforeRead = memoryCacheMutex.withLock { mutationEpoch }
         val entry = readRow(key) { cacheDao.getValid(key, currentTime) } ?: return null
         val snapshot = entry.expiresAt to entry.jsonData
         memoryCacheMutex.withLock {
-            memoryCache[key] = snapshot
+            if (mutationEpoch == epochBeforeRead) putMemoryLocked(key, snapshot)
         }
 
         return try {
@@ -106,7 +110,8 @@ class CacheManager(
         val expiresAt = currentTime + ttlMillis
 
         memoryCacheMutex.withLock {
-            memoryCache[key] = expiresAt to jsonData
+            mutationEpoch += 1L
+            putMemoryLocked(key, expiresAt to jsonData)
         }
 
         if (jsonData.length > MAX_DISK_CHARS) {
@@ -143,12 +148,18 @@ class CacheManager(
         }
 
     suspend fun invalidate(key: String) {
-        memoryCacheMutex.withLock { memoryCache.remove(key) }
+        memoryCacheMutex.withLock {
+            memoryCache.remove(key)
+            mutationEpoch += 1L
+        }
         cacheDao.delete(key)
     }
 
     suspend fun clearAll() {
-        memoryCacheMutex.withLock { memoryCache.clear() }
+        memoryCacheMutex.withLock {
+            memoryCache.clear()
+            mutationEpoch += 1L
+        }
         cacheDao.deleteAll()
     }
 
@@ -164,6 +175,25 @@ class CacheManager(
         cacheDao.deleteExpired(currentTime)
     }
 
+    @PublishedApi
+    internal fun putMemoryLocked(
+        key: String,
+        snapshot: Pair<Long, String>,
+    ) {
+        if (snapshot.second.length > MAX_MEMORY_SINGLE_CHARS) {
+            memoryCache.remove(key)
+            return
+        }
+        memoryCache[key] = snapshot
+        while (
+            memoryCache.size > MAX_MEMORY_ENTRIES ||
+            memoryCache.values.sumOf { it.second.length } > MAX_MEMORY_TOTAL_CHARS
+        ) {
+            val eldest = memoryCache.keys.firstOrNull() ?: break
+            memoryCache.remove(eldest)
+        }
+    }
+
     companion object CacheTtl {
         val HOME_REPOS = 24.hours.inWholeMilliseconds
         val FEED = 3.hours.inWholeMilliseconds
@@ -177,5 +207,8 @@ class CacheManager(
 
         // Up to 3 UTF-8 bytes a char keeps a row under the 2 MB CursorWindow; bigger values stay in memory.
         const val MAX_DISK_CHARS = 600_000
+        const val MAX_MEMORY_ENTRIES = 64
+        const val MAX_MEMORY_TOTAL_CHARS = 4_000_000
+        const val MAX_MEMORY_SINGLE_CHARS = 1_500_000
     }
 }

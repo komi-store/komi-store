@@ -160,6 +160,7 @@ val coreModule =
             AnnouncementsCacheStoreImpl(
                 ksafe = get(qualifier = named("announcements_cache")),
                 legacyDataStore = get(qualifier = named("announcements")),
+                appScope = get(),
             )
         }
 
