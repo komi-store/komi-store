@@ -8,13 +8,13 @@ import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.currentCoroutineContext
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.mappers.toDomain
-import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GatewayRefusedException
 import zed.rainxch.core.data.network.GatewaySwitchHopException
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.executeRequest
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
@@ -48,7 +48,7 @@ class DefaultAssetSourceRefetcher internal constructor(
     @Suppress("ReturnCount")
     override suspend fun refetch(spec: DownloadSpec): DownloadSpec? {
         if (!GithubAssetAuth.isGithubHost(spec.asset.downloadUrl)) return null
-        val isBackground = currentCoroutineContext()[BackgroundRequest] != null
+        val isBackground = currentCoroutineContext().isBackgroundRequestActive()
         val trafficClass =
             if (isBackground) NetworkTrafficClass.BatchScan else NetworkTrafficClass.InteractiveUi
         val demand =

@@ -1,14 +1,15 @@
 package zed.rainxch.core.data.download
 
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
-import zed.rainxch.core.data.network.BackgroundRequest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -409,11 +410,6 @@ internal object DownloadTransferSupport {
 }
 
 internal object DownloadHopPolicy {
-    private const val MAX_ADMISSION_WAITS = 600
-    private const val WAIT_SIGNAL_POLL_MS = 50L
-    private const val DEFAULT_DEFER_STEP_MS = 50L
-    private const val MAX_DEFER_STEP_MS = 5_000L
-
     fun requireRedirectLocation(
         response: DownloadHttpResponse,
         code: Int,
@@ -474,80 +470,48 @@ internal object DownloadHopPolicy {
         return null
     }
 
-    @Suppress("ReturnCount")
+    @Suppress("ThrowsCount")
     suspend fun acquireBulkLease(
         gateway: NetworkGateway?,
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         isCancelled: () -> Boolean,
-        delayFn: suspend (Long) -> Unit,
     ): NetworkGateway.Lease? {
         val activeGateway = gateway ?: return null
-        var waitAttempts = 0
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            ensureNotCancelled(isCancelled)
-            when (val admission = activeGateway.admit(egress, context)) {
-                is NetworkGateway.Admission.Grant -> {
-                    return admission.lease
+        currentCoroutineContext().ensureActive()
+        if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
+        val lease =
+            when (val outcome = activeGateway.awaitGrant(egress, context)) {
+                is NetworkGateway.LeaseOutcome.Executed -> {
+                    outcome.value
                 }
 
-                is NetworkGateway.Admission.FailFast -> {
-                    failAdmission(admission.code, admission.reason)
-                }
-
-                is NetworkGateway.Admission.SwitchHop -> {
-                    failAdmission(admission.code, admission.reason)
-                }
-
-                is NetworkGateway.Admission.WaitSignal -> {
-                    waitAttempts++
-                    checkWaitBudget(waitAttempts, FailureCode.ResourceStuck, admission.reason)
-                    withTimeoutOrNull(WAIT_SIGNAL_POLL_MS) {
-                        activeGateway.availabilitySignals.first()
-                    }
-                }
-
-                is NetworkGateway.Admission.DeferUntil -> {
-                    waitAttempts++
-                    checkWaitBudget(waitAttempts, FailureCode.CooldownActive, admission.reason)
-                    val nowMs = activeGateway.currentMonotonicMs()
-                    val waitMs =
-                        if (nowMs > 0L) {
-                            (admission.monotonicAtMs - nowMs).coerceIn(1L, MAX_DEFER_STEP_MS)
-                        } else {
-                            DEFAULT_DEFER_STEP_MS
-                        }
-                    delayFn(waitMs)
+                is NetworkGateway.LeaseOutcome.Refused -> {
+                    throw refusedAdmissionError(outcome.admission)
                 }
             }
+        if (isCancelled() || !currentCoroutineContext().isActive) {
+            withContext(NonCancellable) { activeGateway.release(lease) }
+            currentCoroutineContext().ensureActive()
+            throw PartialAborted(IOException("Download cancelled"))
         }
+        return lease
     }
 
-    private fun ensureNotCancelled(isCancelled: () -> Boolean) {
-        if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
-    }
-
-    private fun failAdmission(
-        code: FailureCode,
-        reason: String,
-    ): Nothing = throw DownloadFailureException(code, message = reason)
-
-    private fun checkWaitBudget(
-        waitAttempts: Int,
-        code: FailureCode,
-        reason: String,
-    ) {
-        if (waitAttempts > MAX_ADMISSION_WAITS) {
-            throw DownloadFailureException(code, message = reason)
+    private fun refusedAdmissionError(admission: NetworkGateway.Admission): DownloadFailureException =
+        when (admission) {
+            is NetworkGateway.Admission.FailFast -> DownloadFailureException(admission.code, message = admission.reason)
+            is NetworkGateway.Admission.SwitchHop -> DownloadFailureException(admission.code, message = admission.reason)
+            is NetworkGateway.Admission.DeferUntil -> DownloadFailureException(FailureCode.CooldownActive, message = admission.reason)
+            is NetworkGateway.Admission.WaitSignal -> DownloadFailureException(FailureCode.ResourceStuck, message = admission.reason)
+            is NetworkGateway.Admission.Grant -> DownloadFailureException(FailureCode.ResourceStuck, message = "grantWithoutLease")
         }
-    }
 
     suspend fun buildAttemptContext(
         request: DownloadTransferRequest,
         hop: HopSpec,
     ): NetworkAttemptContext {
-        val isBackground = currentCoroutineContext()[BackgroundRequest] != null
+        val isBackground = currentCoroutineContext().isBackgroundRequestActive()
         val demand = if (isBackground) TaskDemand.SpareCapacityOnly else TaskDemand.NormalProgress
         return NetworkAttemptContext(
             operationId = "dl:${request.downloadId}",
@@ -563,7 +527,7 @@ internal object DownloadHopPolicy {
         gateway: NetworkGateway?,
         hop: HopSpec,
     ): NetworkEgress {
-        val isBackground = currentCoroutineContext()[BackgroundRequest] != null
+        val isBackground = currentCoroutineContext().isBackgroundRequestActive()
         val credentialGroup =
             if (hop.includeAuth && GithubAssetAuth.isGithubHost(hop.url)) {
                 gateway?.githubCredentialGroup() ?: "download:${hop.host}"

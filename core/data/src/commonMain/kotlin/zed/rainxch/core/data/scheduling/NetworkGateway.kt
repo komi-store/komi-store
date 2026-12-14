@@ -160,3 +160,22 @@ interface NetworkGateway : GatewayStatusObserver {
         internal val id: Long,
     )
 }
+
+fun createInMemoryNetworkGateway(
+    monotonicClock: MonotonicClock,
+    githubCredentialGroup: String = "github-core:auth#1",
+    initialConfig: NetworkGatewayConfig = NetworkGatewayConfig(),
+): NetworkGateway =
+    DefaultNetworkGateway(
+        cooldownSource =
+            object : EgressCooldownSource {
+                override fun activeCooldownFor(
+                    egress: NetworkEgress,
+                    nowMonotonicMs: Long,
+                ): ActiveCooldown? = null
+
+                override fun githubCredentialGroup(): String = githubCredentialGroup
+            },
+        monotonicClock = monotonicClock,
+        initialConfig = initialConfig,
+    )

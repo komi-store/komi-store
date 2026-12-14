@@ -37,11 +37,13 @@ import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 import java.lang.reflect.Proxy
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -139,6 +141,44 @@ class AutoUpdateWorkerValidationTest {
                     "got identity=${downloader.receivedIdentity}",
             )
         }
+
+    @Test
+    fun autoUpdateWithoutDeclaredDigestDownloadsIntoTheSameScopedNameInsteadOfReusingAnOldFile() =
+        runBlocking {
+            stopKoin()
+            val scopedName = AssetFileName.scoped("sample-owner", "sample", ASSET_NAME)
+            val delivered = File(context.cacheDir, scopedName)
+            delivered.writeBytes(CORRUPTED_BYTES.toByteArray())
+            val freshDownloader =
+                CorruptedDownloader(
+                    payload = RELEASE_BYTES.toByteArray(),
+                    deliveredFile = delivered,
+                )
+            val untrackedDigestApp = installedApp(digest = null)
+            startKoin {
+                modules(
+                    module {
+                        single<InstalledAppsRepository> { RecordingInstalledAppsRepository(untrackedDigestApp) }
+                        single<Installer> { installer }
+                        single<Downloader> { freshDownloader }
+                        single<DigestVerifier> { AndroidDigestVerifier() }
+                        single<TweaksRepository> { StaticTweaksRepository(InstallerType.ROOT) }
+                        single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
+                        single { rootServiceManager }
+                    },
+                )
+            }
+
+            val worker = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build()
+            worker.doWork()
+
+            assertTrue(freshDownloader.downloadAttempted, "digest-less upgrade must still download")
+            assertNull(freshDownloader.receivedIdentity?.digest)
+            assertEquals(scopedName, freshDownloader.receivedSuggestedFileName)
+            assertEquals(1, installer.installs.size, "the freshly downloaded bytes must be installed")
+            assertEquals(delivered.absolutePath, installer.installs.single().filePath)
+            assertTrue(delivered.readBytes().contentEquals(RELEASE_BYTES.toByteArray()))
+        }
 }
 
 private data class InstallCall(
@@ -181,6 +221,9 @@ private class CorruptedDownloader(
     var receivedIdentity: AssetIdentity? = null
         private set
 
+    var receivedSuggestedFileName: String? = null
+        private set
+
     override fun download(
         url: String,
         suggestedFileName: String?,
@@ -189,6 +232,7 @@ private class CorruptedDownloader(
     ): Flow<DownloadProgress> {
         downloadAttempted = true
         receivedIdentity = identity
+        receivedSuggestedFileName = suggestedFileName
 
         deliveredFile.parentFile?.mkdirs()
         deliveredFile.writeBytes(payload)
@@ -258,7 +302,7 @@ private fun <T : Any> unsupported(interfaceType: Class<T>): T =
         "the proxy for ${interfaceType.name} must implement the interface it was created for"
     }
 
-private fun installedApp(digest: String): InstalledApp =
+private fun installedApp(digest: String?): InstalledApp =
     InstalledApp(
         packageName = PACKAGE_NAME,
         repoId = 1L,

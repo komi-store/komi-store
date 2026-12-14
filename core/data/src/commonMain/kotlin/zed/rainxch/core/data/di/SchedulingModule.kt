@@ -18,6 +18,7 @@ import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
 import zed.rainxch.core.data.scheduling.DefaultSceneRegistry
 import zed.rainxch.core.data.scheduling.EgressCooldownSource
 import zed.rainxch.core.data.scheduling.GatewayAuthFreezeController
+import zed.rainxch.core.data.scheduling.GatewayNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.PackageTarget
@@ -44,8 +45,19 @@ private fun Module.registerSchedulingProber() {
     }
 }
 
+private fun Module.registerNetworkGenerationBridge() {
+    single(createdAtStart = true) {
+        GatewayNetworkGenerationBridge(
+            gateway = get(),
+            scope = get(),
+            logger = get(),
+        )
+    }
+}
+
 internal fun Module.registerSchedulingGateway() {
     registerSchedulingProber()
+    registerNetworkGenerationBridge()
 
     single {
         DiscoveryAuxClientProvider(

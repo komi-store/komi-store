@@ -81,6 +81,34 @@ class FinishedFileReuseIntegrationTest {
             }
         }
 
+    @Test
+    fun a_same_named_old_file_without_a_declared_digest_is_not_reused() =
+        runBlocking {
+            withTempDownloadsDir { dir ->
+                val safeName = AssetFileName.scoped("owner", "repo", "app.apk")
+                File(dir, safeName).writeBytes(content)
+
+                val downloader = newDownloader(dir)
+                var failure: Throwable? = null
+                try {
+                    downloader
+                        .download(
+                            url = deadUrl,
+                            suggestedFileName = safeName,
+                            bypassMirror = false,
+                            identity = AssetIdentity(assetId = 43L, digest = null, size = contentSize),
+                        ).toList()
+                } catch (e: Exception) {
+                    failure = e
+                }
+
+                assertNotNull(
+                    failure,
+                    "with no digest the downloader must not reuse the old same-named file and must reach the dead URL",
+                )
+            }
+        }
+
     private fun newDownloader(dir: File) =
         DesktopDownloader(
             files = FakeFileLocations(dir),

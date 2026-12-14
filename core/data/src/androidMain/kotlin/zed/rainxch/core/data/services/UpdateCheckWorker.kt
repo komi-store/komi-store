@@ -77,7 +77,10 @@ class UpdateCheckWorker(
                 val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
                 val installerType = tweaksRepository.getInstallerType().first()
 
-                val isSilentBackend = installerType == InstallerType.SHIZUKU || installerType == InstallerType.DHIZUKU
+                val isSilentBackend =
+                    installerType == InstallerType.SHIZUKU ||
+                        installerType == InstallerType.DHIZUKU ||
+                        installerType == InstallerType.ROOT
                 if (autoUpdateEnabled && isSilentBackend) {
                     Logger.i {
                         "UpdateCheckWorker: Auto-update enabled with $installerType, scheduling AutoUpdateWorker for ${appsWithUpdates.size} apps"

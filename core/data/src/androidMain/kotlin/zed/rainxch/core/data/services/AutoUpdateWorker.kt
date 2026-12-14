@@ -51,6 +51,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 
 class AutoUpdateWorker(
@@ -193,31 +194,15 @@ class AutoUpdateWorker(
         val latestVersion =
             app.latestVersion
                 ?: throw IllegalStateException("No latest version for ${app.appName}")
+        val scopedAssetName = AssetFileName.scoped(app.repoOwner, app.repoName, assetName)
 
         val ext = assetName.substringAfterLast('.', "").lowercase()
-
-        val existingPath = downloader.getDownloadedFilePath(assetName)
-        if (existingPath != null) {
-            val file = java.io.File(existingPath)
-            try {
-                val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(existingPath)
-                val normalizedExisting =
-                    apkInfo?.versionName?.removePrefix("v")?.removePrefix("V") ?: ""
-                val normalizedLatest = latestVersion.removePrefix("v").removePrefix("V")
-                if (normalizedExisting != normalizedLatest) {
-                    file.delete()
-                    Logger.d { "AutoUpdateWorker: Deleted mismatched existing file for ${app.appName}" }
-                }
-            } catch (_: Exception) {
-                file.delete()
-                Logger.d { "AutoUpdateWorker: Deleted unextractable existing file for ${app.appName}" }
-            }
-        }
 
         val initialAsset =
             ResolvedAutoUpdateAsset(
                 url = assetUrl,
                 name = assetName,
+                downloadName = scopedAssetName,
                 version = latestVersion,
                 identity =
                     AssetIdentity(
@@ -230,7 +215,7 @@ class AutoUpdateWorker(
         val downloaded = downloadWithRefetch(app, initialAsset)
 
         val initialFilePath =
-            downloader.getDownloadedFilePath(downloaded.asset.name)
+            downloader.getDownloadedFilePath(downloaded.asset.downloadName)
                 ?: throw IllegalStateException("Downloaded file not found for ${app.appName}")
 
         val filePath =
@@ -245,11 +230,11 @@ class AutoUpdateWorker(
                     downloader
                         .download(
                             downloaded.asset.url,
-                            downloaded.asset.name,
+                            downloaded.asset.downloadName,
                             bypassMirror = true,
                             identity = downloaded.asset.identity,
                         ).collect { }
-                    downloader.getDownloadedFilePath(downloaded.asset.name)
+                    downloader.getDownloadedFilePath(downloaded.asset.downloadName)
                 },
             )
 
@@ -350,9 +335,9 @@ class AutoUpdateWorker(
         asset: ResolvedAutoUpdateAsset,
     ) {
         if (multiSource != null) {
-            multiSource.download(asset.url, asset.name, identity = asset.identity).collect { }
+            multiSource.download(asset.url, asset.downloadName, identity = asset.identity).collect { }
         } else {
-            downloader.download(asset.url, asset.name, identity = asset.identity).collect { }
+            downloader.download(asset.url, asset.downloadName, identity = asset.identity).collect { }
         }
     }
 
@@ -388,6 +373,7 @@ class AutoUpdateWorker(
             ResolvedAutoUpdateAsset(
                 url = spec.asset.downloadUrl,
                 name = initial.name,
+                downloadName = initial.downloadName,
                 version = spec.releaseTag,
                 identity =
                     AssetIdentity(
@@ -402,6 +388,7 @@ class AutoUpdateWorker(
     private data class ResolvedAutoUpdateAsset(
         val url: String,
         val name: String,
+        val downloadName: String,
         val version: String,
         val identity: AssetIdentity,
     )

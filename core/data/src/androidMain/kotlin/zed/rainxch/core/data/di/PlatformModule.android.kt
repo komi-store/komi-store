@@ -17,6 +17,7 @@ import zed.rainxch.core.data.local.db.createDatabaseBootstrap
 import zed.rainxch.core.data.network.AndroidDigestVerifier
 import zed.rainxch.core.data.scheduling.AndroidConnectivityJudge
 import zed.rainxch.core.data.scheduling.AndroidMonotonicClock
+import zed.rainxch.core.data.scheduling.AndroidNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.ConnectivityJudge
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.services.AndroidApkInspector
@@ -312,5 +313,14 @@ actual val corePlatformModule =
 
         single<ConnectivityJudge> {
             AndroidConnectivityJudge(androidContext())
+        }
+
+        single(createdAtStart = true) {
+            AndroidNetworkGenerationBridge(
+                context = androidContext(),
+                gateway = get(),
+                appScope = get(),
+                logger = get(),
+            )
         }
     }

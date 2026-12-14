@@ -14,39 +14,11 @@ import java.util.concurrent.TimeUnit
 
 object UpdateScheduler {
     private const val DEFAULT_INTERVAL_HOURS = 12L
-    private const val IMMEDIATE_CHECK_WORK_NAME = "github_store_immediate_update_check"
 
     fun schedule(
         context: Context,
         intervalHours: Long = DEFAULT_INTERVAL_HOURS,
-    ) {
-        val constraints =
-            Constraints
-                .Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-
-        val request =
-            PeriodicWorkRequestBuilder<UpdateCheckWorker>(
-                repeatInterval = intervalHours,
-                repeatIntervalTimeUnit = TimeUnit.HOURS,
-            ).setConstraints(constraints)
-                .setBackoffCriteria(
-                    BackoffPolicy.EXPONENTIAL,
-                    30,
-                    TimeUnit.MINUTES,
-                ).build()
-
-        WorkManager
-            .getInstance(context)
-            .enqueueUniquePeriodicWork(
-                uniqueWorkName = UpdateCheckWorker.WORK_NAME,
-                existingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE,
-                request = request,
-            )
-
-        Logger.i { "UpdateScheduler: Scheduled periodic update check every ${intervalHours}h" }
-    }
+    ) = reschedule(context, intervalHours)
 
     fun reschedule(
         context: Context,
@@ -100,7 +72,7 @@ object UpdateScheduler {
             .getInstance(context)
             .enqueueUniqueWork(
                 AutoUpdateWorker.WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 request,
             )
 
@@ -111,9 +83,6 @@ object UpdateScheduler {
         WorkManager
             .getInstance(context)
             .cancelUniqueWork(UpdateCheckWorker.WORK_NAME)
-        WorkManager
-            .getInstance(context)
-            .cancelUniqueWork(IMMEDIATE_CHECK_WORK_NAME)
         WorkManager
             .getInstance(context)
             .cancelUniqueWork(AutoUpdateWorker.WORK_NAME)

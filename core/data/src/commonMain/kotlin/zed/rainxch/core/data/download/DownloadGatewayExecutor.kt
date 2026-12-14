@@ -273,7 +273,7 @@ class DownloadGatewayExecutor(
     ): HopOutcome {
         val egress = DownloadHopPolicy.buildEgress(gateway, hop)
         val context = DownloadHopPolicy.buildAttemptContext(request, hop)
-        val lease = DownloadHopPolicy.acquireBulkLease(gateway, egress, context, isCancelled, delayFn)
+        val lease = DownloadHopPolicy.acquireBulkLease(gateway, egress, context, isCancelled)
         var leaseReleased = false
 
         suspend fun releaseLeaseNow() {
