@@ -12,9 +12,9 @@ class AndroidFileLocationsProvider(
     private var _cachedDownloadsDir: String? = null
 
     override fun appDownloadsDir(): String {
-        _cachedDownloadsDir?.let { return it }
+        _cachedDownloadsDir?.takeIf { File(it).isDirectory }?.let { return it }
         synchronized(this) {
-            _cachedDownloadsDir?.let { return it }
+            _cachedDownloadsDir?.takeIf { File(it).isDirectory }?.let { return it }
             val resolved = resolveDownloadsDir()
             _cachedDownloadsDir = resolved
             return resolved
