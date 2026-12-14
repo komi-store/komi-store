@@ -8,27 +8,27 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import io.ktor.http.isSuccess
+import io.ktor.http.takeFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -40,6 +40,9 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 // Discovery-proxy-aware HTTP client provider for Coil that routes every media request through
 // NetworkGateway's MediaProbe pool and releases its lease immediately on stream close or cancellation.
@@ -98,13 +101,14 @@ class CoilHttpClientProvider private constructor(
 
     companion object {
         private const val REQUEST_TIMEOUT_MS = 15_000L
-        private const val CONNECT_TIMEOUT_MS = 8_000L
+        private const val CONNECT_TIMEOUT_MS = 5_000L
         private const val SOCKET_TIMEOUT_MS = 15_000L
-        private const val MAX_ADMIT_RETRIES = 6
-        private const val MAX_DEFER_WAIT_MS = 10_000L
-        private const val WAIT_SIGNAL_TIMEOUT_MS = 3_000L
         private const val DEFAULT_MEDIA_HOST = "media"
         private const val OWNER = "CoilMedia"
+        private const val AVATAR_HOST = "avatars.githubusercontent.com"
+        private const val AVATAR_SIZE = 160
+        private const val MAX_FAILED_URLS = 256
+        private val NEGATIVE_CACHE_TTL = 60.seconds
 
         internal fun createForTesting(
             baseClient: HttpClient,
@@ -140,13 +144,38 @@ class CoilHttpClientProvider private constructor(
                     installMediaGatewayInterceptor(created, gateway, releaseScope)
                 }
 
-        @Suppress("TooGenericExceptionCaught")
+        @Suppress("LongMethod", "ThrowsCount", "TooGenericExceptionCaught")
         internal fun installMediaGatewayInterceptor(
             client: HttpClient,
             gateway: NetworkGateway,
             releaseScope: CoroutineScope,
         ) {
+            val failedUrls = mutableMapOf<String, TimeMark>()
+            val failedUrlsMutex = Mutex()
             client.plugin(HttpSend).intercept { request ->
+                avatarSizedUrl(request.url.build())?.let { adjusted -> request.url.takeFrom(adjusted) }
+                val requestKey = request.url.build().toString()
+                val failedRecently =
+                    failedUrlsMutex.withLock {
+                        val mark = failedUrls[requestKey]
+                        when {
+                            mark == null -> {
+                                false
+                            }
+
+                            mark.elapsedNow() < NEGATIVE_CACHE_TTL -> {
+                                true
+                            }
+
+                            else -> {
+                                failedUrls.remove(requestKey)
+                                false
+                            }
+                        }
+                    }
+                if (failedRecently) {
+                    throw IOException("Media request failed within the last ${NEGATIVE_CACHE_TTL.inWholeSeconds}s: $requestKey")
+                }
                 val host =
                     request.url.host
                         .lowercase()
@@ -186,14 +215,45 @@ class CoilHttpClientProvider private constructor(
                         )
                         throw e
                     } catch (e: Exception) {
+                        failedUrlsMutex.withLock {
+                            recordFailedUrlLocked(failedUrls, requestKey)
+                        }
                         settleImmediately(
                             binding = binding,
                             signal = GatewayNetworkRunner.classifyThrowableSignal(e),
                         )
                         throw e
                     }
+                if (call.response.status.isSuccess()) {
+                    failedUrlsMutex.withLock { failedUrls.remove(requestKey) }
+                } else {
+                    failedUrlsMutex.withLock {
+                        recordFailedUrlLocked(failedUrls, requestKey)
+                    }
+                }
                 attachStreamCompletionSettlement(call, binding, releaseScope)
                 call
+            }
+        }
+
+        private fun recordFailedUrlLocked(
+            failedUrls: MutableMap<String, TimeMark>,
+            requestKey: String,
+        ) {
+            failedUrls.remove(requestKey)
+            if (failedUrls.size >= MAX_FAILED_URLS) {
+                failedUrls.remove(failedUrls.keys.first())
+            }
+            failedUrls[requestKey] = TimeSource.Monotonic.markNow()
+        }
+
+        private fun avatarSizedUrl(url: Url): Url? {
+            if (!url.host.equals(AVATAR_HOST, ignoreCase = true)) return null
+            val parameters = url.parameters
+            return if (parameters["s"] != null || parameters["size"] != null) {
+                null
+            } else {
+                URLBuilder(url).apply { this.parameters.append("s", AVATAR_SIZE.toString()) }.build()
             }
         }
 
@@ -221,7 +281,10 @@ class CoilHttpClientProvider private constructor(
                             else -> GatewayNetworkRunner.classifyThrowableSignal(cause)
                         }
                     if (binding.settled.compareAndSet(false, true)) {
-                        releaseScope.launch {
+                        if (cause is CancellationException) {
+                            runCatching { call.cancel() }
+                        }
+                        releaseScope.launch(start = CoroutineStart.UNDISPATCHED) {
                             withContext(NonCancellable) {
                                 binding.gateway.release(binding.lease)
                                 binding.gateway.reportSignal(
@@ -253,43 +316,19 @@ class CoilHttpClientProvider private constructor(
             }
         }
 
-        @Suppress("ReturnCount")
         private suspend fun acquireMediaLease(
             gateway: NetworkGateway,
             egress: NetworkEgress,
             context: NetworkAttemptContext,
-        ): NetworkGateway.Lease {
-            var attempt = 0
-            var failureMessage: String? = null
-            while (attempt < MAX_ADMIT_RETRIES && failureMessage == null) {
-                attempt += 1
-                currentCoroutineContext().ensureActive()
-                when (val admission = gateway.admit(egress, context)) {
-                    is NetworkGateway.Admission.Grant -> {
-                        return admission.lease
-                    }
+        ): NetworkGateway.Lease =
+            when (val outcome = gateway.awaitGrant(egress, context)) {
+                is NetworkGateway.LeaseOutcome.Executed -> {
+                    outcome.value
+                }
 
-                    is NetworkGateway.Admission.DeferUntil -> {
-                        val waitMs = (admission.monotonicAtMs - gateway.currentMonotonicMs()).coerceIn(1L, MAX_DEFER_WAIT_MS)
-                        delay(waitMs)
-                    }
-
-                    is NetworkGateway.Admission.WaitSignal -> {
-                        withTimeoutOrNull(WAIT_SIGNAL_TIMEOUT_MS) {
-                            gateway.availabilitySignals.first()
-                        }
-                    }
-
-                    is NetworkGateway.Admission.FailFast -> {
-                        failureMessage = "Media gateway refused (${admission.code.wireName}): ${admission.reason}"
-                    }
-
-                    is NetworkGateway.Admission.SwitchHop -> {
-                        failureMessage = "Media gateway switch hop (${admission.code.wireName}): ${admission.reason}"
-                    }
+                is NetworkGateway.LeaseOutcome.Refused -> {
+                    throw IOException("Media gateway refused: ${outcome.admission}")
                 }
             }
-            throw IOException(failureMessage ?: "Media gateway budget exhausted after $attempt attempts")
-        }
     }
 }

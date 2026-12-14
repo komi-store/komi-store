@@ -16,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.DataPoolKind
 import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
@@ -33,14 +34,19 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.PoolBudget
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
 @Suppress("LongMethod")
 class CoilMediaGatewayInterceptorTest {
-    private fun createGateway(scope: CoroutineScope): DefaultNetworkGateway {
+    private fun createGateway(
+        scope: CoroutineScope,
+        requestsPerWindow: Int = 60,
+    ): DefaultNetworkGateway {
         val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
         val tracker = CredentialGenerationTracker(FakeTokenStore("gho_token"), FakeHostTokenRepository(), scope = null)
         val cooldownSource =
@@ -59,6 +65,7 @@ class CoilMediaGatewayInterceptorTest {
             initialConfig =
                 NetworkGatewayConfig(
                     globalMaxConcurrent = 6,
+                    requestsPerWindow = requestsPerWindow,
                     poolBudgets =
                         mapOf(
                             DataPoolKind.InteractiveUi to PoolBudget(minGuaranteed = 2, maxTotal = 2),
@@ -187,4 +194,206 @@ class CoilMediaGatewayInterceptorTest {
                 scope.cancel()
             }
         }
+
+    @Test
+    fun avatar_requests_add_a_size_only_when_no_existing_size_parameter_is_present() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway = createGateway(scope)
+            val requestedUrls = mutableListOf<String>()
+            val mockBase =
+                HttpClient(
+                    MockEngine { request ->
+                        requestedUrls += request.url.toString()
+                        respond("image-bytes", HttpStatusCode.OK)
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                listOf(
+                    "https://avatars.githubusercontent.com/u/1",
+                    "https://avatars.githubusercontent.com/u/1?s=80",
+                    "https://avatars.githubusercontent.com/u/1?size=64",
+                ).forEach { url ->
+                    provider.client.prepareGet(url).execute { it.bodyAsText() }
+                }
+                assertEquals(
+                    listOf(
+                        "https://avatars.githubusercontent.com/u/1?s=160",
+                        "https://avatars.githubusercontent.com/u/1?s=80",
+                        "https://avatars.githubusercontent.com/u/1?size=64",
+                    ),
+                    requestedUrls,
+                )
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun failed_media_url_is_negatively_cached_for_sixty_seconds() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway = createGateway(scope)
+            var engineCalls = 0
+            val mockBase =
+                HttpClient(
+                    MockEngine {
+                        engineCalls += 1
+                        respond("no", HttpStatusCode.InternalServerError)
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                val url = "https://avatars.githubusercontent.com/u/2"
+                provider.client.prepareGet(url).execute { it.bodyAsText() }
+                val second = runCatching { provider.client.prepareGet(url).execute { it.bodyAsText() } }
+                assertIs<IOException>(second.exceptionOrNull())
+                assertEquals(1, engineCalls)
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun nonSuccessResponsesKeepTheErrorStreamReadableAndReleaseTheLease() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway = createGateway(scope)
+            val mockBase =
+                HttpClient(
+                    MockEngine {
+                        respond("missing-image", HttpStatusCode.NotFound)
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                var status = 0
+                var body = ""
+                provider.client
+                    .prepareGet("https://raw.githubusercontent.com/demo/missing.png")
+                    .execute { response ->
+                        status = response.status.value
+                        body = response.bodyAsText()
+                    }
+                assertEquals(404, status)
+                assertEquals("missing-image", body)
+                awaitNoActiveLease(gateway, "media:raw.githubusercontent.com")
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun failed_url_cache_evicts_the_oldest_entry_past_two_hundred_fifty_six() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway = createGateway(scope, requestsPerWindow = 1_000)
+            var engineCalls = 0
+            val mockBase =
+                HttpClient(
+                    MockEngine {
+                        engineCalls += 1
+                        throw IOException("engine down")
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                val base = "https://raw.githubusercontent.com/demo"
+                repeat(257) { index ->
+                    runCatching {
+                        provider.client
+                            .prepareGet("$base/icon-$index.png")
+                            .execute { it.bodyAsText() }
+                    }
+                }
+                assertEquals(257, engineCalls)
+
+                val cached =
+                    runCatching {
+                        provider.client
+                            .prepareGet("$base/icon-1.png")
+                            .execute { it.bodyAsText() }
+                    }
+                assertIs<IOException>(cached.exceptionOrNull())
+                assertEquals(257, engineCalls, "entries newer than the evicted one stay negatively cached")
+
+                runCatching {
+                    provider.client
+                        .prepareGet("$base/icon-0.png")
+                        .execute { it.bodyAsText() }
+                }
+                assertEquals(258, engineCalls, "the oldest failed URL must be evicted once the cache reaches 256 entries")
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun media_hard_failures_do_not_suspend_a_shared_host_or_global_connectivity() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway = createGateway(scope)
+            try {
+                val host = "shared.example"
+                val mediaEgress =
+                    NetworkEgress(
+                        host = host,
+                        credentialGroup = "media:$host",
+                        source = NetworkSource.Browse,
+                        trafficClass = NetworkTrafficClass.MediaProbe,
+                        sourceKey = "media:$host",
+                    )
+                repeat(3) { index ->
+                    gateway.reportSignal(
+                        egress = mediaEgress,
+                        signal = AdapterSignal.HardFail("media-$index", isConnectivityError = true),
+                        context = NetworkAttemptContext(operationId = "media-$index", owner = "CoilMedia"),
+                    )
+                }
+                assertFalse(gateway.isOfflineSuspended())
+
+                val apiGrant =
+                    assertIs<NetworkGateway.Admission.Grant>(
+                        gateway.admit(
+                            egress =
+                                NetworkEgress(
+                                    host = host,
+                                    credentialGroup = "forgejo:$host",
+                                    source = NetworkSource.UpdateCheck,
+                                    trafficClass = NetworkTrafficClass.Metadata,
+                                    sourceKey = "forgejo:$host",
+                                ),
+                            context =
+                                NetworkAttemptContext(
+                                    operationId = "api-check",
+                                    owner = "UpdateTasks",
+                                    userInitiated = true,
+                                ),
+                        ),
+                    )
+                gateway.release(apiGrant.lease)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    private suspend fun awaitNoActiveLease(
+        gateway: NetworkGateway,
+        sourceKey: String,
+    ) {
+        withTimeout(5_000L) {
+            while (gateway.activeCountForSource(sourceKey) > 0) {
+                delay(10L)
+            }
+        }
+    }
 }
