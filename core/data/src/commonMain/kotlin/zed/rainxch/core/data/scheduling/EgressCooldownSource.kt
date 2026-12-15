@@ -252,6 +252,7 @@ internal class DefaultEgressCooldownSource(
         }
         val resolved =
             RateLimitDurationResolver.resolve(
+                retryAfterHeader = current.retryAfterHeader,
                 retryAfterSeconds = current.retryAfterSeconds,
                 resetEpochSeconds = current.resetTimestamp.takeIf { it > 0L },
                 httpDateHeader = current.serverDateHeader,

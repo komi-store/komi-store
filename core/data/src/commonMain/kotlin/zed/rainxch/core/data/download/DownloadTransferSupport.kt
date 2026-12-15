@@ -1,11 +1,7 @@
 package zed.rainxch.core.data.download
 
 import co.touchlab.kermit.Logger
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
@@ -26,6 +22,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.URI
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -136,6 +133,56 @@ internal class ExemptReconnectSignal : Exception()
 internal class PartialAborted(
     cause: Throwable,
 ) : Exception(cause)
+
+// Local disk/permission failures must never be attributed to remote host connectivity.
+internal class LocalIoFailure(
+    message: String,
+    cause: Throwable,
+) : IOException(message, cause)
+
+internal fun openLocalFileOutput(
+    file: File,
+    append: Boolean,
+): OutputStream =
+    try {
+        FileOutputStream(file, append)
+    } catch (e: IOException) {
+        throw LocalIoFailure("Cannot open ${file.name} for writing", e)
+    }
+
+private class LocalGuardedOutputStream(
+    private val delegate: OutputStream,
+) : OutputStream() {
+    override fun write(b: Int) {
+        guard { delegate.write(b) }
+    }
+
+    override fun write(
+        b: ByteArray,
+        off: Int,
+        len: Int,
+    ) {
+        guard { delegate.write(b, off, len) }
+    }
+
+    override fun flush() {
+        guard { delegate.flush() }
+    }
+
+    override fun close() {
+        guard { delegate.close() }
+    }
+
+    private inline fun guard(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: LocalIoFailure) {
+            throw e
+        } catch (e: IOException) {
+            throw LocalIoFailure("Local download write failed", e)
+        }
+    }
+}
 
 @Suppress("TooGenericExceptionCaught", "TooManyFunctions")
 internal object DownloadTransferSupport {
@@ -287,11 +334,20 @@ internal object DownloadTransferSupport {
         watchdogSession: DownloadStallWatchdog.Session?,
         activeTransferTracker: ActiveTransferTracker,
         emit: suspend (DownloadProgress) -> Unit,
+        openOutput: (File, Boolean) -> OutputStream = ::openLocalFileOutput,
     ): Long {
         val flushLock = Any()
         var downloaded = base
         response.openBodyStream().use { input ->
-            BufferedOutputStream(FileOutputStream(files.partFile, append), BUFFER_SIZE).use { output ->
+            val rawOutput =
+                try {
+                    openOutput(files.partFile, append)
+                } catch (e: LocalIoFailure) {
+                    throw e
+                } catch (e: IOException) {
+                    throw LocalIoFailure("Cannot open ${files.partFile.name} for writing", e)
+                }
+            BufferedOutputStream(LocalGuardedOutputStream(rawOutput), BUFFER_SIZE).use { output ->
                 activeTransferTracker.onStreamOpened(downloadId) {
                     synchronized(flushLock) {
                         output.flush()
@@ -470,35 +526,7 @@ internal object DownloadHopPolicy {
         return null
     }
 
-    @Suppress("ThrowsCount")
-    suspend fun acquireBulkLease(
-        gateway: NetworkGateway?,
-        egress: NetworkEgress,
-        context: NetworkAttemptContext,
-        isCancelled: () -> Boolean,
-    ): NetworkGateway.Lease? {
-        val activeGateway = gateway ?: return null
-        currentCoroutineContext().ensureActive()
-        if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
-        val lease =
-            when (val outcome = activeGateway.awaitGrant(egress, context)) {
-                is NetworkGateway.LeaseOutcome.Executed -> {
-                    outcome.value
-                }
-
-                is NetworkGateway.LeaseOutcome.Refused -> {
-                    throw refusedAdmissionError(outcome.admission)
-                }
-            }
-        if (isCancelled() || !currentCoroutineContext().isActive) {
-            withContext(NonCancellable) { activeGateway.release(lease) }
-            currentCoroutineContext().ensureActive()
-            throw PartialAborted(IOException("Download cancelled"))
-        }
-        return lease
-    }
-
-    private fun refusedAdmissionError(admission: NetworkGateway.Admission): DownloadFailureException =
+    fun refusedAdmissionError(admission: NetworkGateway.Admission): DownloadFailureException =
         when (admission) {
             is NetworkGateway.Admission.FailFast -> DownloadFailureException(admission.code, message = admission.reason)
             is NetworkGateway.Admission.SwitchHop -> DownloadFailureException(admission.code, message = admission.reason)

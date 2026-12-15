@@ -26,6 +26,8 @@ import zed.rainxch.core.data.repository.GithubWindowResponse
 import zed.rainxch.core.data.repository.NoopLogger
 import zed.rainxch.core.data.repository.OFFLINE_PROXY
 import zed.rainxch.core.data.repository.testApp
+import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
@@ -318,6 +320,36 @@ class GatewayWindowFetcherTest {
                 assertIs<AdapterSignal.TargetTerminal>(gateway.signals.single().second).kind,
             )
             assertEquals(0, gateway.active)
+        }
+
+    @Test
+    fun forgejo_429_uses_retry_after_for_cooldown_and_signal() =
+        runBlocking {
+            val gateway = RecordingGateway()
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    forgejoFetch = { _, _ ->
+                        Result.failure(
+                            RateLimitException(
+                                RateLimitInfo(
+                                    limit = 60,
+                                    remaining = 0,
+                                    resetTimestamp = 0L,
+                                    resource = "forgejo",
+                                    retryAfterSeconds = 120L,
+                                    retryAfterHeader = "120",
+                                ),
+                            ),
+                        )
+                    },
+                )
+            val result = fetcher.fetchWindow(testApp().copy(sourceHost = "codeberg.org"), CONTEXT)
+            val failure = assertIs<WindowFetchResult.TerminalFailure>(result)
+            assertEquals(FailureCode.CooldownActive, failure.failure.code)
+            assertEquals(120_000L, failure.failure.retryAfterMs)
+            val signal = assertIs<AdapterSignal.RateLimited>(gateway.signals.single().second)
+            assertEquals(120L, signal.retryAfterSeconds)
         }
 
     @Test

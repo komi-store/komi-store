@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -421,5 +422,127 @@ class GatewayNetworkRunnerTest {
             } finally {
                 mockClient.close()
             }
+        }
+
+    @Test
+    fun mirrorLatencyProbeUsesSharedHostExtractionAndQueuedCancellationReportsNothing() =
+        runBlocking {
+            val entered = CompletableDeferred<Unit>()
+            val admitGate = CompletableDeferred<Unit>()
+            lateinit var gateway: RecordingGateway
+            gateway =
+                RecordingGateway { _, _ ->
+                    entered.complete(Unit)
+                    admitGate.await()
+                    gateway.grantLease()
+                }
+            val mockClient =
+                HttpClient(
+                    MockEngine { request ->
+                        respond("ok:${request.url.host}", HttpStatusCode.OK)
+                    },
+                )
+            try {
+                val probe = MirrorLatencyProbeImpl(client = mockClient, gateway = gateway)
+                val mirror =
+                    MirrorConfig(
+                        "port-mirror",
+                        "Port Mirror",
+                        "https://port-mirror.invalid:8443/{url}",
+                        MirrorType.COMMUNITY,
+                        MirrorStatus.UNKNOWN,
+                        null,
+                        null,
+                    )
+                val job = async { probe.probe(listOf(mirror)) }
+                withTimeout(5_000L) { entered.await() }
+                job.cancel()
+                assertFailsWith<CancellationException> { job.await() }
+                assertTrue(gateway.signals.isEmpty(), "queued cancellation must not report a probe signal")
+
+                admitGate.complete(Unit)
+                val results = withTimeout(5_000L) { probe.probe(listOf(mirror)) }
+                assertEquals(setOf("port-mirror"), results.keys)
+                assertTrue(gateway.admitted.any { it.first.host == "port-mirror.invalid" })
+                assertTrue(gateway.admitted.none { it.first.host.contains(':') })
+            } finally {
+                admitGate.complete(Unit)
+                mockClient.close()
+            }
+        }
+
+    @Test
+    fun runHttpResponseDecodeMayReturnEarlyWithoutConsumingTheBody() =
+        runBlocking {
+            lateinit var gateway: RecordingGateway
+            gateway = RecordingGateway { _, _ -> gateway.grantLease() }
+            val runner = GatewayNetworkRunner(gateway)
+            val mockClient =
+                HttpClient(
+                    MockEngine {
+                        respond("payload", HttpStatusCode.OK)
+                    },
+                )
+            try {
+                val value =
+                    runner.runHttpResponse(
+                        egress =
+                            NetworkEgress(
+                                host = "api.github.com",
+                                credentialGroup = "github-core:user",
+                                source = NetworkSource.Browse,
+                                trafficClass = NetworkTrafficClass.InteractiveUi,
+                            ),
+                        context =
+                            NetworkAttemptContext(
+                                owner = "HomeRepo",
+                                operationId = "early-return",
+                            ),
+                        request = { mockClient.get("https://api.github.com/repos/a/b") },
+                        decode = { 42 },
+                    )
+                assertEquals(42, value)
+                assertEquals(1, gateway.releasedCount.get())
+                assertEquals(1, gateway.signals.size)
+                assertEquals(AdapterSignal.Ok, gateway.signals.single().second)
+            } finally {
+                mockClient.close()
+            }
+        }
+
+    @Test
+    fun queuedCancellationDoesNotReportCleanCancelled() =
+        runBlocking {
+            val entered = CompletableDeferred<Unit>()
+            val admitGate = CompletableDeferred<Unit>()
+            lateinit var gateway: RecordingGateway
+            gateway =
+                RecordingGateway { _, _ ->
+                    entered.complete(Unit)
+                    admitGate.await()
+                    gateway.grantLease()
+                }
+            val runner = GatewayNetworkRunner(gateway)
+            val job =
+                launch {
+                    runner.execute(
+                        egress =
+                            NetworkEgress(
+                                host = "queued.example",
+                                credentialGroup = "g:queued",
+                                trafficClass = NetworkTrafficClass.InteractiveUi,
+                                source = NetworkSource.Browse,
+                            ),
+                        context = NetworkAttemptContext(operationId = "queued-op", owner = "tests"),
+                    ) {}
+                    return@launch
+                }
+            withTimeout(5_000L) { entered.await() }
+            job.cancel()
+            job.join()
+            assertTrue(gateway.signals.isEmpty(), "waiting-stage cancellation must not report a host signal")
+            assertEquals(0, gateway.releasedCount.get())
+            admitGate.complete(Unit)
+            Unit
         }
 }

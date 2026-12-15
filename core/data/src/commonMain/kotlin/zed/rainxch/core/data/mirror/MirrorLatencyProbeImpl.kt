@@ -71,7 +71,7 @@ class MirrorLatencyProbeImpl(
         if (executor == null) {
             return runDirectProbe(url, timeoutMs)
         }
-        val host = url.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        val host = GatewayNetworkRunner.extractHost(url, UNKNOWN_HOST)
         val egress =
             NetworkEgress(
                 host = host,
@@ -154,6 +154,7 @@ class MirrorLatencyProbeImpl(
         const val MAX_PARALLEL_PROBES = 6
         const val COLD_TIMEOUT_MS = 12_000L
         const val WARM_TIMEOUT_MS = 5_000L
+        const val UNKNOWN_HOST = "unknown"
     }
 }
 

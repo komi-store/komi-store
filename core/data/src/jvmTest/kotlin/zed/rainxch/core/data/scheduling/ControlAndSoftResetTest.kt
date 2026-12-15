@@ -10,17 +10,24 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.repository.HostTokenRepositoryImpl
 import zed.rainxch.core.data.repository.ProxyRepositoryImpl
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
+import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.nio.file.Files
@@ -111,30 +118,110 @@ class ControlAndSoftResetTest {
             val dataStore = InMemoryPreferencesDataStore()
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
             val gateway = newGateway(clock)
+            val savedConfigs = ProxyScope.entries.associateWith { ProxyManager.currentConfig(it) }
+            val savedMirror = ProxyManager.currentMirror()
+            val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
+                ProxyScope.entries.forEach { ProxyManager.setConfig(it, ProxyConfig.System) }
+                ProxyManager.setMirror(null)
+                GatewayNetworkGenerationBridge(
+                    gateway = gateway,
+                    scope = bridgeScope,
+                    logger = NoOpLogger,
+                )
                 val repo =
                     ProxyRepositoryImpl(
                         ksafe = ksafe,
                         legacyDataStore = dataStore,
                         logger = NoOpLogger,
-                        gateway = gateway,
                     )
                 val gen0 = gateway.networkGeneration
 
                 repo.setProxyConfig(ProxyScope.DISCOVERY, ProxyConfig.Http("127.0.0.1", 8080))
                 val gen1 = gateway.networkGeneration
-                assertTrue(gen1 > gen0, "setProxyConfig must advance networkGeneration")
+                assertEquals(gen0 + 1, gen1, "setProxyConfig must advance networkGeneration exactly once via the bridge")
+
+                repo.setProxyConfig(ProxyScope.DISCOVERY, ProxyConfig.Http("127.0.0.1", 8080))
+                assertEquals(gen1, gateway.networkGeneration, "saving the same proxy value must not advance generation")
 
                 repo.setMasterProxyConfig(ProxyConfig.Socks("127.0.0.1", 1080))
-                val gen2 = gateway.networkGeneration
-                assertTrue(gen2 > gen1, "setMasterProxyConfig must advance networkGeneration")
+                assertEquals(
+                    gen1,
+                    gateway.networkGeneration,
+                    "setMasterProxyConfig only persists; the bridge advances when scopes apply it",
+                )
 
                 repo.setUseMaster(ProxyScope.DOWNLOAD, true)
+                assertEquals(
+                    gen1,
+                    gateway.networkGeneration,
+                    "setUseMaster only persists; the bridge advances when scopes apply it",
+                )
+
+                repo.setProxyConfig(ProxyScope.DOWNLOAD, ProxyConfig.Socks("127.0.0.1", 1080))
+                val gen2 = gateway.networkGeneration
+                assertEquals(gen1 + 1, gen2)
+                repo.setProxyConfig(ProxyScope.TRANSLATION, ProxyConfig.Socks("127.0.0.1", 1080))
                 val gen3 = gateway.networkGeneration
-                assertTrue(gen3 > gen2, "setUseMaster must advance networkGeneration")
+                assertEquals(gen2 + 1, gen3)
+                assertTrue(
+                    gen3 - gen0 <= ProxyScope.entries.size,
+                    "applying one master proxy to every scope is bounded by one advance per scope",
+                )
                 assertEquals(gen3, gateway.statusFlow.value.networkGeneration)
             } finally {
+                bridgeScope.cancel()
+                ProxyScope.entries.forEach { ProxyManager.setConfig(it, savedConfigs.getValue(it)) }
+                ProxyManager.setMirror(savedMirror)
                 tempDir.toFile().deleteRecursively()
+            }
+        }
+
+    @Test
+    fun proxy_manager_bootstrap_advances_generation_zero_or_one_time() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val savedConfigs = ProxyScope.entries.associateWith { ProxyManager.currentConfig(it) }
+            val savedMirror = ProxyManager.currentMirror()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                ProxyScope.entries.forEach { ProxyManager.setConfig(it, ProxyConfig.System) }
+                ProxyManager.setMirror(null)
+                val gateway = newGateway(clock)
+                GatewayNetworkGenerationBridge(gateway = gateway, scope = scope, logger = NoOpLogger)
+                val gen0 = gateway.networkGeneration
+
+                ProxyManager.bootstrap(
+                    repository =
+                        FakeProxyRepository(
+                            ProxyScope.entries.associateWith { ProxyConfig.System },
+                        ),
+                    appScope = scope,
+                )
+                withTimeout(2_000L) { delay(10L) }
+                assertEquals(gen0, gateway.networkGeneration, "an all-System bootstrap advances nothing")
+
+                val custom =
+                    mapOf(
+                        ProxyScope.DISCOVERY to ProxyConfig.Http("127.0.0.1", 8080),
+                        ProxyScope.DOWNLOAD to ProxyConfig.Socks("127.0.0.1", 1080),
+                        ProxyScope.TRANSLATION to ProxyConfig.None,
+                    )
+                ProxyManager.bootstrap(repository = FakeProxyRepository(custom), appScope = scope)
+                withTimeout(2_000L) {
+                    while (ProxyScope.entries.any { ProxyManager.currentConfig(it) != custom.getValue(it) }) {
+                        delay(5L)
+                    }
+                }
+                assertEquals(
+                    gen0 + 1,
+                    gateway.networkGeneration,
+                    "one bootstrap batch with multiple custom scopes advances at most once",
+                )
+            } finally {
+                scope.cancel()
+                ProxyScope.entries.forEach { ProxyManager.setConfig(it, savedConfigs.getValue(it)) }
+                ProxyManager.setMirror(savedMirror)
             }
         }
 
@@ -225,6 +312,28 @@ class ControlAndSoftResetTest {
             state.value = updated
             return updated
         }
+    }
+
+    private class FakeProxyRepository(
+        private val configs: Map<ProxyScope, ProxyConfig>,
+    ) : ProxyRepository {
+        override fun getProxyConfig(scope: ProxyScope): Flow<ProxyConfig> = flowOf(configs[scope] ?: ProxyConfig.System)
+
+        override suspend fun setProxyConfig(
+            scope: ProxyScope,
+            config: ProxyConfig,
+        ) = Unit
+
+        override fun getMasterProxyConfig(): Flow<ProxyConfig?> = flowOf(null)
+
+        override suspend fun setMasterProxyConfig(config: ProxyConfig) = Unit
+
+        override fun getUseMaster(scope: ProxyScope): Flow<Boolean> = flowOf(false)
+
+        override suspend fun setUseMaster(
+            scope: ProxyScope,
+            useMaster: Boolean,
+        ) = Unit
     }
 
     private object NoOpLogger : KomiStoreLogger {

@@ -5,9 +5,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,6 +24,8 @@ object ProxyManager {
 
     private val _mirrorFlow = MutableStateFlow<MirrorActive?>(null)
     val mirrorFlow: StateFlow<MirrorActive?> = _mirrorFlow.asStateFlow()
+    private val networkChangeSignalState = MutableStateFlow(0L)
+    internal val networkChangeSignal: StateFlow<Long> = networkChangeSignalState.asStateFlow()
     private var mirrorCollectorJob: Job? = null
 
     private val seedMutex = Mutex()
@@ -40,15 +42,25 @@ object ProxyManager {
         appScope.launch {
             seedMutex.withLock {
                 if (seedJob != null) return@withLock
-                seedJob =
+                val job =
                     launch {
+                        val persisted =
+                            ProxyScope.entries.associateWith { scope ->
+                                runCatching { repository.getProxyConfig(scope).first() }.getOrNull()
+                            }
+                        var changed = false
                         ProxyScope.entries.forEach { scope ->
-                            runCatching {
-                                val cfg = repository.getProxyConfig(scope).first()
-                                flows.getValue(scope).value = cfg
+                            val cfg = persisted[scope] ?: return@forEach
+                            val flow = flows.getValue(scope)
+                            if (flow.value != cfg) {
+                                flow.value = cfg
+                                changed = true
                             }
                         }
+                        if (changed) bumpNetworkChangeSignal()
                     }
+                seedJob = job
+                job.invokeOnCompletion { if (seedJob === job) seedJob = null }
             }
         }
     }
@@ -59,7 +71,10 @@ object ProxyManager {
         scope: ProxyScope,
         config: ProxyConfig,
     ) {
-        flows.getValue(scope).value = config
+        val flow = flows.getValue(scope)
+        if (flow.value == config) return
+        flow.value = config
+        bumpNetworkChangeSignal()
     }
 
     fun currentMirror(): MirrorActive? = _mirrorFlow.value
@@ -67,7 +82,13 @@ object ProxyManager {
     fun currentMirrorTemplate(): String? = _mirrorFlow.value?.template
 
     internal fun setMirror(active: MirrorActive?) {
+        if (_mirrorFlow.value == active) return
         _mirrorFlow.value = active
+        bumpNetworkChangeSignal()
+    }
+
+    private fun bumpNetworkChangeSignal() {
+        networkChangeSignalState.update { it + 1L }
     }
 
     fun startMirrorCollector(
@@ -104,7 +125,7 @@ object ProxyManager {
                         }
                     }
                 }.collect { active ->
-                    _mirrorFlow.value = active
+                    setMirror(active)
                 }
             }
     }

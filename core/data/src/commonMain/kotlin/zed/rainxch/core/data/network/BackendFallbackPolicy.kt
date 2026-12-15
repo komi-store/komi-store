@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.network
 
+import zed.rainxch.core.data.scheduling.RateLimitDurationResolver
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
@@ -48,18 +49,29 @@ fun shouldFallbackToGithubOrRethrow(
     }
 
 private fun RateLimitedException.toDomainRateLimitException(): RateLimitException {
-    val nowSec = Clock.System.now().epochSeconds
-    val reset =
-        resetEpochSeconds
-            ?: retryAfterSeconds?.let { nowSec + it }
-            ?: nowSec
+    val nowMs = Clock.System.now().toEpochMilliseconds()
+    val resolved =
+        RateLimitDurationResolver.resolve(
+            retryAfterHeader = retryAfterHeader,
+            retryAfterSeconds = retryAfterSeconds,
+            resetEpochSeconds = resetEpochSeconds,
+            httpDateHeader = httpDateHeader,
+            localWallNowMs = nowMs,
+            maxCooldownMs = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
+        )
+    val reset = resetEpochSeconds?.takeIf { it > 0L } ?: ((nowMs + resolved.durationMs) / MILLIS_PER_SECOND)
     return RateLimitException(
         rateLimitInfo =
             RateLimitInfo(
-                limit = 0,
+                limit = limit ?: 0,
                 remaining = 0,
                 resetTimestamp = reset,
                 resource = "backend",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
             ),
     )
 }
+
+private const val MILLIS_PER_SECOND = 1_000L

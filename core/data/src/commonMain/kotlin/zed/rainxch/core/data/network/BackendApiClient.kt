@@ -14,7 +14,6 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentLength
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
@@ -105,8 +104,8 @@ class BackendApiClient(
             val response = httpClient.get("categories/$category/$platform")
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -118,8 +117,8 @@ class BackendApiClient(
             val response = httpClient.get("topics/$bucket/$platform")
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -143,8 +142,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -166,8 +165,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -193,8 +192,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -223,8 +222,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -243,11 +242,26 @@ class BackendApiClient(
                     }
                 }
             when (response.status.value) {
-                in 200..299 -> Result.success(response.body())
-                429 -> Result.failure(parseRefresh429(response))
-                404 -> Result.failure(RepoNotFoundException())
-                410 -> Result.failure(RepoArchivedException())
-                else -> Result.failure(BackendException(response.status.value))
+                in 200..299 -> {
+                    Result.success(response.body())
+                }
+
+                429 -> {
+                    val error = parseRefresh429(response)
+                    response.failAfterDiscard(error)
+                }
+
+                404 -> {
+                    response.failAfterDiscard(RepoNotFoundException())
+                }
+
+                410 -> {
+                    response.failAfterDiscard(RepoArchivedException())
+                }
+
+                else -> {
+                    discardedFailure(response, BackendException(response.status.value))
+                }
             }
         }
 
@@ -271,8 +285,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -292,8 +306,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -313,8 +327,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -341,8 +355,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -359,8 +373,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -377,11 +391,11 @@ class BackendApiClient(
                 }
 
                 response.status == HttpStatusCode.TooManyRequests -> {
-                    Result.failure(RateLimitedException())
+                    rateLimitedFailure(response)
                 }
 
                 else -> {
-                    Result.failure(BackendException(response.status.value))
+                    discardedFailure(response, BackendException(response.status.value))
                 }
             }
         }
@@ -404,11 +418,11 @@ class BackendApiClient(
                 }
 
                 response.status == HttpStatusCode.TooManyRequests -> {
-                    Result.failure(RateLimitedException())
+                    rateLimitedFailure(response)
                 }
 
                 else -> {
-                    Result.failure(BackendException(response.status.value))
+                    discardedFailure(response, BackendException(response.status.value))
                 }
             }
         }
@@ -418,8 +432,8 @@ class BackendApiClient(
             val response = httpClient.get("mirrors/list")
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -428,46 +442,18 @@ class BackendApiClient(
             val response = httpClient.get("announcements")
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
-    private suspend fun buildRateLimited(response: io.ktor.client.statement.HttpResponse): RateLimitedException {
-        val headerRetryAfter = response.headers["Retry-After"]?.toLongOrNull()
-        val resetEpoch = response.headers["X-RateLimit-Reset"]?.toLongOrNull()
-        val limit = response.headers["X-RateLimit-Limit"]?.toIntOrNull()
-        val httpDate = response.headers["Date"]
-        val bodyRetryAfter = parseRateLimitBody(response)
-        val effectiveRetryAfter = bodyRetryAfter ?: headerRetryAfter
-        BackendRateLimitTracker.record(response, bodyRetryAfterSeconds = effectiveRetryAfter)
-        return RateLimitedException(
-            retryAfterSeconds = effectiveRetryAfter,
-            resetEpochSeconds = resetEpoch,
-            limit = limit,
-            httpDateHeader = httpDate,
-        )
-    }
+    private suspend fun <T> rateLimitedFailure(response: io.ktor.client.statement.HttpResponse): Result<T> =
+        response.failAfterDiscard(response.toRateLimitedException())
 
-    private suspend fun parseRateLimitBody(response: io.ktor.client.statement.HttpResponse): Long? {
-        val contentLength = response.contentLength() ?: 0L
-        if (contentLength == 0L) return null
-        return try {
-            val text = response.bodyAsText()
-            if (text.isBlank()) return null
-            val element = Json.parseToJsonElement(text)
-            val obj = element as? kotlinx.serialization.json.JsonObject ?: return null
-            obj["retry_after"]
-                ?.let { node ->
-                    node as? kotlinx.serialization.json.JsonPrimitive
-                }?.contentOrNull
-                ?.toLongOrNull()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private suspend fun <T> discardedFailure(
+        response: io.ktor.client.statement.HttpResponse,
+        error: Exception,
+    ): Result<T> = response.failAfterDiscard(error)
 
     private suspend fun parseRefresh429(response: io.ktor.client.statement.HttpResponse): Exception {
         val headerRetryAfter = response.headers["Retry-After"]?.toLongOrNull()
@@ -488,6 +474,7 @@ class BackendApiClient(
                     resetEpochSeconds = response.headers["X-RateLimit-Reset"]?.toLongOrNull(),
                     limit = response.headers["X-RateLimit-Limit"]?.toIntOrNull(),
                     httpDateHeader = response.headers["Date"],
+                    retryAfterHeader = response.headers["Retry-After"],
                 )
             }
         }

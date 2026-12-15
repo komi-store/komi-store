@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
@@ -64,6 +65,7 @@ interface NetworkGateway : GatewayStatusObserver {
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         onWait: (TaskWaitReason) -> Unit = {},
+        leaseHolderJob: Job? = null,
     ): LeaseOutcome<Lease> =
         when (val admission = admit(egress, context)) {
             is Admission.Grant -> LeaseOutcome.Executed(admission.lease)

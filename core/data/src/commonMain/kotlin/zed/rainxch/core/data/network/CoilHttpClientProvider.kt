@@ -19,7 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -35,6 +37,7 @@ import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.data.scheduling.scheduleLeaseZombieMonitor
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
@@ -56,22 +59,35 @@ class CoilHttpClientProvider private constructor(
         gateway: NetworkGateway,
         appScope: CoroutineScope? = null,
     ) : this(
-        initialClient =
-            buildClient(
-                config = proxyConfigFlow.value,
-                gateway = gateway,
-                releaseScope = appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            ),
-        ownsScope = appScope == null,
-        scope = appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        InitArgs(
+            proxyConfigFlow = proxyConfigFlow,
+            gateway = gateway,
+            scope = appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            ownsScope = appScope == null,
+            settlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ),
+    )
+
+    private constructor(args: InitArgs) : this(
+        initialClient = buildClient(args.proxyConfigFlow.value, args.gateway, args.settlementScope),
+        ownsScope = args.ownsScope,
+        scope = args.scope,
     ) {
-        val builder: (ProxyConfig) -> HttpClient = { cfg -> buildClient(cfg, gateway, scope) }
-        proxyConfigFlow
+        val builder: (ProxyConfig) -> HttpClient = { cfg -> buildClient(cfg, args.gateway, args.settlementScope) }
+        args.proxyConfigFlow
             .drop(1)
             .distinctUntilChanged()
             .onEach { config -> rebuildWith(config, builder) }
             .launchIn(scope)
     }
+
+    private data class InitArgs(
+        val proxyConfigFlow: StateFlow<ProxyConfig>,
+        val gateway: NetworkGateway,
+        val scope: CoroutineScope,
+        val ownsScope: Boolean,
+        val settlementScope: CoroutineScope,
+    )
 
     private val rebuildMutex = Mutex()
 
@@ -116,7 +132,8 @@ class CoilHttpClientProvider private constructor(
             scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ): CoilHttpClientProvider {
             val configured = baseClient.config { expectSuccess = false }
-            installMediaGatewayInterceptor(configured, gateway, scope)
+            val settlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            installMediaGatewayInterceptor(configured, gateway, settlementScope)
             return CoilHttpClientProvider(
                 initialClient = configured,
                 ownsScope = false,
@@ -196,18 +213,38 @@ class CoilHttpClientProvider private constructor(
                         demand = TaskDemand.ForegroundNeeded,
                         userInitiated = false,
                     )
-                val lease = acquireMediaLease(gateway, egress, context)
+                val grant = acquireMediaLease(gateway, egress, context)
                 val binding =
                     MediaAttemptBinding(
                         settled = AtomicBoolean(false),
                         gateway = gateway,
-                        lease = lease,
+                        lease = grant.lease,
+                        leaseHolderJob = grant.leaseHolderJob,
                         egress = egress,
                         context = context,
                     )
+                val requestFinished = AtomicBoolean(false)
+                val requestJob = request.executionContext
                 val call: HttpClientCall =
                     try {
-                        execute(request)
+                        coroutineScope {
+                            val watcher =
+                                launch(start = CoroutineStart.UNDISPATCHED) {
+                                    try {
+                                        awaitCancellation()
+                                    } finally {
+                                        if (!requestFinished.get()) {
+                                            requestJob.cancel()
+                                            gateway.scheduleLeaseZombieMonitor(grant.lease)
+                                        }
+                                    }
+                                }
+                            try {
+                                execute(request).also { requestFinished.set(true) }
+                            } finally {
+                                watcher.cancel()
+                            }
+                        }
                     } catch (e: CancellationException) {
                         settleImmediately(
                             binding = binding,
@@ -261,8 +298,14 @@ class CoilHttpClientProvider private constructor(
             val settled: AtomicBoolean,
             val gateway: NetworkGateway,
             val lease: NetworkGateway.Lease,
+            val leaseHolderJob: Job,
             val egress: NetworkEgress,
             val context: NetworkAttemptContext,
+        )
+
+        private data class MediaLeaseGrant(
+            val lease: NetworkGateway.Lease,
+            val leaseHolderJob: Job,
         )
 
         private suspend fun attachStreamCompletionSettlement(
@@ -280,19 +323,25 @@ class CoilHttpClientProvider private constructor(
                             is CancellationException -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled)
                             else -> GatewayNetworkRunner.classifyThrowableSignal(cause)
                         }
-                    if (binding.settled.compareAndSet(false, true)) {
-                        if (cause is CancellationException) {
-                            runCatching { call.cancel() }
-                        }
-                        releaseScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            withContext(NonCancellable) {
-                                binding.gateway.release(binding.lease)
-                                binding.gateway.reportSignal(
-                                    egress = binding.egress,
-                                    signal = finalSignal,
-                                    context = binding.context,
-                                )
-                            }
+                    if (!binding.settled.compareAndSet(false, true)) return@invokeOnCompletion
+                    if (cause is CancellationException) {
+                        runCatching { call.cancel() }
+                        binding.gateway.scheduleLeaseZombieMonitor(binding.lease)
+                    }
+                    // NonCancellable keeps the release/report settlement alive even when the
+                    // provider/app scope that owns releaseScope has already been cancelled.
+                    // Settlement runs on a dedicated provider scope so cancelling the app/request
+                    // scope can never drop a granted lease on the floor.
+                    releaseScope.launch {
+                        try {
+                            binding.gateway.release(binding.lease)
+                            binding.gateway.reportSignal(
+                                egress = binding.egress,
+                                signal = finalSignal,
+                                context = binding.context,
+                            )
+                        } finally {
+                            binding.leaseHolderJob.cancel()
                         }
                     }
                 }
@@ -307,12 +356,16 @@ class CoilHttpClientProvider private constructor(
         ) {
             if (!binding.settled.compareAndSet(false, true)) return
             withContext(NonCancellable) {
-                binding.gateway.release(binding.lease)
-                binding.gateway.reportSignal(
-                    egress = binding.egress,
-                    signal = signal,
-                    context = binding.context,
-                )
+                try {
+                    binding.gateway.release(binding.lease)
+                    binding.gateway.reportSignal(
+                        egress = binding.egress,
+                        signal = signal,
+                        context = binding.context,
+                    )
+                } finally {
+                    binding.leaseHolderJob.cancel()
+                }
             }
         }
 
@@ -320,15 +373,18 @@ class CoilHttpClientProvider private constructor(
             gateway: NetworkGateway,
             egress: NetworkEgress,
             context: NetworkAttemptContext,
-        ): NetworkGateway.Lease =
-            when (val outcome = gateway.awaitGrant(egress, context)) {
+        ): MediaLeaseGrant {
+            val leaseHolderJob = Job()
+            return when (val outcome = gateway.awaitGrant(egress, context, leaseHolderJob = leaseHolderJob)) {
                 is NetworkGateway.LeaseOutcome.Executed -> {
-                    outcome.value
+                    MediaLeaseGrant(lease = outcome.value, leaseHolderJob = leaseHolderJob)
                 }
 
                 is NetworkGateway.LeaseOutcome.Refused -> {
+                    leaseHolderJob.cancel()
                     throw IOException("Media gateway refused: ${outcome.admission}")
                 }
             }
+        }
     }
 }

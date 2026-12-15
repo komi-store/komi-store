@@ -38,16 +38,39 @@ class GatewayHttpExecutor(
         classifyError: (Throwable) -> Pair<AdapterSignal, FailureCode> = ::defaultClassifyError,
         block: suspend () -> T,
     ): Execution<T> {
+        val deferred = executeDeferred(egress, context, classifyError, block)
+        if (deferred is Execution.Completed) {
+            gateway.reportSignal(egress = egress, signal = classifyResult(deferred.value), context = context)
+        }
+        return deferred
+    }
+
+    // Defers the success signal until the caller has classified the post-lease result (used by
+    // multi-step dynamic sources that can only judge a 200 after parsing its payload).
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun <T> executeDeferred(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        classifyError: (Throwable) -> Pair<AdapterSignal, FailureCode> = ::defaultClassifyError,
+        block: suspend () -> T,
+    ): Execution<T> {
+        var granted = false
         val result =
             try {
-                gateway.withLease(egress = egress, context = context) { block() }
+                gateway.withLease(
+                    egress = egress,
+                    context = context,
+                    onGranted = { granted = true },
+                ) { block() }
             } catch (e: CancellationException) {
-                withContext(NonCancellable) {
-                    gateway.reportSignal(
-                        egress = egress,
-                        signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                        context = context,
-                    )
+                if (granted) {
+                    withContext(NonCancellable) {
+                        gateway.reportSignal(
+                            egress = egress,
+                            signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                            context = context,
+                        )
+                    }
                 }
                 throw e
             } catch (e: Exception) {
@@ -61,15 +84,18 @@ class GatewayHttpExecutor(
             }
 
             is NetworkGateway.LeaseOutcome.Executed -> {
-                gateway.reportSignal(egress = egress, signal = classifyResult(result.value), context = context)
                 Execution.Completed(result.value)
             }
         }
     }
 
     companion object {
+        @Suppress("ReturnCount")
         fun defaultClassifyError(error: Throwable): Pair<AdapterSignal, FailureCode> {
             if (error is HttpStatusException) {
+                if (error.isRateLimitedResponse) {
+                    return GatewayNetworkRunner.classifyThrowableSignal(error) to FailureCode.CooldownActive
+                }
                 val code =
                     when (error.statusCode) {
                         HttpStatusCode.Unauthorized.value,

@@ -12,6 +12,7 @@ data class RateLimitInfo(
     val resource: String = "core",
     val retryAfterSeconds: Long? = null,
     val serverDateHeader: String? = null,
+    val retryAfterHeader: String? = null,
 ) {
     val isExhausted: Boolean
         get() = remaining == 0

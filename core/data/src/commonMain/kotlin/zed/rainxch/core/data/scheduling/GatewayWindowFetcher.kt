@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package zed.rainxch.core.data.scheduling
 
 import io.ktor.client.HttpClient
@@ -22,9 +24,9 @@ import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 
 private const val RELEASE_WINDOW = 50
-private const val MILLIS_PER_SECOND = 1_000L
 private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_NOT_FOUND = 404
@@ -214,6 +216,7 @@ internal class GatewayWindowFetcher(
         }
 
         var queued = false
+        var granted = false
         val outcome =
             try {
                 gateway.withLease(
@@ -223,7 +226,10 @@ internal class GatewayWindowFetcher(
                         queued = true
                         onWait(reason)
                     },
-                    onGranted = onGranted,
+                    onGranted = {
+                        granted = true
+                        onGranted()
+                    },
                 ) {
                     if (queued && !beforeNetwork()) {
                         null
@@ -233,12 +239,14 @@ internal class GatewayWindowFetcher(
                     }
                 }
             } catch (e: CancellationException) {
-                withContext(NonCancellable) {
-                    gateway.reportSignal(
-                        egress = egress,
-                        signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                        context = context,
-                    )
+                if (granted) {
+                    withContext(NonCancellable) {
+                        gateway.reportSignal(
+                            egress = egress,
+                            signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                            context = context,
+                        )
+                    }
                 }
                 throw e
             }
@@ -453,9 +461,16 @@ private fun classifyBackendFailure(
 ): HopOutcome =
     when (error) {
         is RateLimitedException -> {
-            val retryMs = error.retryAfterSeconds?.times(MILLIS_PER_SECOND)
+            val retryMs =
+                resolveRateLimitCooldownMs(
+                    retryAfterHeader = error.retryAfterHeader,
+                    retryAfterSeconds = error.retryAfterSeconds,
+                    resetEpochSeconds = error.resetEpochSeconds,
+                    httpDateHeader = error.httpDateHeader,
+                )
             val signal =
                 AdapterSignal.RateLimited(
+                    retryAfterHeader = error.retryAfterHeader,
                     retryAfterSeconds = error.retryAfterSeconds,
                     resetEpochSeconds = error.resetEpochSeconds,
                     httpDateHeader = error.httpDateHeader,
@@ -587,11 +602,12 @@ private fun hardFailOutcome(
 
 private fun githubRateLimitedOutcome(response: GithubWindowResponse.RateLimited): HopOutcome {
     val retryAfterMs =
-        response.retryAfterHeader
-            ?.trim()
-            ?.toLongOrNull()
-            ?.times(MILLIS_PER_SECOND)
-            ?: RateLimitDurationResolver.MIN_COOLDOWN_MS
+        resolveRateLimitCooldownMs(
+            retryAfterHeader = response.retryAfterHeader,
+            resetEpochSeconds = response.resetEpochSeconds,
+            httpDateHeader = response.httpDateHeader,
+            maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
+        )
     return HopOutcome(
         AdapterSignal.RateLimited(
             retryAfterHeader = response.retryAfterHeader,
@@ -602,6 +618,7 @@ private fun githubRateLimitedOutcome(response: GithubWindowResponse.RateLimited)
     )
 }
 
+@Suppress("ReturnCount")
 private fun classifyForgejoFailure(
     host: String,
     error: Throwable?,
@@ -609,12 +626,37 @@ private fun classifyForgejoFailure(
 ): HopOutcome {
     if (error is RateLimitException) {
         val info = error.rateLimitInfo
-        val retryAfterMs = info.retryAfterSeconds?.times(MILLIS_PER_SECOND) ?: RateLimitDurationResolver.MIN_COOLDOWN_MS
-        return HopOutcome(
-            AdapterSignal.RateLimited(
+        val retryAfterMs =
+            resolveRateLimitCooldownMs(
+                retryAfterHeader = info.retryAfterHeader,
                 retryAfterSeconds = info.retryAfterSeconds,
                 resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
                 httpDateHeader = info.serverDateHeader,
+            )
+        return HopOutcome(
+            AdapterSignal.RateLimited(
+                retryAfterHeader = info.retryAfterHeader,
+                retryAfterSeconds = info.retryAfterSeconds,
+                resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
+                httpDateHeader = info.serverDateHeader,
+            ),
+            HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryAfterMs)),
+        )
+    }
+    if (error is HttpStatusException && error.isRateLimitedResponse) {
+        val retryAfterMs =
+            resolveRateLimitCooldownMs(
+                retryAfterHeader = error.retryAfterHeader,
+                retryAfterSeconds = error.retryAfterSeconds,
+                resetEpochSeconds = error.resetEpochSeconds,
+                httpDateHeader = error.httpDateHeader,
+            )
+        return HopOutcome(
+            AdapterSignal.RateLimited(
+                retryAfterHeader = error.retryAfterHeader,
+                retryAfterSeconds = error.retryAfterSeconds,
+                resetEpochSeconds = error.resetEpochSeconds,
+                httpDateHeader = error.httpDateHeader,
             ),
             HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryAfterMs)),
         )
@@ -677,6 +719,23 @@ private fun classifyForgejoHttpStatus(httpCode: Int): HopOutcome =
             )
         }
     }
+
+private fun resolveRateLimitCooldownMs(
+    retryAfterHeader: String? = null,
+    retryAfterSeconds: Long? = null,
+    resetEpochSeconds: Long? = null,
+    httpDateHeader: String? = null,
+    maxCooldownMs: Long = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
+): Long =
+    RateLimitDurationResolver
+        .resolve(
+            retryAfterHeader = retryAfterHeader,
+            retryAfterSeconds = retryAfterSeconds,
+            resetEpochSeconds = resetEpochSeconds,
+            httpDateHeader = httpDateHeader,
+            localWallNowMs = Clock.System.now().toEpochMilliseconds(),
+            maxCooldownMs = maxCooldownMs,
+        ).durationMs
 
 private fun isConnectivityThrowable(error: Throwable?): Boolean =
     error is HttpRequestTimeoutException ||

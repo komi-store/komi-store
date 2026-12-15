@@ -1,8 +1,15 @@
 package zed.rainxch.core.data.download
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.network.MirrorActive
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.ActiveCooldown
@@ -15,15 +22,19 @@ import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
+import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,6 +44,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class DownloadGatewayExecutorTest {
@@ -82,6 +94,205 @@ class DownloadGatewayExecutorTest {
                 assertEquals(2, gateway.signals.size)
                 assertTrue(gateway.signals.all { it.second is AdapterSignal.Ok })
                 assertEquals(payload.toList(), File(dir, "app.apk").readBytes().toList())
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun callFactoryFailureReleasesLeaseImmediately() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-callfactory").toFile()
+            try {
+                val gateway = RecordingGateway()
+                val executor = DownloadGatewayExecutor(gateway = gateway, digestVerifier = PassDigestVerifier, delayFn = {})
+                val error =
+                    assertFailsWith<DownloadFailureException> {
+                        executor.executeDownload(
+                            request =
+                                DownloadTransferRequest(
+                                    downloadId = "dl-callfactory",
+                                    initialUrl = "https://objects.githubusercontent.com/callfactory.apk",
+                                    safeName = "callfactory.apk",
+                                    targetDir = dir,
+                                    bypassMirror = true,
+                                    identity = AssetIdentity(assetId = 41L, size = 4L),
+                                ),
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = { throw DownloadFailureException(FailureCode.ResourceStuck, message = "callFactory boom") },
+                            emit = {},
+                        )
+                    }
+                assertEquals(FailureCode.ResourceStuck, error.failureCode)
+                assertEquals(0, gateway.activeCountForSource("objects.githubusercontent.com"))
+                assertEquals(1, gateway.admitted.size)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun queuedCancellationDoesNotReportHostSignal() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-queued-cancel").toFile()
+            val gateway = WaitingForGrantGateway()
+            try {
+                val executor = DownloadGatewayExecutor(gateway = gateway, digestVerifier = PassDigestVerifier, delayFn = {})
+                val job =
+                    launch {
+                        executor.executeDownload(
+                            request =
+                                DownloadTransferRequest(
+                                    downloadId = "dl-queued-cancel",
+                                    initialUrl = "https://objects.githubusercontent.com/queued.apk",
+                                    safeName = "queued.apk",
+                                    targetDir = dir,
+                                    bypassMirror = true,
+                                    identity = AssetIdentity(assetId = 42L, size = 4L),
+                                ),
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = { error("queued download must not send a request") },
+                            emit = {},
+                        )
+                    }
+                withTimeout(5_000L) { gateway.withLeaseEntered.await() }
+                job.cancel()
+                job.join()
+                assertTrue(gateway.signals.isEmpty(), "cancelling while queued must not report a host signal")
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    @Suppress("LongMethod")
+    fun localOutputOpenAndWriteFailuresAreReportedWithoutHardFail() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-local-io").toFile()
+            try {
+                val request =
+                    DownloadTransferRequest(
+                        downloadId = "dl-local-io",
+                        initialUrl = "https://objects.githubusercontent.com/local.apk",
+                        safeName = "local.apk",
+                        targetDir = dir,
+                        bypassMirror = true,
+                        identity = AssetIdentity(assetId = 43L, size = 4L),
+                    )
+                val openFailureGateway = RecordingGateway()
+                val openFailureExecutor =
+                    DownloadGatewayExecutor(
+                        gateway = openFailureGateway,
+                        digestVerifier = PassDigestVerifier,
+                        delayFn = {},
+                        openOutputStream = { _, _ -> throw IOException("disk full") },
+                    )
+                val openError =
+                    assertFailsWith<LocalIoFailure> {
+                        openFailureExecutor.executeDownload(
+                            request = request,
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = { FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray())) },
+                            emit = {},
+                        )
+                    }
+                assertTrue(openError.cause is IOException)
+                assertEquals(0, openFailureGateway.activeCountForSource("objects.githubusercontent.com"))
+                assertTrue(
+                    openFailureGateway.signals.none { it.second is AdapterSignal.HardFail },
+                    "local output failures must not count against remote host health",
+                )
+
+                val writeFailureGateway = RecordingGateway()
+                val writeFailureExecutor =
+                    DownloadGatewayExecutor(
+                        gateway = writeFailureGateway,
+                        digestVerifier = PassDigestVerifier,
+                        delayFn = {},
+                        openOutputStream = { _, _ ->
+                            object : OutputStream() {
+                                override fun write(b: Int) = throw IOException("write failed")
+
+                                override fun write(
+                                    b: ByteArray,
+                                    off: Int,
+                                    len: Int,
+                                ) = throw IOException("write failed")
+
+                                override fun flush() = throw IOException("flush failed")
+
+                                override fun close() = throw IOException("close failed")
+                            }
+                        },
+                    )
+                assertFailsWith<LocalIoFailure> {
+                    writeFailureExecutor.executeDownload(
+                        request = request,
+                        isCancelled = { false },
+                        registerCall = {},
+                        callFactory = { FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray())) },
+                        emit = {},
+                    )
+                }
+                assertTrue(
+                    writeFailureGateway.signals.none { it.second is AdapterSignal.HardFail },
+                    "local write/flush failures must not count against remote host health",
+                )
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun remoteReadFailureStillReportsConnectivityHardFail() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-remote-io").toFile()
+            try {
+                val gateway = RecordingGateway()
+                val executor = DownloadGatewayExecutor(gateway = gateway, digestVerifier = PassDigestVerifier, delayFn = {})
+                val request =
+                    DownloadTransferRequest(
+                        downloadId = "dl-remote-io",
+                        initialUrl = "https://objects.githubusercontent.com/remote.apk",
+                        safeName = "remote.apk",
+                        targetDir = dir,
+                        bypassMirror = true,
+                        identity = AssetIdentity(assetId = 44L, size = 4L),
+                    )
+                val error =
+                    assertFailsWith<IOException> {
+                        executor.executeDownload(
+                            request = request,
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = {
+                                FakeHttpCall(
+                                    FakeHttpResponse(
+                                        200,
+                                        4L,
+                                        streamFactory = {
+                                            object : InputStream() {
+                                                override fun read(): Int = throw IOException("remote reset")
+                                            }
+                                        },
+                                    ),
+                                )
+                            },
+                            emit = {},
+                        )
+                    }
+                assertFalse(error is LocalIoFailure)
+                assertTrue(
+                    gateway.signals.any {
+                        val signal = it.second
+                        signal is AdapterSignal.HardFail && signal.isConnectivityError
+                    },
+                    "remote read failures must still report a connectivity HardFail",
+                )
+                assertEquals(0, gateway.activeCountForSource("objects.githubusercontent.com"))
             } finally {
                 dir.deleteRecursively()
             }
@@ -446,4 +657,50 @@ internal class FakeHttpResponse(
     override fun openBodyStream(): InputStream = streamFactory?.invoke() ?: ByteArrayInputStream(bodyBytes)
 
     override fun close() = Unit
+}
+
+private class WaitingForGrantGateway : NetworkGateway {
+    val withLeaseEntered = CompletableDeferred<Unit>()
+    val signals = mutableListOf<Pair<NetworkEgress, AdapterSignal>>()
+    override val config = NetworkGatewayConfig()
+    override val availabilitySignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val statusFlow = MutableStateFlow(GatewayUiStatus())
+    override val networkGeneration = 0L
+
+    override suspend fun <T> withLease(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        onWait: (TaskWaitReason) -> Unit,
+        onGranted: () -> Unit,
+        block: suspend () -> T,
+    ): NetworkGateway.LeaseOutcome<T> {
+        withLeaseEntered.complete(Unit)
+        awaitCancellation()
+    }
+
+    override suspend fun admit(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+    ): NetworkGateway.Admission = throw UnsupportedOperationException()
+
+    override suspend fun release(lease: NetworkGateway.Lease) = Unit
+
+    override suspend fun reportSignal(
+        egress: NetworkEgress,
+        signal: AdapterSignal,
+        context: NetworkAttemptContext?,
+    ) {
+        signals += egress to signal
+    }
+
+    override suspend fun acquireAuthFreeze(
+        scope: AuthFreezeLease.Scope,
+        timeoutMs: Long,
+    ): AuthFreezeLease = throw UnsupportedOperationException()
+
+    override suspend fun onNetworkGenerationChanged() = Unit
+
+    override suspend fun resetSoftState() = Unit
+
+    override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean = false
 }

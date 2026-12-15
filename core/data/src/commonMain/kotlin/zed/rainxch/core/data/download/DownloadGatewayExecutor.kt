@@ -2,11 +2,15 @@ package zed.rainxch.core.data.download
 
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.scheduling.AdapterSignal
@@ -18,6 +22,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 
 // Executes resumable downloads through NetworkGateway BulkTransfer leases with explicit
 // redirect-hop isolation, immediate lease release on stream close, 3-tier stall watchdog,
@@ -32,6 +37,7 @@ class DownloadGatewayExecutor(
     private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
     private val storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
     private val atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(),
+    private val openOutputStream: (File, Boolean) -> OutputStream = ::openLocalFileOutput,
 ) {
     suspend fun executeDownload(
         request: DownloadTransferRequest,
@@ -259,7 +265,13 @@ class DownloadGatewayExecutor(
         }
     }
 
-    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+    @Suppress(
+        "LongParameterList",
+        "LongMethod",
+        "CyclomaticComplexMethod",
+        "TooGenericExceptionCaught",
+        "ThrowsCount",
+    )
     private suspend fun executeSingleHop(
         request: DownloadTransferRequest,
         hop: HopSpec,
@@ -273,84 +285,136 @@ class DownloadGatewayExecutor(
     ): HopOutcome {
         val egress = DownloadHopPolicy.buildEgress(gateway, hop)
         val context = DownloadHopPolicy.buildAttemptContext(request, hop)
-        val lease = DownloadHopPolicy.acquireBulkLease(gateway, egress, context, isCancelled)
-        var leaseReleased = false
+        val activeGateway = gateway
+        var granted = false
+        var activeCall: DownloadHttpCall? = null
+        var activeWatchdog: DownloadStallWatchdog.Session? = null
 
-        suspend fun releaseLeaseNow() {
-            if (!leaseReleased && lease != null && gateway != null) {
-                leaseReleased = true
-                gateway.release(lease)
+        suspend fun performHop(): Pair<AdapterSignal, HopOutcome> {
+            val httpRequest =
+                DownloadHttpRequest(
+                    url = hop.url,
+                    host = hop.host,
+                    rangeHeader = RangeRequest.headerValue(hop.resumeFrom),
+                    includeAuth = hop.includeAuth,
+                )
+            val call = callFactory(httpRequest)
+            activeCall = call
+            registerCall(call)
+            if (isCancelled()) call.cancel()
+            val watchdogSession =
+                stallWatchdog?.startSession(watchMirror = !request.bypassMirror, onCancelCall = call::cancel)
+            activeWatchdog = watchdogSession
+            var hopFinished = false
+            return coroutineScope {
+                val cancelWatcher =
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            if (!hopFinished) call.cancel()
+                        }
+                    }
+                try {
+                    val response = call.execute()
+                    try {
+                        handleHttpResponse(
+                            request = request,
+                            hop = hop,
+                            response = response,
+                            files = files,
+                            stored = stored,
+                            watchdogSession = watchdogSession,
+                            emit = emit,
+                        )
+                    } finally {
+                        response.close()
+                    }
+                } finally {
+                    if (!currentCoroutineContext().isActive) call.cancel()
+                    hopFinished = true
+                    cancelWatcher.cancel()
+                    watchdogSession?.stop()
+                }
             }
         }
-
-        val httpRequest =
-            DownloadHttpRequest(
-                url = hop.url,
-                host = hop.host,
-                rangeHeader = RangeRequest.headerValue(hop.resumeFrom),
-                includeAuth = hop.includeAuth,
-            )
-        val call = callFactory(httpRequest)
-        registerCall(call)
-        if (isCancelled()) call.cancel()
-        val cancelHandle =
-            currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                if (cause is CancellationException) call.cancel()
-            }
-        val watchdogSession =
-            stallWatchdog?.startSession(watchMirror = !request.bypassMirror, onCancelCall = call::cancel)
 
         try {
-            val response = call.execute()
-            val hopResult: Pair<AdapterSignal, HopOutcome> =
-                try {
-                    handleHttpResponse(
-                        request = request,
-                        hop = hop,
-                        response = response,
-                        files = files,
-                        stored = stored,
-                        watchdogSession = watchdogSession,
-                        emit = emit,
-                    )
-                } finally {
-                    response.close()
-                    watchdogSession?.stop()
-                    withContext(NonCancellable) { releaseLeaseNow() }
-                }
-            gateway?.reportSignal(egress = egress, signal = hopResult.first, context = context)
-            return hopResult.second
-        } catch (e: CancellationException) {
-            reportHopCancel(watchdogSession, ::releaseLeaseNow, egress, context)
-            throw e
-        } catch (e: Exception) {
-            val reason = watchdogSession?.interruptReason()
-            watchdogSession?.stop()
-            withContext(NonCancellable) { releaseLeaseNow() }
-            throw resolveHopException(e, reason, call.isCanceled(), egress, context, state)
-        } finally {
-            cancelHandle?.dispose()
-            watchdogSession?.stop()
-            if (!leaseReleased && lease != null && gateway != null) {
-                withContext(NonCancellable) { releaseLeaseNow() }
+            if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
+            if (activeGateway == null) {
+                return performHop().second
             }
-        }
-    }
+            val outcome =
+                activeGateway.withLease(
+                    egress = egress,
+                    context = context,
+                    onGranted = { granted = true },
+                ) {
+                    if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
+                    performHop()
+                }
+            return when (outcome) {
+                is NetworkGateway.LeaseOutcome.Refused -> {
+                    throw DownloadHopPolicy.refusedAdmissionError(outcome.admission)
+                }
 
-    private suspend fun reportHopCancel(
-        watchdogSession: DownloadStallWatchdog.Session?,
-        releaseLeaseNow: suspend () -> Unit,
-        egress: NetworkEgress,
-        context: NetworkAttemptContext,
-    ) {
-        watchdogSession?.stop()
-        withContext(NonCancellable) {
-            releaseLeaseNow()
-            gateway?.reportSignal(
+                is NetworkGateway.LeaseOutcome.Executed -> {
+                    val result = outcome.value
+                    activeGateway.reportSignal(egress = egress, signal = result.first, context = context)
+                    result.second
+                }
+            }
+        } catch (e: CancellationException) {
+            activeWatchdog?.stop()
+            if (granted) {
+                withContext(NonCancellable) {
+                    activeGateway?.reportSignal(
+                        egress = egress,
+                        signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                        context = context,
+                    )
+                }
+            }
+            throw e
+        } catch (e: PartialAborted) {
+            activeWatchdog?.stop()
+            if (granted) {
+                withContext(NonCancellable) {
+                    activeGateway?.reportSignal(
+                        egress = egress,
+                        signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                        context = context,
+                    )
+                }
+            }
+            throw e
+        } catch (e: HopClassifiedFailure) {
+            activeWatchdog?.stop()
+            activeGateway?.reportSignal(egress = egress, signal = e.signal, context = context)
+            throw e.error
+        } catch (e: LocalIoFailure) {
+            activeWatchdog?.stop()
+            activeGateway?.reportSignal(
                 egress = egress,
                 signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
                 context = context,
             )
+            throw e
+        } catch (e: Exception) {
+            activeWatchdog?.stop()
+            if (!currentCoroutineContext().isActive) {
+                if (granted) {
+                    withContext(NonCancellable) {
+                        activeGateway?.reportSignal(
+                            egress = egress,
+                            signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                            context = context,
+                        )
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+            }
+            throw resolveHopException(e, activeWatchdog?.interruptReason(), activeCall?.isCanceled() == true, egress, context, state)
         }
     }
 
@@ -417,6 +481,7 @@ class DownloadGatewayExecutor(
                 watchdogSession = watchdogSession,
                 activeTransferTracker = activeTransferTracker,
                 emit = emit,
+                openOutput = openOutputStream,
             )
         if (DownloadTransferSupport.isIncompleteDownload(written, total)) {
             throw HopClassifiedFailure(

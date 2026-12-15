@@ -94,6 +94,89 @@ class DynamicSourceHooksTest {
     }
 
     @Test
+    fun fake_200_html_penalties_accumulate_without_an_intermediate_ok() =
+        runBlocking {
+            val underlying = createGateway(RecordingDiagnosticReporter())
+            val gateway = SignalRecordingGateway(underlying)
+            val runner = DynamicSourceSessionRunner(gateway)
+            val sourceKey = "js:fake-html"
+            val host = "hijack.test"
+
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) { index ->
+                val outcome =
+                    runner.run(
+                        params =
+                            DynamicSourceSessionRunner.SessionParams(
+                                sourceKey = sourceKey,
+                                operationId = "js-fake200-$index",
+                            ),
+                        initialDirective =
+                            DynamicStepDirective.RequestNextHop(
+                                host = host,
+                                url = "https://$host/page",
+                                credentialGroup = "js:anon",
+                            ),
+                        fetchHttp = { DynamicSourceSessionRunner.HttpStepResponse(200, "<html>login</html>") },
+                        parseStep = { _, _ ->
+                            DynamicStepDirective.Fail(penalizeChannel = true, detail = "fake200")
+                        },
+                        awaitUserChallenge = { DynamicStepDirective.Complete(SourceDisplayPayload()) },
+                    )
+                assertIs<DynamicSessionOutcome.Failed>(outcome)
+            }
+            assertEquals(ChannelGate.HARD_FAIL_TRIP_THRESHOLD, gateway.signals.size)
+            assertTrue(gateway.signals.all { it.second is AdapterSignal.HardFail })
+            assertEquals(ChannelGate.HealthState.Suspended, underlying.channelSnapshot(host).state)
+            assertEquals(0, underlying.activeCountForSource(sourceKey))
+        }
+
+    @Test
+    fun non_penalizing_parse_failure_reports_ok_once() =
+        runBlocking {
+            val underlying = createGateway(RecordingDiagnosticReporter())
+            val gateway = SignalRecordingGateway(underlying)
+            val runner = DynamicSourceSessionRunner(gateway)
+            val outcome =
+                runner.run(
+                    params =
+                        DynamicSourceSessionRunner.SessionParams(
+                            sourceKey = "js:soft-fail",
+                            operationId = "js-soft-fail",
+                        ),
+                    initialDirective =
+                        DynamicStepDirective.RequestNextHop(
+                            host = "soft-fail.test",
+                            url = "https://soft-fail.test/page",
+                            credentialGroup = "js:anon",
+                        ),
+                    fetchHttp = { DynamicSourceSessionRunner.HttpStepResponse(200, "<html>empty</html>") },
+                    parseStep = { _, _ ->
+                        DynamicStepDirective.Fail(penalizeChannel = false, detail = "emptyPage")
+                    },
+                    awaitUserChallenge = { DynamicStepDirective.Complete(SourceDisplayPayload()) },
+                )
+            assertIs<DynamicSessionOutcome.Failed>(outcome)
+            assertEquals(1, gateway.signals.size)
+            assertEquals(AdapterSignal.Ok, gateway.signals.single().second)
+            assertEquals(0, underlying.activeCountForSource("js:soft-fail"))
+        }
+
+    private class SignalRecordingGateway(
+        private val delegate: NetworkGateway,
+    ) : NetworkGateway by delegate {
+        val signals = mutableListOf<Pair<NetworkEgress, AdapterSignal>>()
+
+        override suspend fun reportSignal(
+            egress: NetworkEgress,
+            signal: AdapterSignal,
+            context: NetworkAttemptContext?,
+        ) {
+            signals += egress to signal
+            delegate.reportSignal(egress, signal, context)
+        }
+    }
+
+    @Test
     fun test_d_multi_step_session_releases_http_slot_before_sandbox_and_holds_zero_slots_on_challenge() =
         runBlocking {
             val gateway = createGateway(RecordingDiagnosticReporter())

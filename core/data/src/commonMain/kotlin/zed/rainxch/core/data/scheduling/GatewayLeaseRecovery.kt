@@ -40,6 +40,13 @@ internal fun DefaultNetworkGateway.scheduleZombieMonitor(leaseId: Long) {
     }
 }
 
+// Lets cross-scope streaming holders (Coil) request the same gateway-scope 5s zombie backstop
+// without exposing DefaultNetworkGateway internals through the public NetworkGateway contract.
+internal fun NetworkGateway.scheduleLeaseZombieMonitor(lease: NetworkGateway.Lease) {
+    val activeGateway = this as? DefaultNetworkGateway ?: return
+    activeGateway.scheduleZombieMonitor(lease.id)
+}
+
 internal fun DefaultNetworkGateway.monitorZombieLeaseLocked(leaseId: Long) {
     val record = ledger.activeLease(leaseId) ?: return
     if (record.isZombie) return

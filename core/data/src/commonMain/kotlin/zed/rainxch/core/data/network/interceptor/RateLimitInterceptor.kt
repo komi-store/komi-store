@@ -50,7 +50,11 @@ class RateLimitInterceptor(
                         notifyExhausted = isErrorResponse && rateLimitInfo.isExhausted,
                     )
 
-                    if (isErrorResponse && rateLimitInfo.isExhausted) {
+                    val rateLimitedError =
+                        statusCode == HTTP_TOO_MANY_REQUESTS ||
+                            rateLimitInfo.isExhausted ||
+                            rateLimitInfo.retryAfterHeader != null
+                    if (isErrorResponse && rateLimitedError) {
                         throw RateLimitException(rateLimitInfo)
                     }
                 }
@@ -65,7 +69,8 @@ class RateLimitInterceptor(
             statusCode: Int = 200,
         ): RateLimitInfo? {
             return try {
-                val retryAfterSeconds = headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()
+                val retryAfterHeader = headers[HttpHeaders.RetryAfter]?.trim()?.takeIf { it.isNotEmpty() }
+                val retryAfterSeconds = retryAfterHeader?.toLongOrNull()
                 val serverDateHeader = headers[HttpHeaders.Date]?.trim()?.takeIf { it.isNotEmpty() }
                 val resource = headers["X-RateLimit-Resource"] ?: "core"
                 val limit = headers["X-RateLimit-Limit"]?.toIntOrNull()
@@ -80,17 +85,25 @@ class RateLimitInterceptor(
                         resource = resource,
                         retryAfterSeconds = retryAfterSeconds,
                         serverDateHeader = serverDateHeader,
+                        retryAfterHeader = retryAfterHeader,
                     )
                 }
 
-                if (statusCode == HTTP_TOO_MANY_REQUESTS || (statusCode == HTTP_FORBIDDEN && retryAfterSeconds != null)) {
+                val rateLimitedError =
+                    statusCode == HTTP_TOO_MANY_REQUESTS ||
+                        (
+                            statusCode == HTTP_FORBIDDEN &&
+                                (remaining == 0 || retryAfterHeader != null)
+                        )
+                if (rateLimitedError) {
                     return RateLimitInfo(
                         limit = limit ?: 0,
-                        remaining = 0,
+                        remaining = remaining ?: 0,
                         resetTimestamp = reset ?: 0L,
                         resource = resource,
                         retryAfterSeconds = retryAfterSeconds,
                         serverDateHeader = serverDateHeader,
+                        retryAfterHeader = retryAfterHeader,
                     )
                 }
 

@@ -2,6 +2,7 @@ package zed.rainxch.core.data.network
 
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
 import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
@@ -49,6 +50,7 @@ class GatewayNetworkRunner(
 
     fun currentMonotonicMs(): Long = gateway?.currentMonotonicMs() ?: 0L
 
+    @Suppress("ThrowsCount")
     suspend fun <T> execute(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
@@ -57,43 +59,46 @@ class GatewayNetworkRunner(
         block: suspend () -> T,
     ): T {
         val activeGateway = gateway ?: return block()
-        val lease = acquireLease(activeGateway, egress, context)
-        var released = false
+        var granted = false
         var signal: AdapterSignal = AdapterSignal.Ok
-        return try {
-            val value = block()
-            signal = classifyResult(value)
-            value
-        } catch (e: CancellationException) {
-            withContext(NonCancellable) {
-                if (!released) {
-                    released = true
-                    activeGateway.release(lease)
-                }
-                activeGateway.reportSignal(
+        val outcome =
+            try {
+                activeGateway.withLease(
                     egress = egress,
-                    signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
                     context = context,
-                )
-            }
-            throw e
-        } catch (e: Exception) {
-            signal = classifyError(e)
-            withContext(NonCancellable) {
-                if (!released) {
-                    released = true
-                    activeGateway.release(lease)
+                    onGranted = { granted = true },
+                ) {
+                    val value = block()
+                    signal = classifyResult(value)
+                    value
                 }
+            } catch (e: CancellationException) {
+                if (granted) {
+                    withContext(NonCancellable) {
+                        activeGateway.reportSignal(
+                            egress = egress,
+                            signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                            context = context,
+                        )
+                    }
+                }
+                throw e
+            } catch (e: Exception) {
+                val errorSignal = classifyError(e)
+                withContext(NonCancellable) {
+                    activeGateway.reportSignal(egress = egress, signal = errorSignal, context = context)
+                }
+                throw e
+            }
+        return when (outcome) {
+            is NetworkGateway.LeaseOutcome.Refused -> {
+                throw refusalException(outcome.admission)
+            }
+
+            is NetworkGateway.LeaseOutcome.Executed -> {
                 activeGateway.reportSignal(egress = egress, signal = signal, context = context)
+                outcome.value
             }
-            throw e
-        } finally {
-            if (!released) {
-                released = true
-                activeGateway.release(lease)
-            }
-        }.also {
-            activeGateway.reportSignal(egress = egress, signal = signal, context = context)
         }
     }
 
@@ -111,7 +116,11 @@ class GatewayNetworkRunner(
             block = {
                 val response = request()
                 capturedSignal = classifyHttpResponseSignal(response)
-                decode(response)
+                try {
+                    decode(response)
+                } finally {
+                    runCatching { response.bodyAsChannel().cancel(null) }
+                }
             },
         )
     }
@@ -329,22 +338,6 @@ class GatewayNetworkRunner(
         )
     }
 
-    @Suppress("ReturnCount")
-    private suspend fun acquireLease(
-        activeGateway: NetworkGateway,
-        egress: NetworkEgress,
-        context: NetworkAttemptContext,
-    ): NetworkGateway.Lease =
-        when (val outcome = activeGateway.awaitGrant(egress, context)) {
-            is NetworkGateway.LeaseOutcome.Executed -> {
-                outcome.value
-            }
-
-            is NetworkGateway.LeaseOutcome.Refused -> {
-                throw refusalException(outcome.admission)
-            }
-        }
-
     private fun refusalException(admission: NetworkGateway.Admission): Exception =
         when (admission) {
             is NetworkGateway.Admission.FailFast -> {
@@ -499,7 +492,7 @@ class GatewayNetworkRunner(
                     }
 
                     is HttpStatusException -> {
-                        classifyHttpStatusCode(error.statusCode)
+                        classifyHttpStatusException(error)
                     }
 
                     is RepoNotFoundException, is RepoArchivedException -> {
@@ -519,6 +512,7 @@ class GatewayNetworkRunner(
             when (error) {
                 is RateLimitedException -> {
                     AdapterSignal.RateLimited(
+                        retryAfterHeader = error.retryAfterHeader,
                         retryAfterSeconds = error.retryAfterSeconds,
                         resetEpochSeconds = error.resetEpochSeconds,
                         httpDateHeader = error.httpDateHeader,
@@ -536,6 +530,7 @@ class GatewayNetworkRunner(
                 is RateLimitException -> {
                     val info = error.rateLimitInfo
                     AdapterSignal.RateLimited(
+                        retryAfterHeader = info.retryAfterHeader,
                         retryAfterSeconds = info.retryAfterSeconds,
                         resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
                         httpDateHeader = info.serverDateHeader,
@@ -614,6 +609,18 @@ class GatewayNetworkRunner(
                 HTTP_TOO_MANY_REQUESTS -> AdapterSignal.RateLimited()
                 in HTTP_SERVER_MIN..HTTP_SERVER_MAX -> AdapterSignal.HardFail("http$code", isConnectivityError = false)
                 else -> AdapterSignal.SoftGlitch("http$code")
+            }
+
+        private fun classifyHttpStatusException(error: HttpStatusException): AdapterSignal =
+            if (error.isRateLimitedResponse) {
+                AdapterSignal.RateLimited(
+                    retryAfterHeader = error.retryAfterHeader,
+                    retryAfterSeconds = error.retryAfterSeconds,
+                    resetEpochSeconds = error.resetEpochSeconds,
+                    httpDateHeader = error.httpDateHeader,
+                )
+            } else {
+                classifyHttpStatusCode(error.statusCode)
             }
 
         private fun parseHttpStatusFromMessage(message: String?): Int? {

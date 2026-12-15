@@ -13,8 +13,9 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 // and zero slot/queue residency while suspended for a user challenge.
 internal class DynamicSourceSessionRunner(
     private val gateway: NetworkGateway,
-    private val executor: GatewayHttpExecutor = GatewayHttpExecutor(gateway),
 ) {
+    private val executor = GatewayHttpExecutor(gateway)
+
     data class HttpStepResponse(
         val statusCode: Int,
         val body: String,
@@ -38,7 +39,6 @@ internal class DynamicSourceSessionRunner(
         awaitUserChallenge: suspend (DynamicStepDirective.SuspendForUserChallenge) -> DynamicStepDirective,
     ): DynamicSessionOutcome {
         var directive: DynamicStepDirective = initialDirective
-        var lastEgress: NetworkEgress? = null
         var stepIndex = 0
 
         while (stepIndex < params.maxSteps) {
@@ -49,7 +49,7 @@ internal class DynamicSourceSessionRunner(
                 }
 
                 is DynamicStepDirective.Fail -> {
-                    return handleFailDirective(current, lastEgress)
+                    return handleFailDirective(current)
                 }
 
                 is DynamicStepDirective.SuspendForUserChallenge -> {
@@ -59,7 +59,6 @@ internal class DynamicSourceSessionRunner(
 
                 is DynamicStepDirective.RequestNextHop -> {
                     val stepResult = executeHttpStep(params, stepIndex, current, fetchHttp, parseStep)
-                    lastEgress = stepResult.egress
                     stepResult.terminal?.let { return it }
                     directive = stepResult.nextDirective ?: return DynamicSessionOutcome.Failed(FailureCode.Unexpected)
                 }
@@ -96,48 +95,57 @@ internal class DynamicSourceSessionRunner(
                 ?: DynamicSourceProfile.DEFAULT_STEP_TIMEOUT_MS
         return when (
             val execution =
-                executor.execute(egress, context) {
+                executor.executeDeferred(egress, context) {
                     withTimeoutOrNull(stepTimeoutMs) {
                         fetchHttp(hop)
                     } ?: throw DynamicStepTimeoutException("stepTimeout:${stepTimeoutMs}ms")
                 }
         ) {
             is GatewayHttpExecutor.Execution.Completed -> {
-                StepExecution(egress = egress, nextDirective = parseStep(hop, execution.value))
+                val nextDirective = parseStep(hop, execution.value)
+                gateway.reportSignal(
+                    egress = egress,
+                    signal = signalForDirective(nextDirective),
+                    context = context,
+                )
+                StepExecution(nextDirective = nextDirective)
             }
 
             is GatewayHttpExecutor.Execution.Refused -> {
-                StepExecution(egress = egress, terminal = refusedOutcome(execution.admission))
+                StepExecution(terminal = refusedOutcome(execution.admission))
             }
 
             is GatewayHttpExecutor.Execution.Failed -> {
                 StepExecution(
-                    egress = egress,
                     terminal = DynamicSessionOutcome.Failed(execution.code, execution.error::class.simpleName),
                 )
             }
         }
     }
 
-    private suspend fun handleFailDirective(
-        fail: DynamicStepDirective.Fail,
-        lastEgress: NetworkEgress?,
-    ): DynamicSessionOutcome.Failed {
-        if (lastEgress != null) {
-            val signal =
-                if (fail.penalizeChannel) {
-                    AdapterSignal.HardFail(fail.detail ?: "jsStepFailed", isConnectivityError = false)
+    // A 200 response is only a transport success; the parsed directive decides whether it was a
+    // real success or a fake-200/hijack page that must accumulate ChannelGate failures.
+    private fun signalForDirective(directive: DynamicStepDirective): AdapterSignal =
+        when (directive) {
+            is DynamicStepDirective.Fail -> {
+                if (directive.penalizeChannel) {
+                    AdapterSignal.HardFail(directive.detail ?: "jsStepFailed", isConnectivityError = false)
                 } else {
-                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
+                    AdapterSignal.Ok
                 }
-            gateway.reportSignal(lastEgress, signal)
+            }
+
+            else -> {
+                AdapterSignal.Ok
+            }
         }
-        return DynamicSessionOutcome.Failed(
+
+    private fun handleFailDirective(fail: DynamicStepDirective.Fail): DynamicSessionOutcome.Failed =
+        DynamicSessionOutcome.Failed(
             code = if (fail.penalizeChannel) FailureCode.NetworkUnreachable else FailureCode.TargetNotFound,
             detail = fail.detail,
             display = fail.display?.let(::sanitize),
         )
-    }
 
     private fun refusedOutcome(admission: NetworkGateway.Admission): DynamicSessionOutcome.Failed =
         when (admission) {
@@ -156,7 +164,6 @@ internal class DynamicSourceSessionRunner(
         )
 
     private class StepExecution(
-        val egress: NetworkEgress,
         val nextDirective: DynamicStepDirective? = null,
         val terminal: DynamicSessionOutcome? = null,
     )

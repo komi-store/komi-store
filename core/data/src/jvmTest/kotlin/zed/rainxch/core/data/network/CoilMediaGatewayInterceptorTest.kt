@@ -33,6 +33,7 @@ import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.PoolBudget
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import kotlin.test.Test
@@ -40,12 +41,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 @Suppress("LongMethod")
 class CoilMediaGatewayInterceptorTest {
     private fun createGateway(
         scope: CoroutineScope,
         requestsPerWindow: Int = 60,
+        reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
     ): DefaultNetworkGateway {
         val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
         val tracker = CredentialGenerationTracker(FakeTokenStore("gho_token"), FakeHostTokenRepository(), scope = null)
@@ -60,7 +63,7 @@ class CoilMediaGatewayInterceptorTest {
         return DefaultNetworkGateway(
             cooldownSource = cooldownSource,
             monotonicClock = clock,
-            reporter = RecordingDiagnosticReporter(),
+            reporter = reporter,
             scope = scope,
             initialConfig =
                 NetworkGatewayConfig(
@@ -382,6 +385,93 @@ class CoilMediaGatewayInterceptorTest {
                     )
                 gateway.release(apiGrant.lease)
             } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun streamingCancellationReleasesTheMediaLeaseOnceAndReportsSingleCleanCancelled() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val reporter = RecordingDiagnosticReporter()
+            val gateway = createGateway(scope, reporter = reporter)
+            val started = CompletableDeferred<Unit>()
+            val mockBase =
+                HttpClient(
+                    MockEngine {
+                        respond("image-bytes", HttpStatusCode.OK)
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                val job =
+                    async {
+                        provider.client.prepareGet("https://raw.githubusercontent.com/demo/icon.png").execute { response ->
+                            started.complete(Unit)
+                            delay(60_000L)
+                            response.bodyAsText()
+                        }
+                    }
+                withTimeout(5_000L) { started.await() }
+                assertEquals(1, gateway.activeCountForSource("media:raw.githubusercontent.com"))
+                job.cancel()
+                assertFailsWith<CancellationException> { job.await() }
+                awaitNoActiveLease(gateway, "media:raw.githubusercontent.com")
+                assertEquals(0, gateway.activeCountForSource("media:raw.githubusercontent.com"))
+                delay(100L)
+                assertTrue(
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .none { it.fallbackKind == "LeaseLeakRecovered" },
+                    "streaming settlement must release before the holder job can leak: ${reporter.events}",
+                )
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun cancellingTheProviderScopeDoesNotDropTheLiveMediaLeaseOrReportLeaseLeak() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val reporter = RecordingDiagnosticReporter()
+            val gateway = createGateway(scope, reporter = reporter)
+            val started = CompletableDeferred<Unit>()
+            val mockBase =
+                HttpClient(
+                    MockEngine {
+                        respond("image-bytes", HttpStatusCode.OK)
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                val job =
+                    async {
+                        provider.client.prepareGet("https://raw.githubusercontent.com/demo/icon.png").execute { response ->
+                            started.complete(Unit)
+                            delay(60_000L)
+                            response.bodyAsText()
+                        }
+                    }
+                withTimeout(5_000L) { started.await() }
+                assertEquals(1, gateway.activeCountForSource("media:raw.githubusercontent.com"))
+                scope.cancel()
+                job.cancel()
+                assertFailsWith<CancellationException> { job.await() }
+                awaitNoActiveLease(gateway, "media:raw.githubusercontent.com")
+                assertEquals(0, gateway.activeCountForSource("media:raw.githubusercontent.com"))
+                delay(100L)
+                assertTrue(
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .none { it.fallbackKind == "LeaseLeakRecovered" },
+                    "provider scope cancellation must still settle the granted lease: ${reporter.events}",
+                )
+            } finally {
+                provider.close()
+                mockBase.close()
                 scope.cancel()
             }
         }

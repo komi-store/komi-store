@@ -277,7 +277,15 @@ internal class DefaultNetworkGateway(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         onWait: (TaskWaitReason) -> Unit,
-    ): NetworkGateway.LeaseOutcome<NetworkGateway.Lease> = waitQueue.awaitLease(egress, context, onWait, onGranted = {})
+        leaseHolderJob: Job?,
+    ): NetworkGateway.LeaseOutcome<NetworkGateway.Lease> =
+        waitQueue.awaitLease(
+            egress = egress,
+            context = context,
+            onWait = onWait,
+            onGranted = {},
+            holderJobOverride = leaseHolderJob,
+        )
 
     override suspend fun reevaluateWaiters() {
         mutex.withLock {

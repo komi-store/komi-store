@@ -17,6 +17,7 @@ import io.ktor.http.isSuccess
 import io.ktor.util.network.UnresolvedAddressException
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.mappers.toDomain
+import zed.rainxch.core.data.network.discardBody
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.domain.model.account.github.GithubRelease
@@ -105,7 +106,9 @@ internal suspend fun fetchGithubReleaseWindowDetailed(
     return if (response.status.isSuccess()) {
         decodeSuccessResponse(response, owner, repo, includePreReleases)
     } else {
-        mapGithubErrorStatus(response)
+        val mapped = mapGithubErrorStatus(response)
+        response.discardBody()
+        mapped
     }
 }
 
@@ -129,7 +132,7 @@ private suspend fun executeGithubWindowGet(
         FetchAttempt(
             error =
                 GithubWindowResponse.RateLimited(
-                    retryAfterHeader = info.retryAfterSeconds?.toString(),
+                    retryAfterHeader = info.retryAfterHeader ?: info.retryAfterSeconds?.toString(),
                     resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
                     httpDateHeader = info.serverDateHeader,
                 ),
@@ -153,6 +156,7 @@ private suspend fun decodeSuccessResponse(
 ): GithubWindowResponse {
     val contentType = response.contentType()
     if (contentType != null && contentType.match(ContentType.Text.Html)) {
+        response.discardBody()
         return GithubWindowResponse.FakeOkHtmlHijack(contentType.toString())
     }
     val rawBody =

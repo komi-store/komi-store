@@ -93,8 +93,9 @@ internal class GatewayWaitQueue(
         context: NetworkAttemptContext,
         onWait: (TaskWaitReason) -> Unit,
         onGranted: () -> Unit,
+        holderJobOverride: Job? = null,
     ): NetworkGateway.LeaseOutcome<NetworkGateway.Lease> {
-        val holderJob = currentCoroutineContext()[Job]
+        val holderJob = holderJobOverride ?: currentCoroutineContext()[Job]
         var waitStartedAtMs: Long? = null
         var frozenWaitMs = 0L
         var priorSequence: Long? = null
