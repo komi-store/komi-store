@@ -11,6 +11,11 @@ import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 
 @Dao
 interface InstalledAppDao {
+    @Query(
+        "SELECT packageName, sourceHost FROM installed_apps WHERE updateCheckEnabled = 1 ORDER BY installedAt DESC",
+    )
+    suspend fun getEnabledUpdateTargets(): List<EnabledUpdateTarget>
+
     @Query("SELECT * FROM installed_apps ORDER BY installedAt DESC")
     fun getAllInstalledApps(): Flow<List<InstalledAppEntity>>
 
@@ -395,3 +400,8 @@ interface InstalledAppDao {
         timestamp: Long,
     ): Int
 }
+
+data class EnabledUpdateTarget(
+    val packageName: String,
+    val sourceHost: String?,
+)

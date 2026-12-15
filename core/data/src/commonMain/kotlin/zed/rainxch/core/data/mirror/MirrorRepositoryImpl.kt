@@ -55,7 +55,6 @@ class MirrorRepositoryImpl(
 ) : MirrorRepository {
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val json = Json { ignoreUnknownKeys = true }
-    private val cacheTtlMs = 60L * 60 * 1000
 
     private val _catalog = MutableStateFlow<List<MirrorConfig>>(emptyList())
     private val _measuredLatencies = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -97,10 +96,6 @@ class MirrorRepositoryImpl(
             migrationDeferred.complete(Unit)
             _catalog.value = readCachedCatalogOrBundled()
             catalogLoaded.complete(Unit)
-            val cachedAt = runCatching { ksafe.safeGet(K_CACHED_AT, 0L) }.getOrDefault(0L)
-            if (Clock.System.now().toEpochMilliseconds() - cachedAt > cacheTtlMs) {
-                refreshCatalog()
-            }
         }
     }
 

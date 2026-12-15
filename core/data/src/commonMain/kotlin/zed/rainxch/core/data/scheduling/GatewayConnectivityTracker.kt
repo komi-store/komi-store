@@ -17,6 +17,9 @@ internal class GatewayConnectivityTracker {
     @Volatile
     var offlineSuspended: Boolean = false
 
+    @Volatile
+    var pendingOfflineIceBreakConfirmation: Boolean = false
+
     data class ProbeClaim(
         val hostsInWindow: Set<String>,
         val token: Long,
@@ -55,10 +58,22 @@ internal class GatewayConnectivityTracker {
         rateLimitedHosts.add(host)
     }
 
+    fun consumeOfflineIceBreak(
+        context: NetworkAttemptContext,
+        key: String,
+    ) {
+        offlineSuspended = false
+        pendingOfflineIceBreakConfirmation = true
+        lastProbeAtMs = null
+        markIceBreakUsed(context, key)
+    }
+
     fun recordConnectivityFailure(
         host: String,
         nowMs: Long,
     ): ProbeClaim? {
+        val pendingConfirmation = pendingOfflineIceBreakConfirmation
+        if (pendingConfirmation) pendingOfflineIceBreakConfirmation = false
         failures.addLast(FailureRecord(host, nowMs))
         while (failures.isNotEmpty() && nowMs - failures.first().atMs > DefaultNetworkGateway.CONNECTIVITY_FAILURE_WINDOW_MS) {
             failures.removeFirst()
@@ -67,9 +82,9 @@ internal class GatewayConnectivityTracker {
             lastProbeAtMs == null ||
                 nowMs - lastProbeAtMs!! >= DefaultNetworkGateway.CONNECTIVITY_PROBE_COOLDOWN_MS
         val shouldProbe =
-            failures.size >= DefaultNetworkGateway.CONNECTIVITY_TRIGGER_COUNT &&
+            (pendingConfirmation || failures.size >= DefaultNetworkGateway.CONNECTIVITY_TRIGGER_COUNT) &&
                 probeInFlightToken == null &&
-                cooldownDone
+                (pendingConfirmation || cooldownDone)
         if (!shouldProbe) return null
         val token = nextProbeToken++
         probeInFlightToken = token
@@ -94,6 +109,7 @@ internal class GatewayConnectivityTracker {
         if (stamp.epoch != probeEpoch || (stamp.token != null && probeInFlightToken != stamp.token)) return false
         if (stamp.token != null) probeInFlightToken = null
         lastProbeAtMs = nowMs
+        pendingOfflineIceBreakConfirmation = false
         if (verdict == ConnectivityJudge.Verdict.Offline) {
             channelGate.exonerateHosts(hostsInWindow - rateLimitedHosts)
             offlineSuspended = true
@@ -112,6 +128,7 @@ internal class GatewayConnectivityTracker {
         probeInFlightToken = null
         lastProbeAtMs = null
         offlineSuspended = false
+        pendingOfflineIceBreakConfirmation = false
         failures.clear()
         rateLimitedHosts.clear()
         parentIceBreakKeys.clear()
@@ -122,6 +139,7 @@ internal class GatewayConnectivityTracker {
         probeInFlightToken = null
         lastProbeAtMs = null
         offlineSuspended = false
+        pendingOfflineIceBreakConfirmation = false
         failures.clear()
         rateLimitedHosts.clear()
         parentIceBreakKeys.clear()

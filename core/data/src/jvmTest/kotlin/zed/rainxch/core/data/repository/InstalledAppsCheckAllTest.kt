@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -49,6 +50,27 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class InstalledAppsCheckAllTest {
+    @Test
+    fun enabled_update_target_query_filters_disabled_rows_and_projects_package_and_source_host() =
+        withRepo(fetcher = releasesFetcher()) { _, db ->
+            db.installedAppDao.insertApp(testApp(packageName = PKG_A))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_B).copy(sourceHost = "codeberg.org"))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_DISABLED).copy(updateCheckEnabled = false))
+
+            val targets = db.installedAppDao.getEnabledUpdateTargets()
+
+            assertEquals(setOf(PKG_A, PKG_B), targets.map { it.packageName }.toSet())
+            assertEquals("codeberg.org", targets.single { it.packageName == PKG_B }.sourceHost)
+            assertEquals(null, targets.single { it.packageName == PKG_A }.sourceHost)
+            assertEquals(
+                3,
+                db.installedAppDao
+                    .getAllInstalledApps()
+                    .first()
+                    .size,
+            )
+        }
+
     @Test
     fun check_all_checks_each_enabled_package_and_reports_a_real_summary() =
         withRepo(fetcher = releasesFetcher()) { repo, db ->

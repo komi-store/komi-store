@@ -14,9 +14,17 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 
 class CacheManager(
-    @PublishedApi internal val cacheDao: CacheDao,
+    cacheDaoProvider: () -> CacheDao,
     appScope: CoroutineScope? = null,
 ) {
+    constructor(
+        cacheDao: CacheDao,
+        appScope: CoroutineScope? = null,
+    ) : this(cacheDaoProvider = { cacheDao }, appScope = appScope)
+
+    @PublishedApi
+    internal val cacheDao: CacheDao by lazy(cacheDaoProvider)
+
     @PublishedApi
     internal val json =
         Json {

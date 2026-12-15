@@ -199,11 +199,17 @@ val coreModule =
                     appScope = get(),
                     gateway = get(),
                 )
-            ProxyManager.startMirrorCollector(
+            ProxyManager.bootstrapMirror(
                 repository = repo,
                 scope = get(),
             )
             repo
+        }
+
+        // Cold-start mirror bootstrap: eagerly resolve the repository (local KSafe cache only;
+        // no catalog refresh or latency probing) so the collector runs without opening UI.
+        single(qualifier = named("mirror-collector-bootstrap"), createdAtStart = true) {
+            get<MirrorRepository>()
         }
 
         single<SeenReposRepository> {
@@ -245,7 +251,7 @@ val coreModule =
 
         single<CacheManager> {
             CacheManager(
-                cacheDao = get(),
+                cacheDaoProvider = { get() },
                 appScope = get(),
             )
         }

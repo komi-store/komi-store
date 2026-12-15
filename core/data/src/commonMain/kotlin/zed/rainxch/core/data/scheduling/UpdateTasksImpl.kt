@@ -51,6 +51,7 @@ internal class UpdateTasksImpl(
     private val autoCheckAllFailureBackoffMs: Long = DEFAULT_AUTO_CHECK_ALL_FAILURE_BACKOFF_MS,
     private val beforeCheckAllRefreshGate: suspend () -> Unit = {},
     private val afterCheckAllRefreshGateClosed: suspend () -> Unit = {},
+    private val afterCheckAllParkSubscription: suspend () -> Unit = {},
 ) : UpdateTasks {
     private val registryMutex = Mutex()
     private val effectiveInFlightCapProvider: () -> Int = {
@@ -68,6 +69,7 @@ internal class UpdateTasksImpl(
             afterRefreshGateClosed = afterCheckAllRefreshGateClosed,
             gateway = gateway,
             isSourceSuspended = { key -> UpdateTasksHelper.isSourceSuspended(key, gateway) },
+            afterParkSubscription = afterCheckAllParkSubscription,
         )
     private val stopSupervisor =
         UpdateTaskStopSupervisor(

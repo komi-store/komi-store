@@ -343,6 +343,7 @@ internal class DefaultNetworkGateway(
             } else {
                 when (signal) {
                     AdapterSignal.Ok -> {
+                        connectivity.pendingOfflineIceBreakConfirmation = false
                         channelGate.onOk(egress.host)
                         if (egress.host == GITHUB_API_HOST && !egress.credentialGroup.endsWith(ANON_SUFFIX)) {
                             anonymousDirectRestricted = false
@@ -594,8 +595,7 @@ internal class DefaultNetworkGateway(
                 connectivity.markIceBreakUsed(context, egress.host)
             }
             if (connectivity.offlineSuspended && connectivity.canIceBreak(context, OFFLINE_ICE_BREAK_KEY)) {
-                connectivity.offlineSuspended = false
-                connectivity.markIceBreakUsed(context, OFFLINE_ICE_BREAK_KEY)
+                connectivity.consumeOfflineIceBreak(context, OFFLINE_ICE_BREAK_KEY)
             }
             if (cooldownCheck.bypassedSoftCooldown) {
                 connectivity.markIceBreakUsed(context, egress.host)

@@ -1628,6 +1628,204 @@ class UpdateTasksTest {
             assertEquals(1, checker.calls.size)
         }
 
+    @Test
+    fun dead_proxy_with_online_judge_parks_after_three_probes_then_resumes_all_packages_on_generation() =
+        withTasks { scope ->
+            val gateway =
+                newGateway(
+                    scope = scope,
+                    connectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Online },
+                )
+            val deadProxy = AtomicBoolean(true)
+            val egress =
+                NetworkEgress(
+                    host = "api.github.com",
+                    credentialGroup = "api.github.com",
+                    trafficClass = NetworkTrafficClass.Metadata,
+                    source = NetworkSource.UpdateCheck,
+                )
+            val checker =
+                RecordingChecker { req ->
+                    val context = requestContext(req)
+                    when (
+                        val outcome =
+                            gateway.withLease(egress, context) {
+                                if (deadProxy.get()) {
+                                    gateway.reportSignal(
+                                        egress,
+                                        AdapterSignal.HardFail("deadProxy", isConnectivityError = true),
+                                        context,
+                                    )
+                                    WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                                } else {
+                                    gateway.reportSignal(egress, AdapterSignal.Ok, context)
+                                    completed()
+                                }
+                            }
+                    ) {
+                        is NetworkGateway.LeaseOutcome.Executed -> {
+                            outcome.value
+                        }
+
+                        is NetworkGateway.LeaseOutcome.Refused -> {
+                            WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                        }
+                    }
+                }
+            val packages = (0 until 30).map { PackageTarget("com.example.dead$it", sourceHost = "api.github.com") }
+            val tasks = newTasks(scope, checker, packages, gateway = gateway)
+
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            assertFalse(handle.stage.value is TaskStage.Terminal)
+            assertEquals(3, checker.calls.size, "only the packets needed to trip Suspended may be probed")
+            assertEquals(0, gateway.activeCountForSource("api.github.com"))
+            assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("api.github.com").state)
+
+            deadProxy.set(false)
+            gateway.notifyNetworkChanged("proxy-fixed")
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            assertEquals(30, summary.results.size)
+            assertEquals(30, summary.completed)
+            assertEquals(0, summary.failed)
+        }
+
+    @Test
+    fun offline_manual_refresh_ice_break_relocks_offline_after_one_probe_and_keeps_the_queue() =
+        withTasks { scope ->
+            val gateway =
+                newGateway(
+                    scope = scope,
+                    connectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Offline },
+                )
+            gateway.connectivity.offlineSuspended = true
+            val firstProbe = AtomicBoolean(true)
+            val probeReported = CompletableDeferred<Unit>()
+            val probeRelease = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker { req ->
+                    val context = requestContext(req)
+                    val egress = hostEgress()
+                    when (
+                        val outcome =
+                            gateway.withLease(egress, context) {
+                                if (firstProbe.compareAndSet(true, false)) {
+                                    gateway.reportSignal(
+                                        egress,
+                                        AdapterSignal.HardFail("deadProxy", isConnectivityError = true),
+                                        context,
+                                    )
+                                    probeReported.complete(Unit)
+                                    probeRelease.await()
+                                    WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                                } else {
+                                    gateway.reportSignal(egress, AdapterSignal.Ok, context)
+                                    completed()
+                                }
+                            }
+                    ) {
+                        is NetworkGateway.LeaseOutcome.Executed -> {
+                            outcome.value
+                        }
+
+                        is NetworkGateway.LeaseOutcome.Refused -> {
+                            WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                        }
+                    }
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A), PackageTarget(PKG_B)),
+                    gateway = gateway,
+                )
+
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            val joined = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            withTimeout(2_000L) { probeReported.await() }
+            assertTrue(gateway.isOfflineSuspended(), "the single failed probe must re-lock offline immediately")
+            assertFalse(gateway.connectivity.pendingOfflineIceBreakConfirmation)
+            withTimeout(2_000L) {
+                while (handle.stage.value !is TaskStage.Running) delay(5L)
+            }
+            probeRelease.complete(Unit)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            assertFalse(handle.stage.value is TaskStage.Terminal)
+            assertEquals(1, checker.calls.size)
+
+            gateway.notifyNetworkChanged("reconnected")
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            val joinedSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { joined.await() }).value
+            assertEquals(2, summary.results.size)
+            assertEquals(summary, joinedSummary)
+            assertEquals(3, checker.calls.size)
+            assertEquals(0, summary.failed)
+        }
+
+    @Test
+    fun park_rechecks_capacity_after_subscribing_before_entering_select() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            gateway.connectivity.offlineSuspended = true
+            val checker = RecordingChecker { completed() }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    gateway = gateway,
+                    afterCheckAllParkSubscription = {
+                        // The pulse has already been consumed/lost; only the post-subscribe recheck
+                        // can observe that capacity is available again.
+                        gateway.connectivity.offlineSuspended = false
+                    },
+                )
+
+            val summary =
+                assertIs<TaskOutcome.Completed<UpdateSummary>>(
+                    withTimeout(2_000L) { tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false).await() },
+                ).value
+
+            assertEquals(1, summary.results.size)
+            assertEquals(1, checker.calls.size)
+        }
+
+    @Test
+    fun github_source_is_suspended_only_when_both_backend_and_github_hops_are_suspended() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            val backendEgress =
+                NetworkEgress(
+                    host = UpdateEgress.BACKEND_HOST,
+                    credentialGroup = "backend",
+                    trafficClass = NetworkTrafficClass.Metadata,
+                    source = NetworkSource.UpdateCheck,
+                )
+            val githubEgress = hostEgress()
+
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                gateway.reportSignal(backendEgress, AdapterSignal.HardFail("http503", isConnectivityError = false))
+            }
+            assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot(UpdateEgress.BACKEND_HOST).state)
+            assertFalse(UpdateTasksHelper.isSourceSuspended("github", gateway))
+
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                gateway.reportSignal(githubEgress, AdapterSignal.HardFail("http503", isConnectivityError = false))
+            }
+            assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("api.github.com").state)
+            assertTrue(UpdateTasksHelper.isSourceSuspended("github", gateway))
+        }
+
     private fun withTasks(block: suspend (CoroutineScope) -> Unit) =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1652,6 +1850,7 @@ class UpdateTasksTest {
         gateway: NetworkGateway? = null,
         beforeCheckAllRefreshGate: suspend () -> Unit = {},
         afterCheckAllRefreshGateClosed: suspend () -> Unit = {},
+        afterCheckAllParkSubscription: suspend () -> Unit = {},
     ): UpdateTasksImpl =
         UpdateTasksImpl(
             scope = scope,
@@ -1667,6 +1866,7 @@ class UpdateTasksTest {
             zeroProgressTimeoutMs = zeroProgressTimeoutMs,
             beforeCheckAllRefreshGate = beforeCheckAllRefreshGate,
             afterCheckAllRefreshGateClosed = afterCheckAllRefreshGateClosed,
+            afterCheckAllParkSubscription = afterCheckAllParkSubscription,
         )
 
     private fun requestContext(request: WindowCheckRequest): NetworkAttemptContext =
@@ -1694,6 +1894,7 @@ class UpdateTasksTest {
         clock: MonotonicClock = FakeMonotonicClock(),
         reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
         config: NetworkGatewayConfig = NetworkGatewayConfig(),
+        connectivityJudge: ConnectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Online },
     ): DefaultNetworkGateway {
         val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
         val cooldownSource = DefaultEgressCooldownSource(FakeRateLimitRepository(), tracker, clock)
@@ -1702,6 +1903,7 @@ class UpdateTasksTest {
             monotonicClock = clock,
             reporter = reporter,
             scope = scope,
+            connectivityJudge = connectivityJudge,
             initialConfig = config,
         )
     }

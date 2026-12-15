@@ -26,6 +26,7 @@ import zed.rainxch.core.domain.scheduling.UpdateSummary
 // Runs a single checkAll round using per-source lazy-pull backpressure: targets stay in light
 // source buckets (0 coroutines, 0 queue slots) and saturated sources pause pulling while idle
 // channels and js:* dynamic sources immediately backfill available global slots.
+@Suppress("TooManyFunctions")
 internal class CheckAllRunner(
     private val inFlightCapProvider: () -> Int,
     private val zeroProgressTimeoutMs: Long,
@@ -35,6 +36,7 @@ internal class CheckAllRunner(
     private val isTargetFrozen: (PackageTarget) -> Boolean = { false },
     private val beforeRefreshGateCheck: suspend () -> Unit = {},
     private val afterRefreshGateClosed: suspend () -> Unit = {},
+    private val afterParkSubscription: suspend () -> Unit = {},
     private val gateway: NetworkGateway? = null,
     private val isSourceSuspended: (String) -> Boolean = { key -> gateway?.isSourceSuspended(key) == true },
 ) {
@@ -71,6 +73,7 @@ internal class CheckAllRunner(
                 gateway = gateway,
                 isUserInitiated = isUserInitiated,
                 isSourceSuspended = isSourceSuspended,
+                afterParkSubscription = afterParkSubscription,
             )
         val state = RunState(currentCoroutineContext()[Job])
         try {
@@ -156,7 +159,7 @@ internal class CheckAllRunner(
             }
             return
         }
-        val shouldPark = gateway.isOfflineSuspended() || state.resultsByPackage.isEmpty()
+        val shouldPark = gateway.isOfflineSuspended() || !state.hasCompletedPackage()
         if (!shouldPark) {
             state.drainSuspendedBlockedBuckets(
                 effectiveCapOf = ::effectiveCapOf,
@@ -172,6 +175,10 @@ internal class CheckAllRunner(
             if (state.hasPendingTargets()) parkUntilWake(state, ctx, TaskWaitReason.WaitingCooldown)
             return
         }
+        state.requeueRetryableEarlyFailures(
+            effectiveCapOf = ::effectiveCapOf,
+            retryableCodes = RETRYABLE_FAILURE_CODES,
+        )
         refillWindow(state, ctx)
         if (state.activeHandles.isNotEmpty()) {
             ctx.onStageChange(TaskStage.Running(state.resultsByPackage.size, state.scheduledPackages.size))
@@ -197,6 +204,8 @@ internal class CheckAllRunner(
                 }
             try {
                 ctx.onStageChange(TaskStage.Queued(reason))
+                ctx.afterParkSubscription()
+                if (parkShouldReturnImmediately(state, ctx, reason)) return@coroutineScope
                 val refreshed =
                     select<Boolean> {
                         availability.onReceive { false }
@@ -211,6 +220,16 @@ internal class CheckAllRunner(
             }
         }
     }
+
+    private fun parkShouldReturnImmediately(
+        state: RunState,
+        ctx: RunContext,
+        reason: TaskWaitReason,
+    ): Boolean =
+        ctx.isStopRequested() ||
+            (reason == TaskWaitReason.WaitingSlot && !state.allPendingTargetsFrozen(isTargetFrozen)) ||
+            state.hasPendingBucketWithPositiveCapacity(::effectiveCapOf) ||
+            (state.hasPendingTargets() && !state.iceBreakUsedInRound && ctx.isUserInitiated())
 
     private fun effectiveCapOf(sourceKey: String): Int {
         val cap = sourceEffectiveCap(sourceKey)
@@ -363,6 +382,7 @@ internal class CheckAllRunner(
         val gateway: NetworkGateway?,
         val isUserInitiated: () -> Boolean,
         val isSourceSuspended: (String) -> Boolean,
+        val afterParkSubscription: suspend () -> Unit,
     )
 
     private sealed interface LoopEvent {
@@ -387,6 +407,7 @@ internal class CheckAllRunner(
         private val packageSourceKey = LinkedHashMap<String, String>()
         val activeHandles = LinkedHashMap<String, TaskHandle<UpdateCheckResult>>()
         val activeTargets = LinkedHashMap<String, PackageTarget>()
+        private val targetsByPackage = LinkedHashMap<String, PackageTarget>()
         val watcherJobs = LinkedHashMap<String, Job>()
         val resultsByPackage = LinkedHashMap<String, PackageCheckResult>()
         val completedEvents = Channel<PackageCheckResult>(Channel.UNLIMITED)
@@ -403,6 +424,7 @@ internal class CheckAllRunner(
 
         fun enqueueDelta(targets: List<PackageTarget>) {
             for (target in targets) {
+                targetsByPackage[target.packageName] = target
                 if (scheduledPackages.add(target.packageName)) {
                     pendingBuckets.getOrPut(target.channelKey) { ArrayDeque() }.addLast(target)
                 }
@@ -410,6 +432,34 @@ internal class CheckAllRunner(
         }
 
         fun hasPendingTargets(): Boolean = pendingBuckets.values.any { it.isNotEmpty() }
+
+        fun hasCompletedPackage(): Boolean = resultsByPackage.values.any { it.outcome is TaskOutcome.Completed }
+
+        fun hasPendingBucketWithPositiveCapacity(effectiveCapOf: (String) -> Int): Boolean =
+            pendingBuckets.any { (key, bucket) -> bucket.isNotEmpty() && effectiveCapOf(key) > 0 }
+
+        fun requeueRetryableEarlyFailures(
+            effectiveCapOf: (String) -> Int,
+            retryableCodes: Set<FailureCode>,
+        ): Int {
+            val candidates =
+                resultsByPackage.entries.filter { (packageName, result) ->
+                    val failure = (result.outcome as? TaskOutcome.Failed)?.error
+                    val target = targetsByPackage[packageName]
+                    failure != null &&
+                        failure.code in retryableCodes &&
+                        target != null &&
+                        effectiveCapOf(target.channelKey) <= 0 &&
+                        markRequeued(packageName)
+                }
+            for ((packageName, _) in candidates) {
+                val target = targetsByPackage[packageName] ?: continue
+                resultsByPackage.remove(packageName)
+                requeuedFailureByPackage.remove(packageName)
+                pendingBuckets.getOrPut(target.channelKey) { ArrayDeque() }.addFirst(target)
+            }
+            return candidates.size
+        }
 
         fun syncNetworkRound(generation: Long) {
             val previous = lastNetworkGeneration

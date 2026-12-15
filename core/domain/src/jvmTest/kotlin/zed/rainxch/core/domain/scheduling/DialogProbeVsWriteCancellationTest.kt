@@ -1,10 +1,13 @@
 package zed.rainxch.core.domain.scheduling
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -14,9 +17,70 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DialogProbeVsWriteCancellationTest {
+    @Test
+    fun internalCancellationWhileTheRunnerIsActiveIsReportedAsFailed() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val runner = WriteSubmissionRunner(scope = appScope, timeoutMs = 5_000L)
+                val outcomeDeferred = CompletableDeferred<WriteOutcome<String>>()
+                runner.submit(
+                    key = "write:internal-cancel",
+                    block = { throw CancellationException("provider client closed") },
+                    onOutcome = { outcomeDeferred.complete(it) },
+                )
+
+                val outcome = withTimeout(5_000L) { outcomeDeferred.await() }
+                val failed = assertIs<WriteOutcome.Failed>(outcome)
+                assertIs<CancellationException>(failed.error)
+                assertFalse(runner.isInFlight("write:internal-cancel"))
+
+                val resultCancellation =
+                    runner.execute<String>("write:result-cancel") {
+                        Result.failure(CancellationException("client already cancelled"))
+                    }
+                assertIs<WriteOutcome.Failed>(resultCancellation)
+                assertFalse(runner.isInFlight("write:result-cancel"))
+            } finally {
+                appScope.cancel()
+            }
+        }
+
+    @Test
+    fun externalCancellationOfTheRunnerJobStillCancelsAndSkipsTheOutcome() =
+        runBlocking {
+            val runnerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val runner = WriteSubmissionRunner(scope = runnerScope, timeoutMs = 5_000L)
+                val started = CompletableDeferred<Unit>()
+                val outcomeCalls = AtomicInteger(0)
+                val job =
+                    assertNotNull(
+                        runner.submit<String>(
+                            key = "write:external-cancel",
+                            block = {
+                                started.complete(Unit)
+                                awaitCancellation()
+                            },
+                            onOutcome = { outcomeCalls.incrementAndGet() },
+                        ),
+                    )
+                withTimeout(5_000L) { started.await() }
+
+                job.cancelAndJoin()
+
+                assertTrue(job.isCancelled)
+                assertEquals(0, outcomeCalls.get(), "external cancellation must not fabricate an outcome")
+                assertFalse(runner.isInFlight("write:external-cancel"))
+            } finally {
+                runnerScope.cancel()
+            }
+        }
+
     @Test
     fun writeSubmissionSurvivesCallerScopeCancellationWithZeroRetriesAndSingleFlight() =
         runBlocking {

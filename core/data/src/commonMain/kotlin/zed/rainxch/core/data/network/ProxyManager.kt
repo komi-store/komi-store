@@ -129,4 +129,11 @@ object ProxyManager {
                 }
             }
     }
+
+    fun bootstrapMirror(
+        repository: MirrorRepository,
+        scope: CoroutineScope,
+    ) {
+        startMirrorCollector(repository, scope)
+    }
 }

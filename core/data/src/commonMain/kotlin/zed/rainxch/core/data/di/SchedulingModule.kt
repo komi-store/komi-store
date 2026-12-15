@@ -1,6 +1,5 @@
 package zed.rainxch.core.data.di
 
-import kotlinx.coroutines.flow.first
 import org.koin.core.module.Module
 import zed.rainxch.core.data.download.AtomicFileFinalizer
 import zed.rainxch.core.data.download.DownloadFileKeyLock
@@ -186,9 +185,7 @@ internal fun Module.registerScheduling() {
             checker = get<InstalledAppsWindowCheckRunner>(),
             enabledPackages = {
                 installedAppsDao
-                    .getAllInstalledApps()
-                    .first()
-                    .filter { it.updateCheckEnabled }
+                    .getEnabledUpdateTargets()
                     .map { PackageTarget(it.packageName, it.sourceHost) }
             },
             logger = get<KomiStoreLogger>().withTag("UpdateTasks"),

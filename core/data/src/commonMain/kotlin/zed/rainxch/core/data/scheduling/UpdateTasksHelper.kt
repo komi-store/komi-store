@@ -43,7 +43,7 @@ internal object UpdateTasksHelper {
     ): Boolean {
         if (gateway == null) return false
         return if (sourceKey == DEFAULT_GITHUB_CHANNEL) {
-            gateway.isSourceSuspended(UpdateEgress.GITHUB_HOST) ||
+            gateway.isSourceSuspended(UpdateEgress.GITHUB_HOST) &&
                 gateway.isSourceSuspended(UpdateEgress.BACKEND_HOST)
         } else {
             gateway.isSourceSuspended(sourceKey)

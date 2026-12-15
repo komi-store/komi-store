@@ -13,6 +13,24 @@ import kotlin.test.assertTrue
 
 class CacheManagerTest {
     @Test
+    fun construction_does_not_resolve_the_cache_dao_until_a_real_read() =
+        runBlocking {
+            var providerCalls = 0
+            val dao = FakeCacheDao()
+            val cache =
+                CacheManager(
+                    cacheDaoProvider = {
+                        providerCalls += 1
+                        dao
+                    },
+                )
+
+            assertEquals(0, providerCalls, "constructing CacheManager must stay lazy over the DAO")
+            assertNull(cache.get<List<String>>("not-yet-cached"))
+            assertEquals(1, providerCalls)
+        }
+
+    @Test
     fun a_row_that_cannot_be_read_is_a_miss_and_is_dropped() =
         runBlocking {
             val dao = FakeCacheDao(failReads = true)

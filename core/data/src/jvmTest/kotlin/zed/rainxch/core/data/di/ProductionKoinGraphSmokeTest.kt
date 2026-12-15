@@ -10,8 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.koin.core.KoinApplication
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
@@ -36,6 +38,7 @@ import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.repository.HostTokenRepositoryImpl
 import zed.rainxch.core.data.repository.InstalledAppsRepositoryImpl
 import zed.rainxch.core.data.repository.InstalledAppsWindowCheckRunner
@@ -44,12 +47,14 @@ import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
 import zed.rainxch.core.data.scheduling.GatewayNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.UpdateTasksImpl
+import zed.rainxch.core.data.secure.safePut
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -60,7 +65,13 @@ class ProductionKoinGraphSmokeTest {
         val resources = TestResources(tempDir.toFile())
         var app: KoinApplication? = null
         var koinScope: CoroutineScope? = null
+        val savedMirror = ProxyManager.currentMirror()
         try {
+            runBlocking {
+                resources.prefsKsafe.safePut("mirror_preferred_id", "__custom__")
+                resources.prefsKsafe.safePut("mirror_custom_template", "https://mirror.example/{owner}/{repo}")
+            }
+            ProxyManager.setMirror(null)
             app =
                 koinApplication(createEagerInstances = false) {
                     modules(
@@ -73,6 +84,15 @@ class ProductionKoinGraphSmokeTest {
                 }
             koinScope = app.koin.get<CoroutineScope>()
             app.createEagerInstances()
+
+            val mirror =
+                runBlocking {
+                    withTimeout(3_000L) {
+                        while (ProxyManager.currentMirror() == null) delay(10L)
+                        ProxyManager.currentMirror()
+                    }
+                }
+            assertEquals("https://mirror.example/{owner}/{repo}", mirror?.template)
 
             val koin = app.koin
             assertIs<DefaultNetworkGateway>(koin.get<NetworkGateway>())
@@ -96,6 +116,7 @@ class ProductionKoinGraphSmokeTest {
             }
         } finally {
             resources.close(koinScope, app)
+            ProxyManager.setMirror(savedMirror)
             tempDir.toFile().deleteRecursively()
         }
     }
@@ -178,13 +199,13 @@ private class TestResources(
         koinScope: CoroutineScope?,
         app: KoinApplication?,
     ) {
+        koinScope?.let(::cancelAndJoin)
         database.close()
         githubClientProvider?.close()
         backendApiClient?.close()
         forgejoClientRegistry?.let { registry -> runBlocking { registry.close() } }
         coilHttpClientProvider?.close()
         discoveryAuxClientProvider?.close()
-        koinScope?.let(::cancelAndJoin)
         cancelAndJoin(dataStoreScope)
         cancelAndJoin(bootstrapScope)
         app?.close()

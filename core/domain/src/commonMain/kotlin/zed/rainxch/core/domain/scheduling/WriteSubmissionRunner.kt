@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
@@ -77,13 +79,20 @@ class WriteSubmissionRunner(
                 WriteOutcome.Succeeded(result.getOrThrow())
             } else {
                 val error = result.exceptionOrNull() ?: IllegalStateException("Write failed")
-                if (error is CancellationException) throw error
-                WriteOutcome.Failed(error)
+                if (error is CancellationException) {
+                    if (currentCoroutineContext().isActive) {
+                        WriteOutcome.Failed(error)
+                    } else {
+                        throw error
+                    }
+                } else {
+                    WriteOutcome.Failed(error)
+                }
             }
         } catch (_: TimeoutCancellationException) {
             WriteOutcome.TimedOut(timeoutMs)
         } catch (e: CancellationException) {
-            throw e
+            if (currentCoroutineContext().isActive) WriteOutcome.Failed(e) else throw e
         } catch (e: Exception) {
             WriteOutcome.Failed(e)
         } finally {

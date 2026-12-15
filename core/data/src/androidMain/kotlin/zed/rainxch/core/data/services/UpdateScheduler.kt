@@ -72,7 +72,7 @@ object UpdateScheduler {
             .getInstance(context)
             .enqueueUniqueWork(
                 AutoUpdateWorker.WORK_NAME,
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request,
             )
 

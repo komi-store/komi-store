@@ -398,6 +398,37 @@ class ChannelGateTest {
         }
 
     @Test
+    fun offline_ice_break_confirmation_triggers_an_immediate_judge_and_clears_on_ok() =
+        runBlocking {
+            val gateway = newGateway(connectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Offline })
+            val egress = egress("dead-proxy.example")
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                gateway.reportSignal(egress, AdapterSignal.HardFail("dead", isConnectivityError = true))
+            }
+            assertTrue(gateway.isOfflineSuspended())
+
+            val firstIceBreak = CONTEXT.copy(operationId = "offline-ice-1", userInitiated = true)
+            val firstGrant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress, firstIceBreak))
+            assertFalse(gateway.isOfflineSuspended())
+            assertTrue(gateway.connectivity.pendingOfflineIceBreakConfirmation)
+            gateway.release(firstGrant.lease)
+
+            gateway.reportSignal(egress, AdapterSignal.HardFail("dead", isConnectivityError = true))
+            assertTrue(
+                gateway.isOfflineSuspended(),
+                "a single HardFail while the offline ice break is pending must immediately re-lock offline",
+            )
+            assertFalse(gateway.connectivity.pendingOfflineIceBreakConfirmation)
+
+            val secondIceBreak = CONTEXT.copy(operationId = "offline-ice-2", userInitiated = true)
+            val secondGrant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress, secondIceBreak))
+            assertTrue(gateway.connectivity.pendingOfflineIceBreakConfirmation)
+            gateway.release(secondGrant.lease)
+            gateway.reportSignal(egress, AdapterSignal.Ok)
+            assertFalse(gateway.connectivity.pendingOfflineIceBreakConfirmation)
+        }
+
+    @Test
     fun network_generation_change_clears_server_error_bans_hard_failures_and_non_account_cooldowns_only() =
         runBlocking {
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
