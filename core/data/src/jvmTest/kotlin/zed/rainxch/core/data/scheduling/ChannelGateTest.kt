@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.network.BackendRateLimitTracker
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
@@ -600,7 +601,13 @@ class ChannelGateTest {
         connectivityJudge: ConnectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Online },
     ): DefaultNetworkGateway {
         val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
-        val cooldownSource = DefaultEgressCooldownSource(FakeRateLimitRepository(), tracker, clock)
+        val cooldownSource =
+            DefaultEgressCooldownSource(
+                FakeRateLimitRepository(),
+                tracker,
+                clock,
+                backendSnapshotProvider = { BackendRateLimitTracker.Snapshot() },
+            )
         return DefaultNetworkGateway(
             cooldownSource = cooldownSource,
             monotonicClock = clock,

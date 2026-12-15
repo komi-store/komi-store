@@ -515,8 +515,7 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_FAVOURITES_SORT_RULE, name)
     }
 
-    override fun getInternalDownloadFallbackActive(): Flow<Boolean> =
-        gatedGetFlow(K_INTERNAL_DOWNLOAD_FALLBACK, false)
+    override fun getInternalDownloadFallbackActive(): Flow<Boolean> = gatedGetFlow(K_INTERNAL_DOWNLOAD_FALLBACK, false)
 
     override suspend fun setInternalDownloadFallbackActive(active: Boolean) {
         migrationDeferred.await()
@@ -527,8 +526,7 @@ class TweaksRepositoryImpl(
         }
     }
 
-    override fun getCustomDownloadDirectory(): Flow<String?> =
-        customDownloadDirectoryState.asStateFlow()
+    override fun getCustomDownloadDirectory(): Flow<String?> = customDownloadDirectoryState.asStateFlow()
 
     override fun getCustomDownloadDirectoryValue(): String? =
         runCatching {

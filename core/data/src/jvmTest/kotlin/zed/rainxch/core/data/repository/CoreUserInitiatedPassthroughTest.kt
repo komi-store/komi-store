@@ -9,18 +9,18 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.dto.MirrorListResponse
 import zed.rainxch.core.data.mirror.MirrorLatencyProbeImpl
 import zed.rainxch.core.data.mirror.MirrorRepositoryImpl
-import zed.rainxch.core.data.dto.MirrorListResponse
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ForgejoClientRegistry
@@ -43,8 +43,8 @@ import zed.rainxch.core.domain.repository.AnnouncementsCacheStore
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.system.AppVersionInfo
-import java.lang.reflect.Proxy
 import java.io.File
+import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
@@ -310,8 +310,11 @@ private fun <T : Any> unsupported(interfaceType: Class<T>): T =
             ) { proxy, method, _ ->
                 when (method.name) {
                     "toString" -> "unsupported ${interfaceType.simpleName}"
+
                     "hashCode" -> System.identityHashCode(proxy)
+
                     "equals" -> false
+
                     else -> throw UnsupportedOperationException(
                         "${interfaceType.simpleName}.${method.name} is outside this fixture",
                     )

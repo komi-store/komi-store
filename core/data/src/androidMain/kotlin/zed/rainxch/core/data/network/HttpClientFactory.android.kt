@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 
+@Suppress("LongMethod")
 actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient =
     HttpClient(OkHttp) {
         engine {
@@ -71,4 +72,4 @@ actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient =
                 }
             }
         }
-}
+    }

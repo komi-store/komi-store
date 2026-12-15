@@ -87,7 +87,10 @@ internal data class TransferFiles(
     var partFile: File,
     var metaFile: File,
 ) {
-    fun retarget(dir: File, safeName: String) {
+    fun retarget(
+        dir: File,
+        safeName: String,
+    ) {
         destination = File(dir, safeName)
         partFile = File(dir, PartialNaming.part(safeName))
         metaFile = File(dir, PartialNaming.meta(safeName))
@@ -344,7 +347,7 @@ internal object DownloadTransferSupport {
         }
     }
 
-    @Suppress("LongParameterList", "LongMethod")
+    @Suppress("LongParameterList", "LongMethod", "NestedBlockDepth", "InstanceOfCheckForException")
     suspend fun streamBodyToPart(
         downloadId: String,
         response: DownloadHttpResponse,

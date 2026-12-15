@@ -5,13 +5,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.scheduling.FakeTokenStore
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
@@ -45,7 +46,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import zed.rainxch.core.data.scheduling.FakeTokenStore
 
 // HO-1 core: the ON_RESUME reconciliation entry for system-delegated installs.
 class SystemInstallReconcileTest {
@@ -173,7 +173,9 @@ class SystemInstallReconcileTest {
 
                 assertEquals(
                     DownloadStage.Installing,
-                    orchestrator.downloads.value.getValue(PKG).stage,
+                    orchestrator.downloads.value
+                        .getValue(PKG)
+                        .stage,
                 )
                 monitor.info = SystemPackageInfo(PKG, "3.4.0", 3040L, isInstalled = true, signingFingerprint = null)
 
@@ -327,6 +329,7 @@ class SystemInstallReconcileTest {
         }
     }
 
+    @Suppress("LongParameterList")
     private fun orchestrator(
         repo: ReconcileTestRepository,
         monitor: TestPackageMonitor,
@@ -707,8 +710,7 @@ private object TestMultiSourceDownloader : MultiSourceDownloader {
         githubUrl: String,
         suggestedFileName: String?,
         identity: AssetIdentity?,
-    ): Flow<DownloadProgress> =
-        flowOf(DownloadProgress(bytesDownloaded = 1_000L, totalBytes = 1_000L, percent = 100))
+    ): Flow<DownloadProgress> = flowOf(DownloadProgress(bytesDownloaded = 1_000L, totalBytes = 1_000L, percent = 100))
 }
 
 private object TestDigestVerifier : DigestVerifier {

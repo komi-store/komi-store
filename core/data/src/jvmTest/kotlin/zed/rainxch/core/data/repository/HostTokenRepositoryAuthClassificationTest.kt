@@ -43,7 +43,12 @@ class HostTokenRepositoryAuthClassificationTest {
                         assertTrue(result.isFailure)
                         val signal = assertIs<AdapterSignal.TargetTerminal>(gateway.signals.single().signal)
                         assertEquals(expectedKind, signal.kind)
-                        assertEquals("auth:api.github.com", gateway.signals.single().egress.credentialGroup)
+                        assertEquals(
+                            "auth:api.github.com",
+                            gateway.signals
+                                .single()
+                                .egress.credentialGroup,
+                        )
                     } finally {
                         client.close()
                     }

@@ -55,6 +55,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class DownloadGatewayExecutorTest {
     @AfterTest
     fun resetMirror() {
@@ -250,14 +251,14 @@ class DownloadGatewayExecutorTest {
                     )
                 val writeError =
                     assertFailsWith<DownloadFailureException> {
-                    writeFailureExecutor.executeDownload(
-                        request = request,
-                        isCancelled = { false },
-                        registerCall = {},
-                        callFactory = { FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray())) },
-                        emit = {},
-                    )
-                }
+                        writeFailureExecutor.executeDownload(
+                            request = request,
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = { FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray())) },
+                            emit = {},
+                        )
+                    }
                 assertEquals(FailureCode.InsufficientStorage, writeError.failureCode)
                 assertTrue(writeError.targetDirectoryUnavailable)
                 assertTrue(writeError.cause is LocalIoFailure)

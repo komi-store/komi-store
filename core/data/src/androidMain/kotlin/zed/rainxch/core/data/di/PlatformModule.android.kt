@@ -169,7 +169,12 @@ actual val corePlatformModule =
         single<FileLocationsProvider> {
             AndroidFileLocationsProvider(
                 context = get(),
-                ksafe = get(qualifier = org.koin.core.qualifier.named("prefs")),
+                ksafe =
+                    get(
+                        qualifier =
+                            org.koin.core.qualifier
+                                .named("prefs"),
+                    ),
             )
         }
 

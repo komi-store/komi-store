@@ -44,6 +44,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LongMethod")
 class StarredRepositoryStreamingTest {
     @Test
     fun first_page_persists_base_rows_without_waiting_for_validation_and_reuses_unchanged_cache() =
@@ -88,7 +89,11 @@ class StarredRepositoryStreamingTest {
 
                 assertEquals(3, page.repositories.size)
                 assertFalse(page.hasMore)
-                val beforeValidation = harness.repository.getAllStarred().first().associateBy { it.repoId }
+                val beforeValidation =
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .associateBy { it.repoId }
                 assertEquals(3, beforeValidation.size)
                 assertEquals("v1", beforeValidation.getValue(1L).latestVersion)
                 assertNull(beforeValidation.getValue(3L).latestVersion)
@@ -97,12 +102,22 @@ class StarredRepositoryStreamingTest {
                 releaseGate.complete(Unit)
                 harness.repository.awaitReleaseValidation()
 
-                val afterValidation = harness.repository.getAllStarred().first().associateBy { it.repoId }
+                val afterValidation =
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .associateBy { it.repoId }
                 assertEquals("v1", afterValidation.getValue(1L).latestVersion)
                 assertEquals("v9", afterValidation.getValue(2L).latestVersion)
                 assertEquals("v9", afterValidation.getValue(3L).latestVersion)
                 assertEquals(2, harness.github.releaseCalls.get(), "only stale page rows are validated")
-                assertEquals(2, harness.backend.requests.count { it.path.endsWith("/releases/acme/fresh") || it.path.endsWith("/releases/acme/changed") })
+                assertEquals(
+                    2,
+                    harness.backend.requests.count {
+                        it.path.endsWith("/releases/acme/fresh") ||
+                            it.path.endsWith("/releases/acme/changed")
+                    },
+                )
             } finally {
                 harness.close()
             }
@@ -136,7 +151,13 @@ class StarredRepositoryStreamingTest {
                 assertEquals(1, pageTwo.repositories.size)
                 assertFalse(pageTwo.hasMore)
                 assertEquals(1, harness.github.pageRequests(2))
-                assertEquals(51, harness.repository.getAllStarred().first().size)
+                assertEquals(
+                    51,
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .size,
+                )
                 harness.repository.awaitReleaseValidation()
             } finally {
                 harness.close()
@@ -194,7 +215,11 @@ class StarredRepositoryStreamingTest {
                 assertEquals(1, page.repositories.size)
                 harness.repository.awaitReleaseValidation()
 
-                val row = harness.repository.getAllStarred().first().single { it.repoId == 400L }
+                val row =
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .single { it.repoId == 400L }
                 assertEquals(
                     listOf("starred-sync:1", "starred-rel:acme/rel", "starred-rel-gh:acme/rel"),
                     gateway.admitted.map { it.second.operationId },
@@ -228,7 +253,11 @@ class StarredRepositoryStreamingTest {
                 assertEquals(1, page.repositories.size)
                 harness.repository.awaitReleaseValidation()
 
-                val row = harness.repository.getAllStarred().first().single { it.repoId == 410L }
+                val row =
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .single { it.repoId == 410L }
                 assertNull(row.latestVersion)
                 assertEquals(0, harness.github.releaseCalls.get())
                 assertEquals(1, harness.backend.requests.size)
@@ -276,7 +305,12 @@ class StarredRepositoryStreamingTest {
                 assertEquals(1, releaseAdmissions, "the first AuthRequired must cancel the rest of the batch")
                 assertTrue(harness.backend.requests.isEmpty())
                 assertTrue(harness.github.requests.none { it.path.endsWith("/releases") })
-                assertTrue(harness.repository.getAllStarred().first().all { it.latestVersion == null })
+                assertTrue(
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .all { it.latestVersion == null },
+                )
             } finally {
                 harness.close()
             }
@@ -299,7 +333,13 @@ class StarredRepositoryStreamingTest {
 
                 assertTrue(harness.repository.syncStarredRepos(forceRefresh = false).isSuccess)
                 harness.repository.awaitReleaseValidation()
-                assertEquals(51, harness.repository.getAllStarred().first().size)
+                assertEquals(
+                    51,
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .size,
+                )
                 assertEquals(1, harness.github.pageRequests(1))
                 assertEquals(1, harness.github.pageRequests(2))
                 val firstSyncContexts =
@@ -314,13 +354,25 @@ class StarredRepositoryStreamingTest {
                 harness.db.starredReposDao.insertStarred(entity(id = 999L, lastSyncedAt = 1L))
                 assertTrue(harness.repository.syncStarredRepos(forceRefresh = false).isSuccess)
                 assertEquals(1, harness.github.pageRequests(1), "a fresh cache must skip the full sync")
-                assertEquals(52, harness.repository.getAllStarred().first().size)
+                assertEquals(
+                    52,
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .size,
+                )
 
                 assertTrue(harness.repository.syncStarredRepos(forceRefresh = true).isSuccess)
                 harness.repository.awaitReleaseValidation()
                 assertEquals(2, harness.github.pageRequests(1))
                 assertEquals(2, harness.github.pageRequests(2))
-                assertEquals(51, harness.repository.getAllStarred().first().size)
+                assertEquals(
+                    51,
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .size,
+                )
                 val pageContextsAfterRefresh =
                     gateway.admitted
                         .filter { it.second.operationId.startsWith("starred-sync:") }
@@ -354,7 +406,13 @@ class StarredRepositoryStreamingTest {
                 val result = harness.repository.fetchStarredForUsername(" @alice ").getOrThrow()
 
                 assertEquals(51, result.size)
-                assertEquals(0, harness.repository.getAllStarred().first().size)
+                assertEquals(
+                    0,
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .size,
+                )
                 assertEquals(1, harness.github.userPageRequests(1))
                 assertEquals(1, harness.github.userPageRequests(2))
                 assertEquals(0, harness.github.releaseCalls.get())
@@ -379,7 +437,13 @@ class StarredRepositoryStreamingTest {
                 assertEquals(1, pageTwo.repositories.size)
                 assertFalse(pageTwo.hasMore)
                 assertEquals(2, harness.github.userPageRequests(2))
-                assertEquals(0, harness.repository.getAllStarred().first().size)
+                assertEquals(
+                    0,
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .size,
+                )
                 assertEquals(0, harness.github.releaseCalls.get())
 
                 val empty = harness.repository.fetchStarredForUsername("  ")
@@ -626,7 +690,8 @@ private class RecordingGateway(
     override val availabilitySignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     override val statusFlow = MutableStateFlow(GatewayUiStatus())
     override val networkGeneration = 0L
-    val admitted = CopyOnWriteArrayList<Pair<zed.rainxch.core.data.scheduling.NetworkEgress, zed.rainxch.core.data.scheduling.NetworkAttemptContext>>()
+    val admitted =
+        CopyOnWriteArrayList<Pair<zed.rainxch.core.data.scheduling.NetworkEgress, zed.rainxch.core.data.scheduling.NetworkAttemptContext>>()
     private val nextLeaseId = AtomicLong(1L)
 
     override suspend fun admit(

@@ -23,6 +23,7 @@ class AtomicFileFinalizer(
     private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
     private val moveAction: (File, File) -> Unit = DownloadTransferSupport::moveAtomicDefault,
 ) {
+    @Suppress("CyclomaticComplexMethod", "ThrowsCount", "InstanceOfCheckForException")
     suspend fun finalizePart(
         partFile: File,
         destination: File,

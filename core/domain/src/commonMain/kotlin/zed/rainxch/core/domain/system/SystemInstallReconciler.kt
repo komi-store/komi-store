@@ -37,8 +37,7 @@ data class SystemInstallReconcileResult(
     val changed: Boolean
         get() = settledPackages.isNotEmpty() || returnedToParkedPackages.isNotEmpty()
 
-    fun itemFor(packageName: String): SystemInstallReconcileItem? =
-        items.firstOrNull { it.packageName == packageName }
+    fun itemFor(packageName: String): SystemInstallReconcileItem? = items.firstOrNull { it.packageName == packageName }
 }
 
 interface SystemInstallReconciler {

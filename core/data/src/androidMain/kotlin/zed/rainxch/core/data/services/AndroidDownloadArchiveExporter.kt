@@ -18,7 +18,7 @@ class AndroidDownloadArchiveExporter(
     private val context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : DownloadArchiveExporter {
-    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    @Suppress("TooGenericExceptionCaught", "ReturnCount", "ComplexCondition")
     override suspend fun exportCompletedDownload(
         sourceFilePath: String,
         destinationUri: String,

@@ -635,12 +635,14 @@ class ExternalImportRepositoryImpl(
                         wakeReason =
                             when {
                                 retryRequested -> "retry"
+
                                 canWakeOnAvailability(
                                     activeGateway,
                                     parkedGeneration,
                                     capBlockedSources,
                                     wasCapBlocked,
                                 ) -> "availability"
+
                                 else -> null
                             }
                     }
@@ -774,13 +776,14 @@ class ExternalImportRepositoryImpl(
         return result
     }
 
-    @Suppress("LongMethod")
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ThrowsCount")
     private suspend fun matchSingleCandidate(candidate: ExternalAppCandidate): RepoMatchResult {
         val fingerprintHit =
             candidate.signingFingerprint?.let { fingerprint ->
                 runCatching { signingFingerprintDao.lookup(fingerprint) }
                     .onFailure { Logger.d { "signing fingerprint lookup failed: ${it.message}" } }
-                    .getOrNull()?.let { hit ->
+                    .getOrNull()
+                    ?.let { hit ->
                         RepoMatchSuggestion(
                             owner = hit.repoOwner,
                             repo = hit.repoName,

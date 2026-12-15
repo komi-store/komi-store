@@ -114,8 +114,13 @@ class CoilMediaGatewayInterceptorTest {
                                 respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, finalUrl))
                             }
 
-                            finalUrl -> respond("image-bytes", HttpStatusCode.OK)
-                            else -> respond("unexpected", HttpStatusCode.NotFound)
+                            finalUrl -> {
+                                respond("image-bytes", HttpStatusCode.OK)
+                            }
+
+                            else -> {
+                                respond("unexpected", HttpStatusCode.NotFound)
+                            }
                         }
                     },
                 )

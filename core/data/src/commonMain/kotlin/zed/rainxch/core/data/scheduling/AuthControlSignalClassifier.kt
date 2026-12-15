@@ -67,8 +67,7 @@ object AuthControlSignalClassifier {
         }
     }
 
-    fun classifyCredentialRejection(): AdapterSignal =
-        AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized)
+    fun classifyCredentialRejection(): AdapterSignal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized)
 
     fun classifyCredentialRejection(statusCode: Int): AdapterSignal = classifyHttpStatus(statusCode)
 
@@ -89,7 +88,10 @@ object AuthControlSignalClassifier {
                 )
             }
 
-            statusCode == HTTP_FORBIDDEN -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden)
+            statusCode == HTTP_FORBIDDEN -> {
+                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden)
+            }
+
             statusCode == HTTP_NOT_FOUND || statusCode == HTTP_GONE -> {
                 AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
             }
@@ -102,7 +104,9 @@ object AuthControlSignalClassifier {
                 AdapterSignal.HardFail(reason = "http$statusCode", isConnectivityError = false)
             }
 
-            else -> AdapterSignal.SoftGlitch("http$statusCode")
+            else -> {
+                AdapterSignal.SoftGlitch("http$statusCode")
+            }
         }
 
     fun classifyHttpStatus(error: HttpStatusException): AdapterSignal =
@@ -134,7 +138,11 @@ object AuthControlSignalClassifier {
             is TokenValidationException.Unreachable -> {
                 val connectivity = error.cause?.let(::isConnectivityThrowable) == true
                 return AdapterSignal.HardFail(
-                    reason = error.cause?.let { it::class.simpleName }.orEmpty().ifEmpty { "unreachable" },
+                    reason =
+                        error.cause
+                            ?.let { it::class.simpleName }
+                            .orEmpty()
+                            .ifEmpty { "unreachable" },
                     isConnectivityError = connectivity,
                 ) to FailureCode.NetworkUnreachable
             }
@@ -167,6 +175,7 @@ object AuthControlSignalClassifier {
         return classifyThrowable(error)
     }
 
+    @Suppress("ReturnCount")
     private fun classifyProtocolMessage(message: String?): AdapterSignal? {
         val normalized = message?.lowercase().orEmpty()
         if (normalized.isEmpty()) return null
@@ -177,9 +186,15 @@ object AuthControlSignalClassifier {
         return null
     }
 
+    @Suppress("ReturnCount")
     private fun extractHttpStatus(message: String?): Int? {
         if (message.isNullOrEmpty()) return null
-        val status = httpStatusInMessage.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return null
+        val status =
+            httpStatusInMessage
+                .find(message)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull() ?: return null
         return status.takeIf { it in HTTP_CLIENT_ERROR_MIN..HTTP_SERVER_ERROR_MAX }
     }
 

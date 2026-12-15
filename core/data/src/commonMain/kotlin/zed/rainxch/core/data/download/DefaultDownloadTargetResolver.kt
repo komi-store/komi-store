@@ -27,9 +27,9 @@ class DefaultDownloadTargetResolver(
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     private val internalFallbackActiveProvider: () -> Boolean = { false },
 ) : DownloadTargetResolver {
-    private val _status = MutableStateFlow(DownloadDirectoryStatus())
+    private val status = MutableStateFlow(DownloadDirectoryStatus())
 
-    override fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = _status.asStateFlow()
+    override fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = status.asStateFlow()
 
     override suspend fun resolveForNewDownload(): DownloadTargetSnapshot {
         val configured = customDirProvider()?.trim()?.takeIf { it.isNotEmpty() }
@@ -37,7 +37,7 @@ class DefaultDownloadTargetResolver(
         if (configured != null) {
             val customStatus = validateCustomDirectory(configured)
             if (customStatus == TargetDirectoryStatus.Ready) {
-                _status.value =
+                status.value =
                     DownloadDirectoryStatus(
                         configuredDirectory = configured,
                         effectiveDirectory = configured,
@@ -49,7 +49,7 @@ class DefaultDownloadTargetResolver(
 
             val reason = (customStatus as TargetDirectoryStatus.Unavailable).reason
             val fallbackPath = defaultDirProvider().trim()
-            _status.value =
+            status.value =
                 DownloadDirectoryStatus(
                     configuredDirectory = configured,
                     effectiveDirectory = fallbackPath,
@@ -76,7 +76,7 @@ class DefaultDownloadTargetResolver(
         }
 
         val defaultPath = defaultDirProvider().trim()
-        _status.value =
+        status.value =
             DownloadDirectoryStatus(
                 configuredDirectory = null,
                 effectiveDirectory = defaultPath,
@@ -98,7 +98,7 @@ class DefaultDownloadTargetResolver(
         }
     }
 
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "TooGenericExceptionCaught")
     private fun validateCustomDirectory(path: String): TargetDirectoryStatus {
         if (path.contains("://") || path.startsWith("content:", ignoreCase = true)) {
             return TargetDirectoryStatus.Unavailable(

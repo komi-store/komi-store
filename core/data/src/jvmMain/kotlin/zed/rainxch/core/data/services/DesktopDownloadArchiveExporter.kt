@@ -14,7 +14,7 @@ import java.net.URI
 class DesktopDownloadArchiveExporter(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : DownloadArchiveExporter {
-    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    @Suppress("TooGenericExceptionCaught", "ReturnCount", "ComplexCondition")
     override suspend fun exportCompletedDownload(
         sourceFilePath: String,
         destinationUri: String,

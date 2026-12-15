@@ -22,6 +22,7 @@ import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendException
+import zed.rainxch.core.data.network.BackendRateLimitTracker
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.data.scheduling.AdapterSignal
@@ -200,6 +201,7 @@ class PreviewMatchingAssetsFailureTest {
             db.close()
             backend.close()
             github.close()
+            BackendRateLimitTracker.resetForTest()
         }
     }
 

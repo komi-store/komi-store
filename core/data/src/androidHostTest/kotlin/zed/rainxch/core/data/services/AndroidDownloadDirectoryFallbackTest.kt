@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "TooManyFunctions")
+@file:Suppress("MagicNumber", "TooManyFunctions", "FunctionNaming")
 
 package zed.rainxch.core.data.services
 
@@ -190,7 +190,10 @@ class AndroidDownloadDirectoryFallbackTest {
     @Test
     fun android_downloader_preflight_fails_locally_when_external_and_internal_are_unusable() =
         runBlocking {
-            val root = java.nio.file.Files.createTempDirectory("komi-android-dir-fatal").toFile()
+            val root =
+                java.nio.file.Files
+                    .createTempDirectory("komi-android-dir-fatal")
+                    .toFile()
             val external = File(root, "external-not-dir").apply { writeText("x") }
             val internal = File(root, "internal-not-dir").apply { writeText("x") }
             try {
@@ -259,7 +262,10 @@ class AndroidDownloadDirectoryFallbackTest {
     @Test
     fun android_downloader_preflight_switches_to_internal_and_reports_fallback() =
         runBlocking {
-            val root = java.nio.file.Files.createTempDirectory("komi-android-dir-fallback").toFile()
+            val root =
+                java.nio.file.Files
+                    .createTempDirectory("komi-android-dir-fallback")
+                    .toFile()
             val external = File(root, "external-not-dir").apply { writeText("x") }
             val internal = File(root, "internal")
             try {

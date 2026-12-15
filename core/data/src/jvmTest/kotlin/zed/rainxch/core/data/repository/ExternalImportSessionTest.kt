@@ -53,6 +53,7 @@ import kotlin.test.assertTrue
 
 class ExternalImportSessionTest {
     @Test
+    @Suppress("LongMethod")
     fun forgejo_search_failure_parks_until_network_generation_changes() =
         runBlocking {
             val reporter = RecordingDiagnosticReporter()

@@ -68,7 +68,7 @@ class WriteSubmissionRunner(
         return runSingleAttempt(key, block)
     }
 
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "NestedBlockDepth")
     private suspend fun <T> runSingleAttempt(
         key: String,
         block: suspend () -> Result<T>,

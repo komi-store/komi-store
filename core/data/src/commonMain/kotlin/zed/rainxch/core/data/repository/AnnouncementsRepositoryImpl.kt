@@ -121,8 +121,7 @@ class AnnouncementsRepositoryImpl(
         )
     }
 
-    override suspend fun refreshAnnouncements(userInitiated: Boolean): Result<Unit> =
-        refresh(userInitiated)
+    override suspend fun refreshAnnouncements(userInitiated: Boolean): Result<Unit> = refresh(userInitiated)
 
     override suspend fun dismiss(id: String) {
         try {

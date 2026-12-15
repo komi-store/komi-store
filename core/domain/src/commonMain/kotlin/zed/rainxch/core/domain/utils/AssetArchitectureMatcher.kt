@@ -60,9 +60,18 @@ object AssetArchitectureMatcher {
         if (x86LowAbiRegex.containsMatchIn(remaining)) abiArchs += SystemArchitecture.X86
         if (armLowAbiRegex.containsMatchIn(remaining)) abiArchs += SystemArchitecture.ARM
         return when {
-            abiArchs.size == 1 -> Match.Known(abiArchs.single())
-            abiArchs.size > 1 -> Match.Universal
-            universalRegex.containsMatchIn(normalized) -> Match.Universal
+            abiArchs.size == 1 -> {
+                Match.Known(abiArchs.single())
+            }
+
+            abiArchs.size > 1 -> {
+                Match.Universal
+            }
+
+            universalRegex.containsMatchIn(normalized) -> {
+                Match.Universal
+            }
+
             else -> {
                 val platformArchs =
                     buildSet {
@@ -144,9 +153,7 @@ object AssetArchitectureMatcher {
         return regex.replace(remaining, " ")
     }
 
-    private fun tokenRegex(vararg tokens: String): Regex =
-        Regex("(^|[^a-z0-9])(?:${tokens.joinToString("|")})(?=[^a-z0-9]|$)")
+    private fun tokenRegex(vararg tokens: String): Regex = Regex("(^|[^a-z0-9])(?:${tokens.joinToString("|")})(?=[^a-z0-9]|$)")
 
-    private fun tailTokenRegex(vararg tokens: String): Regex =
-        Regex("(^|[^a-z0-9]|[a-z]+)(?:${tokens.joinToString("|")})(?=[^a-z0-9]|$)")
+    private fun tailTokenRegex(vararg tokens: String): Regex = Regex("(^|[^a-z0-9]|[a-z]+)(?:${tokens.joinToString("|")})(?=[^a-z0-9]|$)")
 }

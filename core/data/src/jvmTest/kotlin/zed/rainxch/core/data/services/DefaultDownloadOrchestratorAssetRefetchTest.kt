@@ -24,8 +24,8 @@ import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
-import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.InstallOutcome
@@ -89,6 +89,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             releaseTag = OLD_TAG,
         )
 
+    @Suppress("LongParameterList")
     private fun orchestrator(
         downloader: Downloader,
         multi: MultiSourceDownloader,
@@ -114,13 +115,14 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
     @Test
     fun localFatalFailureDoesNotRetryViaTheAuthenticatedAssetApi() =
         runBlocking {
-            val multi = FatalMultiSource(
-                DownloadFailureException(
-                    failureCode = FailureCode.InsufficientStorage,
-                    targetDirectoryUnavailable = true,
-                    message = "local download directory unavailable",
-                ),
-            )
+            val multi =
+                FatalMultiSource(
+                    DownloadFailureException(
+                        failureCode = FailureCode.InsufficientStorage,
+                        targetDirectoryUnavailable = true,
+                        message = "local download directory unavailable",
+                    ),
+                )
             val downloader = TrackingDownloader()
             val refetcher = RecordingRefetcher(null)
             val orchestrator =

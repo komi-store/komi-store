@@ -42,7 +42,9 @@ class DownloadClientLifecycleTest {
 
                 assertEquals(1, clients.size, "System proxy must be reused across retries in the same flow")
                 assertTrue(
-                    clients.single().dispatcher.executorService.isShutdown,
+                    clients
+                        .single()
+                        .dispatcher.executorService.isShutdown,
                     "the System client must be closed when the flow ends",
                 )
             } finally {

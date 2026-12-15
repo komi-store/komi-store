@@ -143,8 +143,7 @@ class AndroidDownloader(
         runCatching { client.dispatcher.executorService.shutdown() }
     }
 
-    private fun buildClient(config: ProxyConfig): OkHttpClient =
-        downloadClientFactory?.invoke(config) ?: defaultBuildClient(config)
+    private fun buildClient(config: ProxyConfig): OkHttpClient = downloadClientFactory?.invoke(config) ?: defaultBuildClient(config)
 
     private fun defaultBuildClient(config: ProxyConfig): OkHttpClient =
         OkHttpClient

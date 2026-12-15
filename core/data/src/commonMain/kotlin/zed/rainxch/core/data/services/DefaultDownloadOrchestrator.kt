@@ -62,7 +62,14 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.time.Clock
 
-@Suppress("LargeClass", "LongParameterList", "TooManyFunctions", "TooGenericExceptionCaught")
+@Suppress(
+    "LargeClass",
+    "LongParameterList",
+    "TooManyFunctions",
+    "TooGenericExceptionCaught",
+    "ReturnCount",
+    "ComplexCondition",
+)
 class DefaultDownloadOrchestrator(
     private val downloader: Downloader,
     private val multiSourceDownloader: MultiSourceDownloader,
@@ -76,7 +83,8 @@ class DefaultDownloadOrchestrator(
     private val tokenStore: TokenStore,
     private val targetResolver: DownloadTargetResolver? = null,
     private val packageMonitor: PackageMonitor? = null,
-) : DownloadOrchestrator, SystemInstallReconciler {
+) : DownloadOrchestrator,
+    SystemInstallReconciler {
     private companion object {
         private const val DEFAULT_MAX_CONCURRENT = 3
         private val AUTH_API_RETRYABLE_FAILURE_CODES =
@@ -1261,12 +1269,13 @@ class DefaultDownloadOrchestrator(
         }
 
         // No pending row: the in-memory delegated/Installing entry is the only source.
-        val memoryEntry = entry
-            ?: return SystemInstallReconcileItem(
-                packageName = packageName,
-                outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                reason = "no pending install state available",
-            )
+        val memoryEntry =
+            entry
+                ?: return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    reason = "no pending install state available",
+                )
         val memoryVerdict = memoryEntryTargetVerdict(memoryEntry, installed)
         return when (memoryVerdict) {
             true -> {

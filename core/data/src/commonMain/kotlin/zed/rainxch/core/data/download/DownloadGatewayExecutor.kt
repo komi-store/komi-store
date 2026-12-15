@@ -31,7 +31,7 @@ import java.io.OutputStream
 // Executes resumable downloads through NetworkGateway BulkTransfer leases with explicit
 // redirect-hop isolation, immediate lease release on stream close, 3-tier stall watchdog,
 // and pre-lease zombie file-key locking.
-@Suppress("TooManyFunctions", "TooGenericExceptionCaught", "LongParameterList", "ReturnCount")
+@Suppress("TooManyFunctions", "TooGenericExceptionCaught", "LongParameterList", "ReturnCount", "LargeClass")
 class DownloadGatewayExecutor(
     private val gateway: NetworkGateway? = null,
     private val fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(),
@@ -629,6 +629,7 @@ class DownloadGatewayExecutor(
         if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
     }
 
+    @Suppress("ThrowsCount")
     private fun resolveAttemptTargetDir(request: DownloadTransferRequest): File {
         val fallback = request.directoryFallback
         if (!request.isDefaultTargetDir || fallback == null) {

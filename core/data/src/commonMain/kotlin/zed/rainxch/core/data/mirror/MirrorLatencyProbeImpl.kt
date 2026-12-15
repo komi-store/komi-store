@@ -39,8 +39,7 @@ class MirrorLatencyProbeImpl(
 
     private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
-    override suspend fun probe(mirrors: List<MirrorConfig>): Map<String, Int> =
-        probe(mirrors, userInitiated = true)
+    override suspend fun probe(mirrors: List<MirrorConfig>): Map<String, Int> = probe(mirrors, userInitiated = true)
 
     override suspend fun probe(
         mirrors: List<MirrorConfig>,
@@ -62,6 +61,7 @@ class MirrorLatencyProbeImpl(
         }
     }
 
+    @Suppress("ReturnCount")
     private suspend fun bestOfTwo(
         url: String,
         userInitiated: Boolean,

@@ -153,16 +153,24 @@ evidence that `SCHED-G` is complete.
   - `UpdateCheckWorker` awaits `UpdateTasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)`
     and returns `Result.retry()` only when zero packages succeeded and all failures were
     `FailureCode.NetworkUnreachable` (within `runAttemptCount < 3`).
-  - Stop supervision and zombies: queued cancels run `0` times; running cancels cancel the attempt
-    job and cancel the stop supervisor immediately upon exit. If stop exceeds `stopConfirmTimeoutMs`
-    (`5s`), report `WARN` `StopTimedOut`, mark `ZombieChanged(+1)` and stay `TaskStage.Stopping`.
-    Same-key new requests wait through `L1 (2s)` + `L2 (6s)` without holding a slot, then report
-    `WARN` `ZombieResourceStuck` and fail with `FailureCode.ResourceStuck`.
-  - Four self-healing fuses (all report `SchedulingFallbackEvent` at `WARN` or `ERROR` first):
+  - Stop supervision: queued cancels run `0` times; running cancels cancel the attempt job and
+    cancel the stop supervisor immediately upon exit. If stop confirmation exceeds
+    `stopConfirmTimeoutMs` (`5s`), report `WARN` `StopTimedOut` and stay `TaskStage.Stopping`.
+    A pending same-key replacement waits without holding a slot (bounded by
+    `pendingReplacementTimeoutMs`, `8s`), then reports `WARN` `ZombieResourceStuck` and fails with
+    `FailureCode.ResourceStuck`.
+  - Lease ownership and recovery: callers hold leases through lexical-scope `withLease`; the
+    gateway's own scope runs a `5s` zombie monitor for leases still held after the callback, and
+    Coil cross-scope streaming leases request the same gateway-scope monitor
+    (`scheduleLeaseZombieMonitor`) instead of running a caller-side timer. Request-Job completion
+    reclaims a leaked lease once and reports `ERROR` `LeaseLeakRecovered`.
+  - `CheckAllRunner` zero-slot park: when no source can admit and no package is active, park
+    waiting for gateway availability or a refresh join without holding a coroutine or queue slot;
+    wake on availability signals or network-generation change, then enqueue only the refresh delta.
+  - Three self-healing fuses (all report `SchedulingFallbackEvent` at `WARN` or `ERROR` first):
     1. `Lease` bound to caller `Job.invokeOnCompletion` -> `ERROR` `LeaseLeakRecovered`.
-    2. Non-empty queue slow heartbeat (`2s`) -> `WARN` `MissedWakeupRecovered`.
-    3. `checkAll` zero-progress watchdog (`45s`) -> `WARN` `ZeroProgressWatchdog`.
-    4. User `userInitiated = true` single-shot ice-break and `resetSoftState()` -> `WARN`
+    2. `checkAll` zero-progress watchdog (`45s`) -> `WARN` `ZeroProgressWatchdog`.
+    3. User `userInitiated = true` single-shot ice-break and `resetSoftState()` -> `WARN`
        `SoftStateReset`.
 
 ## Diagnostics

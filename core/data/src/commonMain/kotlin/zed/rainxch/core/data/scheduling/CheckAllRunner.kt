@@ -247,7 +247,8 @@ internal class CheckAllRunner(
                 )
                 val parkedAt = TimeSource.Monotonic.markNow()
                 var refreshed = false
-                while (true) {
+                var continueParking = true
+                while (continueParking) {
                     val refreshRequested =
                         select<Boolean> {
                             availability.onReceive { false }
@@ -255,10 +256,11 @@ internal class CheckAllRunner(
                         }
                     if (refreshRequested) {
                         refreshed = true
-                        break
+                        continueParking = false
+                    } else {
+                        state.syncNetworkRound(gateway.networkGeneration)
+                        continueParking = !parkShouldReturnImmediately(state, ctx, reason)
                     }
-                    state.syncNetworkRound(gateway.networkGeneration)
-                    if (parkShouldReturnImmediately(state, ctx, reason)) break
                 }
                 reporter.report(
                     SchedulingFallbackEvent(

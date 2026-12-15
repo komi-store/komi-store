@@ -10,9 +10,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 
-// Turns a real Android internet reconnect into a gateway network-generation advance, clearing
-// offline locks and ban/cooldown pools from the previous network path. The initial callback for
-// the already-connected default network is ignored; only a false-to-true internet transition fires.
+// Turns a real Android default-network switch or internet/validation recovery into a gateway
+// network-generation advance, clearing offline locks and ban/cooldown pools from the previous
+// network path. The initial callback for the already-connected default network is seeded away.
 @Suppress("TooGenericExceptionCaught")
 internal class AndroidNetworkGenerationBridge(
     context: Context,
@@ -21,9 +21,7 @@ internal class AndroidNetworkGenerationBridge(
     private val logger: KomiStoreLogger,
 ) {
     private val connectivityManager: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
-
-    @Volatile
-    private var hadInternet = false
+    private val state = AndroidNetworkGenerationStateMachine<Network>()
 
     @Volatile
     private var registered = false
@@ -31,29 +29,59 @@ internal class AndroidNetworkGenerationBridge(
     private val callback =
         object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                updateInternetState(network, capabilities = null)
+                val capabilities = connectivityManager?.getNetworkCapabilities(network)
+                val advanced =
+                    if (capabilities == null) {
+                        state.onAvailable(network)
+                    } else {
+                        state.onAvailable(
+                            network = network,
+                            hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                            isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                        )
+                    }
+                if (advanced) notifyGateway()
             }
 
             override fun onCapabilitiesChanged(
                 network: Network,
                 networkCapabilities: NetworkCapabilities,
             ) {
-                updateInternetState(network, networkCapabilities)
+                val advanced =
+                    state.onCapabilitiesChanged(
+                        network = network,
+                        hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                        isValidated =
+                            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                    )
+                if (advanced) notifyGateway()
             }
 
             override fun onLost(network: Network) {
-                hadInternet = false
+                // A stale callback for an old network must not clear the new network's state.
+                state.onLost(network)
             }
         }
 
     init {
+        seedInitialState()
         register()
         appScope.coroutineContext[Job]?.invokeOnCompletion { unregister() }
     }
 
+    private fun seedInitialState() {
+        val manager = connectivityManager ?: return
+        val network = manager.activeNetwork
+        val capabilities = network?.let(manager::getNetworkCapabilities)
+        state.seed(
+            network = network,
+            hasInternet = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+            isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+        )
+    }
+
     private fun register() {
         val manager = connectivityManager ?: return
-        hadInternet = manager.activeNetwork?.let(::hasInternet) == true
         runCatching { manager.registerDefaultNetworkCallback(callback) }
             .onSuccess { registered = true }
             .onFailure { logger.warn("Failed to register network generation callback", it) }
@@ -67,24 +95,6 @@ internal class AndroidNetworkGenerationBridge(
                 .onFailure { logger.warn("Failed to unregister network generation callback", it) }
         }
     }
-
-    private fun updateInternetState(
-        network: Network,
-        capabilities: NetworkCapabilities?,
-    ) {
-        val effectiveCapabilities = capabilities ?: connectivityManager?.getNetworkCapabilities(network)
-        val hasInternet =
-            effectiveCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        if (hasInternet && !hadInternet) {
-            notifyGateway()
-        }
-        hadInternet = hasInternet
-    }
-
-    private fun hasInternet(network: Network): Boolean =
-        connectivityManager
-            ?.getNetworkCapabilities(network)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
     private fun notifyGateway() {
         appScope.launch {

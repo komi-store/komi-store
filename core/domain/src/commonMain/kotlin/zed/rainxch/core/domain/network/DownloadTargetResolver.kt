@@ -36,6 +36,5 @@ interface DownloadTargetResolver {
     // Exposed for the Tweaks UI so an invalid custom directory can be reported instead of
     // being silently replaced without explanation. Default implementations keep existing
     // test/platform fakes source-compatible.
-    fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> =
-        flowOf(DownloadDirectoryStatus())
+    fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = flowOf(DownloadDirectoryStatus())
 }

@@ -50,7 +50,6 @@ import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.StarredPage
-import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
@@ -60,7 +59,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
 
+@Suppress("TooManyFunctions")
 class StarredRepositoryImpl(
     private val starredRepoDao: StarredRepoDao,
     private val installedAppsDao: InstalledAppDao,
@@ -172,9 +173,7 @@ class StarredRepositoryImpl(
             }
         }
 
-    override suspend fun fetchStarredForUsername(
-        username: String,
-    ): Result<List<StarredRepoModel>> =
+    override suspend fun fetchStarredForUsername(username: String): Result<List<StarredRepoModel>> =
         withContext(Dispatchers.IO) {
             try {
                 val sanitized = username.trim().trimStart('@')
@@ -346,6 +345,7 @@ class StarredRepositoryImpl(
         )
     }
 
+    @Suppress("LongParameterList")
     private suspend fun fetchStarredPageRows(
         path: String,
         operationId: String,
@@ -386,7 +386,8 @@ class StarredRepositoryImpl(
             if (raw.isEmpty()) {
                 emptyMap()
             } else {
-                raw.map { it.repo.id }
+                raw
+                    .map { it.repo.id }
                     .distinct()
                     .associateWith { repoId -> starredRepoDao.getStarredById(repoId) }
             }
@@ -430,6 +431,7 @@ class StarredRepositoryImpl(
         )
     }
 
+    @Suppress("LongParameterList")
     private suspend fun buildStarredRepository(
         wrapped: GitHubStarredResponseWithTimestamp,
         installedApps: List<InstalledAppEntity>,
