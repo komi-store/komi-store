@@ -326,6 +326,7 @@ class DeveloperProfileRepositoryImpl(
         }
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount", "ThrowsCount")
     private suspend fun checkReleaseInfo(
         owner: String,
         repoName: String,

@@ -71,7 +71,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-@Suppress("LongMethod")
+@Suppress("LongMethod", "LargeClass")
 class AppsListDeriverTest {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -706,6 +706,7 @@ class AppsListDeriverTest {
             }
         }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun createAppsViewModel(
         appsFlow: Flow<List<InstalledApp>>,
         downloadsFlow: MutableStateFlow<Map<String, OrchestratedDownload>>,

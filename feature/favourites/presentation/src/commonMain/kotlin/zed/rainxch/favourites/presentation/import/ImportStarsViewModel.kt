@@ -132,6 +132,7 @@ class ImportStarsViewModel(
         }
     }
 
+    @Suppress("LongMethod", "ReturnCount")
     private fun loadMore() {
         val current = _state.value
         val username = current.importedUsername ?: return

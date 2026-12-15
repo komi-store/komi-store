@@ -339,6 +339,7 @@ class DetailsRepositoryImpl internal constructor(
         }
     }
 
+    @Suppress("ThrowsCount")
     private suspend fun probeBackendLatestRelease(
         owner: String,
         repo: String,
@@ -761,6 +762,7 @@ class DetailsRepositoryImpl internal constructor(
                 )
             }
 
+    @Suppress("LongMethod", "ReturnCount")
     override suspend fun getReadme(
         owner: String,
         repo: String,

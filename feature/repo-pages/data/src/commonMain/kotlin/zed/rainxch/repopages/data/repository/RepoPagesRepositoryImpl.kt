@@ -271,6 +271,7 @@ class RepoPagesRepositoryImpl(
         }
 
     @OptIn(ExperimentalEncodingApi::class)
+    @Suppress("NestedBlockDepth")
     private suspend fun fetchSecurityPolicy(
         owner: String,
         repo: String,

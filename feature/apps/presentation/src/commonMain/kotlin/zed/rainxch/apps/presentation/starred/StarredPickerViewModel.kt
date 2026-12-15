@@ -115,6 +115,7 @@ class StarredPickerViewModel(
         }
     }
 
+    @Suppress("LongMethod")
     private fun bootstrap() {
         scanJob?.cancel()
         scanJob =
@@ -205,6 +206,7 @@ class StarredPickerViewModel(
             }
     }
 
+    @Suppress("LongMethod")
     private fun loadMore() {
         val current = _state.value
         if (current.phase != StarredPickerState.Phase.Ready ||

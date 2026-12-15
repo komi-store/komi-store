@@ -323,11 +323,7 @@ class TweaksViewModel(
 
     private fun setArchiveDestination(uri: String?) {
         val normalized = uri?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalized != null &&
-            !normalized.startsWith("content://") &&
-            !normalized.startsWith("file:") &&
-            !File(normalized).isAbsolute
-        ) {
+        if (normalized != null && !isSupportedArchiveDestination(normalized)) {
             _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidArchiveDestination) }
             return
         }
@@ -335,6 +331,10 @@ class TweaksViewModel(
         _state.update { it.copy(archiveDestinationUri = normalized, downloadDirectoryError = null) }
     }
 
+    private fun isSupportedArchiveDestination(value: String): Boolean =
+        value.startsWith("content://") || value.startsWith("file:") || File(value).isAbsolute
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     private fun exportCompletedDownloads() {
         val uri = _state.value.archiveDestinationUri
         val exporter = downloadArchiveExporter

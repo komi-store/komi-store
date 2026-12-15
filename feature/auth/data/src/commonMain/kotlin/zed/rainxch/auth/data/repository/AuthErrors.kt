@@ -11,8 +11,12 @@ import zed.rainxch.core.data.scheduling.AdapterSignal
 import java.io.IOException
 
 private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val HTTP_BAD_REQUEST = 400
+private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_FORBIDDEN = 403
 private val HTTP_SERVER_ERRORS = 500..599
 
+@Suppress("CyclomaticComplexMethod")
 internal fun Throwable.toAuthException(): AuthException =
     when {
         this is AuthException -> {
@@ -60,7 +64,7 @@ internal fun Throwable.toAuthException(): AuthException =
             }
         }
 
-        this is BackendHttpException && statusCode in setOf(400, 401, 403) -> {
+        this is BackendHttpException && statusCode in setOf(HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN) -> {
             AuthException.Denied()
         }
 

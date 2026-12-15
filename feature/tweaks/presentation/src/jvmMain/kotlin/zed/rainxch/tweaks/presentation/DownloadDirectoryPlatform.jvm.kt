@@ -36,6 +36,7 @@ actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResul
         }
     }
 
+@Suppress("ReturnCount")
 actual fun archiveDocumentFor(
     destinationUri: String,
     fileName: String,

@@ -296,6 +296,7 @@ class HomeRepositoryForceRefreshTest {
         }
 
     @Test
+    @Suppress("LongMethod")
     fun homeSearchRateLimitServesStaleCacheAndWithoutStaleSurfacesRateLimit() =
         runBlocking<Unit> {
             val failSearch =

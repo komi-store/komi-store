@@ -57,6 +57,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
 
+@Suppress("LargeClass")
 class HomeRepositoryImpl(
     private val clientProvider: GitHubClientProvider,
     private val devicePlatform: Platform,
@@ -324,6 +325,7 @@ class HomeRepositoryImpl(
             )
         }.flowOn(Dispatchers.IO)
 
+    @Suppress("ThrowsCount")
     private suspend fun FlowCollector<PaginatedDiscoveryRepositories>.emitSearchWithStaleFallback(
         searchFlow: Flow<PaginatedDiscoveryRepositories>,
         staleKey: String,
@@ -493,6 +495,7 @@ class HomeRepositoryImpl(
             .take(MAX_CANDIDATES_PER_PAGE)
             .map { it.first }
 
+    @Suppress("LoopWithTooManyJumpStatements")
     private suspend fun verifyCandidates(
         candidates: List<GithubRepoNetworkModel>,
         semaphore: Semaphore,
@@ -615,6 +618,7 @@ class HomeRepositoryImpl(
         return score
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount", "ThrowsCount")
     private suspend fun checkRepoHasInstallers(repo: GithubRepoNetworkModel): GithubRepoSummary? {
         return try {
             val allReleases =

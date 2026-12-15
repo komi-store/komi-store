@@ -238,6 +238,7 @@ class ExternalImportViewModel(
         }
     }
 
+    @Suppress("LongMethod")
     private suspend fun syncMatchSession(session: ExternalMatchSession) {
         if (session.candidates.isEmpty()) {
             if (session.status == ExternalMatchSessionStatus.CLOSED ||

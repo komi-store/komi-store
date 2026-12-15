@@ -188,6 +188,7 @@ class AppsViewModel(
         observeSmartMatchSession()
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun observeSmartMatchSession() {
         val sessionFlow =
             runCatching { externalImportRepository.matchSession }.getOrNull() ?: return
@@ -1438,6 +1439,7 @@ class AppsViewModel(
         _events.send(AppsEvent.ShowError(getString(Res.string.apps_no_release_found)))
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ThrowsCount", "TooGenericExceptionCaught")
     private fun updateSingleApp(
         app: InstalledAppUi,
         waitForInstallGate: Boolean = false,
@@ -2082,6 +2084,7 @@ class AppsViewModel(
         activeUpdates[app.packageName] = job
     }
 
+    @Suppress("ThrowsCount")
     private fun removeFromLibrary(app: InstalledAppUi) {
         val packageName = app.packageName
         viewModelScope.launch {
@@ -2135,6 +2138,7 @@ class AppsViewModel(
         }
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ThrowsCount")
     private fun discardPendingInstall(app: InstalledAppUi) {
         viewModelScope.launch {
             val row =
@@ -2209,6 +2213,7 @@ class AppsViewModel(
     private var validateRepoJob: Job? = null
     private var variantPickerJob: Job? = null
 
+    @Suppress("LongMethod")
     private fun startSmartMatch(app: zed.rainxch.apps.presentation.model.DeviceAppUi) {
         smartMatchJob?.cancel()
         _state.update {

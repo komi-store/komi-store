@@ -31,6 +31,7 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import zed.rainxch.starred.presentation.res.Res as StarredRes
 
+@Suppress("TooManyFunctions")
 class StarredReposViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val starredRepository: StarredRepository,

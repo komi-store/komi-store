@@ -48,6 +48,7 @@ import zed.rainxch.domain.repository.SearchRepository
 import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
 import zed.rainxch.search.data.utils.LruCache
 
+@Suppress("LargeClass")
 class SearchRepositoryImpl(
     private val clientProvider: GitHubClientProvider,
     private val backendApiClient: BackendApiClient,
@@ -72,6 +73,7 @@ class SearchRepositoryImpl(
         private const val MAX_VERIFY_CANDIDATES = 20
     }
 
+    @Suppress("LongParameterList")
     private fun searchCacheKey(
         query: String,
         platform: DiscoveryPlatform,
@@ -196,6 +198,7 @@ class SearchRepositoryImpl(
         return key
     }
 
+    @Suppress("ReturnCount", "ThrowsCount")
     private suspend fun searchPrivateRepos(
         query: String,
         platform: DiscoveryPlatform,
@@ -322,6 +325,7 @@ class SearchRepositoryImpl(
         )
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     private suspend fun tryBackendSearch(
         query: String,
         platform: DiscoveryPlatform,
@@ -394,6 +398,7 @@ class SearchRepositoryImpl(
         )
     }
 
+    @Suppress("LongMethod", "LongParameterList", "ReturnCount")
     private suspend fun kotlinx.coroutines.channels.ProducerScope<PaginatedDiscoveryRepositories>.fallbackGithubSearch(
         query: String,
         platform: DiscoveryPlatform,
@@ -518,6 +523,7 @@ class SearchRepositoryImpl(
         )
     }
 
+    @Suppress("CyclomaticComplexMethod", "ThrowsCount", "SwallowedException")
     private suspend fun verifyBatch(
         items: List<GithubRepoNetworkModel>,
         searchPlatform: DiscoveryPlatform,

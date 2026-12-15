@@ -83,6 +83,7 @@ class AppsAutoUpdateCheckController(
         return runClaimedAutoCheck(trigger)
     }
 
+    @Suppress("ReturnCount", "TooGenericExceptionCaught")
     private suspend fun runClaimedAutoCheck(trigger: Trigger): Boolean {
         var checkStarted = false
         try {

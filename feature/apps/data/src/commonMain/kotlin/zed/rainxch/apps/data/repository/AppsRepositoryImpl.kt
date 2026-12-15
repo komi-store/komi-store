@@ -55,7 +55,7 @@ import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 
-@Suppress("LargeClass")
+@Suppress("LargeClass", "LongParameterList")
 class AppsRepositoryImpl(
     private val appLauncher: AppLauncher,
     private val appsRepository: InstalledAppsRepository,
@@ -152,6 +152,7 @@ class AppsRepositoryImpl(
         return fetchLatestReleaseFromGithub(owner, repo, includePreReleases, githubStart)
     }
 
+    @Suppress("SwallowedException")
     private suspend fun fetchLatestReleaseFromGithub(
         owner: String,
         repo: String,
@@ -278,6 +279,7 @@ class AppsRepositoryImpl(
         )
     }
 
+    @Suppress("SwallowedException")
     private suspend fun fetchRepoInfoFromGithub(
         owner: String,
         repo: String,

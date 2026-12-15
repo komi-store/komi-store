@@ -27,6 +27,7 @@ import zed.rainxch.githubstore.core.presentation.res.mirror_custom_validation_te
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+@Suppress("TooManyFunctions")
 class MirrorPickerViewModel(
     private val mirrorRepository: MirrorRepository,
     private val auxClientProvider: DiscoveryAuxClientProvider,
