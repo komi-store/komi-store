@@ -1271,6 +1271,17 @@ class AppsViewModel(
                     regex = draftFilter.takeIf { it.isNotEmpty() },
                     fallbackToOlderReleases = draftFallback,
                 )
+                try {
+                    installedAppsRepository.checkForUpdates(
+                        packageName = app.packageName,
+                        demand = TaskDemand.ForegroundNeeded,
+                        userInitiated = true,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn("Failed to recheck ${app.packageName} after saving advanced settings: ${e.message}")
+                }
                 _state.update {
                     it.copy(
                         advancedSettingsApp = null,

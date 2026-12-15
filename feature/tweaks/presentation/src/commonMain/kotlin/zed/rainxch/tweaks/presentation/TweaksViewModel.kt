@@ -29,6 +29,8 @@ import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.model.settings.TranslationProvider
+import zed.rainxch.core.domain.network.DownloadArchiveExporter
+import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.ProxyTestOutcome
 import zed.rainxch.core.domain.network.ProxyTester
 import zed.rainxch.core.domain.repository.CacheRepository
@@ -60,6 +62,7 @@ import zed.rainxch.tweaks.presentation.connection.parseProxyUrl
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
+import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 
 @Suppress("LongParameterList")
@@ -78,6 +81,8 @@ class TweaksViewModel(
     private val diagnosticSession: DiagnosticSessionController,
     private val shareManager: ShareManager,
     private val updateTasks: UpdateTasks,
+    private val downloadTargetResolver: DownloadTargetResolver? = null,
+    private val downloadArchiveExporter: DownloadArchiveExporter? = null,
 ) : ViewModel() {
     private companion object {
         private const val BATTERY_OPT_PREF_READ_TIMEOUT_MS: Long = 1_000
@@ -133,6 +138,7 @@ class TweaksViewModel(
                     observeMasterProxyConfig()
                     observeUseMasterFlags()
                     observeFeedbackDeepLink()
+                    observeDownloadDirectory()
 
                     hasLoadedInitialData = true
                 }
@@ -167,6 +173,235 @@ class TweaksViewModel(
                     }
                 }
             }
+    }
+
+    private fun observeDownloadDirectory() {
+        _state.update { it.copy(archiveDestinationUri = loadArchiveDestinationUri()) }
+        viewModelScope.launch {
+            tweaksRepository.getInternalDownloadFallbackActive().collect {
+                refreshDownloadDirectoryStatus()
+            }
+        }
+        val resolver = downloadTargetResolver ?: return
+        viewModelScope.launch {
+            resolver.observeDownloadDirectoryStatus().collect { status ->
+                _state.update {
+                    it.copy(
+                        downloadDirectoryStatus = status,
+                        downloadDirectoryError = directoryErrorFor(status),
+                    )
+                }
+            }
+        }
+        refreshDownloadDirectoryStatus()
+    }
+
+    private fun refreshDownloadDirectoryStatus() {
+        val resolver = downloadTargetResolver ?: return
+        viewModelScope.launch {
+            try {
+                resolver.resolveForNewDownload()
+                val status = resolver.observeDownloadDirectoryStatus().first()
+                _state.update {
+                    it.copy(
+                        downloadDirectoryStatus = status,
+                        downloadDirectoryError = directoryErrorFor(status),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Failed to resolve download directory status: ${e.message}")
+            }
+        }
+    }
+
+    private fun directoryErrorFor(status: zed.rainxch.core.domain.network.DownloadDirectoryStatus): DownloadDirectoryError? {
+        val reason = status.fallbackReason ?: return null
+        return if (reason.contains("writable", ignoreCase = true) || reason.contains("exist", ignoreCase = true)) {
+            DownloadDirectoryError.NotWritable
+        } else {
+            DownloadDirectoryError.InvalidDirectory
+        }
+    }
+
+    private fun setDownloadDirectory(path: String) {
+        val normalized = path.trim()
+        if (normalized.isEmpty()) return
+        if (normalized.contains("://") || normalized.startsWith("content:", ignoreCase = true)) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidDirectory) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
+            try {
+                tweaksRepository.setCustomDownloadDirectory(normalized)
+                val resolver = downloadTargetResolver
+                if (resolver != null) {
+                    resolver.resolveForNewDownload()
+                    val status = resolver.observeDownloadDirectoryStatus().first()
+                    _state.update {
+                        it.copy(
+                            downloadDirectoryStatus = status,
+                            downloadDirectoryError = directoryErrorFor(status),
+                            isSavingDownloadDirectory = false,
+                        )
+                    }
+                } else {
+                    _state.update { it.copy(isSavingDownloadDirectory = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to set custom download directory: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isSavingDownloadDirectory = false,
+                        downloadDirectoryError = DownloadDirectoryError.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resetDownloadDirectory() {
+        viewModelScope.launch {
+            _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
+            try {
+                tweaksRepository.resetDownloadDirectoryToDefault()
+                refreshAfterDirectorySetting()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to reset download directory: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isSavingDownloadDirectory = false,
+                        downloadDirectoryError = DownloadDirectoryError.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun exitInternalDownloadFallback() {
+        viewModelScope.launch {
+            _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
+            try {
+                tweaksRepository.setInternalDownloadFallbackActive(false)
+                refreshAfterDirectorySetting()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to exit internal download fallback: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isSavingDownloadDirectory = false,
+                        downloadDirectoryError = DownloadDirectoryError.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshAfterDirectorySetting() {
+        val resolver = downloadTargetResolver
+        if (resolver == null) {
+            _state.update { it.copy(isSavingDownloadDirectory = false) }
+            return
+        }
+        resolver.resolveForNewDownload()
+        val status = resolver.observeDownloadDirectoryStatus().first()
+        _state.update {
+            it.copy(
+                downloadDirectoryStatus = status,
+                downloadDirectoryError = directoryErrorFor(status),
+                isSavingDownloadDirectory = false,
+            )
+        }
+    }
+
+    private fun setArchiveDestination(uri: String?) {
+        val normalized = uri?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null &&
+            !normalized.startsWith("content://") &&
+            !normalized.startsWith("file:") &&
+            !File(normalized).isAbsolute
+        ) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidArchiveDestination) }
+            return
+        }
+        saveArchiveDestinationUri(normalized)
+        _state.update { it.copy(archiveDestinationUri = normalized, downloadDirectoryError = null) }
+    }
+
+    private fun exportCompletedDownloads() {
+        val uri = _state.value.archiveDestinationUri
+        val exporter = downloadArchiveExporter
+        val resolver = downloadTargetResolver
+        if (uri == null) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidArchiveDestination) }
+            return
+        }
+        if (exporter == null || resolver == null) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed) }
+            return
+        }
+        if (_state.value.isExportingArchive) return
+        viewModelScope.launch {
+            _state.update { it.copy(isExportingArchive = true, downloadDirectoryError = null) }
+            try {
+                val snapshot = resolver.resolveForNewDownload()
+                val directory = File(snapshot.directoryPath)
+                val files =
+                    directory
+                        .listFiles()
+                        ?.filter { file ->
+                            file.isFile &&
+                                !file.name.endsWith(".part") &&
+                                !file.name.endsWith(".part.meta") &&
+                                (
+                                    file.name.endsWith(".apk", ignoreCase = true) ||
+                                        file.name.endsWith(".apks", ignoreCase = true) ||
+                                        file.name.endsWith(".xapk", ignoreCase = true)
+                                )
+                        }.orEmpty()
+                if (files.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            isExportingArchive = false,
+                            downloadDirectoryError = DownloadDirectoryError.NoCompletedDownloads,
+                        )
+                    }
+                    return@launch
+                }
+                var exported = 0
+                for (file in files) {
+                    val destination = archiveDocumentFor(uri, file.name) ?: continue
+                    if (exporter.exportCompletedDownload(file.absolutePath, destination).isSuccess) {
+                        exported += 1
+                    }
+                }
+                _state.update { it.copy(isExportingArchive = false) }
+                if (exported > 0) {
+                    _events.send(TweaksEvent.OnArchiveExportFinished(exported))
+                } else {
+                    _state.update {
+                        it.copy(downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to export completed downloads: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isExportingArchive = false,
+                        downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed,
+                    )
+                }
+            }
+        }
     }
 
     private fun formatCacheSize(bytes: Long): String {
@@ -1635,6 +1870,46 @@ class TweaksViewModel(
 
             TweaksAction.OnResetNetworkSoftState -> {
                 viewModelScope.launch { updateTasks.resetSoftState() }
+            }
+
+            TweaksAction.OnDownloadDirectoryPickRequested -> {
+                // Handled by the platform picker in the UI.
+            }
+
+            is TweaksAction.OnDownloadDirectoryPicked -> {
+                setDownloadDirectory(action.path)
+            }
+
+            TweaksAction.OnResetDownloadDirectory -> {
+                resetDownloadDirectory()
+            }
+
+            TweaksAction.OnExitInternalDownloadFallback -> {
+                exitInternalDownloadFallback()
+            }
+
+            TweaksAction.OnRefreshDownloadDirectoryStatus -> {
+                refreshDownloadDirectoryStatus()
+            }
+
+            TweaksAction.OnDismissDownloadDirectoryError -> {
+                _state.update { it.copy(downloadDirectoryError = null) }
+            }
+
+            TweaksAction.OnArchiveDestinationPickRequested -> {
+                // Handled by the platform picker in the UI.
+            }
+
+            is TweaksAction.OnArchiveDestinationPicked -> {
+                setArchiveDestination(action.uri)
+            }
+
+            TweaksAction.OnClearArchiveDestination -> {
+                setArchiveDestination(null)
+            }
+
+            TweaksAction.OnExportCompletedDownloads -> {
+                exportCompletedDownloads()
             }
         }
     }

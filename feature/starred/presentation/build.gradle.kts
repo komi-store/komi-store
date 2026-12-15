@@ -27,3 +27,9 @@ kotlin {
         }
     }
 }
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "zed.rainxch.starred.presentation.res"
+    generateResClass = auto
+}

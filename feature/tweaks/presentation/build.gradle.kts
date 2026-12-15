@@ -26,6 +26,12 @@ kotlin {
             }
         }
 
+        androidMain {
+            dependencies {
+                implementation(libs.androidx.activity.compose)
+            }
+        }
+
         jvmTest {
             dependencies {
                 implementation(kotlin("test"))
@@ -35,4 +41,10 @@ kotlin {
             }
         }
     }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "zed.rainxch.tweaks.presentation.res"
+    generateResClass = auto
 }

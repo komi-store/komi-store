@@ -37,6 +37,7 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.network.Downloader
@@ -44,6 +45,7 @@ import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -52,6 +54,10 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.SystemInstallReconcileItem
+import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
+import zed.rainxch.core.domain.system.SystemInstallReconcileResult
+import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import java.lang.reflect.Proxy
@@ -438,12 +444,283 @@ class AppsListDeriverTest {
         )
     }
 
+    @Test
+    fun discardPendingInstallKeepsRowWhenSystemStillHasPackage() =
+        runBlocking {
+            val events = CopyOnWriteArrayList<String>()
+            val pendingPath = "/tmp/com.demo.alpha.apk"
+            val domain =
+                sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true)
+                    .copy(isPendingInstall = true, pendingInstallFilePath = pendingPath)
+            val appsFlow = MutableStateFlow(listOf(domain))
+            val downloadsFlow = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    packageInstalled = { true },
+                    installedRow = { domain },
+                    onDiscardParked = { _, _ -> events += "parked" },
+                    onDeleteInstalled = { events += "delete" },
+                    onOrchestratorDiscard = { events += "discard" },
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .isEmpty()
+                    ) {
+                        delay(10L)
+                    }
+                }
+                vm.onAction(
+                    AppsAction.OnConfirmDiscardPendingInstall(
+                        vm.state.value.apps
+                            .first()
+                            .installedApp,
+                    ),
+                )
+                withTimeout(5_000L) {
+                    while ("parked" !in events || "discard" !in events) delay(10L)
+                }
+                assertEquals(false, "delete" in events)
+                assertTrue("parked" in events)
+                assertTrue("discard" in events)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun removeFromLibraryRunsDiscardThenDeleteThenSkipInOrder() =
+        runBlocking {
+            val events = CopyOnWriteArrayList<String>()
+            val pendingPath = "/tmp/com.demo.alpha.apk"
+            val domain =
+                sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = false)
+                    .copy(pendingInstallFilePath = pendingPath)
+            val appsFlow = MutableStateFlow(listOf(domain))
+            val downloadsFlow = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    installedRow = { domain },
+                    onDiscardParked = { _, _ -> events += "parked" },
+                    onDeleteInstalled = { events += "delete" },
+                    onSkipPackage = { _, neverAsk -> events += "skip:$neverAsk" },
+                    onOrchestratorDiscard = { events += "discard" },
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .isEmpty()
+                    ) {
+                        delay(10L)
+                    }
+                }
+                val app =
+                    vm.state.value.apps
+                        .first()
+                        .installedApp
+                vm.onAction(AppsAction.OnRemoveFromLibrary(app))
+                vm.onAction(AppsAction.OnConfirmRemoveFromLibrary(app))
+                withTimeout(5_000L) {
+                    while ("skip:true" !in events) delay(10L)
+                }
+                assertEquals(listOf("discard", "parked", "delete", "skip:true"), events.toList())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun discardPendingInstallDeletesUninstalledPlaceholder() =
+        runBlocking {
+            val events = CopyOnWriteArrayList<String>()
+            val domain =
+                sampleDomainApp("com.demo.placeholder", "Placeholder App", repoId = 30L, isUpdateAvailable = false)
+                    .copy(isPendingInstall = true)
+            val appsFlow = MutableStateFlow(listOf(domain))
+            val downloadsFlow = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    packageInstalled = { false },
+                    installedRow = { domain },
+                    onDeleteInstalled = { events += "delete" },
+                    onOrchestratorDiscard = { events += "discard" },
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .isEmpty()
+                    ) {
+                        delay(10L)
+                    }
+                }
+                vm.onAction(
+                    AppsAction.OnConfirmDiscardPendingInstall(
+                        vm.state.value.apps
+                            .first()
+                            .installedApp,
+                    ),
+                )
+                withTimeout(5_000L) {
+                    while ("delete" !in events) delay(10L)
+                }
+                assertEquals(listOf("discard", "delete"), events.toList())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun onClearedDowngradesInstallingUiWithoutDiscarding() =
+        runBlocking {
+            val events = CopyOnWriteArrayList<String>()
+            val domain = sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true)
+            val appsFlow = MutableStateFlow(listOf(domain))
+            val downloadsFlow =
+                MutableStateFlow(
+                    mapOf(
+                        "com.demo.alpha" to
+                            sampleOrchestratedDownload(
+                                packageName = "com.demo.alpha",
+                                stage = DownloadStage.Installing,
+                                progress = null,
+                            ),
+                    ),
+                )
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    onOrchestratorDiscard = { events += "discard" },
+                    onOrchestratorDowngrade = { events += "downgrade" },
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .none { it.updateState is UpdateState.Installing }
+                    ) {
+                        delay(10L)
+                    }
+                }
+                store.clear()
+                withTimeout(5_000L) {
+                    while ("downgrade" !in events) delay(10L)
+                }
+                assertEquals(listOf("downgrade"), events.toList())
+            } finally {
+                collectJob.cancel()
+            }
+        }
+
+    @Test
+    fun reconcileReturnedToParkedRollsInstallingUiBackToIdle() =
+        runBlocking {
+            val reconcileCalls = AtomicInteger(0)
+            val domain = sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true)
+            val appsFlow = MutableStateFlow(listOf(domain))
+            val downloadsFlow =
+                MutableStateFlow(
+                    mapOf(
+                        "com.demo.alpha" to
+                            sampleOrchestratedDownload(
+                                packageName = "com.demo.alpha",
+                                stage = DownloadStage.Installing,
+                                progress = null,
+                            ),
+                    ),
+                )
+            val reconciler =
+                object : SystemInstallReconciler {
+                    override suspend fun reconcilePendingSystemInstalls(): SystemInstallReconcileResult {
+                        reconcileCalls.incrementAndGet()
+                        return SystemInstallReconcileResult(
+                            listOf(
+                                SystemInstallReconcileItem(
+                                    packageName = "com.demo.alpha",
+                                    outcome = SystemInstallReconcileOutcome.RETURNED_TO_PARKED,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    reconciler = reconciler,
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .none { it.updateState is UpdateState.Installing }
+                    ) {
+                        delay(10L)
+                    }
+                }
+                vm.onAction(AppsAction.OnLifecycleResume)
+                withTimeout(5_000L) {
+                    while (reconcileCalls.get() == 0 ||
+                        vm.state.value.apps
+                            .any { it.updateState is UpdateState.Installing }
+                    ) {
+                        delay(10L)
+                    }
+                }
+                assertEquals(1, reconcileCalls.get())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     private fun createAppsViewModel(
         appsFlow: Flow<List<InstalledApp>>,
         downloadsFlow: MutableStateFlow<Map<String, OrchestratedDownload>>,
         derivationDispatcher: kotlinx.coroutines.CoroutineDispatcher,
         listDeriver: AppsListDeriver,
         progressCoalesceWindowMs: Long,
+        packageInstalled: (String) -> Boolean = { true },
+        installedRow: (String) -> InstalledApp? = { null },
+        onDiscardParked: (String, String?) -> Unit = { _, _ -> },
+        onDeleteInstalled: (String) -> Unit = { _ -> },
+        onSkipPackage: (String, Boolean) -> Unit = { _, _ -> },
+        onOrchestratorDiscard: (String) -> Unit = { _ -> },
+        onOrchestratorDowngrade: (String) -> Unit = { _ -> },
+        onCheckForUpdates: (String) -> Unit = { _ -> },
+        reconciler: SystemInstallReconciler? = null,
     ): AppsViewModel {
         val appsRepo =
             Proxy.newProxyInstance(
@@ -460,16 +737,40 @@ class AppsListDeriverTest {
             Proxy.newProxyInstance(
                 InstalledAppsRepository::class.java.classLoader,
                 arrayOf(InstalledAppsRepository::class.java),
-            ) { _, method, _ ->
+            ) { _, method, args ->
                 when (method.name) {
-                    "getAllInstalledApps" -> appsFlow
-                    else -> null
+                    "getAllInstalledApps" -> {
+                        appsFlow
+                    }
+
+                    "getAppByPackage" -> {
+                        installedRow(args[0] as String)
+                    }
+
+                    "discardParkedInstall" -> {
+                        onDiscardParked(args[0] as String, args[1] as String?)
+                        ParkedInstallDisposal.Discarded
+                    }
+
+                    "deleteInstalledApp" -> {
+                        onDeleteInstalled(args[0] as String)
+                        Unit
+                    }
+
+                    "checkForUpdates" -> {
+                        onCheckForUpdates(args[0] as String)
+                        Unit
+                    }
+
+                    else -> {
+                        null
+                    }
                 }
             } as InstalledAppsRepository
 
         val packageMonitor =
             object : PackageMonitor {
-                override suspend fun isPackageInstalled(packageName: String): Boolean = true
+                override suspend fun isPackageInstalled(packageName: String): Boolean = packageInstalled(packageName)
 
                 override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? = null
 
@@ -496,10 +797,20 @@ class AppsListDeriverTest {
             Proxy.newProxyInstance(
                 ExternalImportRepository::class.java.classLoader,
                 arrayOf(ExternalImportRepository::class.java),
-            ) { _, method, _ ->
+            ) { _, method, args ->
                 when (method.name) {
-                    "pendingCandidateCountFlow" -> flowOf(0)
-                    else -> null
+                    "pendingCandidateCountFlow" -> {
+                        flowOf(0)
+                    }
+
+                    "skipPackage" -> {
+                        onSkipPackage(args[0] as String, args[1] as Boolean)
+                        Unit
+                    }
+
+                    else -> {
+                        null
+                    }
                 }
             } as ExternalImportRepository
 
@@ -522,7 +833,7 @@ class AppsListDeriverTest {
 
                 override suspend fun enqueue(spec: DownloadSpec): String = spec.packageName
 
-                override suspend fun downgradeToDeferred(packageName: String) = Unit
+                override suspend fun downgradeToDeferred(packageName: String) = onOrchestratorDowngrade(packageName)
 
                 override suspend fun cancel(packageName: String) = Unit
 
@@ -530,7 +841,7 @@ class AppsListDeriverTest {
 
                 override suspend fun retry(packageName: String) = Unit
 
-                override suspend fun discard(packageName: String) = Unit
+                override suspend fun discard(packageName: String) = onOrchestratorDiscard(packageName)
 
                 override suspend fun installPending(packageName: String) = null
 
@@ -608,6 +919,8 @@ class AppsListDeriverTest {
             derivationDispatcher = derivationDispatcher,
             listDeriver = listDeriver,
             progressCoalesceWindowMs = progressCoalesceWindowMs,
+            packageMonitor = packageMonitor,
+            systemInstallReconciler = reconciler,
         )
     }
 

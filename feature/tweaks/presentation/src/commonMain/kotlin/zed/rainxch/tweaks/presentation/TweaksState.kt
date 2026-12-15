@@ -23,6 +23,7 @@ import zed.rainxch.core.domain.model.settings.AppLanguages
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.model.settings.SupportedTranslationLanguages
 import zed.rainxch.core.domain.model.settings.TranslationProvider
+import zed.rainxch.core.domain.network.DownloadDirectoryStatus
 import zed.rainxch.core.domain.repository.SYSTEM_DEFAULT_DISPLAY_MODE_ID
 import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.model.LanguagePickerOption
@@ -108,6 +109,11 @@ data class TweaksState(
     val useMasterByScope: ImmutableMap<ProxyScope, Boolean> =
         ProxyScope.entries.associateWith { false }.toImmutableMap(),
     val isClearSeenHistoryDialogVisible: Boolean = false,
+    val downloadDirectoryStatus: DownloadDirectoryStatus = DownloadDirectoryStatus(),
+    val downloadDirectoryError: DownloadDirectoryError? = null,
+    val isSavingDownloadDirectory: Boolean = false,
+    val archiveDestinationUri: String? = null,
+    val isExportingArchive: Boolean = false,
 ) {
     fun useMain(scope: ProxyScope): Boolean = useMasterByScope[scope] ?: false
 

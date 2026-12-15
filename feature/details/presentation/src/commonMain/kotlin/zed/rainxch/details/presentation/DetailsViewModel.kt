@@ -3171,6 +3171,12 @@ class DetailsViewModel(
                         )
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: GatewayAccessDeniedException) {
+                        if (releaseWindowGate.isWindowCurrent(pageGen, windowToken)) {
+                            _state.update { it.copy(accessNotice = e.notice) }
+                        }
+                        logger.warn("Latest release preview blocked by gateway: ${e.failureCode.wireName}")
+                        null
                     } catch (t: Throwable) {
                         logger.debug("Latest release preview skipped for ${repo.name}: ${t.message}")
                         null

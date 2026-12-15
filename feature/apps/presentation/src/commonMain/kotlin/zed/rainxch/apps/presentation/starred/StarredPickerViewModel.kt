@@ -19,6 +19,9 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.sync_starred_failed
 
 class StarredPickerViewModel(
     private val userSessionRepository: UserSessionRepository,
@@ -82,6 +85,10 @@ class StarredPickerViewModel(
                 resumeScan()
             }
 
+            StarredPickerAction.OnLoadMore -> {
+                loadMore()
+            }
+
             is StarredPickerAction.OnSearchChange -> {
                 _state.update { it.copy(searchQuery = action.query) }
             }
@@ -126,7 +133,8 @@ class StarredPickerViewModel(
                     return@launch
                 }
 
-                runCatching { starredRepository.syncStarredRepos(forceRefresh = false) }
+                val firstPage =
+                    starredRepository.syncStarredPage(page = 1, forceRefresh = false).getOrNull()
 
                 val starred = starredRepository.getAllStarred().first()
                 val tracked =
@@ -164,6 +172,10 @@ class StarredPickerViewModel(
                         candidates = seedCandidates.toImmutableList(),
                         scanProgress = 0,
                         scanTotal = seedCandidates.size,
+                        currentPage = firstPage?.page?.coerceAtLeast(1) ?: 1,
+                        hasMore = firstPage?.hasMore ?: false,
+                        isLoadingMore = false,
+                        loadMoreErrorMessage = null,
                     )
                 }
 
@@ -190,6 +202,82 @@ class StarredPickerViewModel(
                     )
                 }
                 scanReleases(pending)
+            }
+    }
+
+    private fun loadMore() {
+        val current = _state.value
+        if (current.phase != StarredPickerState.Phase.Ready ||
+            current.isLoadingMore ||
+            !current.hasMore
+        ) {
+            return
+        }
+        scanJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
+                val result =
+                    runCatching {
+                        starredRepository.syncStarredPage(
+                            page = current.currentPage + 1,
+                            forceRefresh = false,
+                        )
+                    }.getOrElse { Result.failure(it) }
+                result.fold(
+                    onSuccess = { page ->
+                        val starred = starredRepository.getAllStarred().first()
+                        val tracked =
+                            installedAppsRepository
+                                .getAllInstalledApps()
+                                .first()
+                                .map { "${it.repoOwner.lowercase()}/${it.repoName.lowercase()}" }
+                                .toSet()
+                        val existingIds = current.candidates.map { it.repoId }.toSet()
+                        val added =
+                            starred
+                                .filterNot { it.repoId in existingIds }
+                                .map { repo ->
+                                    StarredCandidateUi(
+                                        repoId = repo.repoId,
+                                        owner = repo.repoOwner,
+                                        name = repo.repoName,
+                                        ownerAvatarUrl = repo.repoOwnerAvatarUrl,
+                                        description = repo.repoDescription,
+                                        stargazersCount = repo.stargazersCount,
+                                        starredAt = repo.starredAt,
+                                        hasApkRelease = false,
+                                        isAlreadyTracked =
+                                            "${repo.repoOwner.lowercase()}/${repo.repoName.lowercase()}" in
+                                                tracked,
+                                        latestReleaseTag = null,
+                                    )
+                                }
+                        _state.update { state ->
+                            state.copy(
+                                candidates = (state.candidates + added).toImmutableList(),
+                                totalStarred = state.totalStarred + added.size,
+                                scanTotal = state.scanTotal + added.size,
+                                currentPage = page.page.coerceAtLeast(current.currentPage + 1),
+                                hasMore = page.hasMore,
+                                isLoadingMore = false,
+                                loadMoreErrorMessage = null,
+                            )
+                        }
+                        if (added.isNotEmpty()) {
+                            scanReleases(added)
+                        }
+                    },
+                    onFailure = { error ->
+                        if (error is CancellationException) throw error
+                        val message = error.toUserMessage(Res.string.sync_starred_failed)
+                        _state.update {
+                            it.copy(
+                                isLoadingMore = false,
+                                loadMoreErrorMessage = message,
+                            )
+                        }
+                    },
+                )
             }
     }
 

@@ -54,6 +54,9 @@ import zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot
 import zed.rainxch.tweaks.presentation.components.shell.tweaksKicker
 import zed.rainxch.tweaks.presentation.feedback.components.FeedbackBottomSheet
 import zed.rainxch.tweaks.presentation.feedback.model.FeedbackChannel
+import zed.rainxch.tweaks.presentation.res.Res as TweaksRes
+import zed.rainxch.tweaks.presentation.res.tweaks_archive_destination_export_done
+import zed.rainxch.tweaks.presentation.res.tweaks_archive_destination_export_failed
 
 @Composable
 fun TweaksRoot(
@@ -74,6 +77,7 @@ fun TweaksRoot(
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 viewModel.onAction(TweaksAction.OnRefreshCacheSize)
                 viewModel.onAction(TweaksAction.OnReevaluateBatteryOptimizationCard)
+                viewModel.onAction(TweaksAction.OnRefreshDownloadDirectoryStatus)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -166,6 +170,27 @@ fun TweaksRoot(
 
             TweaksEvent.OnDiagnosticsShareFailed -> {
                 coroutineScope.launch { toastState.danger(getString(Res.string.tweaks_diagnostics_share_error)) }
+            }
+
+            is TweaksEvent.OnArchiveExportFinished -> {
+                coroutineScope.launch {
+                    toastState.success(
+                        getString(
+                            TweaksRes.string.tweaks_archive_destination_export_done,
+                            event.count,
+                        ),
+                    )
+                }
+            }
+
+            TweaksEvent.OnArchiveExportFailed -> {
+                coroutineScope.launch {
+                    toastState.danger(
+                        getString(
+                            TweaksRes.string.tweaks_archive_destination_export_failed,
+                        ),
+                    )
+                }
             }
         }
     }

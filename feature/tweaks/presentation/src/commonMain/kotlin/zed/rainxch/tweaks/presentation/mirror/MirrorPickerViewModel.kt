@@ -62,6 +62,7 @@ class MirrorPickerViewModel(
                 _events.send(MirrorPickerEvent.MirrorRemovedNotice(notice.displayName))
             }
         }
+        refreshCatalogInBackground()
         measureLatencies()
     }
 
@@ -269,6 +270,14 @@ class MirrorPickerViewModel(
                 } finally {
                     _state.update { it.copy(isRefreshing = false) }
                 }
+            }
+    }
+
+    private fun refreshCatalogInBackground() {
+        if (refreshCatalogJob?.isActive == true) return
+        refreshCatalogJob =
+            viewModelScope.launch {
+                mirrorRepository.refreshCatalog(userInitiated = false)
             }
     }
 
