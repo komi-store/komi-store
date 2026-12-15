@@ -1,6 +1,7 @@
 package zed.rainxch.apps.presentation.model
 
 import zed.rainxch.core.domain.model.installation.InstallSource
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 
 data class InstalledAppUi(
     val packageName: String,
@@ -30,7 +31,6 @@ data class InstalledAppUi(
     val systemArchitecture: String,
     val fileExtension: String,
     val isPendingInstall: Boolean = false,
-    val isReallyInstalled: Boolean,
     val installedVersionName: String? = null,
     val installedVersionCode: Long = 0L,
     val latestVersionName: String? = null,
@@ -50,4 +50,7 @@ data class InstalledAppUi(
     val pendingInstallAssetName: String? = null,
     val skippedReleaseTag: String? = null,
     val sourceHost: String? = null,
-)
+) {
+    val isReallyInstalled: Boolean
+        get() = isReallyInstalled(isPendingInstall, installedVersion)
+}

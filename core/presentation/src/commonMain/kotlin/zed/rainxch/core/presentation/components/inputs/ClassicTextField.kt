@@ -86,7 +86,7 @@ internal fun ClassicTextField(
     enabled: Boolean,
     password: Boolean,
     onCommit: (() -> Unit)?,
-    onPreviewKeyEvent: (KeyEvent) -> Boolean,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     keyboardType: KeyboardType,
     modifier: Modifier = Modifier,
 ) {

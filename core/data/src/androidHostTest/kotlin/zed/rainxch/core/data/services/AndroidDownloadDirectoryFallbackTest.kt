@@ -34,6 +34,7 @@ import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

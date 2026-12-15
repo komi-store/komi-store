@@ -1,4 +1,4 @@
-package zed.rainxch.core.data.services
+package zed.rainxch.core.domain.system
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf

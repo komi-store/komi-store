@@ -279,11 +279,11 @@ private fun MangaTextField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-        modifier =
-            Modifier
-                .weight(1f)
-                .focusRequester(focusRequester)
-                .onPreviewKeyEvent(onPreviewKeyEvent),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                        .onPreviewKeyEvent(onPreviewKeyEvent),
                 enabled = enabled,
                 textStyle = type.reading.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(if (hasAccent) colors.primary else colors.onSurface),

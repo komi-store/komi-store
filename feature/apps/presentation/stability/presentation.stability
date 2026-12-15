@@ -273,6 +273,15 @@ public fun zed.rainxch.apps.presentation.components.PendingDiscardSheet(app: zed
     - onAction: STABLE (function type)
 
 @Composable
+public fun zed.rainxch.apps.presentation.components.PendingRemoveFromLibrarySheet(app: zed.rainxch.apps.presentation.model.InstalledAppUi, onAction: kotlin.Function1<zed.rainxch.apps.presentation.AppsAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - app: STABLE (class with no mutable properties)
+    - onAction: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 public fun zed.rainxch.apps.presentation.components.PendingUninstallSheet(app: zed.rainxch.apps.presentation.model.InstalledAppUi, onAction: kotlin.Function1<zed.rainxch.apps.presentation.AppsAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -321,12 +330,13 @@ private fun zed.rainxch.apps.presentation.components.PreviewSection(isLoading: k
     - onRefresh: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.apps.presentation.components.SmartMatchStep(selectedApp: zed.rainxch.apps.presentation.model.DeviceAppUi?, loading: kotlin.Boolean, suggestions: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.system.RepoMatchSuggestion>, error: kotlin.String?, isValidating: kotlin.Boolean, validationStatus: kotlin.String?, onSuggestionSelected: kotlin.Function3<@[ParameterName(name = \, onEnterUrlManually: kotlin.Function0<kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>, onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.apps.presentation.components.SmartMatchStep(selectedApp: zed.rainxch.apps.presentation.model.DeviceAppUi?, loading: kotlin.Boolean, waitingForNetwork: kotlin.Boolean, suggestions: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.system.RepoMatchSuggestion>, error: kotlin.String?, isValidating: kotlin.Boolean, validationStatus: kotlin.String?, onSuggestionSelected: kotlin.Function3<@[ParameterName(name = \, onEnterUrlManually: kotlin.Function0<kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>, onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - selectedApp: STABLE (class with no mutable properties)
     - loading: STABLE (primitive type)
+    - waitingForNetwork: STABLE (primitive type)
     - suggestions: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - error: STABLE (class with no mutable properties)
     - isValidating: STABLE (primitive type)
@@ -546,15 +556,17 @@ public fun zed.rainxch.apps.presentation.import.components.EmptyStateScreen(isPe
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.apps.presentation.import.components.ImportProgressScreen(phase: zed.rainxch.apps.presentation.import.model.ImportPhase, totalCandidates: kotlin.Int, modifier: androidx.compose.ui.Modifier, canSkip: kotlin.Boolean, onSkip: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.apps.presentation.import.components.ImportProgressScreen(phase: zed.rainxch.apps.presentation.import.model.ImportPhase, totalCandidates: kotlin.Int, modifier: androidx.compose.ui.Modifier, isWaitingForNetwork: kotlin.Boolean, canSkip: kotlin.Boolean, onSkip: kotlin.Function0<kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - phase: STABLE (class with no mutable properties)
     - totalCandidates: STABLE (primitive type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - isWaitingForNetwork: STABLE (primitive type)
     - canSkip: STABLE (primitive type)
     - onSkip: STABLE (function type)
+    - onRetry: STABLE (function type)
 
 @Composable
 public fun zed.rainxch.apps.presentation.import.components.ImportProposalBanner(pendingCount: kotlin.Int, onReview: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit

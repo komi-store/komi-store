@@ -6,9 +6,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import zed.rainxch.core.data.cache.CacheManager
-import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.repository.CacheRepository
+import zed.rainxch.core.domain.system.FileLocationsProvider
 
 class CacheRepositoryImpl(
     private val logger: KomiStoreLogger,

@@ -69,6 +69,7 @@ import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -90,7 +91,9 @@ class AppsListDeriverTest {
             sampleDomainApp("com.demo.placeholder", "Placeholder App", repoId = 30L, isUpdateAvailable = false)
                 .copy(isPendingInstall = true, installedVersion = "", installedAssetName = null, installedAssetUrl = null)
         assertTrue(stagedUpdate.toUi().isReallyInstalled)
-        assertTrue(!placeholder.toUi().isReallyInstalled)
+        assertFalse(placeholder.toUi().isReallyInstalled)
+        assertTrue(placeholder.toUi().copy(isPendingInstall = false).isReallyInstalled)
+        assertTrue(stagedUpdate.toUi().copy(isPendingInstall = true).isReallyInstalled)
     }
 
     @Test
@@ -1087,7 +1090,6 @@ class AppsListDeriverTest {
         repoId: Long,
         isUpdateAvailable: Boolean = false,
         isPendingInstall: Boolean = false,
-        isReallyInstalled: Boolean = !isPendingInstall,
         pendingInstallFilePath: String? = null,
     ) = AppItem(
         installedApp =
@@ -1117,7 +1119,6 @@ class AppsListDeriverTest {
                 systemArchitecture = "arm64-v8a",
                 fileExtension = "apk",
                 isPendingInstall = isPendingInstall,
-                isReallyInstalled = isReallyInstalled,
                 pendingInstallFilePath = pendingInstallFilePath,
             ),
         updateState = UpdateState.Idle,

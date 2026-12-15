@@ -32,7 +32,6 @@ import zed.rainxch.core.data.services.DesktopPackageMonitor
 import zed.rainxch.core.data.services.DesktopPendingInstallNotifier
 import zed.rainxch.core.data.services.DesktopShutdownFlushRegistry
 import zed.rainxch.core.data.services.DesktopUpdateScheduleManager
-import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.data.services.external.DesktopExternalAppScanner
 import zed.rainxch.core.data.services.installer.DesktopExternalInstallerRepository
@@ -58,6 +57,7 @@ import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 import zed.rainxch.core.domain.system.ExternalAppScanner
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.PackageMonitor

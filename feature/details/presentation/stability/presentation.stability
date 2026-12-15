@@ -795,6 +795,15 @@ private fun zed.rainxch.details.presentation.components.sections.ChannelChip(lab
     - contentDescriptionText: STABLE (class with no mutable properties)
 
 @Composable
+private fun zed.rainxch.details.presentation.components.sections.DeferredSectionsCard(load: zed.rainxch.details.presentation.SectionsLoad, onLoad: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - load: STABLE (marked @Stable or @Immutable)
+    - onLoad: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 private fun zed.rainxch.details.presentation.components.sections.ExpandableMarkdownContent(release: zed.rainxch.core.domain.model.account.github.GithubRelease, collapsedHeight: androidx.compose.ui.unit.Dp, isExpanded: kotlin.Boolean, onToggleExpanded: kotlin.Function0<kotlin.Unit>, measuredHeightPx: kotlin.Float?, onMeasured: kotlin.Function1<kotlin.Float, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -850,6 +859,21 @@ private fun zed.rainxch.details.presentation.components.sections.ReleaseHint(tex
     - text: STABLE (String is immutable)
     - onClick: STABLE (function type)
     - emphasized: STABLE (primitive type)
+
+@Composable
+private fun zed.rainxch.details.presentation.components.sections.SkeletonBlock(height: androidx.compose.ui.unit.Dp, widthFraction: kotlin.Float): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - height: STABLE (marked @Stable or @Immutable)
+    - widthFraction: STABLE (primitive type)
+
+@Composable
+private fun zed.rainxch.details.presentation.components.sections.SkeletonSurface(content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - content: STABLE (composable function type)
 
 @Composable
 private fun zed.rainxch.details.presentation.components.sections.StatsGrid(repoStats: zed.rainxch.details.domain.model.RepoStats, onOpenIssues: kotlin.Function0<kotlin.Unit>?, onOpenSecurity: kotlin.Function0<kotlin.Unit>?): kotlin.Unit

@@ -448,7 +448,6 @@ class DialogProbeCancellationTest {
             signingFingerprint = null,
             systemArchitecture = "arm64-v8a",
             fileExtension = "apk",
-            isReallyInstalled = true,
         )
 
     private fun attachToStore(vm: ViewModel): ViewModelStore {

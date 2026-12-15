@@ -48,6 +48,7 @@ import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.network.TargetDirectoryStatus
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
 import java.io.InputStream
 import java.net.InetSocketAddress

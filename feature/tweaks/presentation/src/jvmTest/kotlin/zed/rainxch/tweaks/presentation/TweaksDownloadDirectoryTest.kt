@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -27,6 +26,7 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.AggressiveOemDetector
 import zed.rainxch.core.domain.system.AppVersionInfo
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.UpdateScheduleManager
 import java.io.File
@@ -146,7 +146,7 @@ class TweaksDownloadDirectoryTest {
                 try {
                     viewModel.onAction(TweaksAction.OnExitInternalDownloadFallback)
                     withTimeout(5_000L) {
-                        while (fallbackWrites.isEmpty()) delay(10L)
+                        while (fallbackWrites.isEmpty() || resolverResolves < 1) delay(10L)
                     }
                     assertEquals(listOf(false), fallbackWrites)
                     assertTrue(resolverResolves >= 1)

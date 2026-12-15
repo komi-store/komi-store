@@ -24,6 +24,7 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.TargetDirectoryStatus
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.assertEquals

@@ -66,6 +66,11 @@ data class InstalledApp(
 
 // A staged update for an app that already has an installed identity still counts as installed;
 // a first-load placeholder has no installed version until the system proves the package landed.
-fun InstalledApp?.isReallyInstalled(): Boolean = this != null && (!this.isPendingInstall || this.installedVersion.isNotBlank())
+fun isReallyInstalled(
+    pendingInstall: Boolean,
+    installedVersion: String,
+): Boolean = !pendingInstall || installedVersion.isNotBlank()
+
+fun InstalledApp?.isReallyInstalled(): Boolean = this != null && isReallyInstalled(this.isPendingInstall, this.installedVersion)
 
 fun InstalledApp?.hasActualUpdate(): Boolean = this != null && this.isUpdateAvailable && !this.isPendingInstall

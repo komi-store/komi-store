@@ -309,6 +309,15 @@ public fun zed.rainxch.tweaks.presentation.components.sections.DiagnosticsSectio
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+public fun zed.rainxch.tweaks.presentation.components.sections.DownloadDirectoryContent(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onAction: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.ExternalInstallerPickerSheet(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -495,6 +504,20 @@ public fun zed.rainxch.tweaks.presentation.components.sections.diagnosticsSectio
   params:
     - onAction: STABLE (function type)
     - showHead: STABLE (primitive type)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.downloadDirectoryErrorText(error: zed.rainxch.tweaks.presentation.DownloadDirectoryError?): kotlin.String?
+  skippable: false
+  restartable: false
+  params:
+    - error: STABLE (class with no mutable properties)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.downloadDirectorySubtitle(status: zed.rainxch.core.domain.network.DownloadDirectoryStatus): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+    - status: UNSTABLE (cross-module type without @Stable/@Immutable)
 
 @Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.formatIntervalLabel(hours: kotlin.Long): kotlin.String
@@ -951,6 +974,13 @@ private fun zed.rainxch.tweaks.presentation.mirror.formatTestResult(result: zed.
   restartable: false
   params:
     - result: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
+public fun zed.rainxch.tweaks.presentation.rememberDownloadDirectoryPicker(onResult: kotlin.Function1<zed.rainxch.tweaks.presentation.DownloadDirectoryPickResult, kotlin.Unit>): kotlin.Function1<zed.rainxch.tweaks.presentation.DownloadDirectoryPickTarget, kotlin.Unit>
+  skippable: false
+  restartable: false
+  params:
+    - onResult: STABLE (function type)
 
 @Composable
 public fun zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesViewModel): kotlin.Unit

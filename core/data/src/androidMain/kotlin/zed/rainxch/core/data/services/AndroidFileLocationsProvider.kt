@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.merge
 import zed.rainxch.core.data.download.DownloadDirectoryFallbackKeys
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.secure.safeGetFlow
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
 import java.util.WeakHashMap
 
@@ -19,7 +20,7 @@ import java.util.WeakHashMap
 class AndroidFileLocationsProvider(
     private val context: Context,
     private val ksafe: KSafe = defaultKsafe(context.applicationContext ?: context),
-) : zed.rainxch.core.data.services.FileLocationsProvider {
+) : FileLocationsProvider {
     @Volatile
     private var _cachedDownloadsDir: String? = null
 
