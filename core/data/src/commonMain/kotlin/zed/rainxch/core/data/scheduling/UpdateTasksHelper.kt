@@ -1,5 +1,7 @@
 package zed.rainxch.core.data.scheduling
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,7 +59,10 @@ internal object UpdateTasksHelper {
         object : TaskHandle<UpdateSummary> {
             override val stage: StateFlow<TaskStage> = MutableStateFlow(TaskStage.Terminal).asStateFlow()
 
-            override suspend fun await(): TaskOutcome<UpdateSummary> = TaskOutcome.Failed(failure)
+            override suspend fun await(): TaskOutcome<UpdateSummary> {
+                currentCoroutineContext().ensureActive()
+                return TaskOutcome.Failed(failure)
+            }
 
             override fun detachWait() = Unit
         }

@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class DiagnosticHostSanitizationTest {
     @Test
-    fun extract_host_strips_userinfo_ports_queries_and_fragments_but_keeps_plain_source_keys() {
+    fun extract_host_requires_a_scheme_and_strips_userinfo_ports_queries_and_fragments() {
         assertEquals(
             "mirror.example",
             GatewayNetworkRunner.extractHost(
@@ -18,10 +18,28 @@ class DiagnosticHostSanitizationTest {
                 "fallback",
             ),
         )
-        assertEquals("mirror.example", GatewayNetworkRunner.extractHost("mirror.example:8443", "fallback"))
-        assertEquals("mirror.example", GatewayNetworkRunner.extractHost("mirror.example?x=1", "fallback"))
-        assertEquals("js:dynamic", GatewayNetworkRunner.extractHost("js:dynamic", "fallback"))
-        assertEquals("github", GatewayNetworkRunner.extractHost("github", "fallback"))
+        assertEquals("fallback", GatewayNetworkRunner.extractHost("mirror.example:8443", "fallback"))
+        assertEquals("fallback", GatewayNetworkRunner.extractHost("mirror.example?x=1", "fallback"))
+        assertEquals("fallback", GatewayNetworkRunner.extractHost("js:dynamic", "fallback"))
+        assertEquals("fallback", GatewayNetworkRunner.extractHost("github", "fallback"))
+        assertEquals("fallback", GatewayNetworkRunner.extractHost("", "fallback"))
+    }
+
+    @Test
+    fun sanitize_diagnostic_host_keeps_bare_domains_and_source_keys() {
+        assertEquals(
+            "mirror.example",
+            GatewayNetworkRunner.sanitizeDiagnosticHost(
+                "https://user:hunter2@mirror.example:8443/path?token=secret#frag",
+            ),
+        )
+        assertEquals("mirror.example", GatewayNetworkRunner.sanitizeDiagnosticHost("mirror.example:8443"))
+        assertEquals("mirror.example", GatewayNetworkRunner.sanitizeDiagnosticHost("mirror.example?x=1"))
+        assertEquals("mirror.example", GatewayNetworkRunner.sanitizeDiagnosticHost("user:pass@mirror.example:8443"))
+        assertEquals("js:dynamic", GatewayNetworkRunner.sanitizeDiagnosticHost("js:dynamic"))
+        assertEquals("js:123", GatewayNetworkRunner.sanitizeDiagnosticHost("js:123"))
+        assertEquals("github", GatewayNetworkRunner.sanitizeDiagnosticHost("github"))
+        assertEquals("", GatewayNetworkRunner.sanitizeDiagnosticHost("https:///path"))
     }
 
     @Test

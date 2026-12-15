@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -22,6 +23,11 @@ import zed.rainxch.core.data.network.GatewayRefusedException
 import zed.rainxch.core.data.scheduling.FakeHostTokenRepository
 import zed.rainxch.core.data.scheduling.FakeMonotonicClock
 import zed.rainxch.core.data.scheduling.FakeTokenStore
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.data.scheduling.createInMemoryNetworkGateway
 import zed.rainxch.core.domain.model.installation.ManifestHint
@@ -32,6 +38,7 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.InstallerKind
@@ -45,6 +52,128 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ExternalImportSessionTest {
+    @Test
+    fun forgejo_search_failure_parks_until_network_generation_changes() =
+        runBlocking {
+            val reporter = RecordingDiagnosticReporter()
+            val env = fixture(reporter = reporter)
+            try {
+                val session = async { env.repository.startMatchSession(candidates(3, withHints = false)) }
+                withTimeout(5_000L) {
+                    env.repository.matchSession.first {
+                        it.status == ExternalMatchSessionStatus.WAITING_FOR_NETWORK
+                    }
+                }
+                withTimeout(2_000L) {
+                    while (
+                        reporter.events
+                            .filterIsInstance<SchedulingFallbackEvent>()
+                            .none { it.fallbackKind == "ExternalMatchParked" }
+                    ) {
+                        delay(5L)
+                    }
+                }
+                val parked =
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .first { it.fallbackKind == "ExternalMatchParked" }
+                assertEquals(FailureCode.NetworkUnreachable.wireName, parked.detailCode)
+
+                val mediaEgress =
+                    NetworkEgress(
+                        host = "media-resume.example",
+                        credentialGroup = "media:media-resume.example",
+                        trafficClass = NetworkTrafficClass.MediaProbe,
+                        source = NetworkSource.Browse,
+                        sourceKey = "media:media-resume.example",
+                    )
+                val mediaContext =
+                    NetworkAttemptContext(
+                        operationId = "media-resume",
+                        owner = "tests",
+                        demand = TaskDemand.NormalProgress,
+                    )
+                val grant = assertIs<NetworkGateway.Admission.Grant>(env.gateway.admit(mediaEgress, mediaContext))
+                env.gateway.release(grant.lease)
+                delay(200L)
+                assertTrue(
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .none { it.fallbackKind == "ExternalMatchResumed" },
+                    "an unrelated availability signal must not wake a cap-blocked Forgejo session",
+                )
+                assertEquals(
+                    ExternalMatchSessionStatus.WAITING_FOR_NETWORK,
+                    env.repository.matchSession.value.status,
+                )
+
+                env.gateway.notifyNetworkChanged("proxyChanged")
+                withTimeout(3_000L) {
+                    while (
+                        reporter.events
+                            .filterIsInstance<SchedulingFallbackEvent>()
+                            .none { it.fallbackKind == "ExternalMatchResumed" }
+                    ) {
+                        delay(5L)
+                    }
+                }
+                val resumed =
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .first { it.fallbackKind == "ExternalMatchResumed" }
+                assertEquals("availability", resumed.detailCode)
+            } finally {
+                env.repository.closeMatchSession()
+                env.close()
+            }
+        }
+
+    @Test
+    fun single_package_rescan_merges_into_a_running_session_without_replacing_it() =
+        runBlocking {
+            val sessionCandidates = candidates(30)
+            val env = fixture(singleCandidate = sessionCandidates.first())
+            try {
+                var calls = 0
+                env.api.handler = { request ->
+                    calls += 1
+                    if (request.candidates.size == 1) {
+                        Result.success(successResponse(request))
+                    } else if (calls == 2) {
+                        Result.failure(GatewayRefusedException(FailureCode.NetworkUnreachable))
+                    } else {
+                        Result.success(successResponse(request))
+                    }
+                }
+                val session = async { env.repository.startMatchSession(sessionCandidates) }
+                withTimeout(3_000L) {
+                    env.repository.matchSession.first {
+                        it.status == ExternalMatchSessionStatus.WAITING_FOR_NETWORK
+                    }
+                }
+                val before = env.repository.matchSession.value
+                assertEquals(ExternalMatchSessionStatus.WAITING_FOR_NETWORK, before.status)
+
+                val rescanned =
+                    withTimeout(3_000L) {
+                        env.repository.rescanSinglePackage("com.example.match0")
+                    }
+                assertEquals("com.example.match0", rescanned?.packageName)
+                val during = env.repository.matchSession.value
+                assertEquals(before.sessionId, during.sessionId)
+                assertEquals(before.candidates, during.candidates)
+                assertEquals(ExternalMatchSessionStatus.WAITING_FOR_NETWORK, during.status)
+                assertTrue(during.results.any { it.packageName == "com.example.match0" })
+
+                env.repository.retryMatchSession()
+                val finalResults = withTimeout(5_000L) { session.await() }
+                assertEquals(30, finalResults.size)
+                assertEquals(30, env.repository.matchSession.value.results.size)
+            } finally {
+                env.close()
+            }
+        }
+
     @Test
     fun park_and_auto_resume_emit_external_match_diagnostics() =
         runBlocking {
@@ -198,7 +327,10 @@ class ExternalImportSessionTest {
             }
         }
 
-    private suspend fun fixture(reporter: zed.rainxch.core.domain.diagnostics.DiagnosticReporter? = null): Fixture {
+    private suspend fun fixture(
+        reporter: zed.rainxch.core.domain.diagnostics.DiagnosticReporter? = null,
+        singleCandidate: ExternalAppCandidate? = null,
+    ): Fixture {
         val tempDir = Files.createTempDirectory("external-session-test").toFile()
         val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val dataStore =
@@ -236,7 +368,8 @@ class ExternalImportSessionTest {
 
                 override suspend fun snapshot(): List<ExternalAppCandidate> = emptyList()
 
-                override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? = null
+                override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? =
+                    singleCandidate?.takeIf { it.packageName == packageName }
             }
         val gateway = createInMemoryNetworkGateway(FakeMonotonicClock())
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -293,7 +426,10 @@ class ExternalImportSessionTest {
         }
     }
 
-    private fun candidates(count: Int): List<ExternalAppCandidate> =
+    private fun candidates(
+        count: Int,
+        withHints: Boolean = true,
+    ): List<ExternalAppCandidate> =
         (0 until count).map { index ->
             ExternalAppCandidate(
                 packageName = "com.example.match$index",
@@ -303,12 +439,16 @@ class ExternalImportSessionTest {
                 signingFingerprint = null,
                 installerKind = InstallerKind.UNKNOWN,
                 manifestHint =
-                    ManifestHint(
-                        owner = "owner",
-                        repo = "repo$index",
-                        source = ManifestHintSource.META_APP_REPO_URL,
-                        confidence = 0.9,
-                    ),
+                    if (withHints) {
+                        ManifestHint(
+                            owner = "owner",
+                            repo = "repo$index",
+                            source = ManifestHintSource.META_APP_REPO_URL,
+                            confidence = 0.9,
+                        )
+                    } else {
+                        null
+                    },
                 firstSeenAt = 1L,
             )
         }

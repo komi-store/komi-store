@@ -3,6 +3,7 @@ package zed.rainxch.core.data.scheduling
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -44,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -1840,6 +1842,99 @@ class UpdateTasksTest {
             }
             assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("api.github.com").state)
             assertTrue(UpdateTasksHelper.isSourceSuspended("github", gateway))
+        }
+
+    @Test
+    fun coil_media_lease_release_does_not_churn_parked_check_all() =
+        withTasks { scope ->
+            val reporter = RecordingDiagnosticReporter()
+            val gateway = newGateway(scope = scope, reporter = reporter)
+            val badEgress =
+                NetworkEgress(
+                    host = "bad.example",
+                    credentialGroup = "bad.example",
+                    trafficClass = NetworkTrafficClass.Metadata,
+                    source = NetworkSource.UpdateCheck,
+                )
+            val target = PackageTarget("com.example.badpark", sourceHost = "bad.example")
+            var attempts = 0
+            val checker =
+                RecordingChecker {
+                    attempts += 1
+                    if (attempts == 1) {
+                        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                            gateway.reportSignal(
+                                badEgress,
+                                AdapterSignal.HardFail("http503", isConnectivityError = false),
+                            )
+                        }
+                        WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                    } else {
+                        completed()
+                    }
+                }
+            val tasks = newTasks(scope, checker, listOf(target), gateway = gateway, reporter = reporter)
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .none { it.fallbackKind == "CheckAllParked" }
+                ) {
+                    delay(5L)
+                }
+            }
+
+            val mediaEgress =
+                NetworkEgress(
+                    host = "media.example",
+                    credentialGroup = "media:media.example",
+                    trafficClass = NetworkTrafficClass.MediaProbe,
+                    source = NetworkSource.Browse,
+                    sourceKey = "media:media.example",
+                )
+            val mediaContext =
+                NetworkAttemptContext(
+                    operationId = "media-release",
+                    owner = "tests",
+                    demand = TaskDemand.NormalProgress,
+                )
+            val grant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(mediaEgress, mediaContext))
+            gateway.release(grant.lease)
+            delay(150L)
+
+            val beforeRecovery = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+            assertEquals(1, beforeRecovery.count { it.fallbackKind == "CheckAllParked" })
+            assertTrue(
+                beforeRecovery.none { it.fallbackKind == "CheckAllResumed" },
+                "an unrelated media lease release must not resume a still-blocked check-all park",
+            )
+            assertFalse(handle.stage.value is TaskStage.Terminal)
+
+            gateway.notifyNetworkChanged("proxyChanged")
+            val summary =
+                assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            assertEquals(1, summary.completed)
+            val resumed =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .filter { it.fallbackKind == "CheckAllResumed" }
+            assertEquals(1, resumed.size)
+            assertEquals("availability", resumed.single().detailCode)
+        }
+
+    @Test
+    fun immediateFailedHandleAwaitHonorsCancellation() =
+        runBlocking {
+            val handle = UpdateTasksHelper.immediateFailedHandle(TaskFailure(FailureCode.Unexpected))
+            val deferred =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    currentCoroutineContext().cancel()
+                    handle.await()
+                }
+
+            assertFailsWith<CancellationException> { deferred.await() }
+            Unit
         }
 
     @Test

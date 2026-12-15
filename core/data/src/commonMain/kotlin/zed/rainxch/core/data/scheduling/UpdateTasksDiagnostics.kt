@@ -137,7 +137,7 @@ internal object UpdateTasksDiagnostics {
                 fallbackKind = fallbackKind,
                 severity = severity,
                 outcome = outcome,
-                host = host?.let { GatewayNetworkRunner.extractHost(it, it) },
+                host = host?.let { GatewayNetworkRunner.sanitizeDiagnosticHost(it) },
                 taskKey = taskKey,
                 detailCode = detailCode,
                 operationId = operationId,

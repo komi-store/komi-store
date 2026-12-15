@@ -33,6 +33,7 @@ import zed.rainxch.core.data.local.db.entities.SigningFingerprintEntity
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ForgejoClientRegistry
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safePut
@@ -57,6 +58,35 @@ import zed.rainxch.core.domain.system.RepoMatchSuggestion
 import zed.rainxch.core.domain.system.ScanResult
 import kotlin.time.Clock
 import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
+
+private data class ExternalMatchWakeSource(
+    val sourceKey: String,
+    val host: String,
+)
+
+private val BACKEND_WAKE_SOURCE =
+    ExternalMatchWakeSource(
+        sourceKey = GatewayNetworkRunner.BACKEND_GROUP,
+        host = GatewayNetworkRunner.BACKEND_HOST,
+    )
+
+private fun ExternalForgejoSearchTask.toWakeSource(): ExternalMatchWakeSource {
+    val normalizedHost = host.trim().lowercase()
+    return ExternalMatchWakeSource(sourceKey = "forgejo:$normalizedHost", host = normalizedHost)
+}
+
+private fun canWakeOnAvailability(
+    gateway: NetworkGateway,
+    parkedGeneration: Long,
+    capBlockedSources: List<ExternalMatchWakeSource>,
+    wasCapBlocked: Boolean,
+): Boolean {
+    if (gateway.networkGeneration != parkedGeneration) return true
+    return wasCapBlocked &&
+        capBlockedSources.any { source ->
+            gateway.effectiveCapForSource(source.sourceKey, source.host) > 0
+        }
+}
 
 @Suppress("LargeClass", "LongParameterList")
 class ExternalImportRepositoryImpl(
@@ -330,6 +360,7 @@ class ExternalImportRepositoryImpl(
         var forgejoTasks: List<ExternalForgejoSearchTask>? = null
         val completedForgejoTasks = mutableSetOf<ExternalForgejoSearchTask>()
         val forgejoHits = mutableMapOf<String, MutableList<RepoMatchSuggestion>>()
+        var blockedWakeSources: List<ExternalMatchWakeSource> = emptyList()
 
         fun allBackendBatchesDone(): Boolean = completedBackendBatches.size == batches.size
 
@@ -425,6 +456,7 @@ class ExternalImportRepositoryImpl(
                     results = rawResults(completedPackages(), emptyList()),
                     failureCode = null,
                 )
+                blockedWakeSources = emptyList()
                 var failure: Throwable? = null
                 try {
                     if (!allBackendBatchesDone()) {
@@ -433,6 +465,7 @@ class ExternalImportRepositoryImpl(
                             val outcome = networkHelper.matchExternalBatch(batch, index)
                             if (outcome.failure != null) {
                                 failure = outcome.failure
+                                blockedWakeSources = listOf(BACKEND_WAKE_SOURCE)
                                 break
                             }
                             outcome.results.forEach { (packageName, suggestions) ->
@@ -449,12 +482,22 @@ class ExternalImportRepositoryImpl(
                                     .also { forgejoTasks = it }
                         val pendingTasks = tasks.filter { it !in completedForgejoTasks }
                         if (pendingTasks.isNotEmpty()) {
+                            blockedWakeSources =
+                                pendingTasks
+                                    .map { it.toWakeSource() }
+                                    .distinct()
                             val outcome = networkHelper.searchForgejoTasks(pendingTasks)
                             outcome.hitsByPackage.forEach { (packageName, suggestions) ->
                                 forgejoHits.getOrPut(packageName) { mutableListOf() }.addAll(suggestions)
                             }
                             val failed = outcome.failedTasks.toSet()
                             completedForgejoTasks += pendingTasks.filter { it !in failed }
+                            if (outcome.failure != null) {
+                                blockedWakeSources =
+                                    outcome.failedTasks
+                                        .map { it.toWakeSource() }
+                                        .distinct()
+                            }
                             failure = outcome.failure
                         }
                     }
@@ -471,7 +514,7 @@ class ExternalImportRepositoryImpl(
                     val pendingCount =
                         candidates.size - completedPackages().size
                     val wakeReason =
-                        awaitSessionWake(handle) {
+                        awaitSessionWake(handle, blockedWakeSources) {
                             publish(
                                 status = ExternalMatchSessionStatus.WAITING_FOR_NETWORK,
                                 results = partial,
@@ -554,26 +597,57 @@ class ExternalImportRepositoryImpl(
 
     private suspend fun awaitSessionWake(
         handle: MatchSessionHandle,
+        blockedSources: List<ExternalMatchWakeSource>,
         onWaiting: suspend () -> Unit,
     ): String {
+        val activeGateway = gateway
+        if (activeGateway == null) {
+            onWaiting()
+            handle.retry.receive()
+            return "retry"
+        }
+        val parkedGeneration = activeGateway.networkGeneration
+        val blocked = blockedSources.distinct()
+        val capBlockedSources =
+            blocked.filter { source -> activeGateway.effectiveCapForSource(source.sourceKey, source.host) <= 0 }
+        val wasCapBlocked = capBlockedSources.isNotEmpty()
         val availability = Channel<Unit>(Channel.CONFLATED)
         return coroutineScope {
             val subscription =
-                if (gateway != null) {
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        gateway.availabilitySignals.collect { availability.trySend(Unit) }
-                    }
-                } else {
-                    null
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    activeGateway.availabilitySignals.collect { availability.trySend(Unit) }
                 }
             try {
-                onWaiting()
-                select<String> {
-                    availability.onReceive { "availability" }
-                    handle.retry.onReceive { "retry" }
+                if (canWakeOnAvailability(activeGateway, parkedGeneration, capBlockedSources, wasCapBlocked)) {
+                    return@coroutineScope "availability"
                 }
+                onWaiting()
+                var wakeReason: String? = null
+                if (canWakeOnAvailability(activeGateway, parkedGeneration, capBlockedSources, wasCapBlocked)) {
+                    wakeReason = "availability"
+                } else {
+                    while (wakeReason == null) {
+                        val retryRequested =
+                            select<Boolean> {
+                                availability.onReceive { false }
+                                handle.retry.onReceive { true }
+                            }
+                        wakeReason =
+                            when {
+                                retryRequested -> "retry"
+                                canWakeOnAvailability(
+                                    activeGateway,
+                                    parkedGeneration,
+                                    capBlockedSources,
+                                    wasCapBlocked,
+                                ) -> "availability"
+                                else -> null
+                            }
+                    }
+                }
+                wakeReason
             } finally {
-                subscription?.cancel()
+                subscription.cancel()
             }
         }
     }
@@ -695,7 +769,102 @@ class ExternalImportRepositoryImpl(
     override suspend fun rescanSinglePackage(packageName: String): RepoMatchResult? {
         val candidate = scanner.snapshotSingle(packageName) ?: return null
         candidateSnapshot.update { it + (packageName to candidate) }
-        return resolveMatches(listOf(candidate)).firstOrNull()
+        val result = matchSingleCandidate(candidate)
+        mergeResultIntoMatchSession(result)
+        return result
+    }
+
+    @Suppress("LongMethod")
+    private suspend fun matchSingleCandidate(candidate: ExternalAppCandidate): RepoMatchResult {
+        val fingerprintHit =
+            candidate.signingFingerprint?.let { fingerprint ->
+                runCatching { signingFingerprintDao.lookup(fingerprint) }
+                    .onFailure { Logger.d { "signing fingerprint lookup failed: ${it.message}" } }
+                    .getOrNull()?.let { hit ->
+                        RepoMatchSuggestion(
+                            owner = hit.repoOwner,
+                            repo = hit.repoName,
+                            confidence = FINGERPRINT_CONFIDENCE,
+                            source = RepoMatchSource.FINGERPRINT,
+                        )
+                    }
+            }
+        val fingerprintHits =
+            fingerprintHit?.let { mapOf(candidate.packageName to it) } ?: emptyMap()
+        val backendOutcome = networkHelper.matchExternalBatch(listOf(candidate), 0)
+        backendOutcome.failure?.let { throw it }
+        val backendResults = mapOf(candidate.packageName to backendOutcome.results[candidate.packageName].orEmpty())
+        val tasks = networkHelper.prepareForgejoSearchTasks(listOf(candidate), fingerprintHits, backendResults)
+        val forgejoHits =
+            if (tasks.isEmpty()) {
+                emptyList()
+            } else {
+                val outcome = networkHelper.searchForgejoTasks(tasks)
+                outcome.failure?.let { throw it }
+                outcome.hitsByPackage[candidate.packageName].orEmpty()
+            }
+        val bestConfidence =
+            listOfNotNull(
+                candidate.manifestHint?.confidence,
+                fingerprintHit?.confidence,
+                backendResults[candidate.packageName]?.maxOfOrNull { it.confidence },
+                forgejoHits.maxOfOrNull { it.confidence },
+            ).maxOrNull() ?: 0.0
+        val starred =
+            if (bestConfidence < ExternalImportNetworkHelper.FORGEJO_SEARCH_SKIP_THRESHOLD) {
+                try {
+                    starredRepository.getAllStarred().first()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.d { "starred fetch for single match failed: ${e.message}" }
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+        val suggestions =
+            buildList {
+                candidate.manifestHint?.let { hint ->
+                    add(
+                        RepoMatchSuggestion(
+                            owner = hint.owner,
+                            repo = hint.repo,
+                            confidence = hint.confidence,
+                            source = RepoMatchSource.MANIFEST,
+                        ),
+                    )
+                }
+                fingerprintHit?.let { add(it) }
+                addAll(backendResults[candidate.packageName].orEmpty())
+                addAll(forgejoHits)
+                if (bestConfidence < ExternalImportNetworkHelper.FORGEJO_SEARCH_SKIP_THRESHOLD) {
+                    addAll(starredMatches(candidate, starred))
+                }
+            }
+        val deduped =
+            suggestions
+                .sortedByDescending { it.confidence }
+                .distinctBy { networkHelper.suggestionKey(it) }
+        val result = RepoMatchResult(packageName = candidate.packageName, suggestions = deduped)
+        return networkHelper.dropSuggestionsWithoutReleases(listOf(result)).firstOrNull() ?: result
+    }
+
+    private fun mergeResultIntoMatchSession(result: RepoMatchResult) {
+        _matchSession.update { current ->
+            if (current.candidates.none { it.packageName == result.packageName }) {
+                current
+            } else {
+                val existingIndex = current.results.indexOfFirst { it.packageName == result.packageName }
+                val updatedResults =
+                    if (existingIndex >= 0) {
+                        current.results.toMutableList().apply { set(existingIndex, result) }
+                    } else {
+                        current.results + result
+                    }
+                current.copy(results = updatedResults)
+            }
+        }
     }
 
     override suspend fun searchRepos(query: String): Result<List<RepoMatchSuggestion>> = networkHelper.searchRepos(query)

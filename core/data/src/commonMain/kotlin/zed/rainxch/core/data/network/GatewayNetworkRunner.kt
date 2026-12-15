@@ -423,13 +423,40 @@ class GatewayNetworkRunner(
             url: String,
             fallback: String,
         ): String {
+            if (!url.contains("://")) return fallback
             val authority =
                 url
-                    .substringAfter("://", url)
+                    .substringAfter("://")
                     .substringBefore('?')
                     .substringBefore('#')
                     .substringBefore('/')
                     .substringAfterLast('@')
+            return authorityHost(authority, fallback)
+        }
+
+        // Diagnostic host fields may come either from a URL or from a bare source key
+        // ("github", "js:dynamic", host:port). Keep those identifiers usable while stripping
+        // URL credentials, query/fragment/path data and numeric ports.
+        fun sanitizeDiagnosticHost(raw: String): String {
+            val trimmed = raw.trim()
+            val authority =
+                trimmed
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .substringBefore('/')
+                    .substringAfterLast('@')
+            return when {
+                trimmed.isEmpty() -> ""
+                trimmed.contains("://") -> extractHost(trimmed, fallback = "")
+                authority.startsWith("js:") -> authority.lowercase().ifBlank { "" }
+                else -> authorityHost(authority, fallback = "")
+            }
+        }
+
+        private fun authorityHost(
+            authority: String,
+            fallback: String,
+        ): String {
             val colon = authority.lastIndexOf(':')
             val port = if (colon > 0) authority.substring(colon + 1) else ""
             val host =

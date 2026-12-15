@@ -178,7 +178,7 @@ internal class CheckAllRunner(
                         fallbackKind = "SuspendedSourceTailDrained",
                         severity = DiagnosticSeverity.WARN,
                         stage = "check-all-drain",
-                        host = GatewayNetworkRunner.extractHost(sourceKey, sourceKey),
+                        host = GatewayNetworkRunner.sanitizeDiagnosticHost(sourceKey),
                         operationId = ctx.operationId,
                         taskKey = CHECK_ALL_TASK_KEY,
                         detailCode = FailureCode.NetworkUnreachable.wireName,
@@ -240,17 +240,26 @@ internal class CheckAllRunner(
                                 "blockedSources" to
                                     state
                                         .blockedPendingSourceKeys(::effectiveCapOf)
-                                        .joinToString(",") { GatewayNetworkRunner.extractHost(it, it) },
+                                        .joinToString(",") { GatewayNetworkRunner.sanitizeDiagnosticHost(it) },
                                 "networkGen" to gateway.networkGeneration.toString(),
                             ),
                     ),
                 )
                 val parkedAt = TimeSource.Monotonic.markNow()
-                val refreshed =
-                    select<Boolean> {
-                        availability.onReceive { false }
-                        ctx.refreshPackagesSignal.onReceive { true }
+                var refreshed = false
+                while (true) {
+                    val refreshRequested =
+                        select<Boolean> {
+                            availability.onReceive { false }
+                            ctx.refreshPackagesSignal.onReceive { true }
+                        }
+                    if (refreshRequested) {
+                        refreshed = true
+                        break
                     }
+                    state.syncNetworkRound(gateway.networkGeneration)
+                    if (parkShouldReturnImmediately(state, ctx, reason)) break
+                }
                 reporter.report(
                     SchedulingFallbackEvent(
                         fallbackKind = "CheckAllResumed",

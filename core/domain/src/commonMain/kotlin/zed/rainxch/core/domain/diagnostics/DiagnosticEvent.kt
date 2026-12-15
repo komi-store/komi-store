@@ -21,6 +21,9 @@ enum class DiagnosticComponent(
 interface DiagnosticEvent {
     val eventName: String
     val severity: DiagnosticSeverity
+    // Lifecycle/transition events may opt out of the severity capture threshold so their INFO
+    // nodes are still persisted at the default WARN capture level.
+    val alwaysRecord: Boolean get() = false
     val component: DiagnosticComponent
     val outcome: String
     val operationId: String?

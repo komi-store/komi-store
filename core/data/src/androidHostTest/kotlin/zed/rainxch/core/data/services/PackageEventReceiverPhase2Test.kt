@@ -7,11 +7,13 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -73,6 +75,42 @@ class PackageEventReceiverPhase2Test {
             }
 
             assertTrue(scanFinished, "goAsync must not finish before the tracked delta backfill completes")
+        }
+
+    @Test
+    fun concurrentDoubleDeliveryWithBackfillLongerThanTheDedupWindowStillScansOnce() =
+        runBlocking {
+            var scans = 0
+            val firstStarted = CompletableDeferred<Unit>()
+            val external =
+                FakeExternalImport(
+                    onDeltaScan = {
+                        scans += 1
+                        if (scans == 1) {
+                            firstStarted.complete(Unit)
+                            delay(1_700L)
+                        }
+                    },
+                )
+            val receiver = receiver(external = external, backfillWaitMs = 3_000L)
+
+            val first =
+                launch {
+                    receiver.handlePackageEvent(Intent.ACTION_PACKAGE_ADDED, "com.example.slow")
+                }
+            withTimeout(2_000L) { firstStarted.await() }
+            val second =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    receiver.handlePackageEvent(Intent.ACTION_PACKAGE_ADDED, "com.example.slow")
+                }
+            first.join()
+            second.await()
+
+            assertEquals(
+                1,
+                scans,
+                "the second broadcast arrived within the dedup window even though it waited for the slow first lock",
+            )
         }
 
     @Test

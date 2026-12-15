@@ -27,7 +27,7 @@ internal object NetworkGatewayDiagnostics {
             NetworkAdmissionOutcome(
                 outcome = fields.outcome,
                 severity = severity,
-                host = GatewayNetworkRunner.extractHost(egress.host, egress.host),
+                host = GatewayNetworkRunner.sanitizeDiagnosticHost(egress.host),
                 credentialGroup = egress.credentialGroup,
                 trafficClass = egress.trafficClass.name,
                 source = egress.source.name,
@@ -94,7 +94,7 @@ internal object NetworkGatewayDiagnostics {
                 fallbackKind = fallbackKind,
                 severity = severity,
                 outcome = outcome,
-                host = host?.let { GatewayNetworkRunner.extractHost(it, it) },
+                host = host?.let { GatewayNetworkRunner.sanitizeDiagnosticHost(it) },
                 detailCode = detailCode,
                 operationId = operationId,
                 parentOperationId = parentOperationId,

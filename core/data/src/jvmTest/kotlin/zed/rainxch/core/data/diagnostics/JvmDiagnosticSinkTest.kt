@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import zed.rainxch.core.domain.diagnostics.DbMigrationOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
@@ -15,6 +16,48 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class JvmDiagnosticSinkTest {
+    @Test
+    fun default_warn_capture_persists_scheduling_fallback_info_but_filters_regular_info() =
+        runBlocking {
+            val directory = Files.createTempDirectory("jvm-diagnostic-info-always").toFile()
+            try {
+                val file = File(directory, "events.jsonl")
+                val sink = JvmDiagnosticSink(file)
+                val recorder =
+                    DiagnosticRecorder(
+                        sink = sink,
+                        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                    )
+                recorder.report(
+                    SchedulingFallbackEvent(
+                        fallbackKind = "InfoLifecycle",
+                        severity = DiagnosticSeverity.INFO,
+                        stage = "test-stage",
+                    ),
+                )
+                recorder.report(
+                    DbMigrationOutcome(
+                        outcome = "info",
+                        severity = DiagnosticSeverity.INFO,
+                        migrationKind = "upgrade",
+                        targetVersion = 2,
+                        sourceVersion = 1,
+                        backupAvailable = true,
+                        operationId = "op-info",
+                    ),
+                )
+                recorder.flush()
+
+                val raw = file.readText()
+                assertTrue(raw.contains("\"severity\":\"INFO\""))
+                assertTrue(raw.contains("\"fallbackKind\":\"InfoLifecycle\""))
+                assertFalse(raw.contains("\"event\":\"db.migrationOutcome\""))
+                assertEquals(1, raw.lines().filter { it.isNotBlank() }.size)
+            } finally {
+                directory.deleteRecursively()
+            }
+        }
+
     @Test
     fun oversized_log_rotates_to_dot_one_and_keeps_both_files_bounded() =
         runBlocking {

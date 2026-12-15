@@ -147,8 +147,11 @@ class PackageEventReceiver() :
         action: String?,
         packageName: String,
     ) {
+        // Sample arrival before waiting on the per-package lock: a slow first backfill must not
+        // make a concurrent broadcast look newer than the dedup window when it finally runs.
+        val arrivedAtMs = SystemClock.elapsedRealtime()
         lockFor(packageName).withLock {
-            if (isDuplicateEvent(action, packageName)) {
+            if (isDuplicateEvent(action, packageName, arrivedAtMs)) {
                 Logger.d { "PackageEventReceiver: skipping duplicate $action for $packageName" }
                 return@withLock
             }
@@ -167,19 +170,19 @@ class PackageEventReceiver() :
     private fun isDuplicateEvent(
         action: String?,
         packageName: String,
+        arrivedAtMs: Long,
     ): Boolean {
         if (action == null) return false
         val key = "$action|$packageName"
-        val now = SystemClock.elapsedRealtime()
         synchronized(eventDedupLock) {
             val previous = recentEvents[key]
-            if (previous != null && now - previous < EVENT_DEDUP_WINDOW_MS) return true
-            recentEvents[key] = now
+            if (previous != null && arrivedAtMs - previous < EVENT_DEDUP_WINDOW_MS) return true
+            recentEvents[key] = arrivedAtMs
             if (recentEvents.size > MAX_DEDUP_ENTRIES) {
                 val iterator = recentEvents.entries.iterator()
                 while (iterator.hasNext()) {
                     val entry = iterator.next()
-                    if (now - entry.value >= EVENT_DEDUP_WINDOW_MS) iterator.remove()
+                    if (arrivedAtMs - entry.value >= EVENT_DEDUP_WINDOW_MS) iterator.remove()
                 }
             }
         }

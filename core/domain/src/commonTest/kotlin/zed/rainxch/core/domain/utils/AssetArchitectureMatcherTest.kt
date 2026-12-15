@@ -77,4 +77,68 @@ class AssetArchitectureMatcherTest {
         assertNull(AssetArchitectureMatcher.detectArchitecture("plain.AppImage"))
         assertEquals(SystemArchitecture.ARM, AssetArchitectureMatcher.detectArchitecture("app-armhf.deb"))
     }
+
+    @Test
+    fun camel_case_boundaries_are_recognized() {
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("AppX64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("AppArm64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("AppX86_64.apk"))
+    }
+
+    @Test
+    fun high_specificity_tokens_attached_to_letter_tails_are_recognized() {
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("BraveMonox64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("BraveMonoarm64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("Bravearm64Universal.apk"))
+    }
+
+    @Test
+    fun supported_separator_variants_are_recognized() {
+        listOf(
+            "app-x64.apk",
+            "app_x64.apk",
+            "app.x64.apk",
+            "app x64.apk",
+            "app(x64).apk",
+            "app+x64.apk",
+        ).forEach { name ->
+            assertEquals(Match.Known(SystemArchitecture.X86_64), match(name), name)
+        }
+    }
+
+    @Test
+    fun explicit_abi_wins_when_universal_is_also_present() {
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("app-universal-x64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("app-universal-arm64.apk"))
+        assertEquals(Match.Universal, match("app-universal.apk"))
+    }
+
+    @Test
+    fun multiple_abi_families_fall_back_to_universal() {
+        assertEquals(Match.Universal, match("app-x64-arm64.apk"))
+        assertEquals(Match.Universal, match("app-x86_64-arm64.apk"))
+        assertEquals(Match.Universal, match("app-x86-arm64.apk"))
+        assertEquals(Match.Universal, match("app-universal-arm64-x64.apk"))
+    }
+
+    @Test
+    fun box64_box86_zero_x_and_long_hex_digests_are_not_arch_tokens() {
+        assertEquals(Match.Universal, match("Box64Droid.apk"))
+        assertEquals(Match.Universal, match("Box86Droid.apk"))
+        assertEquals(Match.Universal, match("app-0x64.apk"))
+        assertEquals(Match.Universal, match("app-0x86.apk"))
+        assertEquals(Match.Universal, match("app-0xarm64.apk"))
+        assertEquals(
+            Match.Universal,
+            match("app-9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.apk"),
+        )
+    }
+
+    @Test
+    fun compound_x86_64_does_not_conflict_with_plain_x86() {
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("app-x86_64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("app-x86-64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("app-win64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86), match("app-win32.apk"))
+    }
 }

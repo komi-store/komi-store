@@ -27,6 +27,7 @@ data class SchedulingFallbackEvent(
     }
 
     override val eventName: String = "scheduling.fallback"
+    override val alwaysRecord: Boolean get() = true
     override val component: DiagnosticComponent = DiagnosticComponent.UPDATE
     override val data: Map<String, String> =
         buildMap {

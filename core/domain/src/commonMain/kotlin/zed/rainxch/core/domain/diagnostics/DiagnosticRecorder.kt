@@ -76,7 +76,7 @@ class DiagnosticRecorder(
     }
 
     override fun report(event: DiagnosticEvent) {
-        if (event.severity.rank < activeLevel().rank) return
+        if (!event.alwaysRecord && event.severity.rank < activeLevel().rank) return
         val queued = QueueItem.Event(event = event, reportedAt = Clock.System.now().toString())
         if (!queue.trySend(queued).isSuccess) {
             droppedEvents.update { it + 1 }
