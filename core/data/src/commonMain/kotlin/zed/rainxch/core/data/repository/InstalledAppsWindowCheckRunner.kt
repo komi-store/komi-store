@@ -209,7 +209,7 @@ internal class InstalledAppsWindowCheckRunner(
         val app = installedAppsDao.getAppByPackage(packageName) ?: return null
         val releases =
             if (app.sourceHost != null) {
-                fetchForgejoWindow(networkRunner, forgejoClientRegistry, logger, app.sourceHost, app)
+                fetchForgejoWindow(networkRunner, forgejoClientRegistry, app.sourceHost, app)
             } else {
                 networkRunner.runGithub(
                     owner = NETWORK_CONTEXT_OWNER,
@@ -219,7 +219,13 @@ internal class InstalledAppsWindowCheckRunner(
                     demand = TaskDemand.ForegroundNeeded,
                     userInitiated = true,
                 ) {
-                    fetchGithubReleaseWindow(httpClient, app.repoOwner, app.repoName, app.includePreReleases, RELEASE_WINDOW)
+                    fetchGithubReleaseWindowResult(
+                        httpClient,
+                        app.repoOwner,
+                        app.repoName,
+                        app.includePreReleases,
+                        RELEASE_WINDOW,
+                    ).getOrThrow()
                 }
             }
         return if (releases.isEmpty()) null else updateGateway.resolveTrackedRelease(app, releases)
@@ -292,6 +298,7 @@ internal class InstalledAppsWindowCheckRunner(
         }
     }
 
+    @Suppress("DEPRECATION")
     private suspend fun fetchPreviewReleaseWindow(
         owner: String,
         repo: String,
@@ -340,16 +347,14 @@ internal class InstalledAppsWindowCheckRunner(
     }
 }
 
-@Suppress("TooGenericExceptionCaught")
 private suspend fun fetchForgejoWindow(
     networkRunner: GatewayNetworkRunner,
     forgejoClientRegistry: ForgejoClientRegistry,
-    logger: KomiStoreLogger,
     host: String,
     app: InstalledAppEntity,
 ): List<GithubRelease> {
     val client = forgejoClientRegistry.clientFor(host)
-    return try {
+    val releases =
         networkRunner
             .runForgejoResult(
                 host = host,
@@ -361,15 +366,8 @@ private suspend fun fetchForgejoWindow(
                 userInitiated = true,
             ) {
                 client.getReleases(app.repoOwner, app.repoName, perPage = RELEASE_WINDOW)
-            }.getOrNull()
-            ?.toReleaseWindow(app.includePreReleases)
-            ?: emptyList()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        logger.error("Forgejo fetch failed for $host/${app.repoOwner}/${app.repoName}", e)
-        emptyList()
-    }
+            }.getOrThrow()
+    return releases.toReleaseWindow(app.includePreReleases)
 }
 
 private fun upToDateResult(): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)

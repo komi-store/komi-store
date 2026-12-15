@@ -1,0 +1,208 @@
+package zed.rainxch.core.data.services
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
+import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.repository.ExternalImportRepository
+import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.system.ExternalAppCandidate
+import zed.rainxch.core.domain.system.InstallOutcome
+import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.SystemInstallSerializer
+import java.lang.reflect.Proxy
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Suppress("MagicNumber")
+class PackageEventReceiverPhase2Test {
+    private val context: Context
+        get() = RuntimeEnvironment.getApplication()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Before
+    fun setUp() {
+        PackageEventReceiver.clearEventDedupForTests()
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    @Test
+    fun deltaBackfillIsJoinedBeforeTheHandleReturns() =
+        runBlocking {
+            var scanFinished = false
+            val external =
+                FakeExternalImport(
+                    onDeltaScan = {
+                        delay(30L)
+                        scanFinished = true
+                    },
+                )
+            val receiver = receiver(external = external)
+
+            withTimeout(2_000L) {
+                receiver.handlePackageEvent(Intent.ACTION_PACKAGE_ADDED, "com.example.untracked")
+            }
+
+            assertTrue(scanFinished, "goAsync must not finish before the tracked delta backfill completes")
+        }
+
+    @Test
+    fun duplicateManifestAndDynamicDeliveryOnlyScansOnce() =
+        runBlocking {
+            var scans = 0
+            val external =
+                FakeExternalImport(
+                    onDeltaScan = {
+                        scans += 1
+                    },
+                )
+            val receiver = receiver(external = external)
+
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_ADDED, "com.example.duplicate")
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_ADDED, "com.example.duplicate")
+
+            assertEquals(1, scans, "manifest + dynamic copies of the same broadcast must be deduplicated")
+        }
+
+    @Test
+    fun aStuckBackfillIsBoundedInsteadOfHangingGoAsyncForever() =
+        runBlocking {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val external =
+                FakeExternalImport(
+                    onDeltaScan = {
+                        started.complete(Unit)
+                        release.await()
+                    },
+                )
+            val receiver = receiver(external = external, backfillWaitMs = 60L)
+
+            val handle =
+                async {
+                    receiver.handlePackageEvent(Intent.ACTION_PACKAGE_ADDED, "com.example.stuck")
+                }
+            withTimeout(1_000L) { handle.await() }
+
+            assertTrue(started.isCompleted)
+            release.complete(Unit)
+            Unit
+        }
+
+    @Test
+    fun aRealPackageBroadcastStillRunsTheBackfill() =
+        runBlocking {
+            var scans = 0
+            val external =
+                FakeExternalImport(
+                    onDeltaScan = {
+                        scans += 1
+                    },
+                )
+            val receiver = receiver(external)
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                PackageEventReceiver.createIntentFilter(),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            try {
+                context.sendBroadcast(
+                    Intent(Intent.ACTION_PACKAGE_ADDED)
+                        .setData(Uri.parse("package:com.example.real-broadcast")),
+                )
+                shadowOf(Looper.getMainLooper()).idle()
+                withTimeout(3_000L) {
+                    while (scans == 0) delay(10L)
+                }
+            } finally {
+                context.unregisterReceiver(receiver)
+            }
+
+            assertEquals(1, scans)
+        }
+
+    private fun receiver(
+        external: ExternalImportRepository,
+        backfillWaitMs: Long = 1_000L,
+    ): PackageEventReceiver =
+        PackageEventReceiver(
+            installedAppsRepository =
+                object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
+                },
+            packageMonitor = object : PackageMonitor by unsupported(PackageMonitor::class.java) {},
+            externalImportRepository = external,
+            externalLinkDao =
+                object : ExternalLinkDao by unsupported(ExternalLinkDao::class.java) {
+                    override suspend fun get(packageName: String) = null
+                },
+            appScope = scope,
+            systemInstallSerializer =
+                object : SystemInstallSerializer by unsupported(SystemInstallSerializer::class.java) {
+                    override fun markCompleted(packageName: String) = Unit
+                },
+            backfillWaitMs = backfillWaitMs,
+        )
+
+    private class FakeExternalImport(
+        private val onDeltaScan: suspend (Set<String>) -> Unit,
+    ) : ExternalImportRepository by unsupported(ExternalImportRepository::class.java) {
+        override suspend fun runDeltaScan(changedPackageNames: Set<String>): zed.rainxch.core.domain.system.ScanResult {
+            onDeltaScan(changedPackageNames)
+            return zed.rainxch.core.domain.system.ScanResult(
+                totalCandidates = changedPackageNames.size,
+                newCandidates = 0,
+                autoLinked = 0,
+                pendingReview = 0,
+                durationMillis = 0,
+                permissionGranted = true,
+            )
+        }
+    }
+}
+
+private fun <T : Any> unsupported(interfaceType: Class<T>): T =
+    requireNotNull(
+        interfaceType.cast(
+            Proxy.newProxyInstance(interfaceType.classLoader, arrayOf<Class<*>>(interfaceType)) { proxy, method, args ->
+                when (method.name) {
+                    "toString" -> "unsupported ${interfaceType.simpleName}"
+
+                    "hashCode" -> System.identityHashCode(proxy)
+
+                    "equals" -> proxy === args?.firstOrNull()
+
+                    else -> throw UnsupportedOperationException(
+                        "${interfaceType.simpleName}.${method.name} is outside this fixture",
+                    )
+                }
+            },
+        ),
+    ) {
+        "the proxy for ${interfaceType.name} must implement the interface it was created for"
+    }

@@ -322,7 +322,7 @@ class NetworkGatewayTest {
         }
 
     @Test
-    fun update_check_worker_retry_policy_retries_only_on_zero_success_all_network_unreachable() {
+    fun update_check_worker_retry_policy_retries_on_zero_success_network_or_cooldown_failures() {
         val okResult =
             PackageCheckResult(
                 "pkg.ok",
@@ -332,13 +332,19 @@ class NetworkGatewayTest {
             PackageCheckResult("pkg.net", TaskOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable)))
         val notFound =
             PackageCheckResult("pkg.404", TaskOutcome.Failed(TaskFailure(FailureCode.TargetNotFound)))
+        val cooldown =
+            PackageCheckResult("pkg.cool", TaskOutcome.Failed(TaskFailure(FailureCode.CooldownActive)))
 
         assertTrue(shouldRetryUpdateCheck(TaskOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))))
+        assertTrue(shouldRetryUpdateCheck(TaskOutcome.Failed(TaskFailure(FailureCode.CooldownActive))))
         assertTrue(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(listOf(unreachable)))))
+        assertTrue(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(listOf(cooldown)))))
+        assertTrue(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(listOf(unreachable, cooldown)))))
         assertFalse(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(listOf(okResult, unreachable)))))
+        assertFalse(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(listOf(okResult, cooldown)))))
         assertFalse(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(listOf(notFound)))))
         assertFalse(shouldRetryUpdateCheck(TaskOutcome.Completed(UpdateSummary(emptyList()))))
-        assertFalse(shouldRetryUpdateCheck(TaskOutcome.Failed(TaskFailure(FailureCode.CooldownActive))))
+        assertFalse(shouldRetryUpdateCheck(TaskOutcome.Failed(TaskFailure(FailureCode.AuthRequired))))
         assertFalse(shouldRetryUpdateCheck(TaskOutcome.Cancelled))
     }
 

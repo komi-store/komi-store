@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -12,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
@@ -50,6 +52,7 @@ class PackageEventReceiver() :
     private var explicitExternalLinkDao: ExternalLinkDao? = null
     private var explicitAppScope: CoroutineScope? = null
     private var explicitSystemInstallSerializer: SystemInstallSerializer? = null
+    private var backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -60,6 +63,7 @@ class PackageEventReceiver() :
         externalLinkDao: ExternalLinkDao,
         appScope: CoroutineScope,
         systemInstallSerializer: SystemInstallSerializer,
+        backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS,
     ) : this() {
         this.explicitRepository = installedAppsRepository
         this.explicitMonitor = packageMonitor
@@ -67,6 +71,7 @@ class PackageEventReceiver() :
         this.explicitExternalLinkDao = externalLinkDao
         this.explicitAppScope = appScope
         this.explicitSystemInstallSerializer = systemInstallSerializer
+        this.backfillWaitMs = backfillWaitMs
     }
 
     private fun getRepository(): InstalledAppsRepository = explicitRepository ?: installedAppsRepositoryKoin
@@ -101,22 +106,67 @@ class PackageEventReceiver() :
         val pendingResult = goAsync()
         scope.launch {
             try {
-                lockFor(packageName).withLock {
-                    when (intent?.action) {
-                        Intent.ACTION_PACKAGE_ADDED,
-                        Intent.ACTION_PACKAGE_REPLACED,
-                        Intent.ACTION_MY_PACKAGE_REPLACED,
-                        -> onPackageInstalled(packageName)
-
-                        Intent.ACTION_PACKAGE_FULLY_REMOVED -> onPackageRemoved(packageName)
-                    }
-                }
+                handlePackageEvent(intent?.action, packageName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(e) { "PackageEventReceiver: Failed to handle ${intent?.action}" }
             } finally {
                 pendingResult.finish()
+            }
+        }
+    }
+
+    internal suspend fun handlePackageEvent(
+        action: String?,
+        packageName: String,
+    ) {
+        lockFor(packageName).withLock {
+            if (isDuplicateEvent(action, packageName)) {
+                Logger.d { "PackageEventReceiver: skipping duplicate $action for $packageName" }
+                return@withLock
+            }
+            when (action) {
+                Intent.ACTION_PACKAGE_ADDED,
+                Intent.ACTION_PACKAGE_REPLACED,
+                Intent.ACTION_MY_PACKAGE_REPLACED,
+                -> onPackageInstalled(packageName)
+
+                Intent.ACTION_PACKAGE_FULLY_REMOVED -> onPackageRemoved(packageName)
+            }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun isDuplicateEvent(
+        action: String?,
+        packageName: String,
+    ): Boolean {
+        if (action == null) return false
+        val key = "$action|$packageName"
+        val now = SystemClock.elapsedRealtime()
+        synchronized(eventDedupLock) {
+            val previous = recentEvents[key]
+            if (previous != null && now - previous < EVENT_DEDUP_WINDOW_MS) return true
+            recentEvents[key] = now
+            if (recentEvents.size > MAX_DEDUP_ENTRIES) {
+                val iterator = recentEvents.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (now - entry.value >= EVENT_DEDUP_WINDOW_MS) iterator.remove()
+                }
+            }
+        }
+        return false
+    }
+
+    private suspend fun runBackfillBounded(block: suspend () -> Unit) {
+        val job = getBackstopScope().launch(BackgroundRequest()) { block() }
+        val joined = withTimeoutOrNull(backfillWaitMs) { job.join() }
+        if (joined == null) {
+            Logger.w {
+                "PackageEventReceiver: backfill still running after ${backfillWaitMs}ms; " +
+                    "continuing it in the app scope"
             }
         }
     }
@@ -138,7 +188,7 @@ class PackageEventReceiver() :
             Logger.e { "PackageEventReceiver error for $packageName: ${e.message}" }
         }
 
-        getBackstopScope().launch {
+        runBackfillBounded {
             runCatching {
                 val rescan = shouldRescan(packageName)
                 if (rescan) {
@@ -280,7 +330,7 @@ class PackageEventReceiver() :
                 "verdict=$verdict, updateAvailable=$newIsUpdateAvailable"
         }
 
-        getBackstopScope().launch(BackgroundRequest()) {
+        runBackfillBounded {
             try {
                 repo.checkForUpdates(packageName)
                 val refreshed = repo.getAppByPackage(packageName)
@@ -346,7 +396,7 @@ class PackageEventReceiver() :
             "Dropped the binding for $packageName: a same-version install happened " +
                 "after the recorded binding"
         }
-        getBackstopScope().launch(BackgroundRequest()) {
+        runBackfillBounded {
             try {
                 repo.checkForUpdates(packageName)
             } catch (e: CancellationException) {
@@ -421,12 +471,21 @@ class PackageEventReceiver() :
 
     companion object {
         private const val UNLINK_RETRY_DELAY_MS: Long = 1_000
+        private const val EVENT_DEDUP_WINDOW_MS: Long = 1_500L
+        private const val MAX_DEDUP_ENTRIES: Int = 128
+        private const val DEFAULT_BACKFILL_WAIT_MS: Long = 8_000L
 
         // The manifest receiver and the dynamically registered one are separate instances in this
         // process, so per-package serialization only holds when the locks are shared here.
         private val eventLocks = ConcurrentHashMap<String, Mutex>()
+        private val eventDedupLock = Any()
+        private val recentEvents = HashMap<String, Long>()
 
         private fun lockFor(packageName: String): Mutex = eventLocks.getOrPut(packageName) { Mutex() }
+
+        internal fun clearEventDedupForTests() {
+            synchronized(eventDedupLock) { recentEvents.clear() }
+        }
 
         fun createIntentFilter(): IntentFilter =
             IntentFilter().apply {

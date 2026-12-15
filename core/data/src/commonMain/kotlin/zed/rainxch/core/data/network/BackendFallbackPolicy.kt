@@ -7,6 +7,10 @@ import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
+@Deprecated(
+    message = "Use the two-argument policy with the real signed-in/canFallbackToNextHop state; this overload ignores authentication.",
+    replaceWith = ReplaceWith("shouldFallbackToGithubOrRethrow(cause, isSignedIn)"),
+)
 fun shouldFallbackToGithubOrRethrow(cause: Throwable): Boolean =
     when (cause) {
         is CancellationException -> throw cause

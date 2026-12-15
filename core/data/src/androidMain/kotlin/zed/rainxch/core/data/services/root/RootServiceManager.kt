@@ -3,6 +3,7 @@ package zed.rainxch.core.data.services.root
 import android.content.Context
 import co.touchlab.kermit.Logger
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,10 +11,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.services.root.model.RootStatus
 import java.io.File
 
-class RootServiceManager(
+open class RootServiceManager(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
@@ -45,6 +47,26 @@ class RootServiceManager(
         scope.launch(Dispatchers.IO) { refreshStatusBlocking() }
     }
 
+    open suspend fun awaitReady(timeoutMs: Long = DEFAULT_READY_TIMEOUT_MS): Boolean {
+        configureDefaultShell()
+        val refreshed = CompletableDeferred<Unit>()
+        val job =
+            scope.launch(Dispatchers.IO) {
+                try {
+                    refreshStatusBlocking()
+                } finally {
+                    refreshed.complete(Unit)
+                }
+            }
+        job.invokeOnCompletion { refreshed.complete(Unit) }
+        val ready =
+            withTimeoutOrNull(timeoutMs) {
+                refreshed.await()
+                _status.value == RootStatus.READY
+            }
+        return ready ?: (_status.value == RootStatus.READY)
+    }
+
     fun requestPermission() {
         configureDefaultShell()
         scope.launch(Dispatchers.IO) {
@@ -59,7 +81,7 @@ class RootServiceManager(
         }
     }
 
-    suspend fun installPackage(
+    open suspend fun installPackage(
         apkFile: File,
         installerPackageName: String?,
     ): Int? =
@@ -115,7 +137,7 @@ class RootServiceManager(
             }
         }
 
-    suspend fun uninstallPackage(packageName: String): Int? =
+    open suspend fun uninstallPackage(packageName: String): Int? =
         withContext(Dispatchers.IO) {
             configureDefaultShell()
             if (!isRootGranted()) {
@@ -202,6 +224,7 @@ class RootServiceManager(
         private const val STATUS_SUCCESS = 0
         private const val STATUS_FAILURE = -1
         private const val SHELL_TIMEOUT_SECONDS = 10L
+        const val DEFAULT_READY_TIMEOUT_MS = 5_000L
 
         private val PACKAGE_NAME_PATTERN =
             Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")

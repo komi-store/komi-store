@@ -22,6 +22,47 @@ import kotlin.test.assertTrue
 // would fail loudly instead of reaching the network.
 class InstalledAppsUpdateCheckWindowTest {
     @Test
+    fun resolve_tracked_release_propagates_a_network_failure_instead_of_reporting_no_release() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(testApp())
+
+            var propagated = false
+            try {
+                repo.resolveTrackedRelease(PKG)
+            } catch (_: Exception) {
+                propagated = true
+            }
+
+            assertTrue(
+                propagated,
+                "a network failure must not be converted into 'NoReleaseFound' by resolveTrackedRelease",
+            )
+        }
+
+    @Test
+    fun a_staged_pending_path_survives_a_window_check_without_an_install_broadcast() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(testApp(installed = "1.0.0", installedCode = 100L))
+            repo.stageInstall(
+                packageName = PKG,
+                path = "/tmp/staged-update.apk",
+                version = "2.0.0",
+                assetName = "app-2.0.0.apk",
+                releaseId = 200L,
+                assetId = 300L,
+                releasePublishedAt = OCT_1,
+                assetDigest = "sha256:staged",
+                versionCode = 200L,
+            )
+
+            repo.checkForUpdatesWithReleases(PKG, emptyList())
+
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertEquals("/tmp/staged-update.apk", row.pendingInstallFilePath)
+            assertTrue(row.isPendingInstall)
+        }
+
+    @Test
     fun a_fed_window_settles_the_stored_update_state() =
         withRepo { repo, db ->
             db.installedAppDao.insertApp(testApp(installed = "1.0.0", installedCode = 100L))

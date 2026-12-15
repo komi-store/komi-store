@@ -294,6 +294,7 @@ val coreModule =
                 tweaksRepository = get(),
                 starredRepository = get(),
                 gateway = get(),
+                appScope = get(),
             )
         }
 

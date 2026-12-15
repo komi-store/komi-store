@@ -5,15 +5,16 @@ import android.os.ParcelFileDescriptor
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.services.dhizuku.DhizukuInstallerServiceImpl
 import zed.rainxch.core.data.services.dhizuku.DhizukuServiceManager
-import zed.rainxch.core.data.services.dhizuku.model.DhizukuStatus
 import zed.rainxch.core.data.services.root.RootServiceManager
-import zed.rainxch.core.data.services.root.model.RootStatus
 import zed.rainxch.core.data.services.shizuku.ShizukuServiceManager
-import zed.rainxch.core.data.services.shizuku.model.ShizukuStatus
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.InstallerAttribution
 import zed.rainxch.core.domain.model.installation.InstallerType
@@ -35,6 +36,8 @@ class SilentInstallerDispatcher(
 ) : Installer {
     companion object {
         private const val TAG = "SilentInstaller"
+        private const val PREFERENCE_WAIT_MS = 750L
+        private const val SILENT_READY_WAIT_MS = 5_000L
     }
 
     @Volatile
@@ -97,6 +100,7 @@ class SilentInstallerDispatcher(
     override fun openWithExternalInstaller(filePath: String) = androidInstaller.openWithExternalInstaller(filePath)
 
     override suspend fun ensurePermissionsOrThrow(extOrMime: String) {
+        refreshPreferenceSnapshot()
         Logger.d(TAG) {
             "ensurePermissionsOrThrow() — extOrMime=$extOrMime, cachedType=$cachedInstallerType"
         }
@@ -116,6 +120,7 @@ class SilentInstallerDispatcher(
         filePath: String,
         extOrMime: String,
     ): InstallOutcome {
+        refreshPreferenceSnapshot()
         Logger.d(TAG) { "install() called - filePath=$filePath, extOrMime=$extOrMime, cached=$cachedInstallerType" }
         return tryThirdPartyInstall(filePath)
             ?: trySilentInstallWithBackend(filePath)
@@ -150,15 +155,29 @@ class SilentInstallerDispatcher(
     override fun uninstall(packageName: String) {
         Logger.d(TAG) { "uninstall() called — packageName=$packageName, cached=$cachedInstallerType" }
 
-        when (val backend = resolveActiveBackend()) {
-            Backend.SHIZUKU, Backend.DHIZUKU, Backend.ROOT -> {
-                scope.launch(Dispatchers.IO) {
+        scope.launch(Dispatchers.IO) {
+            refreshPreferenceSnapshot()
+            when (val backend = resolveActiveBackend()) {
+                Backend.SHIZUKU, Backend.DHIZUKU, Backend.ROOT -> {
                     silentUninstall(packageName, backend)
                 }
-            }
 
-            Backend.DEFAULT -> {
-                androidInstaller.uninstall(packageName)
+                Backend.DEFAULT -> {
+                    androidInstaller.uninstall(packageName)
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshPreferenceSnapshot() {
+        withTimeoutOrNull(PREFERENCE_WAIT_MS) {
+            coroutineScope {
+                val installerType = async { tweaksRepository.getInstallerType().first() }
+                val attribution = async { tweaksRepository.getInstallerAttribution().first() }
+                val externalPackage = async { tweaksRepository.getExternalInstallerPackage().first() }
+                cachedInstallerType = installerType.await()
+                cachedInstallerAttribution = attribution.await()
+                cachedExternalInstallerPackage = externalPackage.await()
             }
         }
     }
@@ -297,27 +316,22 @@ class SilentInstallerDispatcher(
         }
     }
 
-    private fun resolveActiveBackend(): Backend =
+    private suspend fun resolveActiveBackend(): Backend =
         when (cachedInstallerType) {
             InstallerType.THIRD_PARTY -> {
                 Backend.DEFAULT
             }
 
             InstallerType.SHIZUKU -> {
-                shizukuServiceManager.refreshStatus()
-                if (shizukuServiceManager.status.value == ShizukuStatus.READY) Backend.SHIZUKU else Backend.DEFAULT
+                if (shizukuServiceManager.awaitReady(SILENT_READY_WAIT_MS)) Backend.SHIZUKU else Backend.DEFAULT
             }
 
             InstallerType.DHIZUKU -> {
-                dhizukuServiceManager.refreshStatus()
-                if (dhizukuServiceManager.status.value == DhizukuStatus.READY) Backend.DHIZUKU else Backend.DEFAULT
+                if (dhizukuServiceManager.awaitReady(SILENT_READY_WAIT_MS)) Backend.DHIZUKU else Backend.DEFAULT
             }
 
             InstallerType.ROOT -> {
-                if (rootServiceManager.status.value != RootStatus.READY) {
-                    rootServiceManager.refreshStatus()
-                }
-                if (rootServiceManager.status.value == RootStatus.READY) Backend.ROOT else Backend.DEFAULT
+                if (rootServiceManager.awaitReady(SILENT_READY_WAIT_MS)) Backend.ROOT else Backend.DEFAULT
             }
 
             InstallerType.DEFAULT -> {

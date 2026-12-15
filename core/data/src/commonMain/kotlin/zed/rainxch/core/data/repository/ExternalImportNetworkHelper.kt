@@ -17,17 +17,73 @@ import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GatewayNetworkRunner
+import zed.rainxch.core.data.network.GatewayRefusedException
+import zed.rainxch.core.data.network.GatewaySwitchHopException
+import zed.rainxch.core.data.network.RateLimitedException
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.RepoMatchResult
 import zed.rainxch.core.domain.system.RepoMatchSource
 import zed.rainxch.core.domain.system.RepoMatchSuggestion
+import java.io.IOException
 
-@Suppress("TooGenericExceptionCaught")
+internal data class ExternalBatchMatchOutcome(
+    val results: Map<String, List<RepoMatchSuggestion>>,
+    val failure: Throwable? = null,
+)
+
+internal data class ExternalForgejoSearchTask(
+    val packageName: String,
+    val host: String,
+    val query: String,
+)
+
+internal data class ExternalForgejoSearchOutcome(
+    val hitsByPackage: Map<String, List<RepoMatchSuggestion>>,
+    val failedTasks: List<ExternalForgejoSearchTask>,
+    val failure: Throwable? = null,
+)
+
+private const val MAX_CAUSE_DEPTH = 5
+
+@Suppress("ReturnCount")
+internal fun Throwable.isRetryableExternalImportFailure(): Boolean {
+    var current: Throwable? = this
+    repeat(MAX_CAUSE_DEPTH) {
+        when (current) {
+            null -> return false
+
+            is GatewayRefusedException,
+            is GatewayAccessDeniedException,
+            is RateLimitException,
+            is RateLimitedException,
+            is GatewaySwitchHopException,
+            is IOException,
+            -> return true
+        }
+        current = current.cause
+    }
+    return false
+}
+
+internal fun Throwable.toExternalMatchFailureCode(): FailureCode =
+    when (this) {
+        is GatewayRefusedException -> failureCode
+        is GatewaySwitchHopException -> failureCode
+        is GatewayAccessDeniedException -> failureCode
+        is RateLimitException, is RateLimitedException -> FailureCode.CooldownActive
+        is IOException -> FailureCode.NetworkUnreachable
+        else -> FailureCode.Unexpected
+    }
+
+@Suppress("TooGenericExceptionCaught", "TooManyFunctions")
 internal class ExternalImportNetworkHelper(
     private val externalMatchApi: ExternalMatchApi,
     private val backendClient: BackendApiClient,
@@ -40,31 +96,54 @@ internal class ExternalImportNetworkHelper(
     suspend fun matchExternalBatches(candidates: List<ExternalAppCandidate>): Map<String, MutableList<RepoMatchSuggestion>> {
         val backendResults = mutableMapOf<String, MutableList<RepoMatchSuggestion>>()
         for ((index, batch) in candidates.chunked(MATCH_BATCH_SIZE).withIndex()) {
-            val request =
-                ExternalMatchRequest(
-                    platform = "android",
-                    candidates = batch.map { it.toRequestItem() },
-                )
-            runner
-                .runBackendResult(
+            val outcome = matchExternalBatch(batch, index)
+            outcome.failure?.let { throw it }
+            outcome.results.forEach { (packageName, suggestions) ->
+                backendResults.getOrPut(packageName) { mutableListOf() }.addAll(suggestions)
+            }
+        }
+        return backendResults
+    }
+
+    @Suppress("ReturnCount")
+    suspend fun matchExternalBatch(
+        batch: List<ExternalAppCandidate>,
+        batchIndex: Int,
+    ): ExternalBatchMatchOutcome {
+        val request =
+            ExternalMatchRequest(
+                platform = "android",
+                candidates = batch.map { it.toRequestItem() },
+            )
+        val result =
+            try {
+                runner.runBackendResult(
                     owner = OWNER,
-                    operationId = "ext-match:$index",
+                    operationId = "ext-match:$batchIndex",
                     source = NetworkSource.Browse,
                     trafficClass = NetworkTrafficClass.BatchScan,
                     demand = TaskDemand.SpareCapacityOnly,
                 ) {
                     externalMatchApi.match(request)
-                }.onSuccess { response ->
-                    response.toRepoMatchResults().forEach { result ->
-                        backendResults
-                            .getOrPut(result.packageName) { mutableListOf() }
-                            .addAll(result.suggestions)
-                    }
-                }.onFailure { error ->
-                    Logger.w(error) { "external-match batch failed; continuing" }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        val failure = result.exceptionOrNull()
+        if (failure != null) {
+            if (failure.isRetryableExternalImportFailure()) {
+                return ExternalBatchMatchOutcome(emptyMap(), failure)
+            }
+            Logger.w(failure) { "external-match batch failed permanently; continuing" }
+            return ExternalBatchMatchOutcome(emptyMap())
         }
-        return backendResults
+        val results = mutableMapOf<String, MutableList<RepoMatchSuggestion>>()
+        result.getOrThrow().toRepoMatchResults().forEach { match ->
+            results.getOrPut(match.packageName) { mutableListOf() }.addAll(match.suggestions)
+        }
+        return ExternalBatchMatchOutcome(results)
     }
 
     suspend fun searchForgejoCandidates(
@@ -73,32 +152,83 @@ internal class ExternalImportNetworkHelper(
         backendResults: Map<String, List<RepoMatchSuggestion>>,
     ): Map<String, MutableList<RepoMatchSuggestion>> {
         val forgejoHits = mutableMapOf<String, MutableList<RepoMatchSuggestion>>()
-        val tasks = buildForgejoSearchTasks(candidates, fingerprintHits, backendResults)
+        val tasks = prepareForgejoSearchTasks(candidates, fingerprintHits, backendResults)
         if (tasks.isEmpty()) return forgejoHits
+        val outcome = searchForgejoTasks(tasks)
+        outcome.failure?.let { throw it }
+        outcome.hitsByPackage.forEach { (packageName, suggestions) ->
+            forgejoHits.getOrPut(packageName) { mutableListOf() }.addAll(suggestions)
+        }
+        return forgejoHits
+    }
 
+    suspend fun prepareForgejoSearchTasks(
+        candidates: List<ExternalAppCandidate>,
+        fingerprintHits: Map<String, RepoMatchSuggestion>,
+        backendResults: Map<String, List<RepoMatchSuggestion>>,
+    ): List<ExternalForgejoSearchTask> =
+        buildForgejoSearchTasks(candidates, fingerprintHits, backendResults)
+            .map { task -> ExternalForgejoSearchTask(task.packageName, task.host, task.query) }
+            .distinct()
+
+    suspend fun searchForgejoTasks(tasks: List<ExternalForgejoSearchTask>): ExternalForgejoSearchOutcome {
+        if (tasks.isEmpty()) return ExternalForgejoSearchOutcome(emptyMap(), emptyList())
         val sem = Semaphore(runner.batchConcurrencyCap(FORGEJO_SEARCH_CONCURRENCY))
-        coroutineScope {
-            val deferred =
-                tasks.map { task ->
-                    async {
-                        sem.withPermit {
-                            val hits =
-                                withTimeoutOrNull(FORGEJO_SEARCH_PER_CALL_TIMEOUT_MS) {
-                                    searchForgejoHostForSuggestions(task.host, task.query)
-                                }.orEmpty()
-                            task to hits
+        val outcomes =
+            coroutineScope {
+                tasks
+                    .map { task ->
+                        async {
+                            sem.withPermit {
+                                val attempt =
+                                    withTimeoutOrNull(FORGEJO_SEARCH_PER_CALL_TIMEOUT_MS) {
+                                        try {
+                                            ExternalForgejoSearchAttempt.Hits(
+                                                searchForgejoHostForSuggestions(task.host, task.query),
+                                            )
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            if (e.isRetryableExternalImportFailure()) {
+                                                ExternalForgejoSearchAttempt.Retryable(e)
+                                            } else {
+                                                Logger.d {
+                                                    "Forgejo search on ${task.host} for '${task.query}' failed " +
+                                                        "permanently: ${e.message}"
+                                                }
+                                                ExternalForgejoSearchAttempt.Hits(emptyList())
+                                            }
+                                        }
+                                    } ?: ExternalForgejoSearchAttempt.Retryable(
+                                        IOException("Forgejo search timed out on ${task.host}"),
+                                    )
+                                task to attempt
+                            }
                         }
+                    }.awaitAll()
+            }
+        val hitsByPackage = mutableMapOf<String, MutableList<RepoMatchSuggestion>>()
+        val failedTasks = mutableListOf<ExternalForgejoSearchTask>()
+        var firstFailure: Throwable? = null
+        outcomes.forEach { (task, attempt) ->
+            when (attempt) {
+                is ExternalForgejoSearchAttempt.Hits -> {
+                    if (attempt.hits.isNotEmpty()) {
+                        hitsByPackage
+                            .getOrPut(task.packageName) { mutableListOf() }
+                            .addAll(attempt.hits)
                     }
                 }
-            deferred.awaitAll().forEach { (task, hits) ->
-                if (hits.isNotEmpty()) {
-                    forgejoHits
-                        .getOrPut(task.packageName) { mutableListOf() }
-                        .addAll(hits)
+
+                is ExternalForgejoSearchAttempt.Retryable -> {
+                    failedTasks += task
+                    if (firstFailure == null) {
+                        firstFailure = attempt.error
+                    }
                 }
             }
         }
-        return forgejoHits
+        return ExternalForgejoSearchOutcome(hitsByPackage, failedTasks, firstFailure)
     }
 
     private suspend fun buildForgejoSearchTasks(
@@ -312,7 +442,7 @@ internal class ExternalImportNetworkHelper(
                             page = 1,
                             limit = FORGEJO_SEARCH_LIMIT,
                         )
-                    }.getOrNull() ?: return emptyList()
+                    }.getOrThrow()
             response.data
                 .take(FORGEJO_SEARCH_LIMIT)
                 .mapIndexed { index, repo ->
@@ -332,9 +462,20 @@ internal class ExternalImportNetworkHelper(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.d { "Forgejo search on $host for '$query' failed: ${e.message}" }
+            if (e.isRetryableExternalImportFailure()) throw e
+            Logger.d { "Forgejo search on $host for '$query' failed permanently: ${e.message}" }
             emptyList()
         }
+
+    private sealed interface ExternalForgejoSearchAttempt {
+        data class Hits(
+            val hits: List<RepoMatchSuggestion>,
+        ) : ExternalForgejoSearchAttempt
+
+        data class Retryable(
+            val error: Throwable,
+        ) : ExternalForgejoSearchAttempt
+    }
 
     private data class SearchTask(
         val packageName: String,
@@ -356,7 +497,7 @@ internal class ExternalImportNetworkHelper(
         private const val RELEASE_VERIFY_BUDGET = 60
         private const val RELEASE_VERIFY_TIMEOUT_MS = 5_000L
         private const val RELEASE_VERIFY_PAGE_SIZE = 10
-        private const val MATCH_BATCH_SIZE = 25
+        const val MATCH_BATCH_SIZE = 25
         private const val SEARCH_OVERRIDE_CONFIDENCE = 0.5
         private const val SEARCH_LIMIT = 10
         private const val MAX_SEARCH_QUERY_LEN = 100

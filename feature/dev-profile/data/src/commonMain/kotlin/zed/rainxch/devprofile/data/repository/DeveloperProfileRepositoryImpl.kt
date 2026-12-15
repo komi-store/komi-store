@@ -71,7 +71,15 @@ class DeveloperProfileRepositoryImpl(
             backendResult.fold(
                 onSuccess = { return@withContext Result.success(it.toDeveloperProfile()) },
                 onFailure = { error ->
-                    if (!shouldFallbackToGithubOrRethrow(error)) return@withContext Result.failure(error)
+                    if (!(
+                            @Suppress("DEPRECATION")
+                            shouldFallbackToGithubOrRethrow(
+                                error,
+                            )
+                        )
+                    ) {
+                        return@withContext Result.failure(error)
+                    }
                 },
             )
 
@@ -179,7 +187,13 @@ class DeveloperProfileRepositoryImpl(
                                 backendResult.fold(
                                     onSuccess = { it.map { repo -> repo.toGitHubRepoResponse() } },
                                     onFailure = { error ->
-                                        if (!shouldFallbackToGithubOrRethrow(error)) {
+                                        if (!(
+                                                @Suppress("DEPRECATION")
+                                                shouldFallbackToGithubOrRethrow(
+                                                    error,
+                                                )
+                                            )
+                                        ) {
                                             return@withContext Result.failure(error)
                                         }
                                         useBackend = false
@@ -343,7 +357,15 @@ class DeveloperProfileRepositoryImpl(
                 )
             },
             onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return ReleaseInfo.EMPTY
+                if (!(
+                        @Suppress("DEPRECATION")
+                        shouldFallbackToGithubOrRethrow(
+                            error,
+                        )
+                    )
+                ) {
+                    return ReleaseInfo.EMPTY
+                }
             },
         )
 

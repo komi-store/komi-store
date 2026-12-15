@@ -353,6 +353,7 @@ class StarredRepositoryImpl(
         }
     }
 
+    @Suppress("DEPRECATION")
     private suspend fun checkForValidAssets(
         owner: String,
         repo: String,

@@ -1,0 +1,309 @@
+package zed.rainxch.core.data.repository
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import eu.anifantakis.lib.ksafe.KSafe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.dto.ExternalMatchRequest
+import zed.rainxch.core.data.dto.ExternalMatchResponse
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures
+import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.ExternalMatchApi
+import zed.rainxch.core.data.network.ForgejoClientRegistry
+import zed.rainxch.core.data.network.GatewayRefusedException
+import zed.rainxch.core.data.scheduling.FakeHostTokenRepository
+import zed.rainxch.core.data.scheduling.FakeMonotonicClock
+import zed.rainxch.core.data.scheduling.FakeTokenStore
+import zed.rainxch.core.data.scheduling.createInMemoryNetworkGateway
+import zed.rainxch.core.domain.model.installation.ManifestHint
+import zed.rainxch.core.domain.model.installation.ManifestHintSource
+import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
+import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.system.ExternalAppCandidate
+import zed.rainxch.core.domain.system.ExternalAppScanner
+import zed.rainxch.core.domain.system.InstallerKind
+import zed.rainxch.core.domain.system.RepoMatchResult
+import java.io.File
+import java.lang.reflect.Proxy
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class ExternalImportSessionTest {
+    @Test
+    fun aRetryableBatchFailureParksWithCachedBatchesAndAutoResumesOnlyTheUnfinishedBatch() =
+        runBlocking {
+            val env = fixture()
+            try {
+                val candidates = candidates(30)
+                val firstBatchCalls = mutableSetOf<String>()
+                var calls = 0
+                env.api.handler = { request ->
+                    calls += 1
+                    if (calls == 2) {
+                        Result.failure(GatewayRefusedException(FailureCode.NetworkUnreachable))
+                    } else {
+                        if (calls == 1) request.candidates.forEach { firstBatchCalls += it.packageName }
+                        Result.success(successResponse(request))
+                    }
+                }
+                val session = async { env.repository.startMatchSession(candidates) }
+                val waiting =
+                    withTimeout(3_000L) {
+                        env.repository.matchSession.first { it.status == ExternalMatchSessionStatus.WAITING_FOR_NETWORK }
+                    }
+
+                assertEquals(30, waiting.candidates.size, "parking must keep the original candidate list")
+                assertEquals(5, waiting.pendingPackageNames.size, "only the failed backend batch stays pending")
+                assertEquals(25, waiting.results.size, "successful batch results must stay cached")
+                assertEquals(2, env.api.requests.size)
+
+                env.gateway.notifyNetworkChanged("network-recovered")
+                val results = withTimeout(3_000L) { session.await() }
+
+                assertEquals(30, results.size)
+                assertEquals(3, calls, "resume must request only the unfinished batch")
+                val resumed =
+                    env.api.requests
+                        .last()
+                        .candidates
+                        .map { it.packageName }
+                        .toSet()
+                assertTrue(firstBatchCalls.none { it in resumed }, "the completed batch must not be requested again")
+                assertEquals(ExternalMatchSessionStatus.COMPLETED, env.repository.matchSession.value.status)
+            } finally {
+                env.close()
+            }
+        }
+
+    @Test
+    fun uiRetryResumesFromTheRemainingBatch() =
+        runBlocking {
+            val env = fixture()
+            try {
+                val candidates = candidates(30)
+                var calls = 0
+                env.api.handler = { request ->
+                    calls += 1
+                    if (calls == 2) {
+                        Result.failure(GatewayRefusedException(FailureCode.NetworkUnreachable))
+                    } else {
+                        Result.success(successResponse(request))
+                    }
+                }
+                val session = async { env.repository.startMatchSession(candidates) }
+                withTimeout(3_000L) {
+                    env.repository.matchSession.first {
+                        it.status == ExternalMatchSessionStatus.WAITING_FOR_NETWORK
+                    }
+                }
+
+                env.repository.retryMatchSession()
+
+                assertEquals(30, withTimeout(3_000L) { session.await() }.size)
+                assertEquals(3, calls)
+            } finally {
+                env.close()
+            }
+        }
+
+    @Test
+    fun closingTheImportFlowSettlesTheParkedSessionWithItsPartialResults() =
+        runBlocking {
+            val env = fixture()
+            try {
+                val candidates = candidates(30)
+                var calls = 0
+                env.api.handler = { request ->
+                    calls += 1
+                    if (calls == 2) {
+                        Result.failure(GatewayRefusedException(FailureCode.NetworkUnreachable))
+                    } else {
+                        Result.success(successResponse(request))
+                    }
+                }
+                val session = async { env.repository.startMatchSession(candidates) }
+                withTimeout(3_000L) {
+                    env.repository.matchSession.first {
+                        it.status == ExternalMatchSessionStatus.WAITING_FOR_NETWORK
+                    }
+                }
+
+                env.repository.closeMatchSession()
+
+                val partial = withTimeout(3_000L) { session.await() }
+                assertEquals(25, partial.size)
+                assertEquals(ExternalMatchSessionStatus.CLOSED, env.repository.matchSession.value.status)
+                assertEquals(2, calls, "closing must not issue another network request")
+            } finally {
+                env.close()
+            }
+        }
+
+    private suspend fun fixture(): Fixture {
+        val tempDir = Files.createTempDirectory("external-session-test").toFile()
+        val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val dataStore =
+            PreferenceDataStoreFactory.create(
+                scope = dataStoreScope,
+                produceFile = { File(tempDir, "prefs.preferences_pb") },
+            )
+        val db = DatabaseTestFixtures.inMemoryDatabase()
+        val backend = BackendApiClient(MutableStateFlow(ProxyConfig.Http("127.0.0.1", 9)), FakeTokenStore())
+        val hostTokens = FakeHostTokenRepository()
+        val forgejo =
+            ForgejoClientRegistry(
+                proxyConfigFlow = MutableStateFlow(ProxyConfig.Http("127.0.0.1", 9)),
+                hostTokenRepository = hostTokens,
+            )
+        val api = FakeExternalMatchApi()
+        val tweaks =
+            object : TweaksRepository by unsupported(TweaksRepository::class.java) {
+                override fun getCustomForgeHosts() = flowOf(emptySet<String>())
+            }
+        val starred =
+            object : StarredRepository by unsupported(StarredRepository::class.java) {
+                override fun getAllStarred() = flowOf(emptyList<zed.rainxch.core.domain.model.repository.StarredRepository>())
+            }
+        val scanner =
+            object : ExternalAppScanner {
+                override suspend fun isPermissionGranted(): Boolean = true
+
+                override suspend fun visiblePackageCountEstimate() =
+                    zed.rainxch.core.domain.system.VisiblePackageEstimate(
+                        visibleCount = 0,
+                        invisibleEstimate = 0,
+                        permissionGranted = true,
+                    )
+
+                override suspend fun snapshot(): List<ExternalAppCandidate> = emptyList()
+
+                override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? = null
+            }
+        val gateway = createInMemoryNetworkGateway(FakeMonotonicClock())
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository =
+            ExternalImportRepositoryImpl(
+                scanner = scanner,
+                externalLinkDao = db.externalLinkDao,
+                installedAppDao = db.installedAppDao,
+                signingFingerprintDao = db.signingFingerprintDao,
+                ksafe = KSafe(fileName = "external_session", baseDir = tempDir),
+                legacyDataStore = dataStore,
+                externalMatchApi = api,
+                backendClient = backend,
+                forgejoClientRegistry = forgejo,
+                tweaksRepository = tweaks,
+                starredRepository = starred,
+                gateway = gateway,
+                appScope = appScope,
+            )
+        return Fixture(
+            repository = repository,
+            api = api,
+            gateway = gateway,
+            closeAction = {
+                appScope.cancel()
+                dataStoreScope.cancel()
+                backend.close()
+                forgejo.close()
+                db.close()
+                tempDir.deleteRecursively()
+            },
+        )
+    }
+
+    private class Fixture(
+        val repository: ExternalImportRepositoryImpl,
+        val api: FakeExternalMatchApi,
+        val gateway: zed.rainxch.core.data.scheduling.NetworkGateway,
+        private val closeAction: suspend () -> Unit,
+    ) {
+        suspend fun close() = closeAction()
+    }
+
+    private class FakeExternalMatchApi : ExternalMatchApi {
+        val requests = mutableListOf<ExternalMatchRequest>()
+        var handler: suspend (ExternalMatchRequest) -> Result<ExternalMatchResponse> = {
+            Result.success(successResponse(it))
+        }
+
+        override suspend fun match(request: ExternalMatchRequest): Result<ExternalMatchResponse> {
+            requests += request
+            return handler(request)
+        }
+    }
+
+    private fun candidates(count: Int): List<ExternalAppCandidate> =
+        (0 until count).map { index ->
+            ExternalAppCandidate(
+                packageName = "com.example.match$index",
+                appLabel = "Match $index",
+                versionName = "1.0.0",
+                versionCode = 100L,
+                signingFingerprint = null,
+                installerKind = InstallerKind.UNKNOWN,
+                manifestHint =
+                    ManifestHint(
+                        owner = "owner",
+                        repo = "repo$index",
+                        source = ManifestHintSource.META_APP_REPO_URL,
+                        confidence = 0.9,
+                    ),
+                firstSeenAt = 1L,
+            )
+        }
+}
+
+private fun successResponse(request: ExternalMatchRequest): ExternalMatchResponse =
+    ExternalMatchResponse(
+        matches =
+            request.candidates.map { item ->
+                ExternalMatchResponse.MatchEntry(
+                    packageName = item.packageName,
+                    candidates =
+                        listOf(
+                            ExternalMatchResponse.MatchCandidate(
+                                owner = "owner",
+                                repo = "repo",
+                                confidence = 0.5,
+                                source = "manifest",
+                            ),
+                        ),
+                )
+            },
+    )
+
+private fun <T : Any> unsupported(interfaceType: Class<T>): T =
+    requireNotNull(
+        interfaceType.cast(
+            Proxy.newProxyInstance(interfaceType.classLoader, arrayOf<Class<*>>(interfaceType)) { proxy, method, args ->
+                when (method.name) {
+                    "toString" -> "unsupported ${interfaceType.simpleName}"
+
+                    "hashCode" -> System.identityHashCode(proxy)
+
+                    "equals" -> proxy === args?.firstOrNull()
+
+                    else -> throw UnsupportedOperationException(
+                        "${interfaceType.simpleName}.${method.name} is outside this fixture",
+                    )
+                }
+            },
+        ),
+    ) {
+        "the proxy for ${interfaceType.name} must implement the interface it was created for"
+    }

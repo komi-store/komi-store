@@ -1,16 +1,20 @@
 package zed.rainxch.core.data.services
 
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
+import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -19,9 +23,12 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import zed.rainxch.core.data.download.AssetSourceGoneException
+import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.network.AndroidDigestVerifier
 import zed.rainxch.core.data.services.root.RootServiceManager
-import zed.rainxch.core.data.services.root.model.RootStatus
+import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
@@ -33,6 +40,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
@@ -43,10 +51,12 @@ import java.lang.reflect.Proxy
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
+@Suppress("MagicNumber")
 class AutoUpdateWorkerValidationTest {
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
@@ -97,18 +107,6 @@ class AutoUpdateWorkerValidationTest {
                 },
             )
         }
-
-        rootServiceManager.refreshStatus()
-        runBlocking {
-            withTimeoutOrNull(ROOT_READY_TIMEOUT_MS) {
-                rootServiceManager.status.first { it == RootStatus.READY }
-            }
-        }
-        assertEquals(
-            RootStatus.READY,
-            rootServiceManager.status.value,
-            "the fixture must expose a ready silent-install capability before the worker runs",
-        )
     }
 
     @After
@@ -155,10 +153,11 @@ class AutoUpdateWorkerValidationTest {
                     deliveredFile = delivered,
                 )
             val untrackedDigestApp = installedApp(digest = null)
+            val recordingRepository = RecordingInstalledAppsRepository(untrackedDigestApp)
             startKoin {
                 modules(
                     module {
-                        single<InstalledAppsRepository> { RecordingInstalledAppsRepository(untrackedDigestApp) }
+                        single<InstalledAppsRepository> { recordingRepository }
                         single<Installer> { installer }
                         single<Downloader> { freshDownloader }
                         single<DigestVerifier> { AndroidDigestVerifier() }
@@ -178,7 +177,167 @@ class AutoUpdateWorkerValidationTest {
             assertEquals(1, installer.installs.size, "the freshly downloaded bytes must be installed")
             assertEquals(delivered.absolutePath, installer.installs.single().filePath)
             assertTrue(delivered.readBytes().contentEquals(RELEASE_BYTES.toByteArray()))
+            val staged = recordingRepository.stagedInstalls.single()
+            assertEquals(delivered.absolutePath, staged.path)
+            assertEquals(ASSET_NAME, staged.assetName)
+            assertEquals(LATEST_VERSION, staged.version)
+            assertEquals(recordingRepository.lastUpdatedApp?.latestAssetUrl, "https://example.invalid/$ASSET_NAME")
+            assertTrue(recordingRepository.lastUpdatedApp?.isPendingInstall == true)
+            assertTrue(recordingRepository.lastUpdatedApp?.pendingInstallStartedAt != null)
         }
+
+    @Test
+    fun pendingInstallRowsAreNotProcessedByAutoUpdateWorker() =
+        runBlocking {
+            stopKoin()
+            val pending =
+                installedApp(declaredDigest).copy(
+                    isPendingInstall = true,
+                    pendingInstallFilePath = "/tmp/pending.apk",
+                    pendingInstallStartedAt = 1L,
+                )
+            val repo = RecordingInstalledAppsRepository(pending)
+            startAutoUpdateKoin(repo, rootServiceManager)
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            assertTrue(!downloader.downloadAttempted)
+            assertTrue(repo.stagedInstalls.isEmpty())
+            assertTrue(installer.installs.isEmpty())
+        }
+
+    @Test
+    fun delayedRootReadyIsAwaitedBeforeRunningTheInstall() =
+        runBlocking {
+            stopKoin()
+            val delayedRoot =
+                object : RootServiceManager(context, CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+                    override suspend fun awaitReady(timeoutMs: Long): Boolean {
+                        delay(100L)
+                        return true
+                    }
+                }
+            val repo = RecordingInstalledAppsRepository(installedApp(declaredDigest))
+            val goodDownloader =
+                CorruptedDownloader(
+                    payload = RELEASE_BYTES.toByteArray(),
+                    deliveredFile =
+                        File(
+                            context.cacheDir,
+                            AssetFileName.scoped("sample-owner", "sample", ASSET_NAME),
+                        ),
+                )
+            startAutoUpdateKoin(repo, delayedRoot, downloaderOverride = goodDownloader)
+
+            TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertEquals(1, installer.installs.size, "AutoUpdateWorker must wait for a delayed READY backend")
+            assertEquals(1, repo.stagedInstalls.size)
+        }
+
+    @Test
+    fun silentBackendTimeoutFallsBackToTheSharedUpdatesNotification() =
+        runBlocking {
+            stopKoin()
+            shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            val unavailableRoot =
+                object : RootServiceManager(context, CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+                    override suspend fun awaitReady(timeoutMs: Long): Boolean = false
+                }
+            val repo = RecordingInstalledAppsRepository(installedApp(declaredDigest))
+            startAutoUpdateKoin(repo, unavailableRoot)
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            assertTrue(installer.installs.isEmpty())
+            val notificationManager = context.getSystemService(NotificationManager::class.java)
+            assertTrue(
+                shadowOf(notificationManager).getNotification(UpdateNotificationHelper.NOTIFICATION_ID) != null,
+                "silent backend fallback must use the shared id 1001 update notification",
+            )
+        }
+
+    @Test
+    fun refetchedIdentityIsWrittenToPendingAndLatestSnapshot() =
+        runBlocking {
+            stopKoin()
+            val newUrl = "https://example.invalid/refetched/$ASSET_NAME"
+            val newDigest = declaredDigest
+            val refetcher =
+                object : AssetSourceRefetcher {
+                    override suspend fun refetch(spec: DownloadSpec): DownloadSpec =
+                        spec.copy(
+                            asset =
+                                GithubAsset(
+                                    id = 999L,
+                                    name = ASSET_NAME,
+                                    contentType = "application/vnd.android.package-archive",
+                                    size = RELEASE_BYTES.length.toLong(),
+                                    downloadUrl = newUrl,
+                                    digest = newDigest,
+                                ),
+                            releaseTag = "2.1.0",
+                            releaseId = 777L,
+                        )
+                }
+            val delivered = File(context.cacheDir, AssetFileName.scoped("sample-owner", "sample", ASSET_NAME))
+            val refetchingDownloader =
+                RefetchingDownloader(
+                    payload = RELEASE_BYTES.toByteArray(),
+                    deliveredFile = delivered,
+                )
+            val initialApp = installedApp(digest = "sha256:old-digest").copy(latestReleaseId = 100L)
+            val repo = RecordingInstalledAppsRepository(initialApp)
+            startAutoUpdateKoin(
+                repo = repo,
+                root = rootServiceManager,
+                downloaderOverride = refetchingDownloader,
+                refetcher = refetcher,
+            )
+
+            TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertEquals(1, installer.installs.size)
+            val staged = repo.stagedInstalls.single()
+            assertEquals(delivered.absolutePath, staged.path)
+            assertEquals("2.1.0", staged.version)
+            assertEquals(ASSET_NAME, staged.assetName)
+            assertEquals(777L, staged.releaseId)
+            assertEquals(999L, staged.assetId)
+            assertEquals(newDigest, staged.assetDigest)
+            val latest = repo.lastUpdatedApp
+            assertEquals("2.1.0", latest?.latestVersion)
+            assertEquals(newUrl, latest?.latestAssetUrl)
+            assertEquals(777L, latest?.latestReleaseId)
+            assertEquals(999L, latest?.latestAssetId)
+            assertEquals(newDigest, latest?.latestAssetDigest)
+        }
+
+    @Suppress("LongParameterList")
+    private fun startAutoUpdateKoin(
+        repo: RecordingInstalledAppsRepository,
+        root: RootServiceManager,
+        downloaderOverride: Downloader? = null,
+        refetcher: AssetSourceRefetcher? = null,
+    ) {
+        stopKoin()
+        startKoin {
+            modules(
+                module {
+                    single<InstalledAppsRepository> { repo }
+                    single<Installer> { installer }
+                    single<Downloader> { downloaderOverride ?: downloader }
+                    single<DigestVerifier> { AndroidDigestVerifier() }
+                    single<TweaksRepository> { StaticTweaksRepository(InstallerType.ROOT) }
+                    single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
+                    single<RootServiceManager> { root }
+                    if (refetcher != null) single<AssetSourceRefetcher> { refetcher }
+                },
+            )
+        }
+    }
 }
 
 private data class InstallCall(
@@ -249,6 +408,36 @@ private class CorruptedDownloader(
     override suspend fun getDownloadedFilePath(fileName: String): String? = deliveredPath
 }
 
+@Suppress("MagicNumber")
+private class RefetchingDownloader(
+    private val payload: ByteArray,
+    private val deliveredFile: File,
+) : Downloader by unsupported(Downloader::class.java) {
+    private var attempts = 0
+
+    override fun download(
+        url: String,
+        suggestedFileName: String?,
+        bypassMirror: Boolean,
+        identity: AssetIdentity?,
+    ): Flow<DownloadProgress> =
+        flow {
+            attempts += 1
+            if (attempts == 1) throw AssetSourceGoneException(404)
+            deliveredFile.parentFile?.mkdirs()
+            deliveredFile.writeBytes(payload)
+            emit(
+                DownloadProgress(
+                    bytesDownloaded = payload.size.toLong(),
+                    totalBytes = payload.size.toLong(),
+                    percent = 100,
+                ),
+            )
+        }
+
+    override suspend fun getDownloadedFilePath(fileName: String): String? = deliveredFile.absolutePath
+}
+
 private class StaticTweaksRepository(
     private val installerType: InstallerType,
 ) : TweaksRepository by unsupported(TweaksRepository::class.java) {
@@ -260,17 +449,74 @@ private class StaticTweaksRepository(
 private class RecordingInstalledAppsRepository(
     private val trackedApp: InstalledApp,
 ) : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
-    override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = flowOf(listOf(trackedApp))
+    val stagedInstalls = mutableListOf<StagedInstallCall>()
+    var lastUpdatedApp: InstalledApp? = null
+    private var current = trackedApp
 
-    override suspend fun getAppByPackage(packageName: String): InstalledApp? = trackedApp
+    override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = flowOf(listOf(current))
 
-    override suspend fun updateApp(app: InstalledApp) = Unit
+    override suspend fun getAppByPackage(packageName: String): InstalledApp? = current
+
+    override suspend fun updateApp(app: InstalledApp) {
+        lastUpdatedApp = app
+        current = app
+    }
+
+    override suspend fun stageInstall(
+        packageName: String,
+        path: String,
+        version: String?,
+        assetName: String?,
+        releaseId: Long?,
+        assetId: Long?,
+        releasePublishedAt: String?,
+        assetDigest: String?,
+        versionCode: Long?,
+    ) {
+        current =
+            current.copy(
+                isPendingInstall = true,
+                pendingInstallFilePath = path,
+                pendingInstallVersion = version,
+                pendingInstallAssetName = assetName,
+                pendingInstallReleaseId = releaseId,
+                pendingInstallAssetId = assetId,
+                pendingInstallAssetDigest = assetDigest,
+                pendingInstallReleasePublishedAt = releasePublishedAt,
+                pendingInstallVersionCode = versionCode,
+                pendingInstallStartedAt = null,
+            )
+        stagedInstalls +=
+            StagedInstallCall(
+                packageName = packageName,
+                path = path,
+                version = version,
+                assetName = assetName,
+                releaseId = releaseId,
+                assetId = assetId,
+                releasePublishedAt = releasePublishedAt,
+                assetDigest = assetDigest,
+                versionCode = versionCode,
+            )
+    }
 
     override suspend fun updatePendingStatus(
         packageName: String,
         isPending: Boolean,
     ) = Unit
 }
+
+private data class StagedInstallCall(
+    val packageName: String,
+    val path: String,
+    val version: String?,
+    val assetName: String?,
+    val releaseId: Long?,
+    val assetId: Long?,
+    val releasePublishedAt: String?,
+    val assetDigest: String?,
+    val versionCode: Long?,
+)
 
 private object NoOpSystemInstallSerializer : SystemInstallSerializer by unsupported(SystemInstallSerializer::class.java) {
     override suspend fun awaitFreeAndMarkPending(
@@ -347,7 +593,6 @@ private const val ASSET_NAME = "sample-2.0.0.apk"
 private const val SIGNING_FINGERPRINT = "AA:BB:CC:DD"
 private const val ROOT_PREFS = "ghs_root_prefs"
 private const val ROOT_GRANTED_BEFORE = "root_granted_before"
-private const val ROOT_READY_TIMEOUT_MS = 10_000L
 private const val RELEASE_BYTES = "the release asset bytes the declared digest describes"
 private const val CORRUPTED_BYTES = "bytes served for the same asset name that hash differently"
 

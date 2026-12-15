@@ -1,16 +1,9 @@
 package zed.rainxch.core.data.services
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -24,6 +17,7 @@ import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.scheduling.shouldRetryUpdateCheck
 import zed.rainxch.core.domain.model.installation.InstallerType
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -47,6 +41,7 @@ class UpdateCheckWorker(
 
     override suspend fun doWork(): Result = withContext(BackgroundRequest()) { runCheck() }
 
+    @Suppress("LongMethod", "NestedBlockDepth")
     private suspend fun runCheck(): Result =
         try {
             Logger.i { "UpdateCheckWorker: Starting periodic update check" }
@@ -59,19 +54,31 @@ class UpdateCheckWorker(
             }
 
             val outcome =
-                updateTasks
-                    .checkAll(demand = TaskDemand.NormalProgress, userInitiated = false)
-                    .await()
-            if (shouldRetryUpdateCheck(outcome)) {
-                Logger.w { "UpdateCheckWorker: All checks unreachable with 0 completions; requesting retry" }
-                return if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
-                    Result.retry()
-                } else {
-                    Result.failure()
+                awaitUpdateCheckWithQueuedBudget(
+                    updateTasks
+                        .checkAll(demand = TaskDemand.NormalProgress, userInitiated = false),
+                )
+            val appsWithUpdates =
+                installedAppsRepository
+                    .getAppsWithUpdates()
+                    .first()
+                    .filter { it.hasActualUpdate() }
+            val needsRetry =
+                outcome == null ||
+                    shouldRetryUpdateCheck(outcome)
+            if (needsRetry) {
+                Logger.w {
+                    "UpdateCheckWorker: Check produced no usable completions " +
+                        "(timedOut=${outcome == null}, knownUpdates=${appsWithUpdates.size})"
+                }
+                if (appsWithUpdates.isEmpty()) {
+                    return if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                        Result.retry()
+                    } else {
+                        Result.failure()
+                    }
                 }
             }
-
-            val appsWithUpdates = installedAppsRepository.getAppsWithUpdates().first()
 
             if (appsWithUpdates.isNotEmpty()) {
                 val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
@@ -132,6 +139,8 @@ class UpdateCheckWorker(
 
             Logger.d { "UpdateCheckWorker: external delta scan ${delta.size} package(s)" }
             externalImportRepository.runDeltaScan(delta)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.w { "UpdateCheckWorker: external delta scan failed: ${e.message}" }
         }
@@ -160,72 +169,17 @@ class UpdateCheckWorker(
         }
     }
 
-    @SuppressLint("MissingPermission")
     private suspend fun showUpdateNotification(appsWithUpdates: List<zed.rainxch.core.domain.model.installation.InstalledApp>) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted =
-                ContextCompat.checkSelfPermission(
-                    applicationContext,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                Logger.w { "UpdateCheckWorker: POST_NOTIFICATIONS permission not granted, skipping notification" }
-                return
-            }
-        }
-
-        val title =
-            if (appsWithUpdates.size == 1) {
-                "${appsWithUpdates.first().appName} update available"
-            } else {
-                "${appsWithUpdates.size} app updates available"
-            }
-
-        val text =
-            if (appsWithUpdates.size == 1) {
-                val app = appsWithUpdates.first()
-                "${app.installedVersion} → ${app.latestVersion}"
-            } else {
-                appsWithUpdates.joinToString(", ") { it.appName }
-            }
-
-        val launchIntent =
-            applicationContext.packageManager
-                .getLaunchIntentForPackage(applicationContext.packageName)
-                ?.apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }
-
-        val pendingIntent =
-            launchIntent?.let {
-                PendingIntent.getActivity(
-                    applicationContext,
-                    0,
-                    it,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            }
-
-        val notification =
-            NotificationCompat
-                .Builder(applicationContext, UPDATES_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-                .build()
-
-        NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
-        Logger.i { "UpdateCheckWorker: Showed notification for ${appsWithUpdates.size} updates" }
+        UpdateNotificationHelper.showUpdatesAvailable(
+            context = applicationContext,
+            appsWithUpdates = appsWithUpdates,
+            tag = "UpdateCheckWorker",
+        )
     }
 
     companion object {
         const val WORK_NAME = "github_store_update_check"
-        private const val UPDATES_CHANNEL_ID = "app_updates"
         private const val UPDATE_SERVICE_CHANNEL_ID = "update_service"
-        private const val NOTIFICATION_ID = 1001
         private const val FOREGROUND_NOTIFICATION_ID = 1003
         private const val MAX_DELTA_PACKAGES = 50
         private const val MAX_RETRY_ATTEMPTS = 3

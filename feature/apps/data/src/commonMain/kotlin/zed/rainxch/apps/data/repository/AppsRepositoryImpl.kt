@@ -115,7 +115,15 @@ class AppsRepositoryImpl(
                     ?.toDomain()
             },
             onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
+                if (!(
+                        @Suppress("DEPRECATION")
+                        shouldFallbackToGithubOrRethrow(
+                            error,
+                        )
+                    )
+                ) {
+                    return null
+                }
                 logger.warn(
                     "Backend releases for $owner/$repo failed after " +
                         "${backendStart.elapsedNow().inWholeMilliseconds} ms (${error.message}), asking GitHub directly",
@@ -205,7 +213,14 @@ class AppsRepositoryImpl(
             buildBackendRepoInfo(owner, repo, backendResult.getOrThrow(), trafficClass)
         } else {
             val backendError = backendResult.exceptionOrNull()
-            val canFallback = backendError == null || shouldFallbackToGithubOrRethrow(backendError)
+            val canFallback =
+                backendError == null ||
+                    (
+                        @Suppress("DEPRECATION")
+                        shouldFallbackToGithubOrRethrow(
+                            backendError,
+                        )
+                    )
             if (canFallback) fetchRepoInfoFromGithub(owner, repo, trafficClass, demand) else null
         }
     }
@@ -292,7 +307,14 @@ class AppsRepositoryImpl(
             pickLatestRelease(backendReleases.getOrThrow(), includePreReleases)?.tagName
         } else {
             val error = backendReleases.exceptionOrNull()
-            val canFallback = error == null || shouldFallbackToGithubOrRethrow(error)
+            val canFallback =
+                error == null ||
+                    (
+                        @Suppress("DEPRECATION")
+                        shouldFallbackToGithubOrRethrow(
+                            error,
+                        )
+                    )
             if (canFallback) resolveLatestTagFromGithub(owner, repo, includePreReleases, trafficClass, demand) else null
         }
     }
