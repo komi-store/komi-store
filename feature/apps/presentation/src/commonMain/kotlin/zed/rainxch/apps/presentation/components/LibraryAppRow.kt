@@ -38,6 +38,7 @@ import zed.rainxch.githubstore.core.presentation.res.apps_tag_updates_ignored
 import zed.rainxch.githubstore.core.presentation.res.apps_variant_stale_pick
 import zed.rainxch.githubstore.core.presentation.res.checking
 import zed.rainxch.githubstore.core.presentation.res.delete_task
+import zed.rainxch.githubstore.core.presentation.res.discard_staged_update
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
 import zed.rainxch.githubstore.core.presentation.res.install
@@ -253,6 +254,7 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
     val skip = stringResource(Res.string.apps_skip_version)
     val unskip = stringResource(Res.string.apps_skip_version_unskip)
     val deleteTask = stringResource(Res.string.delete_task)
+    val discardStagedUpdate = stringResource(Res.string.discard_staged_update)
     val uninstall = stringResource(Res.string.uninstall)
     val removeFromLibrary = stringResource(AppsRes.string.apps_remove_from_library_menu)
     val preReleaseOn = stringResource(Res.string.apps_menu_item_active, preRelease)
@@ -267,11 +269,18 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
             appItem.canSkipVersion -> add(KomiMenuItem(id = MENU_SKIP, label = skip))
         }
         if (app.isPendingInstall) {
-            add(KomiMenuItem(id = MENU_DISCARD, label = deleteTask, icon = Icons.Rounded.Close, tone = KomiMenuTone.Danger))
+            add(
+                KomiMenuItem(
+                    id = MENU_DISCARD,
+                    label = if (app.isReallyInstalled) discardStagedUpdate else deleteTask,
+                    icon = Icons.Rounded.Close,
+                    tone = KomiMenuTone.Danger,
+                ),
+            )
         } else {
             add(KomiMenuItem(id = MENU_UNINSTALL, label = uninstall, icon = Icons.Rounded.DeleteOutline, tone = KomiMenuTone.Danger))
         }
-        if (!app.isPendingInstall) {
+        if (app.isReallyInstalled) {
             add(
                 KomiMenuItem(
                     id = MENU_REMOVE_FROM_LIBRARY,

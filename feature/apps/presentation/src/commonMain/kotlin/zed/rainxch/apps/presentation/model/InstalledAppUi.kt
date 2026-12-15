@@ -30,6 +30,7 @@ data class InstalledAppUi(
     val systemArchitecture: String,
     val fileExtension: String,
     val isPendingInstall: Boolean = false,
+    val isReallyInstalled: Boolean,
     val installedVersionName: String? = null,
     val installedVersionCode: Long = 0L,
     val latestVersionName: String? = null,

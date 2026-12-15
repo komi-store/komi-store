@@ -2,6 +2,7 @@ package zed.rainxch.apps.presentation.mappers
 
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 
 fun InstalledApp.toUi(): InstalledAppUi =
     InstalledAppUi(
@@ -29,6 +30,7 @@ fun InstalledApp.toUi(): InstalledAppUi =
         systemArchitecture = systemArchitecture,
         fileExtension = fileExtension,
         isPendingInstall = isPendingInstall,
+        isReallyInstalled = isReallyInstalled(),
         installedVersionName = installedVersionName,
         installedVersionCode = installedVersionCode,
         latestVersionName = latestVersionName,

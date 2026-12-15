@@ -26,6 +26,7 @@ import zed.rainxch.apps.domain.repository.AppsRepository
 import zed.rainxch.apps.presentation.mappers.AppsDerivationInput
 import zed.rainxch.apps.presentation.mappers.AppsListDeriver
 import zed.rainxch.apps.presentation.mappers.VersionedAppsDerivedOutput
+import zed.rainxch.apps.presentation.mappers.toUi
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.AppSortRule
 import zed.rainxch.apps.presentation.model.DeviceAppUi
@@ -78,6 +79,18 @@ class AppsListDeriverTest {
     @AfterTest
     fun tearDown() {
         appScope.cancel()
+    }
+
+    @Test
+    fun ui_maps_really_installed_from_domain_for_staged_update_and_placeholder() {
+        val stagedUpdate =
+            sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true)
+                .copy(isPendingInstall = true)
+        val placeholder =
+            sampleDomainApp("com.demo.placeholder", "Placeholder App", repoId = 30L, isUpdateAvailable = false)
+                .copy(isPendingInstall = true, installedVersion = "", installedAssetName = null, installedAssetUrl = null)
+        assertTrue(stagedUpdate.toUi().isReallyInstalled)
+        assertTrue(!placeholder.toUi().isReallyInstalled)
     }
 
     @Test
@@ -551,7 +564,12 @@ class AppsListDeriverTest {
             val events = CopyOnWriteArrayList<String>()
             val domain =
                 sampleDomainApp("com.demo.placeholder", "Placeholder App", repoId = 30L, isUpdateAvailable = false)
-                    .copy(isPendingInstall = true)
+                    .copy(
+                        isPendingInstall = true,
+                        installedVersion = "",
+                        installedAssetName = null,
+                        installedAssetUrl = null,
+                    )
             val appsFlow = MutableStateFlow(listOf(domain))
             val downloadsFlow = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
             val vm =
@@ -1069,6 +1087,7 @@ class AppsListDeriverTest {
         repoId: Long,
         isUpdateAvailable: Boolean = false,
         isPendingInstall: Boolean = false,
+        isReallyInstalled: Boolean = !isPendingInstall,
         pendingInstallFilePath: String? = null,
     ) = AppItem(
         installedApp =
@@ -1098,6 +1117,7 @@ class AppsListDeriverTest {
                 systemArchitecture = "arm64-v8a",
                 fileExtension = "apk",
                 isPendingInstall = isPendingInstall,
+                isReallyInstalled = isReallyInstalled,
                 pendingInstallFilePath = pendingInstallFilePath,
             ),
         updateState = UpdateState.Idle,

@@ -719,6 +719,8 @@
     <string name="confirm_uninstall_message">Are you sure you want to uninstall %1$s? This action cannot be undone and app data may be lost.</string>
     <string name="confirm_discard_pending_title">Discard pending install?</string>
     <string name="confirm_discard_pending_message">Drop the parked installer for %1$s and remove the row from your apps list? The downloaded APK will be deleted.</string>
+    <string name="confirm_discard_staged_update_title">Discard staged update?</string>
+    <string name="confirm_discard_staged_update_message">Discard the downloaded staged update for %1$s? The downloaded APK will be deleted, and the app will remain in your library.</string>
 
     <string name="invalid_github_url">Invalid GitHub URL. Use format: github.com/owner/repo</string>
     <string name="repo_not_found">Repository not found: %1$s/%2$s</string>
@@ -1110,6 +1112,7 @@
     <string name="apps_variant_stale_pick">Variant changed. Pick it again.</string>
     <string name="apps_no_release_found">Couldn't find a release to install.</string>
     <string name="discard_pending_install">Discard</string>
+    <string name="discard_staged_update">Discard staged update</string>
     <string name="delete_task">Delete task</string>
     <string name="apps_updates_banner_title_one">1 update available</string>
     <string name="apps_updates_banner_title_other">%1$d updates available</string>

@@ -64,6 +64,8 @@ data class InstalledApp(
     val detectAssetRebuildsInRelease: Boolean = true,
 )
 
-fun InstalledApp?.isReallyInstalled(): Boolean = this != null && !this.isPendingInstall
+// A staged update for an app that already has an installed identity still counts as installed;
+// a first-load placeholder has no installed version until the system proves the package landed.
+fun InstalledApp?.isReallyInstalled(): Boolean = this != null && (!this.isPendingInstall || this.installedVersion.isNotBlank())
 
 fun InstalledApp?.hasActualUpdate(): Boolean = this != null && this.isUpdateAvailable && !this.isPendingInstall

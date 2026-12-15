@@ -59,6 +59,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -881,6 +885,15 @@ private fun SearchTopbar(
                 onClear = { onAction(SearchAction.OnClearClick) },
                 keyboardType = KeyboardType.Text,
                 onCommit = { onAction(SearchAction.OnSearchImeClick) },
+                onPreviewKeyEvent = { event ->
+                    val isSubmitKey = event.key == Key.Enter || event.key == Key.NumPadEnter
+                    if (isSubmitKey && event.type == KeyEventType.KeyDown) {
+                        onAction(SearchAction.OnSearchImeClick)
+                        true
+                    } else {
+                        false
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),

@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -89,6 +91,7 @@ fun KomiTextField(
     password: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     onCommit: (() -> Unit)? = null,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
 ) {
     // onClear replaces the plain clear for a screen whose clear does more than empty the text.
     val clear: (() -> Unit)? = onClear ?: if (clearable) ({ onValueChange("") }) else null
@@ -121,6 +124,7 @@ fun KomiTextField(
                 password = password,
                 keyboardType = keyboardType,
                 onCommit = onCommit,
+                onPreviewKeyEvent = onPreviewKeyEvent,
             )
         }
 
@@ -144,12 +148,14 @@ fun KomiTextField(
                 password = password,
                 keyboardType = keyboardType,
                 onCommit = onCommit,
+                onPreviewKeyEvent = onPreviewKeyEvent,
             )
         }
     }
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 private fun MangaTextField(
     personality: MangaPersonality,
     value: String,
@@ -170,6 +176,7 @@ private fun MangaTextField(
     password: Boolean,
     keyboardType: KeyboardType,
     onCommit: (() -> Unit)?,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean,
 ) {
     val colors = personality.colors
     val metrics = fieldMetrics(size)
@@ -272,7 +279,11 @@ private fun MangaTextField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.weight(1f).focusRequester(focusRequester),
+        modifier =
+            Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onPreviewKeyEvent(onPreviewKeyEvent),
                 enabled = enabled,
                 textStyle = type.reading.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(if (hasAccent) colors.primary else colors.onSurface),

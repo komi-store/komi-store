@@ -896,6 +896,8 @@
     <string name="apps_section_state_expanded">已展开</string>
     <string name="apps_section_up_to_date">已是最新</string>
     <string name="confirm_discard_pending_message">放弃 %1$s 的暂存安装包并从应用列表中移除该行？已下载的 APK 将被删除。</string>
+    <string name="confirm_discard_staged_update_title">放弃待装更新？</string>
+    <string name="confirm_discard_staged_update_message">放弃 %1$s 已下载的待装更新？已下载的 APK 将被删除，应用仍保留在应用库中。</string>
     <string name="confirm_discard_pending_title">放弃待安装项？</string>
     <string name="dhizuku_grant_permission">授予权限</string>
     <string name="dhizuku_install_hint">安装 Dhizuku 并将其激活为 Device Owner，以启用静默安装</string>
@@ -918,6 +920,7 @@
     <string name="dhizuku_status_permission_needed">需要权限</string>
     <string name="dhizuku_status_ready">就绪</string>
     <string name="discard_pending_install">放弃</string>
+    <string name="discard_staged_update">放弃待装更新</string>
     <string name="delete_task">删除任务</string>
     <string name="error_state_go_back">返回</string>
     <string name="error_state_subtitle_generic">无法加载该仓库。请使用下方的重试按钮。</string>
