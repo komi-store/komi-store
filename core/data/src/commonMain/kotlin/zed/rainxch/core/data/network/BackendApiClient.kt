@@ -23,7 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
@@ -50,27 +50,35 @@ import kotlin.coroutines.cancellation.CancellationException
 class BackendApiClient(
     proxyConfigFlow: StateFlow<ProxyConfig>,
     private val tokenStore: TokenStore,
+    private val clientFactory: (ProxyConfig) -> HttpClient = { config ->
+        createPlatformHttpClient(config)
+    },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
+    private val initialConfig = proxyConfigFlow.value
 
     @Volatile
-    private var httpClient: HttpClient = buildClient(proxyConfigFlow.value)
+    private var httpClient: HttpClient = buildClient(initialConfig)
 
     init {
         proxyConfigFlow
-            .drop(1)
+            .filter { config -> config != initialConfig }
             .distinctUntilChanged()
             .onEach { config ->
-                mutex.withLock {
-                    httpClient.close()
-                    httpClient = buildClient(config)
-                }
+                val replacement = buildClient(config)
+                val previous =
+                    mutex.withLock {
+                        val old = httpClient
+                        httpClient = replacement
+                        old
+                    }
+                runCatching { previous.close() }
             }.launchIn(scope)
     }
 
     private fun buildClient(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+        clientFactory(proxyConfig).config {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
             }

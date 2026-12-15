@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.download
 
 import zed.rainxch.core.domain.network.AssetIdentity
+import java.io.File
 
 object PartialNaming {
     const val PART_SUFFIX = ".part"
@@ -200,6 +201,66 @@ object OrphanPolicy {
         if (!partExists) return OrphanVerdict.DROP_META_ONLY
 
         return OrphanVerdict.KEEP
+    }
+}
+
+object PartialOrphanScanner {
+    fun reclaimOrphans(
+        dir: File,
+        liveNames: Set<String>,
+    ): Int {
+        if (!dir.isDirectory) return 0
+        val names = dir.list()?.toList().orEmpty()
+        // A completed asset may itself be named "foo.part"; its partial would be
+        // "foo.part.part". Include every legacy part and every "."-bearing canonical part,
+        // while leaving an extensionless finished "foo.part" artifact alone.
+        val partNames =
+            names.filter { name ->
+                PartialNaming.isPartFile(name) &&
+                    (
+                        PartialNaming.isLegacyPartFile(name) ||
+                            name.removeSuffix(PartialNaming.PART_SUFFIX).contains('.')
+                    )
+            }
+        val metaNames = names.filter { PartialNaming.isMetaFile(it) }
+        val assetNames =
+            (
+                partNames.mapNotNull { PartialNaming.assetNameOfPart(it) } +
+                    metaNames.mapNotNull { PartialNaming.assetNameOfMeta(it) }
+            ).toSet()
+
+        var removed = 0
+        for (assetName in assetNames) {
+            val part = File(dir, PartialNaming.part(assetName))
+            val meta = File(dir, PartialNaming.meta(assetName))
+            val verdict =
+                OrphanPolicy.classify(
+                    partExists = part.exists(),
+                    metaExists = meta.exists(),
+                    isClaimed = assetName in liveNames,
+                )
+            removed += applyVerdict(verdict, part, meta)
+            if (assetName in liveNames) continue
+            partNames
+                .filter { PartialNaming.assetNameOfPart(it) == assetName && it != part.name }
+                .map { File(dir, it) }
+                .forEach { if (it.delete()) removed++ }
+        }
+        return removed
+    }
+
+    private fun applyVerdict(
+        verdict: OrphanVerdict,
+        part: File,
+        meta: File,
+    ): Int {
+        var removed = 0
+        when (verdict) {
+            OrphanVerdict.KEEP -> Unit
+            OrphanVerdict.DROP_PART_ONLY -> if (part.delete()) removed++
+            OrphanVerdict.DROP_META_ONLY -> if (meta.delete()) removed++
+        }
+        return removed
     }
 }
 

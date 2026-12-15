@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.DownloadProgress
@@ -33,6 +34,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
@@ -64,6 +66,8 @@ class DefaultDownloadOrchestrator(
 ) : DownloadOrchestrator {
     private companion object {
         private const val DEFAULT_MAX_CONCURRENT = 3
+        private val AUTH_API_RETRYABLE_FAILURE_CODES =
+            setOf(FailureCode.NetworkUnreachable, FailureCode.Unexpected)
     }
 
     private val _downloads = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
@@ -365,6 +369,10 @@ class DefaultDownloadOrchestrator(
             throw e
         } catch (e: AssetSourceGoneException) {
             handleGoneAsset(spec, scopedName, identity, id, e)
+        } catch (e: DownloadFailureException) {
+            if (e.failureCode !in AUTH_API_RETRYABLE_FAILURE_CODES) throw e
+            retryViaAuthenticatedAssetApi(e, spec, scopedName, identity, id)
+            spec
         } catch (e: Throwable) {
             retryViaAuthenticatedAssetApi(e, spec, scopedName, identity, id)
             spec

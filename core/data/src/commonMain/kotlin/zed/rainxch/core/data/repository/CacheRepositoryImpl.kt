@@ -25,6 +25,7 @@ class CacheRepositoryImpl(
 
     override suspend fun clearCache() {
         fileLocationsProvider.clearCacheFiles()
+        fileLocationsProvider.clearDownloadCacheFiles()
         cacheManager.clearAll()
         refresh.emit(Unit)
         logger.debug("Cache cleared successfully")

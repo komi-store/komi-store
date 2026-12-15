@@ -1,6 +1,7 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -213,6 +214,13 @@ interface TweaksRepository {
     suspend fun addCustomForgeHost(host: String)
 
     suspend fun removeCustomForgeHost(host: String)
+
+    // True when downloads had to move to the app-internal directory because the external default
+    // directory was repeatedly removed or made unwritable by the platform. The Tweaks UI can show
+    // this state and switch back once external storage behaves again.
+    fun getInternalDownloadFallbackActive(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setInternalDownloadFallbackActive(active: Boolean) = Unit
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.

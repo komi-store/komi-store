@@ -155,7 +155,10 @@ actual val corePlatformModule =
         }
 
         single<FileLocationsProvider> {
-            AndroidFileLocationsProvider(context = get())
+            AndroidFileLocationsProvider(
+                context = get(),
+                ksafe = get(qualifier = org.koin.core.qualifier.named("prefs")),
+            )
         }
 
         single<zed.rainxch.core.domain.system.AggressiveOemDetector> {

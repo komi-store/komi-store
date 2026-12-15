@@ -17,9 +17,13 @@ import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -27,7 +31,7 @@ import java.io.OutputStream
 // Executes resumable downloads through NetworkGateway BulkTransfer leases with explicit
 // redirect-hop isolation, immediate lease release on stream close, 3-tier stall watchdog,
 // and pre-lease zombie file-key locking.
-@Suppress("TooManyFunctions", "TooGenericExceptionCaught", "LongParameterList")
+@Suppress("TooManyFunctions", "TooGenericExceptionCaught", "LongParameterList", "ReturnCount")
 class DownloadGatewayExecutor(
     private val gateway: NetworkGateway? = null,
     private val fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(),
@@ -38,6 +42,7 @@ class DownloadGatewayExecutor(
     private val storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
     private val atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(),
     private val openOutputStream: (File, Boolean) -> OutputStream = ::openLocalFileOutput,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) {
     suspend fun executeDownload(
         request: DownloadTransferRequest,
@@ -72,7 +77,7 @@ class DownloadGatewayExecutor(
             val attemptError =
                 executeSingleAttempt(request, state, isCancelled, registerCall, callFactory, emit)
                     ?: return
-            handleRetryOutcome(attemptError, request.safeName, state, isCancelled)
+            handleRetryOutcome(request, attemptError, state, isCancelled)
         }
     }
 
@@ -95,8 +100,8 @@ class DownloadGatewayExecutor(
         }
 
     private suspend fun handleRetryOutcome(
+        request: DownloadTransferRequest,
         error: Exception,
-        safeName: String,
         state: RetryBudgetState,
         isCancelled: () -> Boolean,
     ) {
@@ -108,7 +113,7 @@ class DownloadGatewayExecutor(
 
                 is PartialRestart -> {
                     if (state.restartsMade >= MAX_RESTARTS) {
-                        IOException("The bytes on disk could not be resumed for $safeName")
+                        IOException("The bytes on disk could not be resumed for ${request.safeName}")
                     } else {
                         state.restartsMade++
                         null
@@ -121,6 +126,20 @@ class DownloadGatewayExecutor(
 
                 is AssetSourceGoneException, is DownloadFailureException -> {
                     error
+                }
+
+                is LocalIoFailure -> {
+                    if (recoverFromLocalFailure(request, state, error)) {
+                        return
+                    }
+                    val targetDir = request.targetDir
+                    reportLocalDirectoryUnavailable(request, targetDir, error)
+                    DownloadFailureException(
+                        failureCode = FailureCode.InsufficientStorage,
+                        targetDirectoryUnavailable = true,
+                        message = "Download local directory unavailable: ${targetDir.absolutePath}",
+                        cause = error,
+                    )
                 }
 
                 else -> {
@@ -155,7 +174,8 @@ class DownloadGatewayExecutor(
         callFactory: suspend (DownloadHttpRequest) -> DownloadHttpCall,
         emit: suspend (DownloadProgress) -> Unit,
     ) {
-        val files = DownloadTransferSupport.resolveTargetFiles(request)
+        val targetDir = resolveAttemptTargetDir(request)
+        val files = DownloadTransferSupport.resolveTargetFiles(request, targetDir)
         val stored = DownloadTransferSupport.readIdentity(files.metaFile)
         val resumeFrom = DownloadTransferSupport.preparePartialForAttempt(files, stored, request.identity)
         if (DownloadTransferSupport.tryReuseCompletedFile(files, request.identity, digestVerifier, emit)) return
@@ -163,7 +183,7 @@ class DownloadGatewayExecutor(
         val declaredSize = request.identity?.size ?: -1L
         if (declaredSize > 0L) {
             storagePreflight.ensureSpaceForDownload(
-                targetDir = request.targetDir,
+                targetDir = files.partFile.parentFile ?: targetDir,
                 expectedTotalBytes = declaredSize,
                 reusablePartBytes = resumeFrom,
                 downloadId = request.downloadId,
@@ -394,11 +414,6 @@ class DownloadGatewayExecutor(
             throw e.error
         } catch (e: LocalIoFailure) {
             activeWatchdog?.stop()
-            activeGateway?.reportSignal(
-                egress = egress,
-                signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                context = context,
-            )
             throw e
         } catch (e: Exception) {
             activeWatchdog?.stop()
@@ -454,7 +469,7 @@ class DownloadGatewayExecutor(
         val reusableBytes = if (append) hop.resumeFrom else 0L
         val total = header.totalBytes
         if (total != null && total > 0L) {
-            runSpacePreflightInHop(request, total, reusableBytes)
+            runSpacePreflightInHop(request, files, total, reusableBytes)
         }
 
         val identitySnapshot =
@@ -465,8 +480,6 @@ class DownloadGatewayExecutor(
                     size = if (it.size > 0L) it.size else (total ?: hop.resumeFrom),
                 )
             } ?: PartialIdentity(assetId = 0L, digest = null, size = total ?: hop.resumeFrom)
-        DownloadTransferSupport.writeIdentity(files.metaFile, identitySnapshot)
-
         if (!append) files.partFile.delete()
         val base = if (append) hop.resumeFrom else 0L
         val written =
@@ -482,6 +495,9 @@ class DownloadGatewayExecutor(
                 activeTransferTracker = activeTransferTracker,
                 emit = emit,
                 openOutput = openOutputStream,
+                onLocalOpenFailure = { targetFiles, error ->
+                    switchToInternalOnOpenFailure(request, targetFiles, error)
+                },
             )
         if (DownloadTransferSupport.isIncompleteDownload(written, total)) {
             throw HopClassifiedFailure(
@@ -494,12 +510,13 @@ class DownloadGatewayExecutor(
 
     private suspend fun runSpacePreflightInHop(
         request: DownloadTransferRequest,
+        files: TransferFiles,
         totalBytes: Long,
         reusableBytes: Long,
     ) {
         try {
             storagePreflight.ensureSpaceForDownload(
-                targetDir = request.targetDir,
+                targetDir = files.partFile.parentFile ?: request.targetDir,
                 expectedTotalBytes = totalBytes,
                 reusablePartBytes = reusableBytes,
                 downloadId = request.downloadId,
@@ -611,6 +628,140 @@ class DownloadGatewayExecutor(
     private fun ensureNotCancelled(isCancelled: () -> Boolean) {
         if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
     }
+
+    private fun resolveAttemptTargetDir(request: DownloadTransferRequest): File {
+        val fallback = request.directoryFallback
+        if (!request.isDefaultTargetDir || fallback == null) {
+            if (!DownloadDirectorySupport.ensureWritableDirectory(request.targetDir)) {
+                reportLocalDirectoryUnavailable(request, request.targetDir, null)
+                throw localDirectoryFailure(request.targetDir, null)
+            }
+            return request.targetDir
+        }
+
+        val internal = fallback.internalDirectory()
+        var dir = if (fallback.isInternalFallbackActive()) internal else fallback.resolveDefaultDirectory()
+        if (!fallback.isInternalFallbackActive() && dir.absolutePath == internal.absolutePath) {
+            fallback.activateInternalFallback()
+            reportExternalDirectoryFallback(request, dir, internal, "external_unavailable", null)
+            dir = internal
+        }
+        if (DownloadDirectorySupport.ensureWritableDirectory(dir)) return dir
+
+        if (!fallback.isInternalFallbackActive()) {
+            fallback.activateInternalFallback()
+            reportExternalDirectoryFallback(request, dir, internal, "external_unwritable", null)
+            if (DownloadDirectorySupport.ensureWritableDirectory(internal)) return internal
+            reportLocalDirectoryUnavailable(request, internal, null)
+            throw localDirectoryFailure(internal, null)
+        }
+
+        reportLocalDirectoryUnavailable(request, dir, null)
+        throw localDirectoryFailure(dir, null)
+    }
+
+    private fun switchToInternalOnOpenFailure(
+        request: DownloadTransferRequest,
+        files: TransferFiles,
+        error: LocalIoFailure,
+    ): Boolean {
+        val fallback = request.directoryFallback ?: return false
+        if (!request.isDefaultTargetDir || fallback.isInternalFallbackActive()) return false
+        val fromDir = files.partFile.parentFile ?: request.targetDir
+        val internal = fallback.internalDirectory()
+        if (fromDir.absolutePath == internal.absolutePath) return false
+
+        fallback.activateInternalFallback()
+        reportExternalDirectoryFallback(request, fromDir, internal, "stream_open_failed", error)
+        if (!DownloadDirectorySupport.ensureWritableDirectory(internal)) return false
+        files.retarget(internal, request.safeName)
+        return true
+    }
+
+    private fun recoverFromLocalFailure(
+        request: DownloadTransferRequest,
+        state: RetryBudgetState,
+        error: LocalIoFailure,
+    ): Boolean {
+        val fallback = request.directoryFallback ?: return false
+        if (!request.isDefaultTargetDir) return false
+        if (state.localDirFallbacks >= 1) return false
+        if (fallback.isInternalFallbackActive()) return false
+
+        val fromDir = request.targetDir
+        val internal = fallback.internalDirectory()
+        fallback.activateInternalFallback()
+        reportExternalDirectoryFallback(request, fromDir, internal, "local_io_failure", error)
+        state.localDirFallbacks++
+        return true
+    }
+
+    private fun reportExternalDirectoryFallback(
+        request: DownloadTransferRequest,
+        fromDir: File,
+        internalDir: File,
+        reason: String,
+        error: Throwable?,
+    ) {
+        diagnosticReporter.report(
+            SchedulingFallbackEvent(
+                fallbackKind = DownloadDirectoryFallbackKinds.EXTERNAL_DIR_FALLBACK,
+                severity = DiagnosticSeverity.WARN,
+                outcome = "recovered",
+                detailCode = FailureCode.InsufficientStorage.wireName,
+                operationId = "dl:${request.downloadId}",
+                stage = "download-local-dir-fallback",
+                extraData =
+                    buildMap {
+                        put("fromDir", fromDir.absolutePath)
+                        put("toDir", internalDir.absolutePath)
+                        put("reason", reason)
+                        error?.message?.let { put("error", it) }
+                    },
+            ),
+        )
+    }
+
+    private fun reportLocalDirectoryUnavailable(
+        request: DownloadTransferRequest,
+        targetDir: File,
+        error: Throwable?,
+    ) {
+        diagnosticReporter.report(
+            SchedulingFallbackEvent(
+                fallbackKind = DownloadDirectoryFallbackKinds.LOCAL_DIR_UNAVAILABLE,
+                severity = DiagnosticSeverity.WARN,
+                outcome = "failed",
+                detailCode = FailureCode.InsufficientStorage.wireName,
+                operationId = "dl:${request.downloadId}",
+                stage = "download-local-dir-unavailable",
+                extraData =
+                    buildMap {
+                        put("targetDir", targetDir.absolutePath)
+                        error?.let {
+                            put("error", it.message ?: it::class.simpleName.orEmpty())
+                        }
+                        request.directoryFallback?.let { fallback ->
+                            put(
+                                "internalFallbackActive",
+                                fallback.isInternalFallbackActive().toString(),
+                            )
+                        }
+                    },
+            ),
+        )
+    }
+
+    private fun localDirectoryFailure(
+        targetDir: File,
+        cause: Throwable?,
+    ): DownloadFailureException =
+        DownloadFailureException(
+            failureCode = FailureCode.InsufficientStorage,
+            targetDirectoryUnavailable = true,
+            message = "Download local directory unavailable: ${targetDir.absolutePath}",
+            cause = cause,
+        )
 
     companion object {
         const val MAX_REDIRECTS = 3

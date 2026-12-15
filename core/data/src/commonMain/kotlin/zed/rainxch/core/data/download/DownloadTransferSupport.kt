@@ -60,6 +60,8 @@ data class DownloadTransferRequest(
     val bypassMirror: Boolean,
     val identity: AssetIdentity?,
     val isMirrorAttempt: Boolean = false,
+    val isDefaultTargetDir: Boolean = false,
+    val directoryFallback: DownloadDirectoryFallback? = null,
 )
 
 interface ActiveTransferTracker {
@@ -81,10 +83,16 @@ object NoOpActiveTransferTracker : ActiveTransferTracker {
 }
 
 internal data class TransferFiles(
-    val destination: File,
-    val partFile: File,
-    val metaFile: File,
-)
+    var destination: File,
+    var partFile: File,
+    var metaFile: File,
+) {
+    fun retarget(dir: File, safeName: String) {
+        destination = File(dir, safeName)
+        partFile = File(dir, PartialNaming.part(safeName))
+        metaFile = File(dir, PartialNaming.meta(safeName))
+    }
+}
 
 internal class HopClassifiedFailure(
     val signal: AdapterSignal,
@@ -124,6 +132,7 @@ internal class RetryBudgetState {
     var restartsMade: Int = 0
     var exemptNetworkReconnects: Int = 0
     var configReconnects: Int = 0
+    var localDirFallbacks: Int = 0
 }
 
 internal class PartialRestart : Exception()
@@ -196,11 +205,14 @@ internal object DownloadTransferSupport {
     private const val HTTP_SERVER_MIN = 500
     private const val HTTP_SERVER_MAX = 599
 
-    fun resolveTargetFiles(request: DownloadTransferRequest): TransferFiles =
+    fun resolveTargetFiles(
+        request: DownloadTransferRequest,
+        targetDir: File = request.targetDir,
+    ): TransferFiles =
         TransferFiles(
-            destination = File(request.targetDir, request.safeName),
-            partFile = File(request.targetDir, PartialNaming.part(request.safeName)),
-            metaFile = File(request.targetDir, PartialNaming.meta(request.safeName)),
+            destination = File(targetDir, request.safeName),
+            partFile = File(targetDir, PartialNaming.part(request.safeName)),
+            metaFile = File(targetDir, PartialNaming.meta(request.safeName)),
         )
 
     fun deletePartialFiles(files: TransferFiles) {
@@ -213,6 +225,9 @@ internal object DownloadTransferSupport {
         stored: PartialIdentity?,
         identity: AssetIdentity?,
     ): Long {
+        DownloadDirectorySupport.ensureWritableDirectoryOrThrow(
+            DownloadDirectorySupport.requireParentDirectory(files.partFile),
+        )
         val reusable =
             PartialOwnership.decideReuse(
                 partExists = files.partFile.exists(),
@@ -224,8 +239,15 @@ internal object DownloadTransferSupport {
             deletePartialFiles(files)
             if (files.partFile.exists()) {
                 val truncated =
-                    runCatching { FileOutputStream(files.partFile, false).close() }.isSuccess &&
+                    try {
+                        FileOutputStream(files.partFile, false).close()
                         files.partFile.length() == 0L
+                    } catch (e: IOException) {
+                        throw LocalIoFailure(
+                            "Cannot truncate partial ${files.partFile.name}",
+                            e,
+                        )
+                    }
                 if (!truncated) {
                     throw IOException(
                         "Cannot discard a partial that failed its ownership check: ${files.partFile.absolutePath}",
@@ -322,7 +344,7 @@ internal object DownloadTransferSupport {
         }
     }
 
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "LongMethod")
     suspend fun streamBodyToPart(
         downloadId: String,
         response: DownloadHttpResponse,
@@ -335,37 +357,66 @@ internal object DownloadTransferSupport {
         activeTransferTracker: ActiveTransferTracker,
         emit: suspend (DownloadProgress) -> Unit,
         openOutput: (File, Boolean) -> OutputStream = ::openLocalFileOutput,
+        onLocalOpenFailure: ((TransferFiles, LocalIoFailure) -> Boolean)? = null,
     ): Long {
         val flushLock = Any()
         var downloaded = base
-        response.openBodyStream().use { input ->
-            val rawOutput =
-                try {
-                    openOutput(files.partFile, append)
-                } catch (e: LocalIoFailure) {
-                    throw e
-                } catch (e: IOException) {
-                    throw LocalIoFailure("Cannot open ${files.partFile.name} for writing", e)
+        val rawOutput: OutputStream =
+            run {
+                while (true) {
+                    var opened: OutputStream? = null
+                    try {
+                        DownloadDirectorySupport.ensureWritableDirectoryOrThrow(
+                            DownloadDirectorySupport.requireParentDirectory(files.partFile),
+                        )
+                        opened = openOutput(files.partFile, append)
+                        writeIdentity(files.metaFile, identitySnapshot.copy(offset = base))
+                        return@run opened
+                    } catch (e: IOException) {
+                        runCatching { opened?.close() }
+                        val local =
+                            if (e is LocalIoFailure) {
+                                e
+                            } else {
+                                LocalIoFailure("Cannot open ${files.partFile.name} for writing", e)
+                            }
+                        if (base == 0L && onLocalOpenFailure?.invoke(files, local) == true) {
+                            continue
+                        }
+                        throw local
+                    }
                 }
-            BufferedOutputStream(LocalGuardedOutputStream(rawOutput), BUFFER_SIZE).use { output ->
+                @Suppress("UNREACHABLE_CODE")
+                error("unreachable")
+            }
+        val output = BufferedOutputStream(LocalGuardedOutputStream(rawOutput), BUFFER_SIZE)
+        val input =
+            try {
+                response.openBodyStream()
+            } catch (e: Throwable) {
+                runCatching { output.close() }
+                throw e
+            }
+        input.use { stream ->
+            output.use { buffered ->
                 activeTransferTracker.onStreamOpened(downloadId) {
                     synchronized(flushLock) {
-                        output.flush()
+                        buffered.flush()
                         writeIdentity(files.metaFile, identitySnapshot.copy(offset = downloaded))
                     }
                 }
                 try {
                     downloaded =
                         copyLoop(
-                            input = input,
-                            output = output,
+                            input = stream,
+                            output = buffered,
                             flushLock = flushLock,
                             base = base,
                             total = total,
                             watchdogSession = watchdogSession,
                             emit = emit,
                         )
-                    synchronized(flushLock) { output.flush() }
+                    synchronized(flushLock) { buffered.flush() }
                 } finally {
                     activeTransferTracker.onStreamClosed(downloadId)
                 }
@@ -442,9 +493,16 @@ internal object DownloadTransferSupport {
         identity: PartialIdentity,
     ) {
         try {
+            DownloadDirectorySupport.ensureWritableDirectoryOrThrow(
+                DownloadDirectorySupport.requireParentDirectory(metaFile),
+            )
             metaFile.writeText(identity.serialize())
-        } catch (e: Exception) {
+        } catch (e: LocalIoFailure) {
             Logger.w(e) { "Failed to persist sidecar ${metaFile.name}" }
+            throw e
+        } catch (e: IOException) {
+            Logger.w(e) { "Failed to persist sidecar ${metaFile.name}" }
+            throw LocalIoFailure("Failed to persist sidecar ${metaFile.name}", e)
         }
     }
 

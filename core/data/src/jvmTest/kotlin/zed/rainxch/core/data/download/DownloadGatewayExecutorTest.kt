@@ -1,7 +1,9 @@
 package zed.rainxch.core.data.download
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,19 +26,25 @@ import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
@@ -182,15 +190,17 @@ class DownloadGatewayExecutorTest {
                         identity = AssetIdentity(assetId = 43L, size = 4L),
                     )
                 val openFailureGateway = RecordingGateway()
+                val openFailureReporter = RecordingDiagnosticReporter()
                 val openFailureExecutor =
                     DownloadGatewayExecutor(
                         gateway = openFailureGateway,
                         digestVerifier = PassDigestVerifier,
                         delayFn = {},
                         openOutputStream = { _, _ -> throw IOException("disk full") },
+                        diagnosticReporter = openFailureReporter,
                     )
                 val openError =
-                    assertFailsWith<LocalIoFailure> {
+                    assertFailsWith<DownloadFailureException> {
                         openFailureExecutor.executeDownload(
                             request = request,
                             isCancelled = { false },
@@ -199,7 +209,17 @@ class DownloadGatewayExecutorTest {
                             emit = {},
                         )
                     }
-                assertTrue(openError.cause is IOException)
+                assertEquals(FailureCode.InsufficientStorage, openError.failureCode)
+                assertTrue(openError.targetDirectoryUnavailable)
+                assertTrue(openError.cause is LocalIoFailure)
+                assertTrue(
+                    openFailureReporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .any {
+                            it.fallbackKind == DownloadDirectoryFallbackKinds.LOCAL_DIR_UNAVAILABLE &&
+                                it.severity == DiagnosticSeverity.WARN
+                        },
+                )
                 assertEquals(0, openFailureGateway.activeCountForSource("objects.githubusercontent.com"))
                 assertTrue(
                     openFailureGateway.signals.none { it.second is AdapterSignal.HardFail },
@@ -228,7 +248,8 @@ class DownloadGatewayExecutorTest {
                             }
                         },
                     )
-                assertFailsWith<LocalIoFailure> {
+                val writeError =
+                    assertFailsWith<DownloadFailureException> {
                     writeFailureExecutor.executeDownload(
                         request = request,
                         isCancelled = { false },
@@ -237,6 +258,9 @@ class DownloadGatewayExecutorTest {
                         emit = {},
                     )
                 }
+                assertEquals(FailureCode.InsufficientStorage, writeError.failureCode)
+                assertTrue(writeError.targetDirectoryUnavailable)
+                assertTrue(writeError.cause is LocalIoFailure)
                 assertTrue(
                     writeFailureGateway.signals.none { it.second is AdapterSignal.HardFail },
                     "local write/flush failures must not count against remote host health",
@@ -549,6 +573,231 @@ class DownloadGatewayExecutorTest {
                 dir.deleteRecursively()
             }
         }
+
+    @Test
+    fun blockingCallExecuteIsInterruptedByTheHopCancellationWatcher() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-blocking").toFile()
+            try {
+                val call = BlockingDownloadCall()
+                val executor = DownloadGatewayExecutor(digestVerifier = PassDigestVerifier, delayFn = {})
+                val job =
+                    launch(Dispatchers.Default) {
+                        runCatching {
+                            executor.executeDownload(
+                                request =
+                                    DownloadTransferRequest(
+                                        downloadId = "dl-blocking",
+                                        initialUrl = "https://objects.githubusercontent.com/block.apk",
+                                        safeName = "block.apk",
+                                        targetDir = dir,
+                                        bypassMirror = true,
+                                        identity = null,
+                                    ),
+                                isCancelled = { false },
+                                registerCall = {},
+                                callFactory = { call },
+                                emit = {},
+                            )
+                        }
+                    }
+
+                withTimeout(2_000L) { call.started.await() }
+                job.cancelAndJoin()
+
+                assertTrue(call.canceled.get(), "cancelling the job must call cancel() on the blocked call")
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun zeroByteOpenFailureSwitchesToInternalWithoutAnotherHttpRequest() =
+        runBlocking {
+            val root = Files.createTempDirectory("komi-dl-open-fallback").toFile()
+            val external = File(root, "external").apply { mkdirs() }
+            val internal = File(root, "internal")
+            try {
+                val fallback = TestDirectoryFallback(external, internal)
+                val reporter = RecordingDiagnosticReporter()
+                var httpCalls = 0
+                val executor =
+                    DownloadGatewayExecutor(
+                        digestVerifier = PassDigestVerifier,
+                        diagnosticReporter = reporter,
+                        openOutputStream = { file, append ->
+                            if (file.parentFile?.absolutePath == external.absolutePath) {
+                                throw IOException("ENOENT")
+                            }
+                            FileOutputStream(file, append)
+                        },
+                    )
+                executor.executeDownload(
+                    request =
+                        DownloadTransferRequest(
+                            downloadId = "dl-open-fallback",
+                            initialUrl = "https://objects.githubusercontent.com/app.apk",
+                            safeName = "app.apk",
+                            targetDir = external,
+                            bypassMirror = true,
+                            identity = AssetIdentity(assetId = 1L, digest = null, size = 4L),
+                            isDefaultTargetDir = true,
+                            directoryFallback = fallback,
+                        ),
+                    isCancelled = { false },
+                    registerCall = {},
+                    callFactory = {
+                        httpCalls++
+                        FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray()))
+                    },
+                    emit = {},
+                )
+
+                assertEquals(
+                    1,
+                    httpCalls,
+                    "the same HTTP response must be streamed to the fallback directory; " +
+                        "active=${fallback.active}, events=${reporter.events}",
+                )
+                assertTrue(fallback.active)
+                assertEquals("data", File(internal, "app.apk").readText())
+                assertFalse(File(external, "app.apk").exists())
+                assertTrue(
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .any { it.fallbackKind == DownloadDirectoryFallbackKinds.EXTERNAL_DIR_FALLBACK },
+                )
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun unavailableExternalAndInternalDirectoriesFailBeforeAnyHttpRequest() =
+        runBlocking {
+            val root = Files.createTempDirectory("komi-dl-dir-fatal").toFile()
+            val external = File(root, "external-not-dir").apply { writeText("not a directory") }
+            val internal = File(root, "internal-not-dir").apply { writeText("not a directory") }
+            try {
+                val gateway = RecordingGateway()
+                val fallback = TestDirectoryFallback(external, internal)
+                val reporter = RecordingDiagnosticReporter()
+                var httpCalls = 0
+                val executor =
+                    DownloadGatewayExecutor(
+                        gateway = gateway,
+                        digestVerifier = PassDigestVerifier,
+                        diagnosticReporter = reporter,
+                        delayFn = {},
+                    )
+                val error =
+                    assertFailsWith<DownloadFailureException> {
+                        executor.executeDownload(
+                            request =
+                                DownloadTransferRequest(
+                                    downloadId = "dl-dir-fatal",
+                                    initialUrl = "https://objects.githubusercontent.com/app.apk",
+                                    safeName = "app.apk",
+                                    targetDir = external,
+                                    bypassMirror = true,
+                                    identity = AssetIdentity(assetId = 1L, digest = null, size = 4L),
+                                    isDefaultTargetDir = true,
+                                    directoryFallback = fallback,
+                                ),
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = {
+                                httpCalls++
+                                FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray()))
+                            },
+                            emit = {},
+                        )
+                    }
+
+                assertEquals(FailureCode.InsufficientStorage, error.failureCode)
+                assertTrue(error.targetDirectoryUnavailable)
+                assertEquals(0, httpCalls, "local directory preflight must fail without a hop retry")
+                assertTrue(fallback.active)
+                assertTrue(gateway.signals.none { it.second is AdapterSignal.HardFail })
+                val events = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+                assertTrue(events.any { it.fallbackKind == DownloadDirectoryFallbackKinds.EXTERNAL_DIR_FALLBACK })
+                assertTrue(events.any { it.fallbackKind == DownloadDirectoryFallbackKinds.LOCAL_DIR_UNAVAILABLE })
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun midStreamExternalLossRecoversOnceInInternalDirectory() =
+        runBlocking {
+            val root = Files.createTempDirectory("komi-dl-midstream-fallback").toFile()
+            val external = File(root, "external").apply { mkdirs() }
+            val internal = File(root, "internal")
+            try {
+                val gateway = RecordingGateway()
+                val fallback = TestDirectoryFallback(external, internal)
+                val reporter = RecordingDiagnosticReporter()
+                var httpCalls = 0
+                val executor =
+                    DownloadGatewayExecutor(
+                        gateway = gateway,
+                        digestVerifier = PassDigestVerifier,
+                        diagnosticReporter = reporter,
+                        delayFn = {},
+                        openOutputStream = { file, append ->
+                            if (file.parentFile?.absolutePath == external.absolutePath) {
+                                object : OutputStream() {
+                                    override fun write(b: Int) = throw IOException("ENOENT")
+
+                                    override fun write(
+                                        b: ByteArray,
+                                        off: Int,
+                                        len: Int,
+                                    ) = throw IOException("ENOENT")
+
+                                    override fun flush() = Unit
+
+                                    override fun close() = Unit
+                                }
+                            } else {
+                                FileOutputStream(file, append)
+                            }
+                        },
+                    )
+                executor.executeDownload(
+                    request =
+                        DownloadTransferRequest(
+                            downloadId = "dl-midstream-fallback",
+                            initialUrl = "https://objects.githubusercontent.com/app.apk",
+                            safeName = "app.apk",
+                            targetDir = external,
+                            bypassMirror = true,
+                            identity = AssetIdentity(assetId = 1L, digest = null, size = 4L),
+                            isDefaultTargetDir = true,
+                            directoryFallback = fallback,
+                        ),
+                    isCancelled = { false },
+                    registerCall = {},
+                    callFactory = {
+                        httpCalls++
+                        FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray()))
+                    },
+                    emit = {},
+                )
+
+                assertEquals(2, httpCalls, "one mid-stream fallback may restart the request once")
+                assertTrue(fallback.active)
+                assertTrue(File(internal, "app.apk").exists())
+                assertTrue(gateway.signals.none { it.second is AdapterSignal.HardFail })
+                assertTrue(
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .any { it.fallbackKind == DownloadDirectoryFallbackKinds.EXTERNAL_DIR_FALLBACK },
+                )
+            } finally {
+                root.deleteRecursively()
+            }
+        }
 }
 
 internal object PassDigestVerifier : DigestVerifier {
@@ -558,6 +807,42 @@ internal object PassDigestVerifier : DigestVerifier {
         filePath: String,
         expectedDigest: String,
     ): String? = null
+}
+
+private class TestDirectoryFallback(
+    private val external: File,
+    private val internal: File,
+) : DownloadDirectoryFallback {
+    var active: Boolean = false
+
+    override fun resolveDefaultDirectory(): File = external
+
+    override fun internalDirectory(): File = internal
+
+    override fun isInternalFallbackActive(): Boolean = active
+
+    override fun activateInternalFallback() {
+        active = true
+    }
+}
+
+private class BlockingDownloadCall : DownloadHttpCall {
+    val started = CompletableDeferred<Unit>()
+    val canceled = AtomicBoolean(false)
+    private val released = CountDownLatch(1)
+
+    override fun execute(): DownloadHttpResponse {
+        started.complete(Unit)
+        released.await(5, TimeUnit.SECONDS)
+        throw IOException("blocked call released")
+    }
+
+    override fun cancel() {
+        canceled.set(true)
+        released.countDown()
+    }
+
+    override fun isCanceled(): Boolean = canceled.get()
 }
 
 internal class RecordingGateway(

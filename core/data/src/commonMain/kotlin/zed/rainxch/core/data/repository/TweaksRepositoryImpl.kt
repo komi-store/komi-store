@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import eu.anifantakis.lib.ksafe.KSafe
+import eu.anifantakis.lib.ksafe.KSafeWriteMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import zed.rainxch.core.data.download.DownloadDirectoryFallbackKeys
 import zed.rainxch.core.data.secure.MigrationEntry
 import zed.rainxch.core.data.secure.migrateDataStoreToKSafe
 import zed.rainxch.core.data.secure.safeDelete
@@ -510,6 +512,18 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_FAVOURITES_SORT_RULE, name)
     }
 
+    override fun getInternalDownloadFallbackActive(): Flow<Boolean> =
+        gatedGetFlow(K_INTERNAL_DOWNLOAD_FALLBACK, false)
+
+    override suspend fun setInternalDownloadFallbackActive(active: Boolean) {
+        migrationDeferred.await()
+        // Plaintext is intentional: this is non-sensitive routing state, and it must remain
+        // readable even when the keystore-backed store is temporarily unavailable.
+        runCatching {
+            ksafe.putDirect(K_INTERNAL_DOWNLOAD_FALLBACK, active, KSafeWriteMode.Plain)
+        }
+    }
+
     private fun legacyEntries(): List<MigrationEntry> =
         listOf(
             MigrationEntry(stringPreferencesKey("app_theme"), K_THEME),
@@ -627,6 +641,8 @@ class TweaksRepositoryImpl(
         private const val K_APPS_SORT_RULE = "apps_sort_rule"
         private const val K_STARRED_SORT_RULE = "starred_sort_rule"
         private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"
+        private const val K_INTERNAL_DOWNLOAD_FALLBACK =
+            DownloadDirectoryFallbackKeys.INTERNAL_FALLBACK_ACTIVE
         private const val K_CONTENT_WIDTH = "content_width"
         private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
     }

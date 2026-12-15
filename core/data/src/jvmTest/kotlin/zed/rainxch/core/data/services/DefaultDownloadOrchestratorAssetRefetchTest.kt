@@ -10,6 +10,7 @@ import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.download.assetReplacementFor
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -23,6 +24,7 @@ import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
@@ -95,6 +97,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         notifier: PendingInstallNotifier,
         refetcher: AssetSourceRefetcher,
         scope: CoroutineScope,
+        tokenStore: TokenStore = StubTokenStore,
     ) = DefaultDownloadOrchestrator(
         downloader = downloader,
         multiSourceDownloader = multi,
@@ -105,8 +108,78 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         pendingInstallNotifier = notifier,
         appScope = scope,
         systemInstallSerializer = StubInstallSerializer,
-        tokenStore = StubTokenStore,
+        tokenStore = tokenStore,
     )
+
+    @Test
+    fun localFatalFailureDoesNotRetryViaTheAuthenticatedAssetApi() =
+        runBlocking {
+            val multi = FatalMultiSource(
+                DownloadFailureException(
+                    failureCode = FailureCode.InsufficientStorage,
+                    targetDirectoryUnavailable = true,
+                    message = "local download directory unavailable",
+                ),
+            )
+            val downloader = TrackingDownloader()
+            val refetcher = RecordingRefetcher(null)
+            val orchestrator =
+                orchestrator(
+                    downloader = downloader,
+                    multi = multi,
+                    verifier = RecordingVerifier(),
+                    repo = FakeInstalledAppsRepository(),
+                    notifier = RecordingNotifier(),
+                    refetcher = refetcher,
+                    scope = this,
+                    tokenStore = AuthenticatedTokenStore,
+                )
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                }[PKG]!!
+
+            assertEquals(1, multi.calls.size, "the primary download is attempted once")
+            assertEquals(0, refetcher.calls.size, "a local fatal failure must not refetch the asset")
+            assertEquals("local download directory unavailable", entry.errorMessage)
+        }
+
+    @Test
+    fun retryableDownloadFailureStillFallsBackToTheAuthenticatedAssetApi() =
+        runBlocking {
+            val multi =
+                FatalMultiSource(
+                    DownloadFailureException(
+                        failureCode = FailureCode.NetworkUnreachable,
+                        message = "temporary network failure",
+                    ),
+                )
+            val downloader = TrackingDownloader()
+            val refetcher = RecordingRefetcher(null)
+            val orchestrator =
+                orchestrator(
+                    downloader = downloader,
+                    multi = multi,
+                    verifier = RecordingVerifier(),
+                    repo = FakeInstalledAppsRepository(),
+                    notifier = RecordingNotifier(),
+                    refetcher = refetcher,
+                    scope = this,
+                    tokenStore = AuthenticatedTokenStore,
+                )
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                }[PKG]!!
+
+            assertEquals(1, multi.calls.size)
+            assertEquals(0, refetcher.calls.size)
+            assertEquals("the direct fallback is not part of these paths", entry.errorMessage)
+        }
 
     @Test
     fun theGoneAssetIsRefetchedFromTheHostAndTheDownloadEndsOnTheReplacement() =
@@ -350,6 +423,21 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         }
     }
 
+    private class FatalMultiSource(
+        private val failure: Throwable,
+    ) : MultiSourceDownloader {
+        val calls = mutableListOf<String>()
+
+        override fun download(
+            githubUrl: String,
+            suggestedFileName: String?,
+            identity: AssetIdentity?,
+        ): Flow<DownloadProgress> {
+            calls += githubUrl
+            throw failure
+        }
+    }
+
     private class RecordingRefetcher(
         private val result: DownloadSpec?,
     ) : AssetSourceRefetcher {
@@ -474,6 +562,26 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override suspend fun currentToken(): GithubDeviceTokenSuccessDto? = null
 
         override fun blockingCurrentToken(): GithubDeviceTokenSuccessDto? = null
+
+        override suspend fun save(token: GithubDeviceTokenSuccessDto) = Unit
+
+        override suspend fun clear() = Unit
+
+        override suspend fun isTokenExpired(): Boolean = false
+    }
+
+    private object AuthenticatedTokenStore : TokenStore {
+        private val token =
+            GithubDeviceTokenSuccessDto(
+                accessToken = "test-token",
+                tokenType = "bearer",
+            )
+
+        override fun tokenFlow(): Flow<GithubDeviceTokenSuccessDto?> = flowOf(token)
+
+        override suspend fun currentToken(): GithubDeviceTokenSuccessDto? = token
+
+        override fun blockingCurrentToken(): GithubDeviceTokenSuccessDto? = token
 
         override suspend fun save(token: GithubDeviceTokenSuccessDto) = Unit
 

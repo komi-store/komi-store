@@ -10,7 +10,9 @@ import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import java.io.File
+import java.io.IOException
 import java.nio.file.FileSystemException
+import java.nio.file.NoSuchFileException
 
 // Finalizes a completed .part file into its destination path after streams and gateway leases
 // are closed. Retries transient NTFS / antivirus lock collisions with bounded backoff and keeps
@@ -31,6 +33,17 @@ class AtomicFileFinalizer(
         val totalAttempts = backoffDelaysMs.size + 1
         for (attempt in 0 until totalAttempts) {
             currentCoroutineContext().ensureActive()
+            val targetDir = destination.parentFile ?: partFile.parentFile
+            if (
+                targetDir == null ||
+                !DownloadDirectorySupport.ensureWritableDirectory(targetDir) ||
+                !DownloadDirectorySupport.ensureWritableDirectory(partFile.parentFile ?: targetDir)
+            ) {
+                throw LocalIoFailure(
+                    "Finalize target directory unavailable before rename: ${destination.absolutePath}",
+                    IOException("Download directory is not writable: ${targetDir?.absolutePath}"),
+                )
+            }
             try {
                 moveAction(partFile, destination)
                 metaFile.delete()
@@ -38,9 +51,24 @@ class AtomicFileFinalizer(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FileSystemException) {
+                val directoryUnavailable =
+                    e is NoSuchFileException ||
+                        !partFile.exists() ||
+                        !DownloadDirectorySupport.ensureWritableDirectory(targetDir)
+                if (directoryUnavailable) {
+                    throw LocalIoFailure(
+                        "Cannot rename ${partFile.name}; local directory is unavailable",
+                        e,
+                    )
+                }
                 lastLockError = e
                 val delayMs = backoffDelaysMs.getOrNull(attempt) ?: break
                 delayFn(delayMs)
+            } catch (e: IOException) {
+                throw LocalIoFailure(
+                    "Cannot rename ${partFile.name}; local filesystem failure",
+                    e,
+                )
             }
         }
         reportLocked(partFile, destination, downloadId, lastLockError)

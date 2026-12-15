@@ -84,6 +84,22 @@ class OrphanSweepTest {
             }
         }
 
+    @Test
+    fun a_bare_canonical_partial_without_a_sidecar_is_collected() =
+        runBlocking {
+            withTempDownloadsDir { dir ->
+                val asset = AssetFileName.scoped("owner", "repo", "app.apk")
+                val part = File(dir, PartialNaming.part(asset))
+                part.writeBytes(ByteArray(8))
+
+                val downloader = newDownloader(dir)
+                val removed = downloader.reclaimOrphanedPartials(claimedNames = emptySet())
+
+                assertFalse(part.exists(), "a bare name.part without a meta sidecar must be collected")
+                assertEquals(1, removed)
+            }
+        }
+
     private fun newDownloader(dir: File) =
         DesktopDownloader(
             files = FakeFileLocations(dir),

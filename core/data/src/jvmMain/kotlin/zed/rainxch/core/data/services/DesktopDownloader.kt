@@ -25,9 +25,8 @@ import zed.rainxch.core.data.download.DownloadStoragePreflight
 import zed.rainxch.core.data.download.DownloadTransferRequest
 import zed.rainxch.core.data.download.NoOpActiveTransferTracker
 import zed.rainxch.core.data.download.NoOpDownloadStoragePreflight
-import zed.rainxch.core.data.download.OrphanPolicy
-import zed.rainxch.core.data.download.OrphanVerdict
 import zed.rainxch.core.data.download.PartialNaming
+import zed.rainxch.core.data.download.PartialOrphanScanner
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.network.Socks5AuthSocketFactory
@@ -54,8 +53,9 @@ import java.net.Proxy
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
-@Suppress("LongParameterList", "TooManyFunctions")
+@Suppress("LongParameterList", "TooManyFunctions", "ReturnCount")
 class DesktopDownloader(
     private val files: FileLocationsProvider,
     private val tokenStore: TokenStore,
@@ -68,6 +68,10 @@ class DesktopDownloader(
     private val targetResolver: DownloadTargetResolver? = null,
     storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
     atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(diagnosticReporter),
+    private val proxyConfigProvider: () -> ProxyConfig = {
+        ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
+    },
+    private val downloadClientFactory: ((ProxyConfig) -> OkHttpClient)? = null,
 ) : Downloader {
     private val activeDownloads = ConcurrentHashMap<String, DownloadHttpCall>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
@@ -96,26 +100,38 @@ class DesktopDownloader(
             atomicFileFinalizer = atomicFileFinalizer,
         )
 
-    private fun downloadClient(): OkHttpClient {
-        val config = ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
-        if (!config.isCacheable()) return buildClient(config)
-        synchronized(clientLock) {
-            cachedClient?.takeIf { cachedConfig == config }?.let { return it }
-            cachedClient?.connectionPool?.evictAll()
-            return buildClient(config).also {
-                cachedConfig = config
-                cachedClient = it
-            }
+    private fun downloadClientForFlow(systemClient: AtomicReference<OkHttpClient?>): OkHttpClient {
+        val config = proxyConfigProvider()
+        if (config == ProxyConfig.System) {
+            systemClient.get()?.let { return it }
+            val created = buildClient(config)
+            systemClient.set(created)
+            return created
         }
+        systemClient.getAndSet(null)?.let(::closeClient)
+        return cachedDownloadClient(config)
     }
 
-    private fun ProxyConfig.isCacheable(): Boolean =
-        when (this) {
-            ProxyConfig.None, is ProxyConfig.Http, is ProxyConfig.Socks -> true
-            ProxyConfig.System -> false
+    private fun cachedDownloadClient(config: ProxyConfig): OkHttpClient =
+        synchronized(clientLock) {
+            cachedClient?.takeIf { cachedConfig == config }?.let { return it }
+            val replacement = buildClient(config)
+            val previous = cachedClient
+            cachedConfig = config
+            cachedClient = replacement
+            previous?.let(::closeClient)
+            return replacement
         }
 
+    private fun closeClient(client: OkHttpClient) {
+        runCatching { client.connectionPool.evictAll() }
+        runCatching { client.dispatcher.executorService.shutdown() }
+    }
+
     private fun buildClient(config: ProxyConfig): OkHttpClient =
+        downloadClientFactory?.invoke(config) ?: defaultBuildClient(config)
+
+    private fun defaultBuildClient(config: ProxyConfig): OkHttpClient =
         OkHttpClient
             .Builder()
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -190,6 +206,7 @@ class DesktopDownloader(
             Logger.d { "Starting download: $url (id=$downloadId, partial=${PartialNaming.part(safeName)})" }
 
             idsByName.computeIfAbsent(safeName) { ConcurrentHashMap.newKeySet() }.add(downloadId)
+            val systemClient = AtomicReference<OkHttpClient?>(null)
             try {
                 executor.executeDownload(
                     request =
@@ -208,11 +225,12 @@ class DesktopDownloader(
                     },
                     callFactory = { req ->
                         val okRequest = buildRequest(req)
-                        OkHttpDownloadCall(downloadClient().newCall(okRequest))
+                        OkHttpDownloadCall(downloadClientForFlow(systemClient).newCall(okRequest))
                     },
                     emit = { progress -> emit(progress) },
                 )
             } finally {
+                systemClient.getAndSet(null)?.let(::closeClient)
                 activeDownloads.remove(downloadId)
                 cancelRequested.remove(downloadId)
                 idsByName.computeIfPresent(safeName) { _, set ->
@@ -324,55 +342,20 @@ class DesktopDownloader(
 
     override suspend fun reclaimOrphanedPartials(claimedNames: Set<String>): Int =
         withContext(Dispatchers.IO) {
-            val dir = File(files.userDownloadsDir())
-            if (!dir.exists()) return@withContext 0
-
-            val names = dir.list()?.toList().orEmpty()
             val liveNames = claimedNames + idsByName.keys
-            val legacyPartNames = names.filter { PartialNaming.isLegacyPartFile(it) }
-            val metaNames = names.filter { PartialNaming.isMetaFile(it) }
-            val assetNames =
-                (
-                    legacyPartNames.mapNotNull { PartialNaming.assetNameOfPart(it) } +
-                        metaNames.mapNotNull { PartialNaming.assetNameOfMeta(it) }
-                ).toSet()
-
             var removed = 0
-            for (assetName in assetNames) {
-                val part = File(dir, PartialNaming.part(assetName))
-                val meta = File(dir, PartialNaming.meta(assetName))
-
-                val verdict =
-                    OrphanPolicy.classify(
-                        partExists = part.exists(),
-                        metaExists = meta.exists(),
-                        isClaimed = assetName in liveNames,
-                    )
-                removed += applyVerdict(verdict, part, meta)
-
-                if (assetName in liveNames) continue
-                legacyPartNames
-                    .filter { PartialNaming.assetNameOfPart(it) == assetName && it != part.name }
-                    .map { File(dir, it) }
-                    .forEach { if (it.delete()) removed++ }
+            for (dir in defaultDownloadDirectories()) {
+                removed += PartialOrphanScanner.reclaimOrphans(dir, liveNames)
             }
             if (removed > 0) Logger.d { "Reclaimed $removed orphaned partial file(s)" }
             removed
         }
 
-    private fun applyVerdict(
-        verdict: OrphanVerdict,
-        part: File,
-        meta: File,
-    ): Int {
-        var removed = 0
-        when (verdict) {
-            OrphanVerdict.KEEP -> Unit
-            OrphanVerdict.DROP_PART_ONLY -> if (part.delete()) removed++
-            OrphanVerdict.DROP_META_ONLY -> if (meta.delete()) removed++
-        }
-        return removed
-    }
+    private fun defaultDownloadDirectories(): List<File> =
+        listOf(
+            File(files.userDownloadsDir()),
+            File(files.internalDownloadsDir()),
+        ).distinctBy { it.absolutePath }
 
     override suspend fun saveToFile(
         url: String,
