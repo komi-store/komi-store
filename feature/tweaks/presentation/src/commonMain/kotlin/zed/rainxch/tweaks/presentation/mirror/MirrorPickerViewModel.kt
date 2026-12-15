@@ -166,7 +166,7 @@ class MirrorPickerViewModel(
                 if (!force && state.value.measuredLatencies.isNotEmpty()) return@launch
                 _state.update { it.copy(isMeasuringLatencies = true) }
                 try {
-                    mirrorRepository.measureLatencies()
+                    mirrorRepository.measureLatencies(userInitiated = force)
                 } finally {
                     _state.update { it.copy(isMeasuringLatencies = false) }
                 }
@@ -186,7 +186,7 @@ class MirrorPickerViewModel(
                     } else {
                         _state.update { it.copy(isMeasuringLatencies = true) }
                         try {
-                            mirrorRepository.measureLatencies().getOrDefault(emptyMap())
+                            mirrorRepository.measureLatencies(userInitiated = true).getOrDefault(emptyMap())
                         } finally {
                             _state.update { it.copy(isMeasuringLatencies = false) }
                         }
@@ -265,7 +265,7 @@ class MirrorPickerViewModel(
             viewModelScope.launch {
                 _state.update { it.copy(isRefreshing = true) }
                 try {
-                    mirrorRepository.refreshCatalog()
+                    mirrorRepository.refreshCatalog(userInitiated = true)
                 } finally {
                     _state.update { it.copy(isRefreshing = false) }
                 }

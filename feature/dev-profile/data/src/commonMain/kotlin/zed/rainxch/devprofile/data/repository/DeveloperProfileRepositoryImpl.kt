@@ -18,18 +18,22 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.devprofile.data.dto.ContributionsResponse
 import zed.rainxch.devprofile.data.dto.GitHubRepoResponse
@@ -51,12 +55,27 @@ class DeveloperProfileRepositoryImpl(
     private val favouritesRepository: FavouritesRepository,
     private val logger: KomiStoreLogger,
     gateway: NetworkGateway? = null,
+    private val tokenStore: TokenStore? = null,
 ) : DeveloperProfileRepository {
     private val httpClient: HttpClient get() = clientProvider.client
     private val networkRunner = GatewayNetworkRunner(gateway)
 
+    private suspend fun isSignedIn(): Boolean =
+        try {
+            tokenStore
+                ?.currentToken()
+                ?.accessToken
+                ?.trim()
+                ?.isNotEmpty() == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
     override suspend fun getDeveloperProfile(username: String): Result<DeveloperProfile> {
         return withContext(Dispatchers.IO) {
+            val signedIn = isSignedIn()
             val backendResult =
                 networkRunner.runBackendResult(
                     owner = OWNER,
@@ -64,20 +83,14 @@ class DeveloperProfileRepositoryImpl(
                     source = NetworkSource.Details,
                     trafficClass = NetworkTrafficClass.InteractiveUi,
                     demand = TaskDemand.ForegroundNeeded,
-                    hasNextHop = true,
+                    hasNextHop = signedIn,
                 ) {
                     backendApiClient.getUser(username)
                 }
             backendResult.fold(
                 onSuccess = { return@withContext Result.success(it.toDeveloperProfile()) },
                 onFailure = { error ->
-                    if (!(
-                            @Suppress("DEPRECATION")
-                            shouldFallbackToGithubOrRethrow(
-                                error,
-                            )
-                        )
-                    ) {
+                    if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = signedIn)) {
                         return@withContext Result.failure(error)
                     }
                 },
@@ -93,6 +106,10 @@ class DeveloperProfileRepositoryImpl(
                     request = { httpClient.get("/users/$username") },
                     decode = { response ->
                         if (!response.status.isSuccess()) {
+                            HttpStatusException
+                                .fromResponse(response)
+                                .toRateLimitExceptionOrNull()
+                                ?.let { throw it }
                             Result.failure(
                                 Exception("Failed to fetch developer profile: ${response.status.description}"),
                             )
@@ -105,6 +122,8 @@ class DeveloperProfileRepositoryImpl(
             } catch (e: RateLimitException) {
                 throw e
             } catch (e: CancellationException) {
+                throw e
+            } catch (e: GatewayAccessDeniedException) {
                 throw e
             } catch (e: Exception) {
                 logger.error("Failed to fetch developer profile for $username")
@@ -157,6 +176,7 @@ class DeveloperProfileRepositoryImpl(
 
     override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> {
         return withContext(Dispatchers.IO) {
+            val signedIn = isSignedIn()
             try {
                 val allRepos = mutableListOf<GitHubRepoResponse>()
                 var page = 1
@@ -173,7 +193,7 @@ class DeveloperProfileRepositoryImpl(
                                     source = NetworkSource.Details,
                                     trafficClass = NetworkTrafficClass.InteractiveUi,
                                     demand = TaskDemand.ForegroundNeeded,
-                                    hasNextHop = true,
+                                    hasNextHop = signedIn,
                                 ) {
                                     backendApiClient.getUserRepos(
                                         username = username,
@@ -187,13 +207,7 @@ class DeveloperProfileRepositoryImpl(
                                 backendResult.fold(
                                     onSuccess = { it.map { repo -> repo.toGitHubRepoResponse() } },
                                     onFailure = { error ->
-                                        if (!(
-                                                @Suppress("DEPRECATION")
-                                                shouldFallbackToGithubOrRethrow(
-                                                    error,
-                                                )
-                                            )
-                                        ) {
+                                        if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = signedIn)) {
                                             return@withContext Result.failure(error)
                                         }
                                         useBackend = false
@@ -224,6 +238,10 @@ class DeveloperProfileRepositoryImpl(
                                     },
                                     decode = { response ->
                                         if (!response.status.isSuccess()) {
+                                            HttpStatusException
+                                                .fromResponse(response)
+                                                .toRateLimitExceptionOrNull()
+                                                ?.let { throw it }
                                             Result.failure<List<GitHubRepoResponse>>(
                                                 Exception("Failed to fetch repositories: ${response.status.description}"),
                                             )
@@ -264,6 +282,8 @@ class DeveloperProfileRepositoryImpl(
             } catch (e: RateLimitException) {
                 throw e
             } catch (e: CancellationException) {
+                throw e
+            } catch (e: GatewayAccessDeniedException) {
                 throw e
             } catch (e: Exception) {
                 logger.error("Failed to fetch repositories for $username")
@@ -310,6 +330,7 @@ class DeveloperProfileRepositoryImpl(
         owner: String,
         repoName: String,
     ): ReleaseInfo {
+        val signedIn = isSignedIn()
         val backendResult =
             networkRunner.runBackendResult(
                 owner = OWNER,
@@ -317,7 +338,7 @@ class DeveloperProfileRepositoryImpl(
                 source = NetworkSource.Details,
                 trafficClass = NetworkTrafficClass.BatchScan,
                 demand = TaskDemand.SpareCapacityOnly,
-                hasNextHop = true,
+                hasNextHop = signedIn,
             ) {
                 backendApiClient.getReleases(owner, repoName, perPage = 10)
             }
@@ -357,13 +378,7 @@ class DeveloperProfileRepositoryImpl(
                 )
             },
             onFailure = { error ->
-                if (!(
-                        @Suppress("DEPRECATION")
-                        shouldFallbackToGithubOrRethrow(
-                            error,
-                        )
-                    )
-                ) {
+                if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = signedIn)) {
                     return ReleaseInfo.EMPTY
                 }
             },
@@ -383,7 +398,15 @@ class DeveloperProfileRepositoryImpl(
                         }
                     },
                     decode = { response ->
-                        if (!response.status.isSuccess()) null else response.body<List<ReleaseNetworkModel>>()
+                        if (!response.status.isSuccess()) {
+                            HttpStatusException
+                                .fromResponse(response)
+                                .toRateLimitExceptionOrNull()
+                                ?.let { throw it }
+                            null
+                        } else {
+                            response.body<List<ReleaseNetworkModel>>()
+                        }
                     },
                 ) ?: return ReleaseInfo.EMPTY
 
@@ -429,6 +452,8 @@ class DeveloperProfileRepositoryImpl(
             throw e
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GatewayAccessDeniedException) {
+            throw e
         } catch (e: Exception) {
             logger.warn("Failed to check releases for $owner/$repoName : ${e.message}")
             ReleaseInfo.EMPTY
@@ -453,4 +478,20 @@ class DeveloperProfileRepositoryImpl(
         const val OWNER = "DeveloperProfileRepository"
         const val CONTRIBUTIONS_HOST = "github-contributions-api.jogruber.de"
     }
+}
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "dev-profile",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

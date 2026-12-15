@@ -208,6 +208,7 @@ internal class DetailsGatewayHelper(
                 operationId = operationId,
                 owner = OWNER,
                 demand = TaskDemand.NormalProgress,
+                hasNextHop = true,
             )
         return runner.execute(
             egress = egress,

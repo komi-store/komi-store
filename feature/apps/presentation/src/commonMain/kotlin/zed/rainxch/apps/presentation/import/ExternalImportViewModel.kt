@@ -437,7 +437,7 @@ class ExternalImportViewModel(
                 }
 
                 val result =
-                    runCatching { externalImportRepository.searchRepos(query) }
+                    runCatching { externalImportRepository.searchRepos(query, userInitiated = true) }
                         .getOrElse { e ->
                             if (e is CancellationException) throw e
                             Result.failure(e)

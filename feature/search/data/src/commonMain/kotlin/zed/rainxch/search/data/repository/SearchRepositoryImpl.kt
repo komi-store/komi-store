@@ -26,6 +26,7 @@ import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkGateway
@@ -34,6 +35,7 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
@@ -58,6 +60,8 @@ class SearchRepositoryImpl(
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val releaseCheckCache = LruCache<String, GithubRepoSummary>(maxSize = 500)
     private val cacheMutex = Mutex()
+    private var lastCredentialKey: String? = null
+    private val searchCacheKeysByCredential = mutableMapOf<String, MutableSet<String>>()
 
     companion object {
         private const val OWNER = "SearchRepository"
@@ -65,6 +69,7 @@ class SearchRepositoryImpl(
         private const val PER_CHECK_TIMEOUT_MS = 2000L
         private const val MAX_AUTO_SKIP_PAGES = 3
         private const val BACKEND_PAGE_SIZE = 20
+        private const val MAX_VERIFY_CANDIDATES = 20
     }
 
     private fun searchCacheKey(
@@ -74,6 +79,7 @@ class SearchRepositoryImpl(
         sortBy: SortBy,
         sortOrder: SortOrder,
         page: Int,
+        credentialGeneration: String,
     ): String {
         val queryHash =
             query
@@ -82,7 +88,8 @@ class SearchRepositoryImpl(
                 .hashCode()
                 .toUInt()
                 .toString(16)
-        return "search:$queryHash:${platform.name}:${language.name}:${sortBy.name}:${sortOrder.name}:page$page"
+        return "search:$queryHash:${platform.name}:${language.name}:${sortBy.name}:${sortOrder.name}:" +
+            "cred:$credentialGeneration:page$page"
     }
 
     override fun searchRepositories(
@@ -96,33 +103,59 @@ class SearchRepositoryImpl(
     ): Flow<PaginatedDiscoveryRepositories> =
         channelFlow {
             if (source is zed.rainxch.domain.model.SearchSource.Forgejo) {
-                forgejoSearch(source.host, query, page)
+                forgejoSearch(source.host, query, page, userInitiated = page == 1)
                 return@channelFlow
             }
 
-            val cacheKey = searchCacheKey(query, platform, language, sortBy, sortOrder, page)
+            val credentialGeneration = currentCredentialKey()
+            val cacheKey =
+                searchCacheKey(
+                    query = query,
+                    platform = platform,
+                    language = language,
+                    sortBy = sortBy,
+                    sortOrder = sortOrder,
+                    page = page,
+                    credentialGeneration = credentialGeneration,
+                )
+            cacheMutex.withLock {
+                searchCacheKeysByCredential
+                    .getOrPut(credentialGeneration) { mutableSetOf() }
+                    .add(cacheKey)
+            }
+
+            val cached = cacheManager.get<PaginatedDiscoveryRepositories>(cacheKey)
+            if (cached != null) {
+                send(cached)
+                return@channelFlow
+            }
 
             val privateMatches =
                 if (page == 1 && query.isNotBlank()) {
-                    searchPrivateRepos(query, platform, language)
+                    searchPrivateRepos(query, platform, language, credentialGeneration)
                 } else {
                     emptyList()
                 }
 
-            val cached = cacheManager.get<PaginatedDiscoveryRepositories>(cacheKey)
-            if (cached != null) {
-                send(cached.prepend(privateMatches))
-                return@channelFlow
-            }
-
             val backendResult = tryBackendSearch(query, platform, sortBy, page)
             if (backendResult != null) {
-                cacheManager.put(cacheKey, backendResult, SEARCH_RESULTS)
-                send(backendResult.prepend(privateMatches))
+                val combined = backendResult.prepend(privateMatches)
+                cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
+                send(combined)
                 return@channelFlow
             }
 
-            fallbackGithubSearch(query, platform, language, sortBy, sortOrder, page, cacheKey, privateMatches)
+            fallbackGithubSearch(
+                query = query,
+                platform = platform,
+                language = language,
+                sortBy = sortBy,
+                sortOrder = sortOrder,
+                page = page,
+                cacheKey = cacheKey,
+                privateMatches = privateMatches,
+                credentialGeneration = credentialGeneration,
+            )
         }.flowOn(Dispatchers.IO)
 
     private suspend fun isSignedIn(): Boolean =
@@ -134,10 +167,40 @@ class SearchRepositoryImpl(
             false
         }
 
+    private suspend fun currentCredentialKey(): String {
+        val token =
+            try {
+                tokenStore.currentToken()?.accessToken?.trim()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        val key =
+            if (token.isNullOrEmpty()) {
+                "anon"
+            } else {
+                "auth:${token.hashCode().toUInt().toString(16)}"
+            }
+        val keysToInvalidate = mutableListOf<String>()
+        cacheMutex.withLock {
+            val previous = lastCredentialKey
+            if (previous != null && previous != key) {
+                releaseCheckCache.clear()
+                keysToInvalidate += searchCacheKeysByCredential.values.flatten()
+                searchCacheKeysByCredential.clear()
+            }
+            lastCredentialKey = key
+        }
+        keysToInvalidate.forEach { staleKey -> cacheManager.invalidate(staleKey) }
+        return key
+    }
+
     private suspend fun searchPrivateRepos(
         query: String,
         platform: DiscoveryPlatform,
         language: ProgrammingLanguage,
+        credentialGeneration: String,
     ): List<GithubRepoSummary> {
         if (!isSignedIn()) return emptyList()
 
@@ -159,6 +222,7 @@ class SearchRepositoryImpl(
                         source = NetworkSource.Search,
                         trafficClass = NetworkTrafficClass.InteractiveUi,
                         demand = TaskDemand.ForegroundNeeded,
+                        userInitiated = true,
                         isSignedInOverride = true,
                     ) {
                         httpClient.executeRequest<GithubRepoSearchResponse> {
@@ -173,9 +237,13 @@ class SearchRepositoryImpl(
             if (platform == DiscoveryPlatform.All) {
                 privateItems.map { it.toSummary() }
             } else {
-                verifyBatch(privateItems, platform, signedIn = true)
+                verifyBatch(privateItems, platform, signedIn = true, credentialGeneration = credentialGeneration)
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            throw e
+        } catch (e: RateLimitException) {
             throw e
         } catch (_: Exception) {
             emptyList()
@@ -197,6 +265,7 @@ class SearchRepositoryImpl(
         host: String,
         query: String,
         page: Int,
+        userInitiated: Boolean,
     ) {
         val client = forgejoClientRegistry.clientFor(host)
         val result =
@@ -207,6 +276,7 @@ class SearchRepositoryImpl(
                 source = NetworkSource.Search,
                 trafficClass = NetworkTrafficClass.InteractiveUi,
                 demand = TaskDemand.ForegroundNeeded,
+                userInitiated = userInitiated,
             ) {
                 client.searchRepositories(query = query, page = page, limit = PER_PAGE)
             }
@@ -290,6 +360,7 @@ class SearchRepositoryImpl(
                 source = NetworkSource.Search,
                 trafficClass = NetworkTrafficClass.InteractiveUi,
                 demand = TaskDemand.ForegroundNeeded,
+                userInitiated = page == 1,
                 hasNextHop = signedIn,
             ) {
                 backendApiClient.search(
@@ -332,6 +403,7 @@ class SearchRepositoryImpl(
         page: Int,
         cacheKey: String,
         privateMatches: List<GithubRepoSummary>,
+        credentialGeneration: String,
     ) {
         val searchQuery = buildSearchQuery(query, language)
         val sort = sortBy.toGithubSortParam()
@@ -351,6 +423,7 @@ class SearchRepositoryImpl(
                     source = NetworkSource.Search,
                     trafficClass = NetworkTrafficClass.InteractiveUi,
                     demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = page == 1 && pagesSkipped == 0,
                     isSignedInOverride = signedIn,
                 ) {
                     httpClient.executeRequest<GithubRepoSearchResponse> {
@@ -369,6 +442,9 @@ class SearchRepositoryImpl(
             val response =
                 responseResult.getOrElse { error ->
                     if (error is GatewayAccessDeniedException || error is RateLimitException) throw error
+                    if (error is HttpStatusException && error.isRateLimitedResponse) {
+                        throw error.toRateLimitExceptionOrNull()!!
+                    }
                     send(
                         PaginatedDiscoveryRepositories(
                             repos = emptyList(),
@@ -395,7 +471,13 @@ class SearchRepositoryImpl(
                 return
             }
 
-            val verified = verifyBatch(response.items, platform, signedIn = signedIn)
+            val verified =
+                verifyBatch(
+                    items = response.items.take(MAX_VERIFY_CANDIDATES),
+                    searchPlatform = platform,
+                    signedIn = signedIn,
+                    credentialGeneration = credentialGeneration,
+                )
 
             if (verified.isNotEmpty()) {
                 val result =
@@ -404,9 +486,9 @@ class SearchRepositoryImpl(
                         hasMore = baseHasMore,
                         nextPageIndex = currentPage + 1,
                         totalCount = total,
-                    )
+                    ).prepend(privateMatches)
                 cacheManager.put(cacheKey, result, SEARCH_RESULTS)
-                send(result.prepend(privateMatches))
+                send(result)
                 return
             }
 
@@ -440,6 +522,7 @@ class SearchRepositoryImpl(
         items: List<GithubRepoNetworkModel>,
         searchPlatform: DiscoveryPlatform,
         signedIn: Boolean,
+        credentialGeneration: String,
     ): List<GithubRepoSummary> {
         val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
 
@@ -447,10 +530,28 @@ class SearchRepositoryImpl(
             coroutineScope {
                 items.map { repo ->
                     async {
-                        semaphore.withPermit {
-                            withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) {
-                                checkRepoHasInstallersCached(repo, searchPlatform, signedIn)
+                        try {
+                            semaphore.withPermit {
+                                checkRepoHasInstallersCached(
+                                    repo = repo,
+                                    targetPlatform = searchPlatform,
+                                    signedIn = signedIn,
+                                    credentialGeneration = credentialGeneration,
+                                )
                             }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: GatewayAccessDeniedException) {
+                            throw e
+                        } catch (e: RateLimitException) {
+                            throw e
+                        } catch (e: HttpStatusException) {
+                            if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
+                            null
+                        } catch (_: Exception) {
+                            // Transport/timeout failures are not definitive "no installer" results.
+                            // Returning null here keeps the negative-cache path unreachable.
+                            null
                         }
                     }
                 }
@@ -466,6 +567,11 @@ class SearchRepositoryImpl(
                         throw e
                     } catch (e: GatewayAccessDeniedException) {
                         throw e
+                    } catch (e: RateLimitException) {
+                        throw e
+                    } catch (e: HttpStatusException) {
+                        if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
+                        null
                     } catch (_: Exception) {
                         null
                     }
@@ -551,56 +657,53 @@ class SearchRepositoryImpl(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
         signedIn: Boolean,
-    ): GithubRepoSummary? =
-        try {
-            val allReleases =
-                networkRunner
-                    .runGithubResult(
-                        owner = OWNER,
-                        operationId = "search-verify:${repo.owner.login}/${repo.name}",
-                        source = NetworkSource.Search,
-                        trafficClass = NetworkTrafficClass.BatchScan,
-                        demand = TaskDemand.SpareCapacityOnly,
-                        isSignedInOverride = signedIn,
-                    ) {
+    ): GithubRepoSummary? {
+        val allReleases =
+            networkRunner
+                .runGithubResult(
+                    owner = OWNER,
+                    operationId = "search-verify:${repo.owner.login}/${repo.name}",
+                    source = NetworkSource.Search,
+                    trafficClass = NetworkTrafficClass.BatchScan,
+                    demand = TaskDemand.SpareCapacityOnly,
+                    isSignedInOverride = signedIn,
+                ) {
+                    withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) {
                         httpClient.executeRequest<List<GithubReleaseNetworkModel>> {
                             get("/repos/${repo.owner.login}/${repo.name}/releases") {
                                 header("Accept", "application/vnd.github.v3+json")
                                 parameter("per_page", 5)
                             }
                         }
-                    }.getOrNull()
+                    } ?: Result.failure(ReleaseCheckTimeoutException())
+                }.getOrThrow()
 
-            val stableRelease = allReleases?.firstOrNull { it.draft != true && it.prerelease != true }
-            val hasRelevantAssets =
-                stableRelease != null &&
-                    stableRelease.assets.any { asset -> assetMatchesPlatform(asset.name, targetPlatform) }
+        val stableRelease = allReleases.firstOrNull { it.draft != true && it.prerelease != true }
+        val hasRelevantAssets =
+            stableRelease != null &&
+                stableRelease.assets.any { asset -> assetMatchesPlatform(asset.name, targetPlatform) }
 
-            if (hasRelevantAssets) {
-                val assetNames = stableRelease.assets.map { it.name }
-                val platforms = detectAvailablePlatforms(assetNames)
-                val summary = repo.toSummary()
-                summary.copy(
-                    updatedAt = stableRelease.publishedAt ?: summary.updatedAt,
-                    availablePlatforms = platforms,
-                )
-            } else {
-                null
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: GatewayAccessDeniedException) {
-            throw e
-        } catch (_: Exception) {
+        return if (hasRelevantAssets) {
+            val assetNames = stableRelease.assets.map { it.name }
+            val platforms = detectAvailablePlatforms(assetNames)
+            val summary = repo.toSummary()
+            summary.copy(
+                updatedAt = stableRelease.publishedAt ?: summary.updatedAt,
+                availablePlatforms = platforms,
+            )
+        } else {
             null
         }
+    }
 
     private suspend fun checkRepoHasInstallersCached(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
         signedIn: Boolean,
+        credentialGeneration: String,
     ): GithubRepoSummary? {
-        val key = "${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}"
+        val key =
+            "$credentialGeneration:${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}"
         val cached =
             cacheMutex.withLock {
                 if (releaseCheckCache.contains(key)) releaseCheckCache.get(key) else null
@@ -643,6 +746,7 @@ class SearchRepositoryImpl(
                     source = NetworkSource.Search,
                     trafficClass = NetworkTrafficClass.InteractiveUi,
                     demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = page == 1,
                 ) {
                     backendApiClient.searchExplore(
                         query = query,
@@ -657,4 +761,22 @@ class SearchRepositoryImpl(
             hasMore = response.hasMore,
         )
     }
+}
+
+private class ReleaseCheckTimeoutException : Exception("Release check timed out")
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "search",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

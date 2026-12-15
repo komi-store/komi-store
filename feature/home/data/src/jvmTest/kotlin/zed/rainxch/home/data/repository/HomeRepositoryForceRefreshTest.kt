@@ -2,8 +2,11 @@ package zed.rainxch.home.data.repository
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -36,6 +39,7 @@ import zed.rainxch.core.domain.model.account.HostToken
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.account.UserProfile
+import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
@@ -55,6 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -62,6 +67,10 @@ import kotlin.test.assertTrue
 class HomeRepositoryForceRefreshTest {
     private class InMemoryCacheDao : CacheDao {
         private val rows = mutableMapOf<String, CacheEntryEntity>()
+
+        fun expireAll() {
+            rows.replaceAll { _, entry -> entry.copy(expiresAt = 0L) }
+        }
 
         override suspend fun getValid(
             key: String,
@@ -232,6 +241,140 @@ class HomeRepositoryForceRefreshTest {
                 assertEquals(listOf(false, false, true), observedForceFlags.toList())
             } finally {
                 clientProvider.close()
+            }
+        }
+
+    @Test
+    fun homeCandidateReleaseVerificationRunsInTwelveItemBatchesAndStopsAtDesiredCount() =
+        runBlocking {
+            val releaseCalls = AtomicInteger(0)
+            val gateway = RecordingGateway()
+            val provider =
+                createMockGithubProvider { request ->
+                    if (request.url.encodedPath.endsWith("/search/repositories")) {
+                        respond(
+                            content = homeSearchResponseJson(30),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        releaseCalls.incrementAndGet()
+                        respond(
+                            content = HOME_RELEASE_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+                }
+            try {
+                val repo =
+                    HomeRepositoryImpl(
+                        clientProvider = provider,
+                        devicePlatform = Platform.ANDROID,
+                        cachedDataSource = nullCachedDataSource(),
+                        logger = NoOpLogger,
+                        cacheManager = CacheManager(InMemoryCacheDao()),
+                        gateway = gateway,
+                    )
+                val emissions =
+                    repo
+                        .getTrendingRepositories(
+                            platforms = setOf(DiscoveryPlatform.Android),
+                            page = 1,
+                            forceRefresh = true,
+                        ).toList()
+                assertEquals(10, emissions.sumOf { it.repos.size })
+                assertEquals(12, releaseCalls.get())
+                val releaseAdmissions = gateway.admitted.filter { it.second.operationId.startsWith("home-releases:") }
+                assertTrue(releaseAdmissions.isNotEmpty())
+                assertTrue(releaseAdmissions.all { !it.second.userInitiated })
+                val searchAdmissions = gateway.admitted.filter { it.second.operationId == "home-search:trending:1" }
+                assertTrue(searchAdmissions.all { it.second.userInitiated })
+            } finally {
+                provider.close()
+            }
+        }
+
+    @Test
+    fun homeSearchRateLimitServesStaleCacheAndWithoutStaleSurfacesRateLimit() =
+        runBlocking<Unit> {
+            val failSearch =
+                java.util.concurrent.atomic
+                    .AtomicBoolean(false)
+            val provider =
+                createMockGithubProvider { request ->
+                    if (request.url.encodedPath.endsWith("/search/repositories")) {
+                        if (failSearch.get()) {
+                            respond(
+                                content = "slow down",
+                                status = HttpStatusCode.TooManyRequests,
+                                headers = headersOf(HttpHeaders.RetryAfter, "11"),
+                            )
+                        } else {
+                            respond(
+                                content = homeSearchResponseJson(1),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        }
+                    } else {
+                        respond(
+                            content = HOME_RELEASE_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+                }
+            try {
+                val dao = InMemoryCacheDao()
+                val repo =
+                    HomeRepositoryImpl(
+                        clientProvider = provider,
+                        devicePlatform = Platform.ANDROID,
+                        cachedDataSource = nullCachedDataSource(),
+                        logger = NoOpLogger,
+                        cacheManager = CacheManager(dao),
+                        gateway = RecordingGateway(),
+                    )
+                val first =
+                    repo
+                        .getTrendingRepositories(
+                            platforms = setOf(DiscoveryPlatform.Android),
+                            page = 1,
+                            forceRefresh = false,
+                        ).toList()
+                assertEquals(1, first.sumOf { it.repos.size })
+                dao.expireAll()
+                failSearch.set(true)
+
+                val stale =
+                    repo
+                        .getTrendingRepositories(
+                            platforms = setOf(DiscoveryPlatform.Android),
+                            page = 1,
+                            forceRefresh = true,
+                        ).toList()
+                assertEquals(1, stale.sumOf { it.repos.size })
+
+                val noStaleRepo =
+                    HomeRepositoryImpl(
+                        clientProvider = provider,
+                        devicePlatform = Platform.ANDROID,
+                        cachedDataSource = nullCachedDataSource(),
+                        logger = NoOpLogger,
+                        cacheManager = CacheManager(InMemoryCacheDao()),
+                        gateway = RecordingGateway(),
+                    )
+                assertFailsWith<RateLimitException> {
+                    noStaleRepo
+                        .getTrendingRepositories(
+                            platforms = setOf(DiscoveryPlatform.Android),
+                            page = 1,
+                            forceRefresh = true,
+                        ).toList()
+                }
+            } finally {
+                provider.close()
             }
         }
 
@@ -408,6 +551,89 @@ class HomeRepositoryForceRefreshTest {
             hostTokenRepository = NoOpHostTokenRepo,
             proxyConfigFlow = MutableStateFlow(ProxyConfig.None),
         )
+
+    private fun createMockGithubProvider(
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ): GitHubClientProvider {
+        val provider = createTestClientProvider()
+        val mockClient =
+            HttpClient(MockEngine(handler)) {
+                install(ContentNegotiation) {
+                    json(Json { ignoreUnknownKeys = true })
+                }
+            }
+        val field = GitHubClientProvider::class.java.getDeclaredField("currentClient")
+        field.isAccessible = true
+        (field.get(provider) as HttpClient).close()
+        field.set(provider, mockClient)
+        return provider
+    }
+
+    private fun nullCachedDataSource(): CachedRepositoriesDataSource =
+        object : CachedRepositoriesDataSource {
+            override suspend fun getCachedTrendingRepos(
+                platform: DiscoveryPlatform,
+                forceRefresh: Boolean,
+            ): CachedRepoResponse? = null
+
+            override suspend fun getCachedHotReleaseRepos(
+                platform: DiscoveryPlatform,
+                forceRefresh: Boolean,
+            ): CachedRepoResponse? = null
+
+            override suspend fun getCachedMostPopularRepos(
+                platform: DiscoveryPlatform,
+                forceRefresh: Boolean,
+            ): CachedRepoResponse? = null
+
+            override suspend fun getCachedTopicRepos(
+                topic: TopicCategory,
+                platform: DiscoveryPlatform,
+                forceRefresh: Boolean,
+            ): CachedRepoResponse? = null
+        }
+
+    private fun homeSearchResponseJson(count: Int): String =
+        buildString {
+            append("""{"total_count":""").append(count).append(""","incomplete_results":false,"items":[""")
+            repeat(count) { index ->
+                if (index > 0) append(',')
+                append(
+                    """
+                    {
+                      "id": ${2000 + index},
+                      "name": "home-$index",
+                      "full_name": "acme/home-$index",
+                      "owner": {"id": 1, "login": "acme", "avatar_url": "https://example.invalid/a.png", "html_url": "https://github.com/acme"},
+                      "description": "demo",
+                      "default_branch": "main",
+                      "stargazers_count": 100,
+                      "forks_count": 5,
+                      "open_issues_count": 1,
+                      "language": "Kotlin",
+                      "html_url": "https://github.com/acme/home-$index",
+                      "releases_url": "https://api.github.com/repos/acme/home-$index/releases{/id}",
+                      "updated_at": "2026-01-01T00:00:00Z"
+                    }
+                    """.trimIndent(),
+                )
+            }
+            append("]}")
+        }
+
+    private companion object {
+        val HOME_RELEASE_RESPONSE =
+            """
+            [
+              {
+                "draft": false,
+                "prerelease": false,
+                "assets": [{"name": "home.apk"}],
+                "published_at": "2026-01-01T00:00:00Z"
+              }
+            ]
+            """.trimIndent()
+    }
 
     private object NoOpLogger : KomiStoreLogger {
         override fun debug(message: String) = Unit

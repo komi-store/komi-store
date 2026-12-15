@@ -9,6 +9,9 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import zed.rainxch.core.data.cache.CacheManager
@@ -96,6 +99,8 @@ class DetailsRepositoryImpl internal constructor(
 
     private val httpClient: HttpClient get() = httpClientProvider()
     private val gw = DetailsGatewayHelper(gateway, monotonicNowMs)
+    private val forgejoReleasesInFlight = mutableMapOf<String, CompletableDeferred<List<GithubRelease>>>()
+    private val forgejoReleasesMutex = Mutex()
 
     private fun requireBackendClient(): BackendApiClient =
         checkNotNull(backendApiClient) { "BackendApiClient is required for backend repository calls" }
@@ -354,12 +359,13 @@ class DetailsRepositoryImpl internal constructor(
         } catch (e: RateLimitException) {
             throw e
         } catch (e: GatewayAccessDeniedException) {
-            logger.debug("Backend latest release blocked by gateway for $owner/$repo: ${e.reason}")
-            null
+            throw e
         } catch (e: GatewaySwitchHopException) {
+            if (!signedIn) throw e
             logger.debug("Backend latest release switching hop for $owner/$repo: ${e.reason}")
             null
         } catch (e: GatewayRefusedException) {
+            if (!signedIn) throw e
             logger.debug("Backend latest release refused by gateway for $owner/$repo: ${e.reason}")
             null
         }
@@ -457,27 +463,12 @@ class DetailsRepositoryImpl internal constructor(
         repo: String,
         signedIn: Boolean,
     ): LatestReleaseProbe? =
-        try {
-            gw.githubProbe(
-                operationId = "details-latest:$owner/$repo",
-                isSignedIn = signedIn,
-                classifyResult = ::classifyLatestReleaseProbeSignal,
-            ) {
-                executeGithubLatestProbe(owner, repo)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: RateLimitException) {
-            throw e
-        } catch (e: GatewayAccessDeniedException) {
-            logger.debug("GitHub latest release blocked by gateway for $owner/$repo: ${e.reason}")
-            null
-        } catch (e: GatewaySwitchHopException) {
-            logger.debug("GitHub latest release switching hop for $owner/$repo: ${e.reason}")
-            null
-        } catch (e: GatewayRefusedException) {
-            logger.debug("GitHub latest release refused by gateway for $owner/$repo: ${e.reason}")
-            null
+        gw.githubProbe(
+            operationId = "details-latest:$owner/$repo",
+            isSignedIn = signedIn,
+            classifyResult = ::classifyLatestReleaseProbeSignal,
+        ) {
+            executeGithubLatestProbe(owner, repo)
         }
 
     @Suppress("TooGenericExceptionCaught")
@@ -785,40 +776,54 @@ class DetailsRepositoryImpl internal constructor(
             return Triple(cached.content, cached.languageCode, cached.path)
         }
 
-        val backendResult =
-            gw.backend("details-readme:$owner/$repo", demand = TaskDemand.NormalProgress, hasNextHop = true) {
-                requireBackendClient().getReadme(owner, repo)
-            }
-        backendResult.fold(
-            onSuccess = { dto ->
-                val processed = processReadmeFromBackend(dto, owner, repo, defaultBranch)
-                if (processed != null) {
-                    cacheManager.put(
-                        cacheKey,
-                        CachedReadme(
-                            content = processed.first,
-                            languageCode = processed.second,
-                            path = processed.third,
-                        ),
-                        README,
-                    )
-                    return processed
+        try {
+            val backendResult =
+                gw.backend("details-readme:$owner/$repo", demand = TaskDemand.NormalProgress, hasNextHop = true) {
+                    requireBackendClient().getReadme(owner, repo)
                 }
-
-                logger.debug("Backend readme decode failed for $owner/$repo, falling back to raw URL")
-            },
-            onFailure = { e ->
-                if (!shouldFallbackToGithubOrRethrow(e, isSignedIn())) {
-                    cacheManager.getStale<CachedReadme>(cacheKey)?.let { stale ->
-                        logger.debug("Backend 4xx for readme $owner/$repo, serving stale cache")
-                        return Triple(stale.content, stale.languageCode, stale.path)
+            backendResult.fold(
+                onSuccess = { dto ->
+                    val processed = processReadmeFromBackend(dto, owner, repo, defaultBranch)
+                    if (processed != null) {
+                        cacheManager.put(
+                            cacheKey,
+                            CachedReadme(
+                                content = processed.first,
+                                languageCode = processed.second,
+                                path = processed.third,
+                            ),
+                            README,
+                        )
+                        return processed
                     }
 
-                    return null
-                }
-                logger.debug("Backend infra error for readme $owner/$repo (${e.message}), falling back to raw URL")
-            },
-        )
+                    logger.debug("Backend readme decode failed for $owner/$repo, falling back to raw URL")
+                },
+                onFailure = { e ->
+                    // The second hop is public raw.githubusercontent.com, so fallback is always
+                    // available regardless of GitHub sign-in state.
+                    if (!shouldFallbackToGithubOrRethrow(e, isSignedIn = true)) {
+                        cacheManager.getStale<CachedReadme>(cacheKey)?.let { stale ->
+                            logger.debug("Backend 4xx for readme $owner/$repo, serving stale cache")
+                            return Triple(stale.content, stale.languageCode, stale.path)
+                        }
+
+                        return null
+                    }
+                    logger.debug(
+                        "Backend infra error for readme $owner/$repo (${e.message}), falling back to raw URL",
+                    )
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cacheManager.getStale<CachedReadme>(cacheKey)?.let { stale ->
+                logger.debug("Backend readme failure for $owner/$repo, serving stale cache")
+                return Triple(stale.content, stale.languageCode, stale.path)
+            }
+            throw e
+        }
 
         val result = fetchReadmeFromApi(owner, repo, defaultBranch)
 
@@ -1060,6 +1065,45 @@ class DetailsRepositoryImpl internal constructor(
     ): List<GithubRelease> {
         val cacheKey = "details:releases:forgejo:v2:$sourceHost:$owner/$repo"
         cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val flight = CompletableDeferred<List<GithubRelease>>()
+        var inFlight: CompletableDeferred<List<GithubRelease>>? = null
+        val leader =
+            forgejoReleasesMutex.withLock {
+                val existing = forgejoReleasesInFlight[cacheKey]
+                if (existing != null) {
+                    inFlight = existing
+                    false
+                } else {
+                    forgejoReleasesInFlight[cacheKey] = flight
+                    true
+                }
+            }
+        if (!leader) return inFlight!!.await()
+        try {
+            val result = loadForgejoAllReleases(owner, repo, sourceHost, cacheKey)
+            flight.complete(result)
+            return result
+        } catch (e: CancellationException) {
+            flight.cancel(e)
+            throw e
+        } catch (e: Throwable) {
+            flight.completeExceptionally(e)
+            throw e
+        } finally {
+            forgejoReleasesMutex.withLock {
+                if (forgejoReleasesInFlight[cacheKey] === flight) {
+                    forgejoReleasesInFlight.remove(cacheKey)
+                }
+            }
+        }
+    }
+
+    private suspend fun loadForgejoAllReleases(
+        owner: String,
+        repo: String,
+        sourceHost: String,
+        cacheKey: String,
+    ): List<GithubRelease> {
         val client = requireForgejoRegistry().clientFor(sourceHost)
         return try {
             val releases =
@@ -1241,7 +1285,7 @@ class DetailsRepositoryImpl internal constructor(
         owner: String,
         repo: String,
     ): Long {
-        val cacheKey = "details:releases:forgejo:$sourceHost:$owner/$repo"
+        val cacheKey = "details:releases:forgejo:v2:$sourceHost:$owner/$repo"
         val cached = cacheManager.get<List<GithubRelease>>(cacheKey).orEmpty()
         val releases =
             if (cached.isNotEmpty()) {

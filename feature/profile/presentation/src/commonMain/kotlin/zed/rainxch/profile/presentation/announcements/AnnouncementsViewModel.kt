@@ -106,7 +106,7 @@ class AnnouncementsViewModel(
             viewModelScope.launch {
                 if (showIndicator) _isRefreshing.value = true
                 try {
-                    repository.refresh()
+                    repository.refresh(userInitiated = showIndicator)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {

@@ -9,13 +9,15 @@ import io.ktor.client.request.parameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,6 +33,7 @@ import zed.rainxch.core.data.dto.RepoByIdNetwork
 import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
@@ -39,6 +42,7 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.system.Platform
@@ -237,17 +241,20 @@ class HomeRepositoryImpl(
                 }
             }
 
-            emitAll(
-                searchReposWithInstallersFlow(
-                    SearchReposSpec(
-                        platforms = spec.platforms,
-                        baseQuery = spec.baseQuery,
-                        sort = spec.sort,
-                        startPage = spec.page,
-                        category = spec.category,
-                        userInitiated = spec.forceRefresh,
+            emitSearchWithStaleFallback(
+                searchFlow =
+                    searchReposWithInstallersFlow(
+                        SearchReposSpec(
+                            platforms = spec.platforms,
+                            baseQuery = spec.baseQuery,
+                            sort = spec.sort,
+                            startPage = spec.page,
+                            category = spec.category,
+                            userInitiated = spec.forceRefresh,
+                        ),
                     ),
-                ),
+                staleKey = cacheKey(spec.category, spec.platforms, spec.page),
+                label = spec.category,
             )
         }.flowOn(Dispatchers.IO)
 
@@ -300,19 +307,55 @@ class HomeRepositoryImpl(
                 }
             }
 
-            emitAll(
-                searchReposWithInstallersFlow(
-                    SearchReposSpec(
-                        platforms = platforms,
-                        baseQuery = "$searchKeywords in:name,description,topics stars:>10 archived:false",
-                        sort = "stars",
-                        startPage = page,
-                        category = cacheCategory,
-                        userInitiated = forceRefresh,
+            emitSearchWithStaleFallback(
+                searchFlow =
+                    searchReposWithInstallersFlow(
+                        SearchReposSpec(
+                            platforms = platforms,
+                            baseQuery = "$searchKeywords in:name,description,topics stars:>10 archived:false",
+                            sort = "stars",
+                            startPage = page,
+                            category = cacheCategory,
+                            userInitiated = forceRefresh,
+                        ),
                     ),
-                ),
+                staleKey = cacheKey(cacheCategory, platforms, page),
+                label = cacheCategory,
             )
         }.flowOn(Dispatchers.IO)
+
+    private suspend fun FlowCollector<PaginatedDiscoveryRepositories>.emitSearchWithStaleFallback(
+        searchFlow: Flow<PaginatedDiscoveryRepositories>,
+        staleKey: String,
+        label: String,
+    ) {
+        var emitted = false
+        try {
+            searchFlow.onEach { emitted = true }.collect { emit(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RateLimitException) {
+            if (emitted) return
+            if (!emitStaleSearchOrNull(staleKey, label)) throw e
+        } catch (e: GatewayAccessDeniedException) {
+            if (emitted) return
+            if (!emitStaleSearchOrNull(staleKey, label)) throw e
+        }
+    }
+
+    private suspend fun FlowCollector<PaginatedDiscoveryRepositories>.emitStaleSearchOrNull(
+        staleKey: String,
+        label: String,
+    ): Boolean {
+        val stale =
+            cacheManager
+                .getStale<PaginatedDiscoveryRepositories>(staleKey)
+                ?.takeIf { it.repos.isNotEmpty() }
+                ?: return false
+        logger.debug("Using stale $label cache after search failure")
+        emit(stale)
+        return true
+    }
 
     private fun searchReposWithInstallersFlow(spec: SearchReposSpec): Flow<PaginatedDiscoveryRepositories> =
         flow {
@@ -327,10 +370,21 @@ class HomeRepositoryImpl(
 
             while (results.size < spec.desiredCount && pagesFetchedCount < MAX_SEARCH_PAGES) {
                 currentCoroutineContext().ensureActive()
-                val pageItems = fetchSearchPage(spec, query, currentApiPage) ?: break
+                val pageItems =
+                    fetchSearchPage(
+                        spec = spec,
+                        query = query,
+                        apiPage = currentApiPage,
+                        canDegrade = results.isNotEmpty(),
+                    ) ?: break
                 if (pageItems.isEmpty()) break
 
-                val verified = verifyCandidates(selectPlatformCandidates(pageItems), semaphore)
+                val verified =
+                    verifyCandidates(
+                        candidates = selectPlatformCandidates(pageItems),
+                        semaphore = semaphore,
+                        needed = (spec.desiredCount - results.size).coerceAtLeast(1),
+                    )
                 lastEmittedCount = appendAndEmitVerified(verified, results, lastEmittedCount, spec.desiredCount, currentApiPage)
                 if (results.size >= spec.desiredCount || pageItems.size < SEARCH_PER_PAGE) break
                 currentApiPage++
@@ -380,6 +434,7 @@ class HomeRepositoryImpl(
         spec: SearchReposSpec,
         query: String,
         apiPage: Int,
+        canDegrade: Boolean,
     ): List<GithubRepoNetworkModel>? =
         try {
             val searchTraffic =
@@ -397,7 +452,7 @@ class HomeRepositoryImpl(
                     source = NetworkSource.Browse,
                     trafficClass = searchTraffic,
                     demand = demand,
-                    userInitiated = spec.userInitiated,
+                    userInitiated = spec.userInitiated && apiPage == 1,
                 ) {
                     httpClient.executeRequest<GithubRepoSearchResponse> {
                         get("/search/repositories") {
@@ -414,8 +469,17 @@ class HomeRepositoryImpl(
             throw e
         } catch (e: GatewayAccessDeniedException) {
             throw e
-        } catch (_: RateLimitException) {
+        } catch (e: RateLimitException) {
             logger.error("Rate limited during search")
+            if (canDegrade) null else throw e
+        } catch (e: HttpStatusException) {
+            if (e.isRateLimitedResponse) {
+                val rateLimit = e.toRateLimitExceptionOrNull()
+                logger.error("Rate limited during search")
+                if (!canDegrade) throw (rateLimit ?: e)
+                return null
+            }
+            logger.error("Search failed: ${e.message}")
             null
         } catch (e: Exception) {
             logger.error("Search failed: ${e.message}")
@@ -432,22 +496,30 @@ class HomeRepositoryImpl(
     private suspend fun verifyCandidates(
         candidates: List<GithubRepoNetworkModel>,
         semaphore: Semaphore,
-    ): List<GithubRepoSummary> =
-        coroutineScope {
-            candidates
-                .map { repo ->
-                    async {
-                        semaphore.withPermit {
-                            withTimeoutOrNull(VERIFY_TIMEOUT_MS.milliseconds) {
-                                checkRepoHasInstallers(repo)
+        needed: Int,
+    ): List<GithubRepoSummary> {
+        val verified = mutableListOf<GithubRepoSummary>()
+        for (batch in candidates.chunked(CANDIDATE_VERIFY_BATCH_SIZE)) {
+            if (verified.size >= needed) break
+            val batchVerified =
+                coroutineScope {
+                    batch
+                        .map { repo ->
+                            async {
+                                semaphore.withPermit {
+                                    withTimeoutOrNull(VERIFY_TIMEOUT_MS.milliseconds) {
+                                        checkRepoHasInstallers(repo)
+                                    }
+                                }
                             }
-                        }
-                    }
-                }.mapNotNull { deferred ->
-                    currentCoroutineContext().ensureActive()
-                    deferred.await()
+                        }.awaitAll()
+                        .filterNotNull()
                 }
+            verified += batchVerified
+            if (verified.size >= needed) break
         }
+        return verified
+    }
 
     private suspend fun kotlinx.coroutines.flow.FlowCollector<PaginatedDiscoveryRepositories>.emitFinalSearchBatch(
         spec: SearchReposSpec,
@@ -560,7 +632,12 @@ class HomeRepositoryImpl(
                                 parameter("per_page", 10)
                             }
                         }
-                    }.getOrNull() ?: return null
+                    }.getOrElse { error ->
+                        if (error is HttpStatusException && error.isRateLimitedResponse) {
+                            throw error.toRateLimitExceptionOrNull()!!
+                        }
+                        return null
+                    }
 
             val stableRelease =
                 allReleases.firstOrNull {
@@ -600,6 +677,10 @@ class HomeRepositoryImpl(
                 null
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: GatewayAccessDeniedException) {
+            throw e
+        } catch (e: RateLimitException) {
             throw e
         } catch (_: Exception) {
             null
@@ -681,7 +762,24 @@ class HomeRepositoryImpl(
         const val SEARCH_PER_PAGE = 100
         const val MAX_SEARCH_PAGES = 5
         const val MAX_CANDIDATES_PER_PAGE = 50
+        const val CANDIDATE_VERIFY_BATCH_SIZE = 12
         const val EMIT_BATCH_SIZE = 3
         const val VERIFY_TIMEOUT_MS = 5000L
     }
+}
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "search",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

@@ -18,11 +18,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.repopages.data.dto.CreateCommentRequest
 import zed.rainxch.repopages.data.dto.CreateIssueRequest
@@ -85,6 +87,7 @@ class RepoPagesRepositoryImpl(
             try {
                 githubHttp(
                     operationId = "repo-issues:$owner/$repo:$page",
+                    userInitiated = page == 1,
                     request = {
                         httpClient.get("/repos/$owner/$repo/issues") {
                             parameter("state", state.toApiValue())
@@ -96,6 +99,10 @@ class RepoPagesRepositoryImpl(
                     },
                     decode = { response ->
                         if (!response.status.isSuccess()) {
+                            HttpStatusException
+                                .fromResponse(response)
+                                .toRateLimitExceptionOrNull()
+                                ?.let { throw it }
                             Result.failure(
                                 Exception("Failed to fetch issues: ${response.status.description}"),
                             )
@@ -128,9 +135,14 @@ class RepoPagesRepositoryImpl(
                         async {
                             githubHttp(
                                 operationId = "repo-issue:$owner/$repo#$number",
+                                userInitiated = true,
                                 request = { httpClient.get("/repos/$owner/$repo/issues/$number") },
                                 decode = { response ->
                                     if (!response.status.isSuccess()) {
+                                        HttpStatusException
+                                            .fromResponse(response)
+                                            .toRateLimitExceptionOrNull()
+                                            ?.let { throw it }
                                         Result.failure<IssueDto>(
                                             Exception("Failed to fetch issue: ${response.status.description}"),
                                         )
@@ -144,6 +156,7 @@ class RepoPagesRepositoryImpl(
                         async {
                             githubHttp(
                                 operationId = "repo-issue-comments:$owner/$repo#$number",
+                                userInitiated = true,
                                 request = {
                                     httpClient.get("/repos/$owner/$repo/issues/$number/comments") {
                                         parameter("per_page", COMMENTS_PER_PAGE)
@@ -195,12 +208,19 @@ class RepoPagesRepositoryImpl(
         withContext(Dispatchers.IO) {
             try {
                 coroutineScope {
-                    val advisoriesDeferred = async { fetchAdvisories(owner, repo) }
-                    val policyDeferred = async { fetchSecurityPolicy(owner, repo) }
+                    val advisoriesDeferred = async { fetchAdvisories(owner, repo, userInitiated = true) }
+                    val policyDeferred = async { fetchSecurityPolicy(owner, repo, userInitiated = true) }
+                    val advisories = advisoriesDeferred.await()
+                    val policy = policyDeferred.await()
+                    if (advisories.isFailure && policy.isFailure) {
+                        throw advisories.exceptionOrNull()
+                            ?: policy.exceptionOrNull()
+                            ?: IllegalStateException("Security overview unavailable")
+                    }
                     Result.success(
                         SecurityOverview(
-                            advisories = advisoriesDeferred.await(),
-                            securityPolicyMarkdown = policyDeferred.await(),
+                            advisories = advisories.getOrDefault(emptyList()),
+                            securityPolicyMarkdown = policy.getOrNull(),
                         ),
                     )
                 }
@@ -217,10 +237,12 @@ class RepoPagesRepositoryImpl(
     private suspend fun fetchAdvisories(
         owner: String,
         repo: String,
-    ): List<SecurityAdvisory> =
+        userInitiated: Boolean,
+    ): Result<List<SecurityAdvisory>> =
         try {
             githubHttp(
                 operationId = "repo-advisories:$owner/$repo",
+                userInitiated = userInitiated,
                 request = {
                     httpClient.get("/repos/$owner/$repo/security-advisories") {
                         parameter("per_page", PER_PAGE)
@@ -229,9 +251,13 @@ class RepoPagesRepositoryImpl(
                 },
                 decode = { response ->
                     if (!response.status.isSuccess()) {
-                        emptyList()
+                        Result.failure(
+                            Exception("Failed to fetch security advisories: ${response.status.description}"),
+                        )
                     } else {
-                        response.body<List<SecurityAdvisoryDto>>().map { it.toSecurityAdvisory() }
+                        Result.success(
+                            response.body<List<SecurityAdvisoryDto>>().map { it.toSecurityAdvisory() },
+                        )
                     }
                 },
             )
@@ -241,39 +267,52 @@ class RepoPagesRepositoryImpl(
             throw e
         } catch (e: Exception) {
             logger.warn("Failed to fetch advisories for $owner/$repo: ${e.message}")
-            emptyList()
+            Result.failure(e)
         }
 
     @OptIn(ExperimentalEncodingApi::class)
     private suspend fun fetchSecurityPolicy(
         owner: String,
         repo: String,
-    ): String? {
+        userInitiated: Boolean,
+    ): Result<String?> {
+        var lastFailure: Throwable? = null
         for (path in SECURITY_PATHS) {
             try {
-                val decoded =
+                val decodedResult =
                     githubHttp(
                         operationId = "repo-security-policy:$owner/$repo:$path",
+                        userInitiated = userInitiated,
                         request = { httpClient.get("/repos/$owner/$repo/contents/$path") },
                         decode = { response ->
                             if (!response.status.isSuccess()) {
-                                null
+                                Result.success<String?>(null)
                             } else {
                                 val dto: RepoContentDto = response.body()
-                                dto.content?.let { Base64.Mime.decode(it).decodeToString() }?.takeIf { it.isNotBlank() }
+                                Result.success(
+                                    dto.content
+                                        ?.let { Base64.Mime.decode(it).decodeToString() }
+                                        ?.takeIf { it.isNotBlank() },
+                                )
                             }
                         },
                     )
-                if (decoded != null) return decoded
+                val decoded = decodedResult.getOrNull()
+                if (decodedResult.isSuccess) {
+                    if (decoded != null) return Result.success(decoded)
+                } else {
+                    lastFailure = decodedResult.exceptionOrNull()
+                }
             } catch (e: RateLimitException) {
                 throw e
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logger.warn("Failed to read $path for $owner/$repo: ${e.message}")
+                lastFailure = e
             }
         }
-        return null
+        return lastFailure?.let { Result.failure(it) } ?: Result.success(null)
     }
 
     override suspend fun addIssueComment(
@@ -397,6 +436,7 @@ class RepoPagesRepositoryImpl(
             try {
                 githubHttp(
                     operationId = "repo-pulls:$owner/$repo:$page",
+                    userInitiated = page == 1,
                     request = {
                         httpClient.get("/repos/$owner/$repo/pulls") {
                             parameter("state", state.toApiValue())
@@ -408,6 +448,10 @@ class RepoPagesRepositoryImpl(
                     },
                     decode = { response ->
                         if (!response.status.isSuccess()) {
+                            HttpStatusException
+                                .fromResponse(response)
+                                .toRateLimitExceptionOrNull()
+                                ?.let { throw it }
                             Result.failure(
                                 Exception("Failed to fetch pull requests: ${response.status.description}"),
                             )
@@ -447,4 +491,20 @@ class RepoPagesRepositoryImpl(
                 "docs/SECURITY.md",
             )
     }
+}
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "repo-pages",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

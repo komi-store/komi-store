@@ -18,6 +18,7 @@ import zed.rainxch.apps.domain.model.GithubRepoInfo
 import zed.rainxch.apps.domain.model.ImportFormat
 import zed.rainxch.apps.domain.model.ImportResult
 import zed.rainxch.apps.domain.repository.AppsRepository
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.mappers.toDomain
@@ -26,6 +27,7 @@ import zed.rainxch.core.data.mappers.toObtainiumApp
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkGateway
@@ -36,6 +38,7 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -63,10 +66,24 @@ class AppsRepositoryImpl(
     private val tweaksRepository: TweaksRepository,
     private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry,
     gateway: NetworkGateway? = null,
+    private val tokenStore: TokenStore? = null,
 ) : AppsRepository {
     private val httpClient: HttpClient get() = clientProvider.client
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val json = Json { ignoreUnknownKeys = true }
+
+    private suspend fun isSignedIn(): Boolean =
+        try {
+            tokenStore
+                ?.currentToken()
+                ?.accessToken
+                ?.trim()
+                ?.isNotEmpty() == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
 
     override suspend fun getApps(): Flow<List<InstalledApp>> = appsRepository.getAllInstalledApps()
 
@@ -97,9 +114,15 @@ class AppsRepositoryImpl(
         if (sourceHost != null) {
             return fetchForgejoLatestRelease(sourceHost, owner, repo, includePreReleases)
         }
+        val signedIn = isSignedIn()
         val backendStart = TimeSource.Monotonic.markNow()
         val backendResult =
-            networkRunner.runBackendResult(OWNER, "apps-rel:$owner/$repo", NetworkSource.Browse, hasNextHop = true) {
+            networkRunner.runBackendResult(
+                OWNER,
+                "apps-rel:$owner/$repo",
+                NetworkSource.Browse,
+                hasNextHop = signedIn,
+            ) {
                 backendApiClient.getReleases(owner, repo, perPage = 10)
             }
         backendResult.fold(
@@ -115,13 +138,7 @@ class AppsRepositoryImpl(
                     ?.toDomain()
             },
             onFailure = { error ->
-                if (!(
-                        @Suppress("DEPRECATION")
-                        shouldFallbackToGithubOrRethrow(
-                            error,
-                        )
-                    )
-                ) {
+                if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = signedIn)) {
                     return null
                 }
                 logger.warn(
@@ -162,6 +179,13 @@ class AppsRepositoryImpl(
             throw e
         } catch (e: RateLimitException) {
             throw e
+        } catch (e: HttpStatusException) {
+            if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
+            logger.error(
+                "Failed to fetch latest release for $owner/$repo from GitHub after " +
+                    "${githubStart.elapsedNow().inWholeMilliseconds} ms: ${e.message}",
+            )
+            null
         } catch (e: Exception) {
             logger.error(
                 "Failed to fetch latest release for $owner/$repo from GitHub after " +
@@ -204,9 +228,17 @@ class AppsRepositoryImpl(
         if (sourceHost != null) {
             return fetchForgejoRepoInfo(sourceHost, owner, repo, trafficClass)
         }
+        val signedIn = isSignedIn()
         val demand = GatewayNetworkRunner.defaultDemandFor(trafficClass)
         val backendResult =
-            networkRunner.runBackendResult(OWNER, "apps-repo:$owner/$repo", NetworkSource.Browse, trafficClass, demand, hasNextHop = true) {
+            networkRunner.runBackendResult(
+                OWNER,
+                "apps-repo:$owner/$repo",
+                NetworkSource.Browse,
+                trafficClass,
+                demand,
+                hasNextHop = signedIn,
+            ) {
                 backendApiClient.getRepo(owner, repo)
             }
         return if (backendResult.isSuccess) {
@@ -215,12 +247,7 @@ class AppsRepositoryImpl(
             val backendError = backendResult.exceptionOrNull()
             val canFallback =
                 backendError == null ||
-                    (
-                        @Suppress("DEPRECATION")
-                        shouldFallbackToGithubOrRethrow(
-                            backendError,
-                        )
-                    )
+                    shouldFallbackToGithubOrRethrow(backendError, isSignedIn = signedIn)
             if (canFallback) fetchRepoInfoFromGithub(owner, repo, trafficClass, demand) else null
         }
     }
@@ -287,6 +314,10 @@ class AppsRepositoryImpl(
             throw e
         } catch (e: RateLimitException) {
             throw e
+        } catch (e: HttpStatusException) {
+            if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
+            logger.error("Failed to fetch repo info for $owner/$repo: ${e.message}")
+            null
         } catch (e: Exception) {
             logger.error("Failed to fetch repo info for $owner/$repo: ${e.message}")
             null
@@ -298,9 +329,17 @@ class AppsRepositoryImpl(
         includePreReleases: Boolean,
         trafficClass: NetworkTrafficClass,
     ): String? {
+        val signedIn = isSignedIn()
         val demand = GatewayNetworkRunner.defaultDemandFor(trafficClass)
         val backendReleases =
-            networkRunner.runBackendResult(OWNER, "apps-tag:$owner/$repo", NetworkSource.Browse, trafficClass, demand, hasNextHop = true) {
+            networkRunner.runBackendResult(
+                OWNER,
+                "apps-tag:$owner/$repo",
+                NetworkSource.Browse,
+                trafficClass,
+                demand,
+                hasNextHop = signedIn,
+            ) {
                 backendApiClient.getReleases(owner, repo, perPage = 5)
             }
         return if (backendReleases.isSuccess) {
@@ -309,12 +348,7 @@ class AppsRepositoryImpl(
             val error = backendReleases.exceptionOrNull()
             val canFallback =
                 error == null ||
-                    (
-                        @Suppress("DEPRECATION")
-                        shouldFallbackToGithubOrRethrow(
-                            error,
-                        )
-                    )
+                    shouldFallbackToGithubOrRethrow(error, isSignedIn = signedIn)
             if (canFallback) resolveLatestTagFromGithub(owner, repo, includePreReleases, trafficClass, demand) else null
         }
     }
@@ -786,4 +820,20 @@ class AppsRepositoryImpl(
         const val OBTAINIUM_EXPORT_FORMAT_VERSION = 1
         const val DIRECT_RELEASES_TIMEOUT_MS = 20_000L
     }
+}
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "apps",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

@@ -26,6 +26,7 @@ import zed.rainxch.core.data.local.db.dao.CacheDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
 import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.GatewayNetworkRunner
+import zed.rainxch.core.data.network.GatewaySwitchHopException
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
@@ -37,6 +38,9 @@ import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -606,6 +610,118 @@ class DetailsLatestReleaseGatewayTest {
                     backendReleasesFetcher = { _, _, _ -> Result.failure(BackendException(502, "bad gateway")) },
                 )
             assertNull(signedOutRepo.getLatestPublishedRelease("acme", "be-502-anon", "main"))
+            assertTrue(signedOutRequests.isEmpty())
+            signedOutClient.close()
+        }
+
+    @Test
+    fun backendGatewayAccessDeniedAlwaysPropagatesAndCanBeServedFromStaleCache() =
+        runBlocking {
+            val requests = CopyOnWriteArrayList<String>()
+            val client =
+                mockHttpClient { request ->
+                    requests += request.url.encodedPathAndQuery
+                    respond(content = "{}", status = HttpStatusCode.OK)
+                }
+            val deniedFetcher: suspend (String, String) -> Result<ReleaseNetwork> = { _, _ ->
+                throw GatewayAccessDeniedException(
+                    notice = GatewayAccessNotice.AuthRequired,
+                    failureCode = FailureCode.AuthRequired,
+                )
+            }
+
+            val noStaleRepo =
+                newRepository(
+                    httpClient = client,
+                    gateway = newGateway(),
+                    signedIn = true,
+                    backendLatestFetcher = deniedFetcher,
+                )
+            assertFailsWith<GatewayAccessDeniedException> {
+                noStaleRepo.getLatestPublishedRelease("acme", "denied", "main")
+            }
+            assertTrue(requests.isEmpty())
+
+            val staleRelease =
+                GithubRelease(
+                    id = 77L,
+                    tagName = "v77.0.0-stale",
+                    name = "Stale",
+                    publishedAt = "2025-01-01T00:00:00Z",
+                    description = "cached",
+                    assets = emptyList(),
+                    tarballUrl = "https://example.com/tar",
+                    zipballUrl = "https://example.com/zip",
+                    htmlUrl = "https://example.com/html",
+                )
+            val staleDao = InMemoryCacheDao()
+            staleDao.put(
+                CacheEntryEntity(
+                    key = "details:latest_release:acme/denied-stale",
+                    jsonData = wireJson.encodeToString(staleRelease),
+                    cachedAt = 1L,
+                    expiresAt = 2L,
+                ),
+            )
+            val staleRepo =
+                newRepository(
+                    httpClient = client,
+                    gateway = newGateway(),
+                    cacheDao = staleDao,
+                    signedIn = true,
+                    backendLatestFetcher = deniedFetcher,
+                )
+            assertEquals(staleRelease, staleRepo.getLatestPublishedRelease("acme", "denied-stale", "main"))
+            assertTrue(requests.isEmpty())
+            client.close()
+        }
+
+    @Test
+    fun backendSwitchHopFallsBackToGithubWhenSignedInAndRethrowsWhenAnonymous() =
+        runBlocking {
+            val signedInRequests = CopyOnWriteArrayList<String>()
+            val signedInClient =
+                mockHttpClient { request ->
+                    signedInRequests += request.url.encodedPathAndQuery
+                    respond(
+                        content = wireJson.encodeToString(releaseDto(id = 31, tag = "v31.0.0-gh")),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+            val switchHop: suspend (String, String) -> Result<ReleaseNetwork> = { _, _ ->
+                throw GatewaySwitchHopException(FailureCode.ResourceStuck, reason = "switch hop")
+            }
+            val signedInRepo =
+                newRepository(
+                    httpClient = signedInClient,
+                    gateway = newGateway(),
+                    signedIn = true,
+                    backendLatestFetcher = switchHop,
+                )
+            assertEquals(
+                "v31.0.0-gh",
+                signedInRepo.getLatestPublishedRelease("acme", "switch-hop", "main")?.tagName,
+            )
+            assertEquals(listOf("/repos/acme/switch-hop/releases/latest"), signedInRequests)
+            signedInClient.close()
+
+            val signedOutRequests = CopyOnWriteArrayList<String>()
+            val signedOutClient =
+                mockHttpClient { request ->
+                    signedOutRequests += request.url.encodedPathAndQuery
+                    respond(content = "{}", status = HttpStatusCode.OK)
+                }
+            val signedOutRepo =
+                newRepository(
+                    httpClient = signedOutClient,
+                    gateway = newGateway(),
+                    signedIn = false,
+                    backendLatestFetcher = switchHop,
+                )
+            assertFailsWith<GatewaySwitchHopException> {
+                signedOutRepo.getLatestPublishedRelease("acme", "switch-hop-anon", "main")
+            }
             assertTrue(signedOutRequests.isEmpty())
             signedOutClient.close()
         }

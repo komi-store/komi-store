@@ -60,6 +60,7 @@ class WebAuthApi(
                 throw BackendHttpException(
                     statusCode = res.status.value,
                     message = "auth/register HTTP ${res.status.value}: $errorBody",
+                    signal = classifyAuthHttpResponse(res.status.value, res.headers),
                 )
             }
             json.decodeFromString(RegisterResponse.serializer(), text).authUrl
@@ -81,6 +82,7 @@ class WebAuthApi(
                 throw BackendHttpException(
                     statusCode = res.status.value,
                     message = "oauth/handoff HTTP ${res.status.value}: $errorBody",
+                    signal = classifyAuthHttpResponse(res.status.value, res.headers),
                 )
             }
             json.decodeFromString(HandoffResponse.serializer(), text).accessToken
@@ -114,7 +116,14 @@ class WebAuthApi(
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = true,
             )
-        return when (val exec = executor.execute(egress, context) { block() }) {
+        return when (
+            val exec =
+                executor.execute(
+                    egress = egress,
+                    context = context,
+                    classifyError = ::classifyAuthError,
+                ) { block() }
+        ) {
             is GatewayHttpExecutor.Execution.Completed -> {
                 exec.value
             }

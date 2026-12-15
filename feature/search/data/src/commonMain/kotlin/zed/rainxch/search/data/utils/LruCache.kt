@@ -29,4 +29,9 @@ class LruCache<K, V>(
     }
 
     fun contains(key: K): Boolean = map.containsKey(key)
+
+    fun clear() {
+        map.clear()
+        order.clear()
+    }
 }
