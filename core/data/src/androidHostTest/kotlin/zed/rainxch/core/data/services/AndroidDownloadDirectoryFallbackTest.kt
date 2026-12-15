@@ -1,8 +1,9 @@
-@file:Suppress("MagicNumber")
+@file:Suppress("MagicNumber", "TooManyFunctions")
 
 package zed.rainxch.core.data.services
 
 import android.content.Context
+import android.net.Uri
 import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -16,13 +17,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.DownloadDirectoryFallbackKinds
 import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.local.db.dao.CacheDao
+import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
+import zed.rainxch.core.data.repository.CacheRepositoryImpl
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -97,12 +103,51 @@ class AndroidDownloadDirectoryFallbackTest {
         val internal = File(provider.internalDownloadsDir()).apply { mkdirs() }
         val oldExternal = File(external, "old.apk").apply { writeBytes(ByteArray(8)) }
         val oldInternal = File(internal, "parked.apk").apply { writeBytes(ByteArray(8)) }
+        val oldExternalPart =
+            File(external, PartialNaming.part("owner_repo_old.apk")).apply { writeBytes(ByteArray(8)) }
+        val oldExternalMeta =
+            File(external, PartialNaming.meta("owner_repo_old.apk")).apply { writeText("size=8") }
+        val oldInternalPart =
+            File(internal, PartialNaming.part("owner_repo_parked.apk")).apply { writeBytes(ByteArray(8)) }
 
         assertTrue(provider.clearDownloadCacheFiles())
 
-        assertFalse(oldExternal.exists(), "legacy files in the old external directory must be cleanable")
-        assertFalse(oldInternal.exists(), "internal fallback download leftovers must be cleanable")
+        assertTrue(oldExternal.exists(), "completed APKs must survive clearCache")
+        assertTrue(oldInternal.exists(), "pending/parked APKs must survive clearCache")
+        assertFalse(oldExternalPart.exists(), "orphan external .part files must be cleaned")
+        assertFalse(oldExternalMeta.exists(), "orphan external .part.meta files must be cleaned")
+        assertFalse(oldInternalPart.exists(), "orphan internal .part files must be cleaned")
     }
+
+    @Test
+    fun cache_repository_clear_cache_never_deletes_completed_or_parked_apks() =
+        runBlocking {
+            val provider = AndroidFileLocationsProvider(context, ksafe)
+            val external = File(provider.appDownloadsDir()).apply { mkdirs() }
+            val internal = File(provider.internalDownloadsDir()).apply { mkdirs() }
+            val completed = File(external, "owner_repo_completed.apk").apply { writeBytes(ByteArray(16)) }
+            val parked = File(internal, "owner_repo_parked.apk").apply { writeBytes(ByteArray(16)) }
+            val externalPart =
+                File(external, PartialNaming.part("owner_repo_old.apk")).apply { writeBytes(ByteArray(4)) }
+            val internalPart =
+                File(internal, PartialNaming.part("owner_repo_old.apk")).apply { writeBytes(ByteArray(4)) }
+            val internalMeta =
+                File(internal, PartialNaming.meta("owner_repo_old.apk")).apply { writeText("size=4") }
+            val repository =
+                CacheRepositoryImpl(
+                    logger = NoOpLogger,
+                    fileLocationsProvider = provider,
+                    cacheManager = CacheManager(FakeCacheDao()),
+                )
+
+            repository.clearCache()
+
+            assertTrue(completed.exists(), "completed APK must survive clearCache")
+            assertTrue(parked.exists(), "pending/parked APK must survive clearCache")
+            assertFalse(externalPart.exists(), "old external orphan partial must be cleaned")
+            assertFalse(internalPart.exists(), "internal orphan partial must be cleaned")
+            assertFalse(internalMeta.exists(), "internal orphan sidecar must be cleaned")
+        }
 
     @Test
     fun downloader_looks_up_reclaims_and_discards_in_both_download_directories() =
@@ -249,6 +294,53 @@ class AndroidDownloadDirectoryFallbackTest {
                 root.deleteRecursively()
             }
         }
+
+    @Test
+    fun android_custom_directory_only_accepts_registered_app_controlled_roots() {
+        val provider = AndroidFileLocationsProvider(context, ksafe)
+        val externalRoot = File(provider.externalDownloadsDir()).apply { mkdirs() }
+        val externalCustom = File(externalRoot, "KomiStore").apply { mkdirs() }
+        val internalRoot = File(provider.internalDownloadsDir()).apply { mkdirs() }
+
+        assertTrue(provider.isAllowedCustomDownloadDirectory(externalCustom.absolutePath))
+        assertTrue(provider.isAllowedCustomDownloadDirectory(File(internalRoot, "sub").absolutePath))
+        assertFalse(
+            provider.isAllowedCustomDownloadDirectory(
+                "content://com.android.externalstorage.documents/tree/primary%3ADownload",
+            ),
+        )
+        assertFalse(provider.isAllowedCustomDownloadDirectory(File(context.filesDir, "outside").absolutePath))
+    }
+
+    @Test
+    fun android_archive_exporter_streams_completed_files_and_rejects_partials() =
+        runBlocking {
+            val provider = AndroidFileLocationsProvider(context, ksafe)
+            val sourceDir = File(provider.appDownloadsDir()).apply { mkdirs() }
+            val source = File(sourceDir, "owner_repo_app.apk").apply { writeText("verified-apk-bytes") }
+            val destination = File(context.cacheDir, "exported-app.apk")
+            val exporter = AndroidDownloadArchiveExporter(context)
+
+            val result =
+                exporter.exportCompletedDownload(
+                    sourceFilePath = source.absolutePath,
+                    destinationUri = Uri.fromFile(destination).toString(),
+                )
+
+            assertTrue(result.isSuccess, "export failed: ${result.exceptionOrNull()}")
+            assertEquals("verified-apk-bytes", destination.readText())
+            assertTrue(source.exists(), "exporting must copy, not move, the completed download")
+
+            val part = File(sourceDir, PartialNaming.part(source.name)).apply { writeBytes(ByteArray(4)) }
+            assertTrue(
+                exporter
+                    .exportCompletedDownload(
+                        sourceFilePath = part.absolutePath,
+                        destinationUri = Uri.fromFile(File(context.cacheDir, "bad.apk")).toString(),
+                    ).isFailure,
+                "a .part file is never a completed export source",
+            )
+        }
 }
 
 private fun fakeOkHttpClient(): OkHttpClient =
@@ -328,4 +420,49 @@ private class RecordingFallbackReporter : DiagnosticReporter {
     override fun report(event: DiagnosticEvent) {
         recorded += event
     }
+}
+
+private object NoOpLogger : KomiStoreLogger {
+    override fun debug(message: String) = Unit
+
+    override fun info(message: String) = Unit
+
+    override fun warn(
+        message: String,
+        throwable: Throwable?,
+    ) = Unit
+
+    override fun error(
+        message: String,
+        throwable: Throwable?,
+    ) = Unit
+}
+
+private class FakeCacheDao : CacheDao {
+    override suspend fun getValid(
+        key: String,
+        now: Long,
+    ): CacheEntryEntity? = null
+
+    override suspend fun getAny(key: String): CacheEntryEntity? = null
+
+    override suspend fun getValidByPrefix(
+        prefix: String,
+        now: Long,
+    ): List<CacheEntryEntity> = emptyList()
+
+    override suspend fun put(entry: CacheEntryEntity) = Unit
+
+    override suspend fun delete(key: String) = Unit
+
+    override suspend fun deleteIfMatches(
+        key: String,
+        cachedAt: Long,
+    ) = Unit
+
+    override suspend fun deleteByPrefix(prefix: String) = Unit
+
+    override suspend fun deleteExpired(now: Long) = Unit
+
+    override suspend fun deleteAll() = Unit
 }

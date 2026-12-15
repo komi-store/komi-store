@@ -20,6 +20,7 @@ import zed.rainxch.core.data.scheduling.DesktopConnectivityJudge
 import zed.rainxch.core.data.scheduling.DesktopMonotonicClock
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.services.DesktopApkInspector
+import zed.rainxch.core.data.services.DesktopDownloadArchiveExporter
 import zed.rainxch.core.data.services.DesktopDownloadProgressNotifier
 import zed.rainxch.core.data.services.DesktopDownloader
 import zed.rainxch.core.data.services.DesktopFileLocationsProvider
@@ -48,9 +49,11 @@ import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadArchiveExporter
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
@@ -70,9 +73,16 @@ actual val corePlatformModule =
 
         single<DownloadTargetResolver> {
             val files = get<FileLocationsProvider>()
+            val tweaks = get<TweaksRepository>()
             DefaultDownloadTargetResolver(
                 defaultDirProvider = { files.userDownloadsDir() },
+                customDirProvider = { tweaks.getCustomDownloadDirectoryValue() },
+                diagnosticReporter = get(),
             )
+        }
+
+        single<DownloadArchiveExporter> {
+            DesktopDownloadArchiveExporter()
         }
 
         single<DownloadStoragePreflight> {

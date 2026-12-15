@@ -10,11 +10,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.merge
 import zed.rainxch.core.data.download.DownloadDirectoryFallbackKeys
+import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.secure.safeGetFlow
 import java.io.File
 import java.util.WeakHashMap
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "ReturnCount")
 class AndroidFileLocationsProvider(
     private val context: Context,
     private val ksafe: KSafe = defaultKsafe(context.applicationContext ?: context),
@@ -117,6 +118,24 @@ class AndroidFileLocationsProvider(
 
     override fun internalDownloadsDir(): String = internalDownloadsDirFile().absolutePath
 
+    override fun isAllowedCustomDownloadDirectory(path: String): Boolean {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty() || trimmed.contains("://") || trimmed.startsWith("content:", ignoreCase = true)) {
+            return false
+        }
+        val file = runCatching { File(trimmed) }.getOrNull() ?: return false
+        if (!file.isAbsolute) return false
+        val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        val roots =
+            listOfNotNull(
+                runCatching { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) }.getOrNull(),
+                internalDownloadsDirFile(),
+            ).mapNotNull { root -> runCatching { root.canonicalFile }.getOrNull() }
+        return roots.any { root ->
+            canonical == root || canonical.path.startsWith(root.path + File.separator)
+        }
+    }
+
     override fun isInternalDownloadFallbackActive(): Boolean {
         val persisted =
             runCatching {
@@ -164,9 +183,9 @@ class AndroidFileLocationsProvider(
 
     override fun clearCacheFiles(): Boolean = deleteDirectoryContents(tempCacheDir())
 
-    // The cache-clear action is allowed to clean abandoned download directories on both the
-    // external default path and the internal fallback path. In-flight cleanup itself is handled
-    // by the downloader's file-key lock; clearing cache is an explicit user action.
+    // Cache clearing may scan both the external default and the internal fallback download
+    // directories, but it must only remove partial transfer artifacts (.part / .part.meta).
+    // Completed downloads and pending/parked APKs are never touched.
     override fun clearDownloadCacheFiles(): Boolean {
         val dirs =
             buildSet {
@@ -180,7 +199,20 @@ class AndroidFileLocationsProvider(
             }
         var allDeleted = true
         for (dir in dirs) {
-            if (!deleteDirectoryContents(dir)) allDeleted = false
+            if (!deletePartialArtifacts(dir)) allDeleted = false
+        }
+        return allDeleted
+    }
+
+    private fun deletePartialArtifacts(dir: File): Boolean {
+        if (!dir.isDirectory) return true
+        var allDeleted = true
+        dir.listFiles()?.forEach { file ->
+            if (file.isDirectory) {
+                if (!deletePartialArtifacts(file)) allDeleted = false
+            } else if (PartialNaming.isPartFile(file.name) || PartialNaming.isMetaFile(file.name)) {
+                if (!file.delete()) allDeleted = false
+            }
         }
         return allDeleted
     }

@@ -1,9 +1,20 @@
 package zed.rainxch.core.domain.network
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+
 // Captures the immutable target directory chosen when a download is enqueued.
 data class DownloadTargetSnapshot(
     val directoryPath: String,
     val isCustomDirectory: Boolean = false,
+)
+
+data class DownloadDirectoryStatus(
+    val configuredDirectory: String? = null,
+    val effectiveDirectory: String? = null,
+    val isCustomDirectory: Boolean = false,
+    val isInternalFallbackActive: Boolean = false,
+    val fallbackReason: String? = null,
 )
 
 sealed interface TargetDirectoryStatus {
@@ -21,4 +32,10 @@ interface DownloadTargetResolver {
     suspend fun resolveForNewDownload(): DownloadTargetSnapshot
 
     suspend fun verifyWritable(snapshot: DownloadTargetSnapshot): TargetDirectoryStatus
+
+    // Exposed for the Tweaks UI so an invalid custom directory can be reported instead of
+    // being silently replaced without explanation. Default implementations keep existing
+    // test/platform fakes source-compatible.
+    fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> =
+        flowOf(DownloadDirectoryStatus())
 }

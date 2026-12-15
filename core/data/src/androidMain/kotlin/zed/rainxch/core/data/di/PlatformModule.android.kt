@@ -21,6 +21,7 @@ import zed.rainxch.core.data.scheduling.AndroidNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.ConnectivityJudge
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.services.AndroidApkInspector
+import zed.rainxch.core.data.services.AndroidDownloadArchiveExporter
 import zed.rainxch.core.data.services.AndroidDownloadProgressNotifier
 import zed.rainxch.core.data.services.AndroidDownloader
 import zed.rainxch.core.data.services.AndroidFileLocationsProvider
@@ -55,9 +56,11 @@ import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadArchiveExporter
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadOrchestrator
@@ -74,9 +77,18 @@ actual val corePlatformModule =
 
         single<DownloadTargetResolver> {
             val files = get<FileLocationsProvider>()
+            val tweaks = get<TweaksRepository>()
             DefaultDownloadTargetResolver(
                 defaultDirProvider = { files.appDownloadsDir() },
+                customDirProvider = { tweaks.getCustomDownloadDirectoryValue() },
+                customDirectoryAllowed = { path -> files.isAllowedCustomDownloadDirectory(path) },
+                diagnosticReporter = get(),
+                internalFallbackActiveProvider = { files.isInternalDownloadFallbackActive() },
             )
+        }
+
+        single<DownloadArchiveExporter> {
+            AndroidDownloadArchiveExporter(context = androidContext())
         }
 
         single<DownloadStoragePreflight> {

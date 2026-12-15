@@ -211,17 +211,9 @@ object PartialOrphanScanner {
     ): Int {
         if (!dir.isDirectory) return 0
         val names = dir.list()?.toList().orEmpty()
-        // A completed asset may itself be named "foo.part"; its partial would be
-        // "foo.part.part". Include every legacy part and every "."-bearing canonical part,
-        // while leaving an extensionless finished "foo.part" artifact alone.
-        val partNames =
-            names.filter { name ->
-                PartialNaming.isPartFile(name) &&
-                    (
-                        PartialNaming.isLegacyPartFile(name) ||
-                            name.removeSuffix(PartialNaming.PART_SUFFIX).contains('.')
-                    )
-            }
+        // Strict orphan contract: every PartialNaming.isPartFile name participates in
+        // claimed/orphan classification, including bare extensionless "name.part" files.
+        val partNames = names.filter { PartialNaming.isPartFile(it) }
         val metaNames = names.filter { PartialNaming.isMetaFile(it) }
         val assetNames =
             (

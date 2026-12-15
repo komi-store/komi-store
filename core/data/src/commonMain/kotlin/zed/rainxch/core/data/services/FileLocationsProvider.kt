@@ -21,6 +21,10 @@ interface FileLocationsProvider {
 
     fun setInternalDownloadFallbackActive(active: Boolean) = Unit
 
+    // Android overrides this to keep custom download staging inside app-controlled directories
+    // already exposed to FileProvider. Desktop allows any local directory path.
+    fun isAllowedCustomDownloadDirectory(path: String): Boolean = true
+
     fun setExecutableIfNeeded(path: String)
 
     fun getCacheSizeBytes(): Long

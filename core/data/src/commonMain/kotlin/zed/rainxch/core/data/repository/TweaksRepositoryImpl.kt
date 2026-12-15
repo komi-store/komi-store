@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -48,6 +50,7 @@ class TweaksRepositoryImpl(
     private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val migrationDeferred = CompletableDeferred<Unit>()
     private val rmwLock = Mutex()
+    private val customDownloadDirectoryState = MutableStateFlow(getCustomDownloadDirectoryValue())
 
     init {
         migrationScope.launch {
@@ -524,6 +527,38 @@ class TweaksRepositoryImpl(
         }
     }
 
+    override fun getCustomDownloadDirectory(): Flow<String?> =
+        customDownloadDirectoryState.asStateFlow()
+
+    override fun getCustomDownloadDirectoryValue(): String? =
+        runCatching {
+            ksafe.getDirect(K_CUSTOM_DOWNLOAD_DIRECTORY, "")
+        }.getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    override suspend fun setCustomDownloadDirectory(path: String?) {
+        migrationDeferred.await()
+        val normalized = path?.trim()?.takeIf { it.isNotEmpty() }
+        // Non-sensitive routing state, kept plaintext for the same reason as the sticky fallback.
+        runCatching {
+            if (normalized == null) {
+                ksafe.deleteDirect(K_CUSTOM_DOWNLOAD_DIRECTORY)
+            } else {
+                ksafe.putDirect(
+                    K_CUSTOM_DOWNLOAD_DIRECTORY,
+                    normalized,
+                    KSafeWriteMode.Plain,
+                )
+            }
+        }
+        customDownloadDirectoryState.value = normalized
+    }
+
+    override suspend fun resetDownloadDirectoryToDefault() {
+        setCustomDownloadDirectory(null)
+    }
+
     private fun legacyEntries(): List<MigrationEntry> =
         listOf(
             MigrationEntry(stringPreferencesKey("app_theme"), K_THEME),
@@ -643,6 +678,7 @@ class TweaksRepositoryImpl(
         private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"
         private const val K_INTERNAL_DOWNLOAD_FALLBACK =
             DownloadDirectoryFallbackKeys.INTERNAL_FALLBACK_ACTIVE
+        private const val K_CUSTOM_DOWNLOAD_DIRECTORY = "custom_download_directory"
         private const val K_CONTENT_WIDTH = "content_width"
         private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
     }
