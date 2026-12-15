@@ -29,6 +29,8 @@ internal class CheckAllRunner(
     private val reporter: DiagnosticReporter,
     private val sourceEffectiveCap: (String) -> Int = { Int.MAX_VALUE },
     private val isTargetFrozen: (PackageTarget) -> Boolean = { false },
+    private val beforeRefreshGateCheck: suspend () -> Unit = {},
+    private val afterRefreshGateClosed: suspend () -> Unit = {},
 ) {
     constructor(
         inFlightCap: Int,
@@ -42,15 +44,24 @@ internal class CheckAllRunner(
         reporter = reporter,
     )
 
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "LongParameterList")
     suspend fun run(
         operationId: String,
         isStopRequested: () -> Boolean,
         refreshPackagesSignal: Channel<Unit>,
-        onStageChange: (TaskStage) -> Unit,
+        onStageChange: suspend (TaskStage) -> Unit,
         registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
+        closeRefreshGate: suspend () -> Boolean = { false },
     ): TaskOutcome<UpdateSummary> {
-        val ctx = RunContext(operationId, isStopRequested, refreshPackagesSignal, onStageChange, registerChild)
+        val ctx =
+            RunContext(
+                operationId = operationId,
+                isStopRequested = isStopRequested,
+                refreshPackagesSignal = refreshPackagesSignal,
+                onStageChange = onStageChange,
+                closeRefreshGate = closeRefreshGate,
+                registerChild = registerChild,
+            )
         val state = RunState(currentCoroutineContext()[Job])
         try {
             state.enqueueDelta(enabledPackages())
@@ -59,7 +70,17 @@ internal class CheckAllRunner(
             refillWindow(state, ctx)
             armWatchdog(state)
 
-            driveSelectLoop(state, ctx)?.let { return it }
+            while (true) {
+                driveSelectLoop(state, ctx)?.let { return it }
+                beforeRefreshGateCheck()
+                if (!ctx.closeRefreshGate()) {
+                    afterRefreshGateClosed()
+                    break
+                }
+                state.enqueueDelta(enabledPackages())
+                ctx.onStageChange(TaskStage.Running(state.resultsByPackage.size, state.scheduledPackages.size))
+                refillWindow(state, ctx)
+            }
 
             val ordered = state.scheduledPackages.mapNotNull { state.resultsByPackage[it] }
             return TaskOutcome.Completed(UpdateSummary(ordered))
@@ -87,7 +108,7 @@ internal class CheckAllRunner(
                 select<LoopEvent> {
                     state.completedEvents.onReceive { LoopEvent.PackageDone(it) }
                     ctx.refreshPackagesSignal.onReceive { LoopEvent.RefreshPackages }
-                    state.watchdogExpired.onReceive { LoopEvent.WatchdogExpired }
+                    state.watchdogExpired.onReceive { LoopEvent.WatchdogExpired(it) }
                 }
             handleLoopEvent(event, state, ctx)?.let { return it }
         }
@@ -119,7 +140,8 @@ internal class CheckAllRunner(
                 null
             }
 
-            LoopEvent.WatchdogExpired -> {
+            is LoopEvent.WatchdogExpired -> {
+                if (event.epoch != state.watchdogEpoch) return null
                 if (state.allUnfinishedTargetsFrozen(isTargetFrozen)) {
                     armWatchdog(state)
                     return null
@@ -175,10 +197,11 @@ internal class CheckAllRunner(
 
     private fun armWatchdog(state: RunState) {
         state.watchdogJob?.cancel()
+        val epoch = ++state.watchdogEpoch
         state.watchdogJob =
             state.childrenScope.launch {
                 delay(zeroProgressTimeoutMs)
-                state.watchdogExpired.trySend(Unit)
+                state.watchdogExpired.trySend(epoch)
             }
     }
 
@@ -186,7 +209,8 @@ internal class CheckAllRunner(
         val operationId: String,
         val isStopRequested: () -> Boolean,
         val refreshPackagesSignal: Channel<Unit>,
-        val onStageChange: (TaskStage) -> Unit,
+        val onStageChange: suspend (TaskStage) -> Unit,
+        val closeRefreshGate: suspend () -> Boolean,
         val registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
     )
 
@@ -197,7 +221,9 @@ internal class CheckAllRunner(
 
         data object RefreshPackages : LoopEvent
 
-        data object WatchdogExpired : LoopEvent
+        data class WatchdogExpired(
+            val epoch: Long,
+        ) : LoopEvent
     }
 
     private class RunState(
@@ -212,10 +238,11 @@ internal class CheckAllRunner(
         val watcherJobs = LinkedHashMap<String, Job>()
         val resultsByPackage = LinkedHashMap<String, PackageCheckResult>()
         val completedEvents = Channel<PackageCheckResult>(Channel.UNLIMITED)
-        val watchdogExpired = Channel<Unit>(Channel.CONFLATED)
+        val watchdogExpired = Channel<Long>(Channel.UNLIMITED)
         private val childrenSupervisor = SupervisorJob(parentJob)
         val childrenScope = CoroutineScope(childrenSupervisor)
         var watchdogJob: Job? = null
+        var watchdogEpoch: Long = 0L
 
         fun enqueueDelta(targets: List<PackageTarget>) {
             for (target in targets) {

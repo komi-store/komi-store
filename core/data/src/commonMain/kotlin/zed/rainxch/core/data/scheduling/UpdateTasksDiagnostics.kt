@@ -6,6 +6,8 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
 import zed.rainxch.core.domain.scheduling.UpdateSummary
@@ -19,6 +21,7 @@ internal object UpdateTasksDiagnostics {
         result: TaskOutcome<UpdateCheckResult>,
     ) {
         val failure = (result as? TaskOutcome.Failed)?.error
+        if (!op.ranAtLeastOnce) op.captureLiveRequestSnapshot()
         reporter.report(
             UpdateTaskOutcomeEvent(
                 outcome = outcomeName(result),
@@ -28,9 +31,9 @@ internal object UpdateTasksDiagnostics {
                     if (op.ranAtLeastOnce) {
                         op.demandAtRun.name.lowercase()
                     } else {
-                        op.effectiveDemand().name.lowercase()
+                        op.snapshotDemand().name.lowercase()
                     },
-                userInitiated = if (op.ranAtLeastOnce) op.userInitiatedAtRun else op.isUserInitiated(),
+                userInitiated = if (op.ranAtLeastOnce) op.userInitiatedAtRun else op.snapshotUserInitiated(),
                 failureCode = failure?.code?.wireName,
                 operationId = op.operationId,
                 parentOperationId = op.parentOperationId,
@@ -53,8 +56,8 @@ internal object UpdateTasksDiagnostics {
                 outcome = outcomeName(result),
                 severity = if (result is TaskOutcome.Failed) DiagnosticSeverity.WARN else DiagnosticSeverity.INFO,
                 taskKey = taskKey,
-                demand = op.effectiveDemand().name.lowercase(),
-                userInitiated = op.isUserInitiated(),
+                demand = op.snapshotDemand().name.lowercase(),
+                userInitiated = op.snapshotUserInitiated(),
                 failureCode = failure?.code?.wireName,
                 completedEntries = summary?.completed,
                 failedEntries = summary?.failed,
@@ -63,6 +66,31 @@ internal object UpdateTasksDiagnostics {
                 parentOperationId = null,
                 stage = "terminal",
                 reasonCode = failure?.reasonCode,
+            ),
+        )
+    }
+
+    @Suppress("LongParameterList")
+    fun reportCheckAllRejected(
+        reporter: DiagnosticReporter,
+        taskKey: String,
+        operationId: String,
+        demand: TaskDemand,
+        userInitiated: Boolean,
+        failure: TaskFailure,
+    ) {
+        reporter.report(
+            UpdateTaskOutcomeEvent(
+                outcome = "failed",
+                severity = DiagnosticSeverity.WARN,
+                taskKey = taskKey,
+                demand = demand.name.lowercase(),
+                userInitiated = userInitiated,
+                failureCode = failure.code.wireName,
+                operationId = operationId,
+                parentOperationId = null,
+                stage = "terminal",
+                reasonCode = failure.reasonCode,
             ),
         )
     }

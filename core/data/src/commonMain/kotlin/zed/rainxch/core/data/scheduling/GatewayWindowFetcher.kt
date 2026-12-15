@@ -105,6 +105,7 @@ internal class GatewayWindowFetcher(
                 TaskFailure(FailureCode.NetworkUnreachable, detail = "routeExhausted"),
             )
         }
+        val overflowResults = mutableMapOf<Int, HopResult>()
         for ((hopIndex, hop) in hops.withIndex()) {
             val hasNextHop = hopIndex + 1 < hops.size
             val egress = egressFor(hop)
@@ -114,19 +115,21 @@ internal class GatewayWindowFetcher(
                     hasNextHop = hasNextHop,
                 )
             val hopResult =
-                executeHopWithAdmission(
-                    app = app,
-                    hops = hops,
-                    hopIndex = hopIndex,
-                    hop = hop,
-                    hasNextHop = hasNextHop,
-                    egress = egress,
-                    context = attemptContext,
-                    onHostSelected = onHostSelected,
-                    onWait = onWait,
-                    onGranted = onGranted,
-                    beforeNetwork = beforeNetwork,
-                )
+                overflowResults.remove(hopIndex)
+                    ?: executeHopWithAdmission(
+                        app = app,
+                        hops = hops,
+                        hopIndex = hopIndex,
+                        hop = hop,
+                        hasNextHop = hasNextHop,
+                        egress = egress,
+                        context = attemptContext,
+                        onHostSelected = onHostSelected,
+                        onWait = onWait,
+                        onGranted = onGranted,
+                        beforeNetwork = beforeNetwork,
+                        overflowResults = overflowResults,
+                    )
             when (hopResult) {
                 is HopResult.Releases -> {
                     return WindowFetchResult.Releases(hopResult.releases)
@@ -168,6 +171,7 @@ internal class GatewayWindowFetcher(
         onWait: (TaskWaitReason) -> Unit,
         onGranted: () -> Unit,
         beforeNetwork: suspend () -> Boolean,
+        overflowResults: MutableMap<Int, HopResult>,
     ): HopResult {
         if (smartOverflowEnabled && hasNextHop) {
             when (val admission = gateway.admit(egress, context)) {
@@ -195,6 +199,7 @@ internal class GatewayWindowFetcher(
                             context = context,
                             onHostSelected = onHostSelected,
                             onGranted = onGranted,
+                            overflowResults = overflowResults,
                         )
                     if (overflow != null) return overflow
                 }
@@ -305,10 +310,12 @@ internal class GatewayWindowFetcher(
         context: NetworkAttemptContext,
         onHostSelected: (String) -> Unit,
         onGranted: () -> Unit,
+        overflowResults: MutableMap<Int, HopResult>,
     ): HopResult? {
         val primaryHost = hops[primaryIndex].host
         for (candidateIndex in (primaryIndex + 1) until hops.size) {
             val candidateHop = hops[candidateIndex]
+            if (candidateHop.kind == UpdateHopKind.GitHub && !updateEgress.isGithubAuthenticated()) continue
             val candidateHasNext = candidateIndex + 1 < hops.size
             val candidateEgress = egressFor(candidateHop)
             val candidateContext =
@@ -332,6 +339,7 @@ internal class GatewayWindowFetcher(
                 if (result is HopResult.Releases) {
                     return result
                 }
+                overflowResults[candidateIndex] = result
                 onHostSelected(primaryHost)
             }
         }

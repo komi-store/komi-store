@@ -1,10 +1,12 @@
 package zed.rainxch.core.data.scheduling
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -18,6 +20,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.repository.NoopLogger
+import zed.rainxch.core.data.scheduling.UpdateOperationModels.CheckAllOperation
+import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
@@ -172,7 +177,7 @@ class UpdateTasksTest {
             val checker =
                 RecordingChecker { req ->
                     val marker = currentCoroutineContext()[BackgroundRequest]
-                    seenBackground[req.packageName] = marker != null
+                    seenBackground[req.packageName] = marker?.isActive?.invoke() == true
                     if (req.packageName == PKG_A) {
                         aStarted.complete(Unit)
                         markerActiveAtStart.complete(marker?.isActive?.invoke() == true)
@@ -367,6 +372,13 @@ class UpdateTasksTest {
                     .single { it.fallbackKind == "StopTimedOut" }
             assertEquals(DiagnosticSeverity.WARN, stopTimeout.severity)
             assertNull(stopTimeout.host)
+            assertEquals("update-task-stop", stopTimeout.stage)
+            assertEquals("taskStopUnconfirmed", stopTimeout.detailCode)
+            val stopRequested =
+                reporter.events
+                    .filterIsInstance<UpdateTaskStopEvent>()
+                    .first { it.outcome == "stopRequested" }
+            assertEquals("stopping", stopRequested.stage)
             assertTrue(
                 reporter.events
                     .filterIsInstance<UpdateTaskStopEvent>()
@@ -558,6 +570,7 @@ class UpdateTasksTest {
     fun check_all_cooldowns_start_strictly_after_terminal_and_reset_soft_state_clears_them() =
         withTasks { scope ->
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val reporter = RecordingDiagnosticReporter()
             var failAll = false
             val checker =
                 RecordingChecker { req ->
@@ -575,6 +588,7 @@ class UpdateTasksTest {
                     checker = checker,
                     packages = listOf(PackageTarget(PKG_A)),
                     clock = clock,
+                    reporter = reporter,
                 )
 
             // Manual run starts at t=1_000 and ends at t=11_000 -> manual 4s cooldown ends at t=15_000.
@@ -586,6 +600,13 @@ class UpdateTasksTest {
                 )
             assertEquals(FailureCode.CooldownActive, manualBlocked.error.code)
             assertEquals(2_000L, manualBlocked.error.retryAfterMs)
+            val rejection =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .last { it.taskKey == "update-check-all" && it.failureCode == FailureCode.CooldownActive.wireName }
+            assertEquals("foregroundneeded", rejection.demand)
+            assertTrue(rejection.userInitiated)
+            assertTrue(rejection.operationId.isNotBlank())
 
             // Past 4s -> allowed; now fail all to trigger 3m automatic failure backoff!
             clock.advanceMs(2_000L) // t=15_000
@@ -772,6 +793,8 @@ class UpdateTasksTest {
                     .single { it.fallbackKind == "StopTimedOut" }
             assertEquals(DiagnosticSeverity.WARN, stopTimeout.severity)
             assertNull(stopTimeout.host)
+            assertEquals("update-task-stop", stopTimeout.stage)
+            assertEquals("taskStopUnconfirmed", stopTimeout.detailCode)
             assertTrue(
                 gateway.signals.isEmpty(),
                 "stop timeout must not report gateway zombie signals: ${gateway.signals}",
@@ -894,6 +917,455 @@ class UpdateTasksTest {
             )
         }
 
+    @Test
+    fun cancelling_check_window_while_reevaluate_blocks_detaches_waiter_and_cancels_checker() =
+        withTasks { scope ->
+            val entered = CompletableDeferred<Unit>()
+            val neverReleased = CompletableDeferred<Unit>()
+            val gateway = ReevaluateBlockingGateway(newGateway(scope), blockOnCall = 1, entered, neverReleased)
+            val checkerEntered = CompletableDeferred<Unit>()
+            val checkerCancelled = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    checkerEntered.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } catch (e: CancellationException) {
+                        checkerCancelled.complete(Unit)
+                        throw e
+                    }
+                }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)), gateway = gateway)
+
+            val caller = scope.launch { tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true) }
+            withTimeout(1_000L) { entered.await() }
+            withTimeout(1_000L) { checkerEntered.await() }
+            caller.cancelAndJoin()
+
+            withTimeout(2_000L) { checkerCancelled.await() }
+            assertEquals(listOf(PKG_A), checker.calls)
+        }
+
+    @Test
+    fun cancelling_check_all_while_reevaluate_blocks_detaches_waiter_and_cancels_runner() =
+        withTasks { scope ->
+            val reevaluateEntered = CompletableDeferred<Unit>()
+            val neverReleased = CompletableDeferred<Unit>()
+            val gateway = ReevaluateBlockingGateway(newGateway(scope), blockOnCall = 1, reevaluateEntered, neverReleased)
+            val enabledEntered = CompletableDeferred<Unit>()
+            val runnerCancelled = CompletableDeferred<Unit>()
+            val checker = RecordingChecker { completed() }
+            val tasks =
+                UpdateTasksImpl(
+                    scope = scope,
+                    checker = checker,
+                    enabledPackages = {
+                        enabledEntered.complete(Unit)
+                        try {
+                            awaitCancellation()
+                        } catch (e: CancellationException) {
+                            runnerCancelled.complete(Unit)
+                            throw e
+                        }
+                    },
+                    logger = NoopLogger,
+                    monotonicClock = FakeMonotonicClock(),
+                    gateway = gateway,
+                )
+
+            val caller = scope.launch { tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true) }
+            withTimeout(1_000L) { reevaluateEntered.await() }
+            withTimeout(1_000L) { enabledEntered.await() }
+            caller.cancelAndJoin()
+
+            withTimeout(2_000L) { runnerCancelled.await() }
+            assertTrue(checker.calls.isEmpty(), "a detached check-all waiter must not leave a ghost runner")
+        }
+
+    @Test
+    fun cancelling_check_all_while_register_child_reevaluate_blocks_detaches_child_and_cancels_window() =
+        withTasks { scope ->
+            val reevaluateEntered = CompletableDeferred<Unit>()
+            val neverReleased = CompletableDeferred<Unit>()
+            val gateway =
+                ReevaluateBlockingGateway(
+                    delegate = newGateway(scope),
+                    blockOnCall = 2,
+                    entered = reevaluateEntered,
+                    release = neverReleased,
+                )
+            val enabledEntered = CompletableDeferred<Unit>()
+            val enabledRelease = CompletableDeferred<Unit>()
+            val checkerEntered = CompletableDeferred<Unit>()
+            val checkerCancelled = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    checkerEntered.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } catch (e: CancellationException) {
+                        checkerCancelled.complete(Unit)
+                        throw e
+                    }
+                }
+            val tasks =
+                UpdateTasksImpl(
+                    scope = scope,
+                    checker = checker,
+                    enabledPackages = {
+                        enabledEntered.complete(Unit)
+                        enabledRelease.await()
+                        listOf(PackageTarget(PKG_A))
+                    },
+                    logger = NoopLogger,
+                    monotonicClock = FakeMonotonicClock(),
+                    gateway = gateway,
+                )
+
+            val handle = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            withTimeout(1_000L) { enabledEntered.await() }
+            enabledRelease.complete(Unit)
+            withTimeout(1_000L) { checkerEntered.await() }
+            withTimeout(1_000L) { reevaluateEntered.await() }
+            tasks.cancelAll()
+
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { handle.await() })
+            withTimeout(2_000L) { checkerCancelled.await() }
+            assertEquals(listOf(PKG_A), checker.calls)
+        }
+
+    @Test
+    fun check_all_join_before_refresh_gate_closes_is_reconciled_in_the_same_round() =
+        withTasks { scope ->
+            val gateEntered = CompletableDeferred<Unit>()
+            val gateRelease = CompletableDeferred<Unit>()
+            var firstGate = true
+            val packages = mutableListOf(PackageTarget(PKG_A))
+            val checker = RecordingChecker { completed() }
+            val tasks =
+                UpdateTasksImpl(
+                    scope = scope,
+                    checker = checker,
+                    enabledPackages = { synchronized(packages) { packages.toList() } },
+                    logger = NoopLogger,
+                    monotonicClock = FakeMonotonicClock(),
+                    beforeCheckAllRefreshGate = {
+                        if (firstGate) {
+                            firstGate = false
+                            gateEntered.complete(Unit)
+                            gateRelease.await()
+                        }
+                    },
+                )
+
+            val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(1_000L) { gateEntered.await() }
+            synchronized(packages) { packages += PackageTarget(PKG_B) }
+            val joinedRun = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            gateRelease.complete(Unit)
+
+            val firstSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { firstRun.await() }).value
+            val joinedSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { joinedRun.await() }).value
+            assertEquals(firstSummary, joinedSummary)
+            assertEquals(setOf(PKG_A, PKG_B), firstSummary.results.map { it.packageName }.toSet())
+            assertEquals(1, checker.calls.count { it == PKG_A })
+            assertEquals(1, checker.calls.count { it == PKG_B })
+        }
+
+    @Test
+    fun check_all_join_after_refresh_gate_closes_waits_for_old_run_then_starts_a_fresh_round() =
+        withTasks { scope ->
+            val gateEntered = CompletableDeferred<Unit>()
+            val gateRelease = CompletableDeferred<Unit>()
+            var firstGate = true
+            val packages = mutableListOf(PackageTarget(PKG_A))
+            val checker = RecordingChecker { completed() }
+            val tasks =
+                UpdateTasksImpl(
+                    scope = scope,
+                    checker = checker,
+                    enabledPackages = { synchronized(packages) { packages.toList() } },
+                    logger = NoopLogger,
+                    monotonicClock = FakeMonotonicClock(),
+                    afterCheckAllRefreshGateClosed = {
+                        if (firstGate) {
+                            firstGate = false
+                            gateEntered.complete(Unit)
+                            gateRelease.await()
+                        }
+                    },
+                )
+
+            val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(1_000L) { gateEntered.await() }
+            synchronized(packages) { packages += PackageTarget(PKG_B) }
+            val joinedRun = scope.async { tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true) }
+            gateRelease.complete(Unit)
+
+            val firstSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { firstRun.await() }).value
+            assertEquals(setOf(PKG_A), firstSummary.results.map { it.packageName }.toSet())
+            val joinedHandle = withTimeout(2_000L) { joinedRun.await() }
+            val joinedSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { joinedHandle.await() }).value
+            assertEquals(setOf(PKG_A, PKG_B), joinedSummary.results.map { it.packageName }.toSet())
+            assertEquals(2, checker.calls.count { it == PKG_A })
+            assertEquals(1, checker.calls.count { it == PKG_B })
+        }
+
+    @Test
+    fun checker_self_cancellation_without_stop_request_settles_as_failed() =
+        withTasks { scope ->
+            val checker = RecordingChecker { throw CancellationException("checker self-cancel") }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
+
+            val outcome = withTimeout(2_000L) { tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded).await() }
+            val failed = assertIs<TaskOutcome.Failed>(outcome)
+            assertEquals(FailureCode.Unexpected, failed.error.code)
+            assertEquals("CancellationException", failed.error.detail)
+        }
+
+    @Test
+    fun checker_fatal_error_without_stop_request_is_settled_by_the_completion_fallback() =
+        withTasks { scope ->
+            val checker = RecordingChecker { throw AssertionError("checker fatal") }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
+
+            val outcome = withTimeout(2_000L) { tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded).await() }
+            val failed = assertIs<TaskOutcome.Failed>(outcome)
+            assertEquals(FailureCode.Unexpected, failed.error.code)
+            assertEquals("AssertionError", failed.error.detail)
+        }
+
+    @Test
+    fun check_all_stage_writer_ignores_running_after_stop_requested() {
+        val operation = CheckAllOperation("stage-race")
+        operation.stage.value = TaskStage.Stopping
+        operation.stopRequested = true
+        operation.updateStageIfActive(TaskStage.Running(completedCount = 0, totalCount = 1))
+        assertEquals(TaskStage.Stopping, operation.stage.value)
+
+        operation.stopRequested = false
+        operation.updateStageIfActive(TaskStage.Running(completedCount = 1, totalCount = 2))
+        assertEquals(TaskStage.Running(completedCount = 1, totalCount = 2), operation.stage.value)
+    }
+
+    @Test
+    fun pending_replacement_without_waiters_is_not_promoted_when_the_stopping_window_finishes() =
+        withTasks { scope ->
+            val reporter = BlockingFirstCancelledWindowReporter("update-window:$PKG_A")
+            val firstStarted = CompletableDeferred<Unit>()
+            val firstRelease = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    firstStarted.complete(Unit)
+                    withContext(NonCancellable) { firstRelease.await() }
+                    completed()
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    pendingReplacementTimeoutMs = 30_000L,
+                    reporter = reporter,
+                )
+
+            val original = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress)
+            firstStarted.await()
+            tasks.cancelWindow(PKG_A)
+            val pending = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            firstRelease.complete(Unit)
+
+            withContext(Dispatchers.IO) { withTimeout(2_000L) { reporter.blocked.await() } }
+            pending.detachWait()
+            reporter.releaseBlocked.complete(Unit)
+
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { pending.await() })
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { original.await() })
+            assertEquals(
+                1,
+                checker.calls.count { it == PKG_A },
+                "a pending op whose last waiter detached must never launch a checker",
+            )
+        }
+
+    @Test
+    fun pending_cancelled_after_last_waiter_detach_keeps_request_demand_snapshot() =
+        withTasks { scope ->
+            val reporter = RecordingDiagnosticReporter()
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    completed()
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    pendingReplacementTimeoutMs = 30_000L,
+                    reporter = reporter,
+                )
+
+            val original = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+            started.await()
+            tasks.cancelWindow(PKG_A)
+            val pending = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            pending.detachWait()
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { pending.await() })
+
+            val cancelledBeforeRun =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .single { it.taskKey == "update-window:$PKG_A" && it.outcome == "cancelled" }
+            assertEquals("foregroundneeded", cancelledBeforeRun.demand)
+            assertTrue(cancelledBeforeRun.userInitiated)
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { original.await() })
+        }
+
+    @Test
+    fun check_all_snapshot_survives_last_waiter_detach() =
+        withTasks { scope ->
+            val reporter = RecordingDiagnosticReporter()
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    completed()
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    reporter = reporter,
+                )
+
+            val handle = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            started.await()
+            handle.detachWait()
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { handle.await() })
+
+            val outcomeEvent =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .single { it.taskKey == "update-check-all" }
+            assertEquals("cancelled", outcomeEvent.outcome)
+            assertEquals("foregroundneeded", outcomeEvent.demand)
+            assertTrue(outcomeEvent.userInitiated)
+
+            release.complete(Unit)
+        }
+
+    @Test
+    fun pending_replacement_joined_by_check_all_updates_parent_and_dynamic_demand() =
+        withTasks { scope ->
+            val reporter = RecordingDiagnosticReporter()
+            val gateway = SignalRecordingGateway(newGateway(scope))
+            val firstStarted = CompletableDeferred<Unit>()
+            val firstRelease = CompletableDeferred<Unit>()
+            val secondStarted = CompletableDeferred<Unit>()
+            val secondRelease = CompletableDeferred<Unit>()
+            val secondRequest = CompletableDeferred<WindowCheckRequest>()
+            val attemptCounter = AtomicInteger(0)
+            val checker =
+                RecordingChecker { req ->
+                    if (attemptCounter.incrementAndGet() == 1) {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) { firstRelease.await() }
+                        completed()
+                    } else {
+                        secondRequest.complete(req)
+                        secondStarted.complete(Unit)
+                        secondRelease.await()
+                        completed()
+                    }
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    pendingReplacementTimeoutMs = 30_000L,
+                    reporter = reporter,
+                    gateway = gateway,
+                )
+
+            val original = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+            firstStarted.await()
+            tasks.cancelWindow(PKG_A)
+            val pending = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+
+            val beforeCheckAll = gateway.reevaluateCalls.get()
+            val checkAllHandle = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            withTimeout(2_000L) {
+                while (gateway.reevaluateCalls.get() < beforeCheckAll + 2) delay(5L)
+            }
+
+            firstRelease.complete(Unit)
+            withTimeout(2_000L) { secondStarted.await() }
+            val request = secondRequest.await()
+            assertEquals(TaskDemand.ForegroundNeeded, request.demand)
+            assertTrue(request.userInitiated)
+            assertEquals(TaskDemand.ForegroundNeeded, request.demandProvider?.invoke())
+            assertTrue(request.userInitiatedProvider?.invoke() == true)
+
+            secondRelease.complete(Unit)
+            assertIs<TaskOutcome.Completed<UpdateCheckResult>>(
+                withTimeout(2_000L) { pending.await() },
+            )
+            assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { checkAllHandle.await() })
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { original.await() })
+
+            val checkAllEvent =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .single { it.taskKey == "update-check-all" }
+            val windowEvent =
+                reporter.events
+                    .filterIsInstance<UpdateTaskOutcomeEvent>()
+                    .single { it.operationId == request.operationId }
+            assertEquals(checkAllEvent.operationId, request.parentOperationId)
+            assertEquals(checkAllEvent.operationId, windowEvent.parentOperationId)
+            assertEquals("foregroundneeded", windowEvent.demand)
+            assertTrue(windowEvent.userInitiated)
+        }
+
+    @Test
+    fun foreground_window_installs_background_request_and_marker_activates_after_foreground_detach() =
+        withTasks { scope ->
+            val markerDeferred = CompletableDeferred<BackgroundRequest?>()
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    markerDeferred.complete(currentCoroutineContext()[BackgroundRequest])
+                    started.complete(Unit)
+                    release.await()
+                    completed()
+                }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)))
+
+            val foreground = tasks.checkWindow(PKG_A, TaskDemand.ForegroundNeeded, userInitiated = true)
+            started.await()
+            val marker = assertNotNull(markerDeferred.await())
+            assertFalse(marker.isActive(), "a foreground-started window must start with an inactive marker")
+            val background = tasks.checkWindow(PKG_A, TaskDemand.NormalProgress, userInitiated = false)
+            assertFalse(marker.isActive())
+            foreground.detachWait()
+            assertTrue(marker.isActive(), "detaching the foreground waiter must activate the dynamic marker")
+
+            release.complete(Unit)
+            assertIs<TaskOutcome.Completed<UpdateCheckResult>>(withTimeout(2_000L) { background.await() })
+            assertEquals(listOf(PKG_A), checker.calls)
+        }
+
     private fun withTasks(block: suspend (CoroutineScope) -> Unit) =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -914,8 +1386,10 @@ class UpdateTasksTest {
         pendingReplacementTimeoutMs: Long = UpdateTasksImpl.DEFAULT_PENDING_REPLACEMENT_TIMEOUT_MS,
         zeroProgressTimeoutMs: Long = 45_000L,
         clock: MonotonicClock = FakeMonotonicClock(),
-        reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
+        reporter: DiagnosticReporter = RecordingDiagnosticReporter(),
         gateway: NetworkGateway? = null,
+        beforeCheckAllRefreshGate: suspend () -> Unit = {},
+        afterCheckAllRefreshGateClosed: suspend () -> Unit = {},
     ): UpdateTasksImpl =
         UpdateTasksImpl(
             scope = scope,
@@ -929,6 +1403,8 @@ class UpdateTasksTest {
             stopConfirmTimeoutMs = stopTimeoutMs,
             pendingReplacementTimeoutMs = pendingReplacementTimeoutMs,
             zeroProgressTimeoutMs = zeroProgressTimeoutMs,
+            beforeCheckAllRefreshGate = beforeCheckAllRefreshGate,
+            afterCheckAllRefreshGateClosed = afterCheckAllRefreshGateClosed,
         )
 
     private fun requestContext(request: WindowCheckRequest): NetworkAttemptContext =
@@ -1018,6 +1494,50 @@ class UpdateTasksTest {
         ) {
             synchronized(lock) { recorded += signal }
             delegate.reportSignal(egress, signal, context)
+        }
+    }
+
+    private class ReevaluateBlockingGateway(
+        private val delegate: NetworkGateway,
+        private val blockOnCall: Int,
+        val entered: CompletableDeferred<Unit>,
+        private val release: CompletableDeferred<Unit>,
+    ) : NetworkGateway by delegate {
+        private val calls = AtomicInteger(0)
+
+        override suspend fun reevaluateWaiters() {
+            if (calls.incrementAndGet() == blockOnCall) {
+                entered.complete(Unit)
+                release.await()
+            } else {
+                delegate.reevaluateWaiters()
+            }
+        }
+    }
+
+    private class BlockingFirstCancelledWindowReporter(
+        private val taskKey: String,
+    ) : DiagnosticReporter {
+        private val lock = Any()
+        private val recorded = mutableListOf<DiagnosticEvent>()
+        val blocked = CompletableDeferred<Unit>()
+        val releaseBlocked = CompletableDeferred<Unit>()
+        private var blockedOnce = false
+
+        val events: List<DiagnosticEvent>
+            get() = synchronized(lock) { recorded.toList() }
+
+        override fun report(event: DiagnosticEvent) {
+            synchronized(lock) { recorded += event }
+            val shouldBlock =
+                event is UpdateTaskOutcomeEvent && event.taskKey == taskKey && event.outcome == "cancelled"
+            if (shouldBlock && !blockedOnce) {
+                blockedOnce = true
+                blocked.complete(Unit)
+                // The event is reported while the registry lock is held; block this thread so the
+                // test can detach the pending waiter before promotion runs.
+                runBlocking { releaseBlocked.await() }
+            }
         }
     }
 

@@ -49,6 +49,8 @@ internal class UpdateTasksImpl(
     private val zeroProgressTimeoutMs: Long = DEFAULT_ZERO_PROGRESS_TIMEOUT_MS,
     private val manualCheckAllCooldownMs: Long = DEFAULT_MANUAL_CHECK_ALL_COOLDOWN_MS,
     private val autoCheckAllFailureBackoffMs: Long = DEFAULT_AUTO_CHECK_ALL_FAILURE_BACKOFF_MS,
+    private val beforeCheckAllRefreshGate: suspend () -> Unit = {},
+    private val afterCheckAllRefreshGateClosed: suspend () -> Unit = {},
 ) : UpdateTasks {
     private val registryMutex = Mutex()
     private val effectiveInFlightCapProvider: () -> Int = {
@@ -62,6 +64,8 @@ internal class UpdateTasksImpl(
             reporter = reporter,
             sourceEffectiveCap = { key -> UpdateTasksHelper.resolveSourceEffectiveCap(key, gateway) },
             isTargetFrozen = { target -> gateway?.isAuthFreezeBlocking(targetEgress(target)) == true },
+            beforeRefreshGateCheck = beforeCheckAllRefreshGate,
+            afterRefreshGateClosed = afterCheckAllRefreshGateClosed,
         )
     private val stopSupervisor =
         UpdateTaskStopSupervisor(
@@ -86,7 +90,7 @@ internal class UpdateTasksImpl(
             registryMutex.withLock {
                 registerWindowLocked(packageName, demand, userInitiated, parent = null)
             }
-        gateway?.reevaluateWaiters()
+        reevaluateAfterRegistration(handle)
         return handle
     }
 
@@ -94,19 +98,44 @@ internal class UpdateTasksImpl(
         demand: TaskDemand,
         userInitiated: Boolean,
     ): TaskHandle<UpdateSummary> {
-        val handle =
-            registryMutex.withLock {
-                val running = checkAllOperation
-                if (running != null && !running.outcome.isCompleted && !running.stopRequested) {
-                    val ticket = running.addWaiter(demand, userInitiated)
-                    running.refreshPackagesSignal.trySend(Unit)
-                    AllTaskHandle(running, ticket, ::stopCheckAllIfNobodyWaits)
-                } else {
-                    startOrRejectCheckAllLocked(demand, userInitiated)
+        var waitedForPreviousRun = false
+        while (true) {
+            val registration =
+                registryMutex.withLock {
+                    val running = checkAllOperation
+                    when {
+                        running != null && running.isActive() && running.acceptingRefresh -> {
+                            val ticket = running.addWaiter(demand, userInitiated)
+                            running.refreshPackagesSignal.trySend(Unit)
+                            CheckAllRegistration(handle = AllTaskHandle(running, ticket, ::stopCheckAllIfNobodyWaits))
+                        }
+
+                        running != null && running.isActive() -> {
+                            CheckAllRegistration(waitFor = running)
+                        }
+
+                        else -> {
+                            CheckAllRegistration(
+                                handle =
+                                    startOrRejectCheckAllLocked(
+                                        demand = demand,
+                                        userInitiated = userInitiated,
+                                        bypassCooldown = waitedForPreviousRun,
+                                    ),
+                            )
+                        }
+                    }
                 }
+            val waitFor = registration.waitFor
+            if (waitFor != null) {
+                waitedForPreviousRun = true
+                waitFor.outcome.await()
+                continue
             }
-        gateway?.reevaluateWaiters()
-        return handle
+            val handle = registration.handle ?: error("checkAll registration produced no handle")
+            reevaluateAfterRegistration(handle)
+            return handle
+        }
     }
 
     override suspend fun cancelWindow(packageName: String) {
@@ -134,17 +163,29 @@ internal class UpdateTasksImpl(
     private fun startOrRejectCheckAllLocked(
         demand: TaskDemand,
         userInitiated: Boolean,
+        bypassCooldown: Boolean = false,
     ): TaskHandle<UpdateSummary> {
         val nowMs = monotonicClock.nowMs()
         val blockedUntil =
-            if (userInitiated) {
+            if (bypassCooldown) {
+                null
+            } else if (userInitiated) {
                 manualCooldownUntilMs?.takeIf { nowMs < it }
             } else {
                 autoFailureBackoffUntilMs?.takeIf { nowMs < it }
             }
         return if (blockedUntil != null) {
             val detail = if (userInitiated) "manualCooldown" else "autoFailureBackoff"
-            immediateFailedHandle(TaskFailure(FailureCode.CooldownActive, blockedUntil - nowMs, detail))
+            val failure = TaskFailure(FailureCode.CooldownActive, blockedUntil - nowMs, detail)
+            UpdateTasksDiagnostics.reportCheckAllRejected(
+                reporter = reporter,
+                taskKey = CHECK_ALL_TASK_KEY,
+                operationId = nextOperationId(),
+                demand = demand,
+                userInitiated = userInitiated,
+                failure = failure,
+            )
+            immediateFailedHandle(failure)
         } else {
             val operation = CheckAllOperation(nextOperationId())
             val ticket = operation.addWaiter(demand, userInitiated)
@@ -164,8 +205,8 @@ internal class UpdateTasksImpl(
         val current = slot.current
         return when {
             current == null || current.outcome.isCompleted -> {
-                val op = WindowOperation(packageName, nextOperationId(), parent)
-                val ticket = op.addWaiter(demand, userInitiated)
+                val op = WindowOperation(packageName, nextOperationId())
+                val ticket = op.addWaiter(demand, userInitiated, parent)
                 slot.current = op
                 launchWindowAttempt(op)
                 WindowHandle(op, ticket, ::stopWindowIfNobodyWaits)
@@ -175,7 +216,7 @@ internal class UpdateTasksImpl(
                 val existingPending = slot.pending?.takeIf { !it.outcome.isCompleted && !it.stopRequested }
                 val replacement =
                     existingPending
-                        ?: WindowOperation(packageName, nextOperationId(), parent).also { created ->
+                        ?: WindowOperation(packageName, nextOperationId()).also { created ->
                             slot.pending = created
                             created.promotionJob =
                                 scope.launch {
@@ -211,11 +252,11 @@ internal class UpdateTasksImpl(
                                     }
                                 }
                         }
-                WindowHandle(replacement, replacement.addWaiter(demand, userInitiated), ::stopWindowIfNobodyWaits)
+                WindowHandle(replacement, replacement.addWaiter(demand, userInitiated, parent), ::stopWindowIfNobodyWaits)
             }
 
             else -> {
-                val ticket = current.addWaiter(demand, userInitiated)
+                val ticket = current.addWaiter(demand, userInitiated, parent)
                 WindowHandle(current, ticket, ::stopWindowIfNobodyWaits)
             }
         }
@@ -226,12 +267,20 @@ internal class UpdateTasksImpl(
         op.ranAtLeastOnce = true
         val job = scope.launch { executeWindowAttempt(op) }
         op.runningAttemptJob = job
-        job.invokeOnCompletion {
-            if (op.stopRequested && !op.outcome.isCompleted) {
+        job.invokeOnCompletion { cause ->
+            if (!op.outcome.isCompleted && (op.stopRequested || cause != null)) {
                 scope.launch {
                     registryMutex.withLock {
-                        if (op.stopRequested && !op.outcome.isCompleted) {
+                        if (op.outcome.isCompleted) return@withLock
+                        if (op.stopRequested) {
                             finishWindowOperationLocked(op, TaskOutcome.Cancelled)
+                        } else if (cause != null) {
+                            finishWindowOperationLocked(
+                                op,
+                                TaskOutcome.Failed(
+                                    TaskFailure(FailureCode.Unexpected, detail = cause::class.simpleName),
+                                ),
+                            )
                         }
                     }
                 }
@@ -257,7 +306,7 @@ internal class UpdateTasksImpl(
                 onWait = { reason -> applyWindowWaitStage(op, attemptContext, reason) },
                 onGranted = { applyWindowGrantedStage(op, attemptContext) },
             )
-        val runResult = invokeChecker(op, request, demandAtRun)
+        val runResult = invokeChecker(op, request)
         settleWindowAttempt(op, runResult)
     }
 
@@ -281,27 +330,27 @@ internal class UpdateTasksImpl(
     private suspend fun invokeChecker(
         op: WindowOperation,
         request: WindowCheckRequest,
-        demandAtRun: TaskDemand,
     ): AttemptExecution =
         try {
             if (op.stopRequested) {
                 AttemptExecution()
             } else {
                 val outcome =
-                    if (demandAtRun != TaskDemand.ForegroundNeeded) {
-                        withContext(
-                            BackgroundRequest { op.effectiveDemand() != TaskDemand.ForegroundNeeded },
-                        ) {
-                            checker.check(request)
-                        }
-                    } else {
+                    withContext(
+                        BackgroundRequest { op.effectiveDemand() != TaskDemand.ForegroundNeeded },
+                    ) {
                         checker.check(request)
                     }
                 AttemptExecution(outcome = outcome)
             }
         } catch (e: CancellationException) {
-            if (!op.stopRequested) throw e
-            AttemptExecution()
+            if (op.stopRequested) {
+                AttemptExecution()
+            } else {
+                // A checker that cancels its own attempt without a stop request must still settle
+                // explicitly instead of leaving the operation and its callers hanging forever.
+                AttemptExecution(unexpectedError = e, crashed = true)
+            }
         } catch (e: Exception) {
             logger.error("Update check failed for ${op.packageName}", e)
             AttemptExecution(unexpectedError = e, crashed = true)
@@ -367,7 +416,7 @@ internal class UpdateTasksImpl(
                     val nextOp = slot.pending!!
                     slot.pending = null
                     nextOp.cancelAuxiliaryJobs()
-                    if (!nextOp.stopRequested && !nextOp.outcome.isCompleted) {
+                    if (!nextOp.stopRequested && !nextOp.outcome.isCompleted && nextOp.hasWaiters()) {
                         slot.current = nextOp
                         launchWindowAttempt(nextOp)
                     } else {
@@ -386,12 +435,27 @@ internal class UpdateTasksImpl(
     private fun requestWindowStopLocked(op: WindowOperation) {
         if (op.outcome.isCompleted || op.stopRequested) return
         op.stopRequested = true
-        UpdateTasksDiagnostics.reportStop(reporter, op.taskKey, op.operationId, op.parentOperationId, "stopRequested")
         val running = op.runningAttemptJob
         if (running == null) {
+            UpdateTasksDiagnostics.reportStop(
+                reporter = reporter,
+                taskKey = op.taskKey,
+                operationId = op.operationId,
+                parentOperationId = op.parentOperationId,
+                outcome = "stopRequested",
+                stage = op.stage.value,
+            )
             finishWindowOperationLocked(op, TaskOutcome.Cancelled)
         } else {
             op.stage.value = TaskStage.Stopping
+            UpdateTasksDiagnostics.reportStop(
+                reporter = reporter,
+                taskKey = op.taskKey,
+                operationId = op.operationId,
+                parentOperationId = op.parentOperationId,
+                outcome = "stopRequested",
+                stage = op.stage.value,
+            )
             running.cancel()
             op.stopSupervisorJob = stopSupervisor.launchWindowStopSupervisor(op)
         }
@@ -408,7 +472,12 @@ internal class UpdateTasksImpl(
                         operationId = operation.operationId,
                         isStopRequested = { operation.stopRequested },
                         refreshPackagesSignal = operation.refreshPackagesSignal,
-                        onStageChange = { operation.stage.value = it },
+                        onStageChange = { stage ->
+                            registryMutex.withLock {
+                                operation.updateStageIfActive(stage)
+                            }
+                        },
+                        closeRefreshGate = { closeCheckAllRefreshGate(operation) },
                         registerChild = { target ->
                             val handle =
                                 registryMutex.withLock {
@@ -419,7 +488,7 @@ internal class UpdateTasksImpl(
                                         parent = operation,
                                     )
                                 }
-                            gateway?.reevaluateWaiters()
+                            reevaluateAfterRegistration(handle)
                             handle
                         },
                     )
@@ -441,6 +510,7 @@ internal class UpdateTasksImpl(
                 registryMutex.withLock {
                     operation.stopSupervisorJob?.cancel()
                     operation.stopSupervisorJob = null
+                    operation.acceptingRefresh = false
                     operation.stage.value = TaskStage.Terminal
                     recordCheckAllTerminalCooldownLocked(result)
                     UpdateTasksDiagnostics.reportCheckAllOutcome(reporter, CHECK_ALL_TASK_KEY, operation, result)
@@ -467,7 +537,14 @@ internal class UpdateTasksImpl(
         if (operation.outcome.isCompleted || operation.stopRequested) return
         operation.stopRequested = true
         operation.stage.value = TaskStage.Stopping
-        UpdateTasksDiagnostics.reportStop(reporter, CHECK_ALL_TASK_KEY, operation.operationId, null, "stopRequested")
+        UpdateTasksDiagnostics.reportStop(
+            reporter = reporter,
+            taskKey = CHECK_ALL_TASK_KEY,
+            operationId = operation.operationId,
+            parentOperationId = null,
+            outcome = "stopRequested",
+            stage = operation.stage.value,
+        )
         val job = operation.job
         if (job == null) {
             operation.stage.value = TaskStage.Terminal
@@ -511,6 +588,40 @@ internal class UpdateTasksImpl(
         )
 
     private fun immediateFailedHandle(failure: TaskFailure): TaskHandle<UpdateSummary> = UpdateTasksHelper.immediateFailedHandle(failure)
+
+    private suspend fun <T> reevaluateAfterRegistration(handle: TaskHandle<T>) {
+        var registered = false
+        try {
+            gateway?.reevaluateWaiters()
+            registered = true
+        } finally {
+            if (!registered) handle.detachWait()
+        }
+    }
+
+    private suspend fun closeCheckAllRefreshGate(operation: CheckAllOperation): Boolean =
+        registryMutex.withLock {
+            when {
+                operation.stopRequested -> {
+                    operation.acceptingRefresh = false
+                    false
+                }
+
+                operation.refreshPackagesSignal.tryReceive().isSuccess -> {
+                    true
+                }
+
+                else -> {
+                    operation.acceptingRefresh = false
+                    false
+                }
+            }
+        }
+
+    private class CheckAllRegistration(
+        val handle: TaskHandle<UpdateSummary>? = null,
+        val waitFor: CheckAllOperation? = null,
+    )
 
     private class AttemptExecution(
         val outcome: WindowCheckOutcome? = null,

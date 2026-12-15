@@ -27,6 +27,7 @@ internal class UpdateOperationModels {
         val id: Long,
         val demand: TaskDemand,
         val userInitiated: Boolean,
+        val parent: CheckAllOperation? = null,
     )
 
     internal interface ManagedOperation<T> {
@@ -36,6 +37,7 @@ internal class UpdateOperationModels {
         fun addWaiter(
             demand: TaskDemand,
             userInitiated: Boolean,
+            parent: CheckAllOperation? = null,
         ): WaiterTicket
 
         fun removeWaiter(ticket: WaiterTicket)
@@ -48,8 +50,9 @@ internal class UpdateOperationModels {
         fun addWaiter(
             demand: TaskDemand,
             userInitiated: Boolean,
+            parent: CheckAllOperation? = null,
         ): WaiterTicket {
-            val ticket = WaiterTicket(nextTicketId.getAndUpdate { it + 1L }, demand, userInitiated)
+            val ticket = WaiterTicket(nextTicketId.getAndUpdate { it + 1L }, demand, userInitiated, parent)
             waitersState.update { it + ticket }
             return ticket
         }
@@ -63,15 +66,31 @@ internal class UpdateOperationModels {
         fun maxDemand(): TaskDemand? = waitersState.value.maxByOrNull { it.demand.priority }?.demand
 
         fun anyUserInitiated(): Boolean = waitersState.value.any { it.userInitiated }
+
+        fun maxStandaloneDemand(): TaskDemand? =
+            waitersState.value
+                .filter { it.parent == null }
+                .maxByOrNull { it.demand.priority }
+                ?.demand
+
+        fun anyStandaloneUserInitiated(): Boolean = waitersState.value.any { it.parent == null && it.userInitiated }
+
+        fun activeParents(): List<CheckAllOperation> =
+            waitersState.value
+                .asSequence()
+                .mapNotNull { it.parent }
+                .filter { it.isActive() }
+                .toList()
     }
 
+    @Suppress("TooManyFunctions")
     class WindowOperation(
         val packageName: String,
         val operationId: String,
-        val parent: CheckAllOperation?,
+        val parent: CheckAllOperation? = null,
     ) : ManagedOperation<UpdateCheckResult> {
         val taskKey: String = "update-window:$packageName"
-        val parentOperationId: String? = parent?.operationId
+        val parentOperationId: String? get() = activeParents().lastOrNull()?.operationId
         override val stage = MutableStateFlow<TaskStage>(TaskStage.Queued(TaskWaitReason.WaitingSlot))
         override val outcome = CompletableDeferred<TaskOutcome<UpdateCheckResult>>()
         private val waiters = WaiterGroup()
@@ -84,11 +103,20 @@ internal class UpdateOperationModels {
         var runningAttemptJob: Job? = null
         var stopSupervisorJob: Job? = null
         var promotionJob: Job? = null
+        private var demandSnapshot: TaskDemand = TaskDemand.SpareCapacityOnly
+        private var userInitiatedSnapshot: Boolean = false
 
         override fun addWaiter(
             demand: TaskDemand,
             userInitiated: Boolean,
-        ): WaiterTicket = waiters.addWaiter(demand, userInitiated)
+            parent: CheckAllOperation?,
+        ): WaiterTicket {
+            recordRequest(demand, userInitiated)
+            parent?.takeIf { it.isActive() }?.let { activeParent ->
+                recordRequest(activeParent.effectiveDemand(), activeParent.isUserInitiated())
+            }
+            return waiters.addWaiter(demand, userInitiated, parent)
+        }
 
         override fun removeWaiter(ticket: WaiterTicket) {
             waiters.removeWaiter(ticket)
@@ -97,14 +125,45 @@ internal class UpdateOperationModels {
         fun hasWaiters(): Boolean = waiters.hasWaiters()
 
         fun effectiveDemand(): TaskDemand {
-            val ownMax = waiters.maxDemand()
-            val parentDemand = parent?.takeIf { !it.stopRequested && !it.outcome.isCompleted }?.effectiveDemand()
-            return listOfNotNull(ownMax, parentDemand).maxByOrNull { it.priority } ?: TaskDemand.SpareCapacityOnly
+            val current =
+                (
+                    listOfNotNull(waiters.maxStandaloneDemand()) +
+                        activeParents().map { it.effectiveDemand() }
+                ).maxByOrNull { it.priority } ?: TaskDemand.SpareCapacityOnly
+            recordRequest(current, userInitiatedSnapshot)
+            return current
         }
 
-        fun isUserInitiated(): Boolean =
-            waiters.anyUserInitiated() ||
-                (parent != null && !parent.stopRequested && !parent.outcome.isCompleted && parent.isUserInitiated())
+        fun isUserInitiated(): Boolean {
+            val current =
+                waiters.anyStandaloneUserInitiated() ||
+                    activeParents().any { it.isUserInitiated() }
+            if (current) userInitiatedSnapshot = true
+            return current
+        }
+
+        fun snapshotDemand(): TaskDemand = demandSnapshot
+
+        fun snapshotUserInitiated(): Boolean = userInitiatedSnapshot
+
+        fun captureLiveRequestSnapshot() {
+            effectiveDemand()
+            isUserInitiated()
+        }
+
+        private fun activeParents(): List<CheckAllOperation> {
+            val waiterParents = waiters.activeParents()
+            if (waiterParents.isNotEmpty()) return waiterParents
+            return listOfNotNull(parent?.takeIf { it.isActive() })
+        }
+
+        private fun recordRequest(
+            demand: TaskDemand,
+            userInitiated: Boolean,
+        ) {
+            if (demand.priority > demandSnapshot.priority) demandSnapshot = demand
+            if (userInitiated) userInitiatedSnapshot = true
+        }
 
         fun cancelAuxiliaryJobs() {
             stopSupervisorJob?.cancel()
@@ -127,10 +186,20 @@ internal class UpdateOperationModels {
         var job: Job? = null
         var stopSupervisorJob: Job? = null
 
+        // Guarded by UpdateTasksImpl.registryMutex: joins are rejected after the runner closes
+        // its refresh gate so the caller waits for this run and starts a fresh round.
+        var acceptingRefresh: Boolean = true
+        private var demandSnapshot: TaskDemand = TaskDemand.SpareCapacityOnly
+        private var userInitiatedSnapshot: Boolean = false
+
         override fun addWaiter(
             demand: TaskDemand,
             userInitiated: Boolean,
-        ): WaiterTicket = waiters.addWaiter(demand, userInitiated)
+            parent: CheckAllOperation?,
+        ): WaiterTicket {
+            recordRequest(demand, userInitiated)
+            return waiters.addWaiter(demand, userInitiated)
+        }
 
         override fun removeWaiter(ticket: WaiterTicket) {
             waiters.removeWaiter(ticket)
@@ -138,9 +207,36 @@ internal class UpdateOperationModels {
 
         fun hasWaiters(): Boolean = waiters.hasWaiters()
 
-        fun effectiveDemand(): TaskDemand = waiters.maxDemand() ?: TaskDemand.SpareCapacityOnly
+        fun effectiveDemand(): TaskDemand {
+            val current = waiters.maxDemand() ?: TaskDemand.SpareCapacityOnly
+            recordRequest(current, false)
+            return current
+        }
 
-        fun isUserInitiated(): Boolean = waiters.anyUserInitiated()
+        fun isUserInitiated(): Boolean {
+            val current = waiters.anyUserInitiated()
+            if (current) userInitiatedSnapshot = true
+            return current
+        }
+
+        fun snapshotDemand(): TaskDemand = demandSnapshot
+
+        fun snapshotUserInitiated(): Boolean = userInitiatedSnapshot
+
+        fun isActive(): Boolean = !stopRequested && !outcome.isCompleted
+
+        fun updateStageIfActive(stage: TaskStage) {
+            if (stopRequested || outcome.isCompleted) return
+            this.stage.value = stage
+        }
+
+        private fun recordRequest(
+            demand: TaskDemand,
+            userInitiated: Boolean,
+        ) {
+            if (demand.priority > demandSnapshot.priority) demandSnapshot = demand
+            if (userInitiated) userInitiatedSnapshot = true
+        }
     }
 
     internal open class ManagedTaskHandle<T, O : ManagedOperation<T>>(

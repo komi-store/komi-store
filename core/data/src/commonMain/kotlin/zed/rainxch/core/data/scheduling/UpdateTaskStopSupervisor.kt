@@ -72,8 +72,9 @@ internal class UpdateTaskStopSupervisor(
             operationId = operationId,
             parentOperationId = parentOperationId,
             host = host,
+            detailCode = "taskStopUnconfirmed",
             outcome = "stopping",
-            stage = stage.wireName,
+            stage = "update-task-stop",
             extraData = mapOf("waitMs" to stopConfirmTimeoutMs.toString()),
         )
         UpdateTasksDiagnostics.reportStop(

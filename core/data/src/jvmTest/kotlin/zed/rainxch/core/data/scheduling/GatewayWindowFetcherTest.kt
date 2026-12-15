@@ -470,6 +470,7 @@ class GatewayWindowFetcherTest {
             val fetcher =
                 fetcher(
                     gateway = gateway,
+                    tokenStore = FakeTokenStore("overflow-token"),
                     smartOverflowEnabled = true,
                     backendFetch = {
                         backendCalls += 1
@@ -668,6 +669,7 @@ class GatewayWindowFetcherTest {
             val fetcher =
                 fetcher(
                     gateway = gateway,
+                    tokenStore = FakeTokenStore("overflow-token"),
                     smartOverflowEnabled = true,
                     backendFetch = {
                         backendCalled = true
@@ -702,6 +704,7 @@ class GatewayWindowFetcherTest {
             val fetcher =
                 fetcher(
                     gateway = gateway,
+                    tokenStore = FakeTokenStore("overflow-token"),
                     smartOverflowEnabled = true,
                     backendFetch = { Result.success(emptyList()) },
                     githubFetch = { GithubWindowResponse.ServerError(503) },
@@ -743,6 +746,7 @@ class GatewayWindowFetcherTest {
             val fetcher =
                 fetcher(
                     gateway = gateway,
+                    tokenStore = FakeTokenStore("overflow-token"),
                     smartOverflowEnabled = true,
                     githubFetch = {
                         enteredGithub.complete(Unit)
@@ -780,6 +784,100 @@ class GatewayWindowFetcherTest {
                 AdapterSignal.TerminalKind.CleanCancelled,
                 assertIs<AdapterSignal.TargetTerminal>(gateway.signals.single().second).kind,
             )
+        }
+    }
+
+    @Test
+    fun unauthenticated_backend_wait_signal_never_overflows_to_anonymous_github() {
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
+                }
+            val selectedHosts = mutableListOf<String>()
+            var githubCalls = 0
+            var backendCalls = 0
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    smartOverflowEnabled = true,
+                    backendFetch = {
+                        backendCalls += 1
+                        Result.success(emptyList())
+                    },
+                    githubFetch = {
+                        githubCalls += 1
+                        GithubWindowResponse.Success(emptyList())
+                    },
+                )
+
+            val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
+
+            assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(0, githubCalls, "an unauthenticated backend wait must not spend anonymous GitHub quota")
+            assertEquals(1, backendCalls)
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.BACKEND_HOST),
+                gateway.admissions.map { it.host },
+            )
+            assertEquals(listOf(UpdateEgress.BACKEND_HOST), selectedHosts)
+        }
+    }
+
+    @Test
+    fun authenticated_overflow_failure_is_reused_after_backend_switch_hop_without_second_github_request() {
+        runBlocking {
+            val gateway =
+                RecordingGateway().apply {
+                    nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
+                }
+            val selectedHosts = mutableListOf<String>()
+            val waits = mutableListOf<TaskWaitReason>()
+            var githubCalls = 0
+            var backendCalls = 0
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    tokenStore = FakeTokenStore("overflow-token"),
+                    smartOverflowEnabled = true,
+                    backendFetch = {
+                        backendCalls += 1
+                        Result.failure(BackendException(503))
+                    },
+                    githubFetch = {
+                        githubCalls += 1
+                        GithubWindowResponse.NotFound
+                    },
+                )
+
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                    onWait = { waits += it },
+                    onGranted = {},
+                )
+
+            val failed = assertIs<WindowFetchResult.TerminalFailure>(result)
+            assertEquals(FailureCode.TargetNotFound, failed.failure.code)
+            assertEquals(1, githubCalls, "the overflow GitHub 404 result must be reused, not requested twice")
+            assertEquals(1, backendCalls)
+            assertEquals(
+                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.GITHUB_HOST, UpdateEgress.BACKEND_HOST),
+                gateway.admissions.map { it.host },
+            )
+            assertEquals(
+                listOf(UpdateEgress.GITHUB_HOST, UpdateEgress.BACKEND_HOST, UpdateEgress.BACKEND_HOST),
+                selectedHosts,
+            )
+            assertEquals(listOf(TaskWaitReason.RetryingHop), waits)
+            assertEquals(0, gateway.active)
+            assertEquals(2, gateway.releaseCount)
+            val overflowSignal = assertIs<AdapterSignal.TargetTerminal>(gateway.signals[0].second)
+            assertEquals(AdapterSignal.TerminalKind.TargetNotFound, overflowSignal.kind)
+            val backendSignal = assertIs<AdapterSignal.HardFail>(gateway.signals[1].second)
+            assertEquals("http503", backendSignal.reason)
         }
     }
 
