@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import zed.rainxch.core.data.scheduling.AuthControlSignalClassifier
 import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -270,7 +271,7 @@ private suspend fun runValidationRequest(
     val egress =
         NetworkEgress(
             host = targetHost,
-            credentialGroup = "auth-validate:$targetHost",
+            credentialGroup = "auth:$targetHost",
             trafficClass = NetworkTrafficClass.AuthControl,
             source = NetworkSource.Auth,
             sourceKey = targetHost,
@@ -282,7 +283,16 @@ private suspend fun runValidationRequest(
             demand = TaskDemand.ForegroundNeeded,
             userInitiated = true,
         )
-    return when (val exec = executor.execute(egress, context) { fetchAndMapValidation(httpClientProvider, key, token) }) {
+    return when (
+        val exec =
+            executor.execute(
+                egress = egress,
+                context = context,
+                classifyError = AuthControlSignalClassifier::classifyThrowable,
+            ) {
+                fetchAndMapValidation(httpClientProvider, key, token)
+            }
+    ) {
         is GatewayHttpExecutor.Execution.Completed -> exec.value
         is GatewayHttpExecutor.Execution.Failed -> throw exec.error
         is GatewayHttpExecutor.Execution.Refused -> throw IOException("Validation refused: ${exec.admission}")
@@ -310,7 +320,16 @@ private suspend fun fetchAndMapValidation(
 
 private suspend fun mapValidationResponse(response: HttpResponse): TokenValidation {
     val status = response.status
-    if (status.value !in HTTP_OK_MIN..HTTP_OK_MAX) throw TokenValidationException.HttpStatus(status.value)
+    if (status.value !in HTTP_OK_MIN..HTTP_OK_MAX) {
+        val retryAfterHeader = response.headers[HttpHeaders.RetryAfter]
+        throw TokenValidationException.HttpStatus(
+            status = status.value,
+            retryAfterHeader = retryAfterHeader,
+            retryAfterSeconds = retryAfterHeader?.trim()?.toLongOrNull(),
+            resetEpochSeconds = response.headers["X-RateLimit-Reset"]?.toLongOrNull(),
+            httpDateHeader = response.headers[HttpHeaders.Date],
+        )
+    }
     val login =
         try {
             val text = response.bodyAsText()

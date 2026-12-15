@@ -377,7 +377,15 @@ internal class DefaultNetworkGateway(
                     }
 
                     is AdapterSignal.RateLimited -> {
-                        cooldownAndFreeze.recordAdapterRateLimit(egress, signal, context, nowMs, connectivity, channelGate)
+                        cooldownAndFreeze.recordAdapterRateLimit(
+                            egress = egress,
+                            signal = signal,
+                            context = context,
+                            nowMs = nowMs,
+                            connectivity = connectivity,
+                            channelGate = channelGate,
+                            affectsSharedHost = egress.trafficClass != NetworkTrafficClass.AuthControl,
+                        )
                     }
 
                     is AdapterSignal.TargetTerminal -> {

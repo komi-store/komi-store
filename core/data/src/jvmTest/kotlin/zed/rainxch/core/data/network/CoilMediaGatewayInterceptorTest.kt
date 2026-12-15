@@ -5,15 +5,19 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.scheduling.AdapterSignal
@@ -33,9 +37,12 @@ import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.PoolBudget
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
+import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -76,6 +83,111 @@ class CoilMediaGatewayInterceptorTest {
                         ),
                 ),
         )
+    }
+
+    @Test
+    fun redirect_responses_are_not_negatively_cached_or_reported_as_soft_glitch() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway = createGateway(scope)
+            val signals = CopyOnWriteArrayList<Pair<String, AdapterSignal>>()
+            val recordingGateway =
+                object : NetworkGateway by gateway {
+                    override suspend fun reportSignal(
+                        egress: NetworkEgress,
+                        signal: AdapterSignal,
+                        context: NetworkAttemptContext?,
+                    ) {
+                        signals += egress.host to signal
+                        gateway.reportSignal(egress, signal, context)
+                    }
+                }
+            val redirectUrl = "https://raw.githubusercontent.com/demo/redirect.png"
+            val finalUrl = "https://raw.githubusercontent.com/demo/final.png"
+            var engineCalls = 0
+            val mockBase =
+                HttpClient(
+                    MockEngine { request ->
+                        engineCalls += 1
+                        when (request.url.toString()) {
+                            redirectUrl -> {
+                                respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, finalUrl))
+                            }
+
+                            finalUrl -> respond("image-bytes", HttpStatusCode.OK)
+                            else -> respond("unexpected", HttpStatusCode.NotFound)
+                        }
+                    },
+                )
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, recordingGateway, scope)
+            try {
+                repeat(2) { index ->
+                    val result =
+                        withTimeout(5_000L) {
+                            provider.client.prepareGet(redirectUrl).execute { response ->
+                                response.status.value to response.bodyAsText()
+                            }
+                        }
+                    assertEquals(200 to "image-bytes", result, "redirect attempt ${index + 1}")
+                }
+                assertEquals(4, engineCalls, "neither hop of a redirect may poison the negative cache")
+                awaitNoActiveLease(gateway, "media:raw.githubusercontent.com")
+                withTimeout(2_000L) {
+                    while (signals.size < 2) delay(10L)
+                }
+                assertTrue(
+                    signals.none { it.second is AdapterSignal.SoftGlitch },
+                    "intermediate redirect responses must not report SoftGlitch: $signals",
+                )
+                assertTrue(
+                    signals.all { it.second == AdapterSignal.Ok },
+                    "only the final 200 response may settle a signal: $signals",
+                )
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun proxy_config_change_before_collector_starts_rebuilds_from_the_initial_config() {
+        val dispatcher = QueuedDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val gateway = createGateway(scope)
+        val proxyConfigFlow = MutableStateFlow<ProxyConfig>(ProxyConfig.None)
+        val provider = CoilHttpClientProvider(proxyConfigFlow, gateway, scope)
+        val initialClient = provider.client
+        try {
+            proxyConfigFlow.value = ProxyConfig.Http(host = "127.0.0.1", port = 8080)
+            dispatcher.runAll()
+
+            assertTrue(
+                provider.client !== initialClient,
+                "a first flow frame that differs from the build-time config must rebuild the client",
+            )
+        } finally {
+            provider.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun unchanged_first_flow_frame_does_not_rebuild_the_initial_client() {
+        val dispatcher = QueuedDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val gateway = createGateway(scope)
+        val proxyConfigFlow = MutableStateFlow<ProxyConfig>(ProxyConfig.None)
+        val provider = CoilHttpClientProvider(proxyConfigFlow, gateway, scope)
+        val initialClient = provider.client
+        try {
+            dispatcher.runAll()
+
+            assertTrue(provider.client === initialClient)
+        } finally {
+            provider.close()
+            scope.cancel()
+        }
     }
 
     @Test
@@ -483,6 +595,23 @@ class CoilMediaGatewayInterceptorTest {
         withTimeout(5_000L) {
             while (gateway.activeCountForSource(sourceKey) > 0) {
                 delay(10L)
+            }
+        }
+    }
+
+    private class QueuedDispatcher : CoroutineDispatcher() {
+        private val queued = ArrayDeque<Runnable>()
+
+        override fun dispatch(
+            context: CoroutineContext,
+            block: Runnable,
+        ) {
+            queued.addLast(block)
+        }
+
+        fun runAll() {
+            while (queued.isNotEmpty()) {
+                queued.removeFirst().run()
             }
         }
     }

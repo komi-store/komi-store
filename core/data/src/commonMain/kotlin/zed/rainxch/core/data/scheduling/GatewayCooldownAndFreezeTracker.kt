@@ -187,7 +187,7 @@ internal class GatewayCooldownAndFreezeTracker(
         nowMs: Long,
     ): ActiveCooldown? {
         val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
-        val key = CooldownKey(egress.host, egress.credentialGroup)
+        val key = cooldownKey(egress)
         val adapterEntry = adapterCooldowns[key]
         val adapterCooldown =
             if (adapterEntry != null && nowMs < adapterEntry.untilMonotonicMs) {
@@ -215,7 +215,7 @@ internal class GatewayCooldownAndFreezeTracker(
         nowMs: Long,
     ): ActiveCooldown? {
         val sourceCooldown = cooldownSource.previewCooldownFor(egress, nowMs)
-        val adapterEntry = adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)]
+        val adapterEntry = adapterCooldowns[cooldownKey(egress)]
         val adapterCooldown =
             adapterEntry?.takeIf { nowMs < it.untilMonotonicMs }?.let { entry ->
                 ActiveCooldown(
@@ -268,10 +268,14 @@ internal class GatewayCooldownAndFreezeTracker(
                 extraData = mapOf("effectiveMs" to resolved.durationMs.toString()),
             )
         }
-        adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)] =
-            AdapterCooldown(nowMs + resolved.durationMs, egress.credentialGroup.contains(AUTH_MARKER))
+        val isAuthControl = egress.trafficClass == NetworkTrafficClass.AuthControl
+        adapterCooldowns[cooldownKey(egress)] =
+            AdapterCooldown(
+                untilMonotonicMs = nowMs + resolved.durationMs,
+                isAccountScoped = isAuthControl || egress.credentialGroup.contains(AUTH_MARKER),
+            )
         publishAdapterCooldownSnapshot()
-        if (affectsSharedHost) {
+        if (affectsSharedHost && !isAuthControl) {
             connectivity.markRateLimitedHost(egress.host)
             channelGate.onRateLimited(egress.host)
         }
@@ -297,9 +301,15 @@ internal class GatewayCooldownAndFreezeTracker(
         activeFreezesSnapshot = activeFreezes.toMap()
     }
 
-    // Media/mirror probe groups and (later) auth-only groups must never collapse onto the shared
-    // host snapshot: a 429 on one of them must not drop the shared-host effective cap to zero.
-    // Append auth group prefixes here when AuthControl isolation lands.
+    private fun cooldownKey(egress: NetworkEgress): CooldownKey =
+        if (egress.trafficClass == NetworkTrafficClass.AuthControl) {
+            CooldownKey(egress.host, "auth:${egress.host}")
+        } else {
+            CooldownKey(egress.host, egress.credentialGroup)
+        }
+
+    // Media/mirror probe/auth groups must never collapse onto the shared host snapshot: a 429 on
+    // one of them must not drop the shared-host effective cap to zero.
     private fun isExcludedFromHostSnapshot(credentialGroup: String): Boolean =
         NON_SHARED_HOST_GROUP_PREFIXES.any { credentialGroup.startsWith(it) }
 
@@ -337,6 +347,6 @@ internal class GatewayCooldownAndFreezeTracker(
     private companion object {
         const val GITHUB_API_HOST = "api.github.com"
         const val AUTH_MARKER = ":auth#"
-        val NON_SHARED_HOST_GROUP_PREFIXES = listOf("media:", "mirror-probe:")
+        val NON_SHARED_HOST_GROUP_PREFIXES = listOf("media:", "mirror-probe:", "auth:")
     }
 }

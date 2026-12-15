@@ -24,7 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -60,6 +60,7 @@ class CoilHttpClientProvider private constructor(
         appScope: CoroutineScope? = null,
     ) : this(
         InitArgs(
+            initialConfig = proxyConfigFlow.value,
             proxyConfigFlow = proxyConfigFlow,
             gateway = gateway,
             scope = appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -69,19 +70,20 @@ class CoilHttpClientProvider private constructor(
     )
 
     private constructor(args: InitArgs) : this(
-        initialClient = buildClient(args.proxyConfigFlow.value, args.gateway, args.settlementScope),
+        initialClient = buildClient(args.initialConfig, args.gateway, args.settlementScope),
         ownsScope = args.ownsScope,
         scope = args.scope,
     ) {
         val builder: (ProxyConfig) -> HttpClient = { cfg -> buildClient(cfg, args.gateway, args.settlementScope) }
         args.proxyConfigFlow
-            .drop(1)
+            .filter { config -> config != args.initialConfig }
             .distinctUntilChanged()
             .onEach { config -> rebuildWith(config, builder) }
             .launchIn(scope)
     }
 
     private data class InitArgs(
+        val initialConfig: ProxyConfig,
         val proxyConfigFlow: StateFlow<ProxyConfig>,
         val gateway: NetworkGateway,
         val scope: CoroutineScope,
@@ -125,6 +127,7 @@ class CoilHttpClientProvider private constructor(
         private const val AVATAR_SIZE = 160
         private const val MAX_FAILED_URLS = 256
         private val NEGATIVE_CACHE_TTL = 60.seconds
+        private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
         internal fun createForTesting(
             baseClient: HttpClient,
@@ -261,14 +264,22 @@ class CoilHttpClientProvider private constructor(
                         )
                         throw e
                     }
-                if (call.response.status.isSuccess()) {
-                    failedUrlsMutex.withLock { failedUrls.remove(requestKey) }
-                } else {
-                    failedUrlsMutex.withLock {
-                        recordFailedUrlLocked(failedUrls, requestKey)
+                val finalResponse = call.response.status.value !in REDIRECT_STATUS_CODES
+                if (finalResponse) {
+                    if (call.response.status.isSuccess()) {
+                        failedUrlsMutex.withLock { failedUrls.remove(requestKey) }
+                    } else {
+                        failedUrlsMutex.withLock {
+                            recordFailedUrlLocked(failedUrls, requestKey)
+                        }
                     }
+                    attachStreamCompletionSettlement(call, binding, releaseScope)
+                } else {
+                    // Release the intermediate redirect lease immediately so the next hop can
+                    // acquire media capacity; intermediate responses neither settle a signal nor
+                    // enter the negative cache.
+                    settleImmediately(binding = binding, signal = null)
                 }
-                attachStreamCompletionSettlement(call, binding, releaseScope)
                 call
             }
         }
@@ -352,17 +363,19 @@ class CoilHttpClientProvider private constructor(
 
         private suspend fun settleImmediately(
             binding: MediaAttemptBinding,
-            signal: AdapterSignal,
+            signal: AdapterSignal?,
         ) {
             if (!binding.settled.compareAndSet(false, true)) return
             withContext(NonCancellable) {
                 try {
                     binding.gateway.release(binding.lease)
-                    binding.gateway.reportSignal(
-                        egress = binding.egress,
-                        signal = signal,
-                        context = binding.context,
-                    )
+                    if (signal != null) {
+                        binding.gateway.reportSignal(
+                            egress = binding.egress,
+                            signal = signal,
+                            context = binding.context,
+                        )
+                    }
                 } finally {
                     binding.leaseHolderJob.cancel()
                 }

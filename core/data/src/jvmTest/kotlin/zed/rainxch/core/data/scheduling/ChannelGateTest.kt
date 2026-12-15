@@ -17,6 +17,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ChannelGateTest {
@@ -287,6 +289,107 @@ class ChannelGateTest {
                 gateway.reportSignal(egress("host-z"), AdapterSignal.HardFail("connectTimeout", isConnectivityError = true))
             }
             assertEquals(2, judgeCalls.get())
+        }
+
+    @Test
+    fun auth_control_429_only_records_auth_group_cooldown_and_keeps_shared_host_healthy() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val gateway = newGateway(clock = clock)
+            val host = "api.github.com"
+            val sharedEgress = egress(host = host, group = "github-core:auth#1")
+            gateway.reportSignal(sharedEgress, AdapterSignal.Ok)
+            gateway.reportSignal(sharedEgress, AdapterSignal.Ok)
+            assertEquals(ChannelGate.HealthState.Normal, gateway.channelSnapshot(host).state)
+            val healthySnapshot = gateway.channelSnapshot(host)
+            val sharedCapBefore = gateway.effectiveCapForSource(host, host)
+            assertTrue(sharedCapBefore > 0)
+
+            val authEgress =
+                NetworkEgress(
+                    host = host,
+                    credentialGroup = "auth:$host",
+                    trafficClass = NetworkTrafficClass.AuthControl,
+                    source = NetworkSource.Auth,
+                    sourceKey = host,
+                )
+            gateway.reportSignal(authEgress, AdapterSignal.RateLimited(retryAfterSeconds = 60L))
+
+            val snapshotAfter = gateway.channelSnapshot(host)
+            assertEquals(ChannelGate.HealthState.Normal, snapshotAfter.state)
+            assertEquals(healthySnapshot.hardFailures, snapshotAfter.hardFailures)
+            assertEquals(healthySnapshot.cleanSuccesses, snapshotAfter.cleanSuccesses)
+            assertEquals(sharedCapBefore, gateway.effectiveCapForSource(host, host))
+            assertNull(gateway.cooldownAndFreeze.effectiveCooldown(sharedEgress, clock.nowMs()))
+            val authCooldown = assertNotNull(gateway.cooldownAndFreeze.effectiveCooldown(authEgress, clock.nowMs()))
+            assertTrue(authCooldown.remainingMs > 0L)
+            assertTrue(authCooldown.isAccountScoped)
+        }
+
+    @Test
+    fun auth_control_429_does_not_mark_the_host_rate_limited_for_connectivity_exoneration() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val gateway =
+                newGateway(
+                    clock = clock,
+                    connectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Offline },
+                )
+            val host = "api.github.com"
+            val authEgress =
+                NetworkEgress(
+                    host = host,
+                    credentialGroup = "auth:$host",
+                    trafficClass = NetworkTrafficClass.AuthControl,
+                    source = NetworkSource.Auth,
+                    sourceKey = host,
+                )
+            gateway.reportSignal(authEgress, AdapterSignal.RateLimited(retryAfterSeconds = 60L))
+
+            val failingEgress = egress(host = host, group = "g:$host")
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                gateway.reportSignal(
+                    failingEgress,
+                    AdapterSignal.HardFail("connectivity", isConnectivityError = true),
+                )
+            }
+
+            assertEquals(ChannelGate.HealthState.Cautious, gateway.channelSnapshot(host).state)
+            assertTrue(gateway.isOfflineSuspended())
+            gateway.onNetworkGenerationChanged()
+            assertFalse(gateway.isOfflineSuspended())
+        }
+
+    @Test
+    fun auth_protocol_rejections_do_not_penalize_shared_host_or_clear_anonymous_restriction() =
+        runBlocking {
+            val gateway = newGateway()
+            val host = "api.github.com"
+            val anonEgress = egress(host = host, group = "github:anon", source = NetworkSource.Browse)
+            val anonRefusal = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(anonEgress, CONTEXT))
+            assertEquals(FailureCode.AuthRequired, anonRefusal.code)
+            assertTrue(gateway.statusFlow.value.isAnonymousDirectRestricted)
+
+            val authEgress =
+                NetworkEgress(
+                    host = host,
+                    credentialGroup = "auth:$host",
+                    trafficClass = NetworkTrafficClass.AuthControl,
+                    source = NetworkSource.Auth,
+                    sourceKey = host,
+                )
+            repeat(3) {
+                gateway.reportSignal(
+                    authEgress,
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized),
+                )
+            }
+
+            val snapshot = gateway.channelSnapshot(host)
+            assertEquals(ChannelGate.HealthState.Cautious, snapshot.state)
+            assertEquals(0, snapshot.hardFailures)
+            assertEquals(0, snapshot.cleanSuccesses)
+            assertTrue(gateway.statusFlow.value.isAnonymousDirectRestricted)
         }
 
     @Test
