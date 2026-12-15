@@ -358,7 +358,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         )
         if (enabled) {
             try {
-                checkForUpdates(packageName)
+                checkForUpdates(packageName, userInitiated = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -384,7 +384,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         }
 
         try {
-            checkForUpdates(packageName)
+            checkForUpdates(packageName, userInitiated = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -404,7 +404,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         }
 
         try {
-            checkForUpdates(packageName)
+            checkForUpdates(packageName, userInitiated = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -438,7 +438,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         }
 
         try {
-            checkForUpdates(packageName)
+            checkForUpdates(packageName, userInitiated = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

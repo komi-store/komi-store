@@ -89,6 +89,11 @@ interface ExternalImportRepository {
 
     suspend fun searchRepos(query: String): Result<List<zed.rainxch.core.domain.system.RepoMatchSuggestion>>
 
+    suspend fun searchRepos(
+        query: String,
+        userInitiated: Boolean,
+    ): Result<List<zed.rainxch.core.domain.system.RepoMatchSuggestion>> = searchRepos(query)
+
     suspend fun syncSigningFingerprintSeed()
 
     suspend fun pruneExpiredSkips()

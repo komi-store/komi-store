@@ -867,7 +867,13 @@ class ExternalImportRepositoryImpl(
         }
     }
 
-    override suspend fun searchRepos(query: String): Result<List<RepoMatchSuggestion>> = networkHelper.searchRepos(query)
+    override suspend fun searchRepos(query: String): Result<List<RepoMatchSuggestion>> =
+        networkHelper.searchRepos(query, userInitiated = false)
+
+    override suspend fun searchRepos(
+        query: String,
+        userInitiated: Boolean,
+    ): Result<List<RepoMatchSuggestion>> = networkHelper.searchRepos(query, userInitiated)
 
     override suspend fun syncSigningFingerprintSeed() {
         val lastSyncedAt = runCatching { ksafe.safeGet<Long?>(K_SIGNING_SEED_SYNCED_AT, null) }.getOrNull()

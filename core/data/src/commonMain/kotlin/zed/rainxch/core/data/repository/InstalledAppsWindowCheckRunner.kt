@@ -3,6 +3,7 @@ package zed.rainxch.core.data.repository
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
@@ -37,7 +38,6 @@ import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
-import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.PackageMonitor
@@ -67,9 +67,11 @@ internal class InstalledAppsWindowCheckRunner(
     private val updateStore: UpdateStore,
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     gateway: NetworkGateway? = null,
+    tokenStore: TokenStore? = null,
+    private val httpClientOverride: HttpClient? = null,
 ) : UpdateWindowChecker {
-    private val httpClient: HttpClient get() = clientProvider.client
-    private val networkRunner = GatewayNetworkRunner(gateway)
+    private val httpClient: HttpClient get() = httpClientOverride ?: clientProvider.client
+    private val networkRunner = GatewayNetworkRunner(gateway, tokenStore)
     private val localPreprocessSemaphore = Semaphore(LOCAL_PREPROCESS_CONCURRENCY)
 
     private val parkedInstallSettler =
@@ -298,12 +300,12 @@ internal class InstalledAppsWindowCheckRunner(
         }
     }
 
-    @Suppress("DEPRECATION")
     private suspend fun fetchPreviewReleaseWindow(
         owner: String,
         repo: String,
         includePreReleases: Boolean,
     ): List<GithubRelease> {
+        val signedIn = networkRunner.isGithubSignedIn()
         val backendResult =
             networkRunner.runBackendResult(
                 owner = NETWORK_CONTEXT_OWNER,
@@ -312,7 +314,7 @@ internal class InstalledAppsWindowCheckRunner(
                 trafficClass = NetworkTrafficClass.InteractiveUi,
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = true,
-                hasNextHop = true,
+                hasNextHop = signedIn,
             ) {
                 backendApiClient.getReleases(owner, repo, perPage = RELEASE_WINDOW)
             }
@@ -320,28 +322,29 @@ internal class InstalledAppsWindowCheckRunner(
             backendResult.fold(
                 onSuccess = { it },
                 onFailure = { error ->
-                    if (!shouldFallbackToGithubOrRethrow(error)) return emptyList()
+                    if (!shouldFallbackToGithubOrRethrow(error, signedIn)) throw error
                     null
                 },
             )
         return if (backendReleases != null) {
             backendReleases.toReleaseWindow(includePreReleases)
         } else {
-            try {
-                networkRunner.runGithub(
-                    owner = NETWORK_CONTEXT_OWNER,
-                    operationId = "preview-rel-gh:$owner/$repo",
-                    source = NetworkSource.Browse,
-                    trafficClass = NetworkTrafficClass.InteractiveUi,
-                    demand = TaskDemand.ForegroundNeeded,
-                    userInitiated = true,
-                ) {
-                    fetchGithubReleaseWindow(httpClient, owner, repo, includePreReleases, RELEASE_WINDOW)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: GatewayAccessDeniedException) {
-                emptyList()
+            networkRunner.runGithub(
+                owner = NETWORK_CONTEXT_OWNER,
+                operationId = "preview-rel-gh:$owner/$repo",
+                source = NetworkSource.Browse,
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                demand = TaskDemand.ForegroundNeeded,
+                userInitiated = true,
+                isSignedInOverride = signedIn,
+            ) {
+                fetchGithubReleaseWindowResult(
+                    httpClient,
+                    owner,
+                    repo,
+                    includePreReleases,
+                    RELEASE_WINDOW,
+                ).getOrThrow()
             }
         }
     }

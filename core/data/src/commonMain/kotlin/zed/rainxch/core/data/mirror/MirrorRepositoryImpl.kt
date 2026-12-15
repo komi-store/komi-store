@@ -104,7 +104,9 @@ class MirrorRepositoryImpl(
 
     override fun observeCatalog(): Flow<List<MirrorConfig>> = _catalog.asStateFlow()
 
-    override suspend fun refreshCatalog(): Result<Unit> =
+    override suspend fun refreshCatalog(): Result<Unit> = refreshCatalog(userInitiated = false)
+
+    override suspend fun refreshCatalog(userInitiated: Boolean): Result<Unit> =
         networkRunner
             .runBackendResult(
                 owner = "MirrorRepository",
@@ -112,6 +114,7 @@ class MirrorRepositoryImpl(
                 source = NetworkSource.Browse,
                 trafficClass = NetworkTrafficClass.InteractiveUi,
                 demand = TaskDemand.NormalProgress,
+                userInitiated = userInitiated,
             ) {
                 apiClient.fetchList()
             }.onSuccess { response ->
@@ -169,9 +172,12 @@ class MirrorRepositoryImpl(
     override fun observeMeasuredLatencies(): Flow<Map<String, Int>> = _measuredLatencies.asStateFlow()
 
     override suspend fun measureLatencies(): Result<Map<String, Int>> =
+        measureLatencies(userInitiated = false)
+
+    override suspend fun measureLatencies(userInitiated: Boolean): Result<Map<String, Int>> =
         try {
             catalogLoaded.await()
-            val measured = latencyProbe.probe(_catalog.value)
+            val measured = latencyProbe.probe(_catalog.value, userInitiated)
             _measuredLatencies.value = measured
             Result.success(measured)
         } catch (e: CancellationException) {

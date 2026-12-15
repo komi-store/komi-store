@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.repository
 
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.DesktopDigestVerifier
 import zed.rainxch.core.data.network.ForgejoClientRegistry
@@ -115,8 +117,10 @@ internal fun testRepository(
     monotonicClock: MonotonicClock = FakeMonotonicClock(),
     gateway: NetworkGateway? = null,
     diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    tokenStore: TokenStore = FakeTokenStore(),
+    backendApiClientOverride: BackendApiClient? = null,
+    httpClientOverride: HttpClient? = null,
 ): InstalledAppsRepositoryImpl {
-    val tokenStore = FakeTokenStore()
     val hostTokenRepo = FakeHostTokenRepository()
     val updateStore = UpdateStore(db, diagnosticReporter)
     val clientProvider =
@@ -128,10 +132,11 @@ internal fun testRepository(
             proxyConfigFlow = MutableStateFlow(OFFLINE_PROXY),
         )
     val backendApiClient =
-        BackendApiClient(
-            proxyConfigFlow = MutableStateFlow(OFFLINE_PROXY),
-            tokenStore = tokenStore,
-        )
+        backendApiClientOverride
+            ?: BackendApiClient(
+                proxyConfigFlow = MutableStateFlow(OFFLINE_PROXY),
+                tokenStore = tokenStore,
+            )
     val forgejoRegistry =
         ForgejoClientRegistry(
             proxyConfigFlow = MutableStateFlow(OFFLINE_PROXY),
@@ -150,6 +155,9 @@ internal fun testRepository(
             windowFetcher = windowFetcher,
             updateStore = updateStore,
             diagnosticReporter = diagnosticReporter,
+            gateway = gateway,
+            tokenStore = tokenStore,
+            httpClientOverride = httpClientOverride,
         )
     val updateTasks =
         UpdateTasksImpl(

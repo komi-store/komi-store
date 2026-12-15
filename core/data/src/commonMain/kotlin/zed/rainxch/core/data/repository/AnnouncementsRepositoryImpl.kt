@@ -84,7 +84,9 @@ class AnnouncementsRepositoryImpl(
         val lastFetched: Long,
     )
 
-    override suspend fun refresh(): Result<Unit> {
+    override suspend fun refresh(): Result<Unit> = refresh(userInitiated = false)
+
+    override suspend fun refresh(userInitiated: Boolean): Result<Unit> {
         val result =
             networkRunner.runBackendResult(
                 owner = "AnnouncementsRepository",
@@ -92,6 +94,7 @@ class AnnouncementsRepositoryImpl(
                 source = NetworkSource.Browse,
                 trafficClass = NetworkTrafficClass.InteractiveUi,
                 demand = TaskDemand.ForegroundNeeded,
+                userInitiated = userInitiated,
             ) {
                 backendApiClient.getAnnouncements()
             }
@@ -117,6 +120,9 @@ class AnnouncementsRepositoryImpl(
             },
         )
     }
+
+    override suspend fun refreshAnnouncements(userInitiated: Boolean): Result<Unit> =
+        refresh(userInitiated)
 
     override suspend fun dismiss(id: String) {
         try {

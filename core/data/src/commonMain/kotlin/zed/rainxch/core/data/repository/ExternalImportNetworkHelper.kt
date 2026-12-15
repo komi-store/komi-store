@@ -317,7 +317,10 @@ internal class ExternalImportNetworkHelper(
         }
     }
 
-    suspend fun searchRepos(query: String): Result<List<RepoMatchSuggestion>> {
+    suspend fun searchRepos(
+        query: String,
+        userInitiated: Boolean = false,
+    ): Result<List<RepoMatchSuggestion>> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return Result.success(emptyList())
         val capped =
@@ -333,6 +336,7 @@ internal class ExternalImportNetworkHelper(
                 source = NetworkSource.Search,
                 trafficClass = NetworkTrafficClass.InteractiveUi,
                 demand = TaskDemand.ForegroundNeeded,
+                userInitiated = userInitiated,
             ) {
                 backendClient.search(query = capped, platform = "android", limit = SEARCH_LIMIT)
             }.map { response ->

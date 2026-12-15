@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -44,7 +45,21 @@ class GatewaySwitchHopException(
 @Suppress("TooGenericExceptionCaught", "LongParameterList", "TooManyFunctions")
 class GatewayNetworkRunner(
     private val gateway: NetworkGateway? = null,
+    private val tokenStore: TokenStore? = null,
 ) {
+    // Shared signed-in check for backend -> api.github.com fallback decisions. Callers that have
+    // no token store keep the previous anonymous behaviour.
+    fun isGithubSignedIn(): Boolean {
+        val store = tokenStore ?: return false
+        return try {
+            store.blockingCurrentToken()?.accessToken?.isNotBlank() == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun batchConcurrencyCap(maxParallel: Int = DEFAULT_BATCH_PARALLEL): Int =
         gateway?.maxGlobalConcurrent?.coerceIn(1, maxParallel) ?: maxParallel
 

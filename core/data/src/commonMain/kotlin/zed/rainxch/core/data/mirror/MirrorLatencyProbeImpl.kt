@@ -39,7 +39,13 @@ class MirrorLatencyProbeImpl(
 
     private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
-    override suspend fun probe(mirrors: List<MirrorConfig>): Map<String, Int> {
+    override suspend fun probe(mirrors: List<MirrorConfig>): Map<String, Int> =
+        probe(mirrors, userInitiated = true)
+
+    override suspend fun probe(
+        mirrors: List<MirrorConfig>,
+        userInitiated: Boolean,
+    ): Map<String, Int> {
         val targets = probeTargets(mirrors)
         if (targets.isEmpty()) return emptyMap()
 
@@ -48,7 +54,7 @@ class MirrorLatencyProbeImpl(
             targets
                 .map { (id, url) ->
                     async {
-                        gate.withPermit { id to bestOfTwo(url) }
+                        gate.withPermit { id to bestOfTwo(url, userInitiated) }
                     }
                 }.awaitAll()
                 .mapNotNull { (id, latencyMs) -> latencyMs?.let { id to it } }
@@ -56,9 +62,12 @@ class MirrorLatencyProbeImpl(
         }
     }
 
-    private suspend fun bestOfTwo(url: String): Int? {
-        val cold = measure(url, COLD_TIMEOUT_MS) ?: return null
-        val warm = measure(url, WARM_TIMEOUT_MS) ?: return cold
+    private suspend fun bestOfTwo(
+        url: String,
+        userInitiated: Boolean,
+    ): Int? {
+        val cold = measure(url, COLD_TIMEOUT_MS, userInitiated) ?: return null
+        val warm = measure(url, WARM_TIMEOUT_MS, userInitiated) ?: return cold
         return minOf(cold, warm)
     }
 
@@ -66,6 +75,7 @@ class MirrorLatencyProbeImpl(
     private suspend fun measure(
         url: String,
         timeoutMs: Long,
+        userInitiated: Boolean,
     ): Int? {
         val executor = gatewayExecutor
         if (executor == null) {
@@ -85,7 +95,7 @@ class MirrorLatencyProbeImpl(
                 operationId = "mirror-probe:$host",
                 owner = "MirrorLatencyProbe",
                 demand = TaskDemand.ForegroundNeeded,
-                userInitiated = true,
+                userInitiated = userInitiated,
             )
         val exec =
             executor.execute(
