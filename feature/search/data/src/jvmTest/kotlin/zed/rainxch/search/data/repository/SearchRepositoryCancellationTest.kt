@@ -301,7 +301,7 @@ class SearchRepositoryCancellationTest {
                             )
                         } else {
                             releaseCalls.incrementAndGet()
-                            delay(3_000L)
+                            delay(5_500L)
                             respond(
                                 content = RELEASE_WITH_APK_RESPONSE,
                                 status = HttpStatusCode.OK,
@@ -322,6 +322,50 @@ class SearchRepositoryCancellationTest {
                     2,
                     releaseCalls.get(),
                     "a timed-out release check must not write a negative cache entry",
+                )
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun backend_http_200_empty_first_page_falls_back_to_github_search() =
+        runBlocking {
+            val backendCalls = AtomicInteger(0)
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    backendHandler = {
+                        backendCalls.incrementAndGet()
+                        respond(
+                            content =
+                                """{"items":[],"totalHits":0,"processingTimeMs":1,"passthroughAttempted":false}""",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                    githubHandler = { request ->
+                        if (request.url.encodedPath.endsWith("/search/repositories")) {
+                            respond(
+                                content = searchResponseJson(1),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        } else {
+                            respond(
+                                content = RELEASE_WITH_APK_RESPONSE,
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        }
+                    },
+                )
+            try {
+                val pages = fixture.repo.search(1).toList()
+                assertEquals(1, backendCalls.get())
+                assertTrue(
+                    pages.any { page -> page.repos.any { repo -> repo.name == "app-0" } },
+                    "empty backend first page must fall back to GitHub search: ${pages.map { it.repos.map { repo -> repo.name } }}",
                 )
             } finally {
                 fixture.close()
@@ -457,6 +501,9 @@ class SearchRepositoryCancellationTest {
         ) -> io.ktor.client.request.HttpResponseData,
         cacheDao: CacheDao = EmptyCacheDao,
         gateway: NetworkGateway? = null,
+        backendHandler: suspend io.ktor.client.engine.mock.MockRequestHandleScope.(
+            io.ktor.client.request.HttpRequestData,
+        ) -> io.ktor.client.request.HttpResponseData = { respond("unavailable", HttpStatusCode.ServiceUnavailable) },
     ): RepoFixture {
         val githubMockClient =
             HttpClient(MockEngine(githubHandler)) {
@@ -464,7 +511,7 @@ class SearchRepositoryCancellationTest {
                     json(Json { ignoreUnknownKeys = true })
                 }
             }
-        val backendMockClient = HttpClient(MockEngine { respond("unavailable", HttpStatusCode.ServiceUnavailable) })
+        val backendMockClient = HttpClient(MockEngine(backendHandler))
         val hostTokenRepo = createNoOpHostTokenRepo()
         val clientProvider = createClientProvider(tokenStore, hostTokenRepo)
         val backendClient = BackendApiClient(MutableStateFlow(ProxyConfig.None), tokenStore)

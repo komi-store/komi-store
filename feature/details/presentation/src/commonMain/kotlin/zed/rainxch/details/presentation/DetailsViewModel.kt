@@ -346,6 +346,7 @@ class DetailsViewModel(
                     installedAppsRepository.discardParkedInstall(packageName, pendingPath)
                 }
                 installedAppsRepository.deleteInstalledApp(packageName)
+                externalImportRepository.unlink(packageName)
                 externalImportRepository.skipPackage(packageName, neverAsk = true)
                 _events.send(
                     DetailsEvent.OnMessage(

@@ -402,6 +402,8 @@ internal class GatewayWaitQueue(
         mediaWaiters.forEach { it.readyAtMonotonicMs = null }
     }
 
+    fun pendingWaiterCount(): Int = businessWaiters.size + mediaWaiters.size
+
     fun wakeNextWaitersLocked(exclude: WaiterNode? = null) {
         val nowMs = monotonicClock.nowMs()
         refreshWaiterTimeoutsLocked(nowMs)

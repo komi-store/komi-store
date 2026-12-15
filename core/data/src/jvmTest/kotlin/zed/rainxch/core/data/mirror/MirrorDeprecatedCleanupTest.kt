@@ -106,8 +106,50 @@ class MirrorDeprecatedCleanupTest {
             }
         }
 
+    @Test
+    fun fresh_refresh_filters_dead_mirrors_before_cache_and_latency_probe() =
+        runBlocking {
+            withMirrorFixture(
+                apiResponse =
+                    MirrorListResponse(
+                        mirrors =
+                            listOf(
+                                entry("direct", "Direct GitHub", "official"),
+                                entry("ghfast_top", "ghfast.top"),
+                                entry("moeyy_xyz", "github.moeyy.xyz"),
+                                entry("ghps_cc", "ghps.cc"),
+                                entry("gh_99988866_xyz", "gh.api.99988866.xyz"),
+                            ),
+                        generatedAt = "2026-01-01T00:00:00Z",
+                    ),
+                expectedFetchCalls = 1,
+                expectedProbeCalls = 1,
+                prepare = {},
+                inspect = { probe, _ ->
+                    assertTrue(probe.lastMirrors.none { it.id in deadIds })
+                    assertTrue("ghfast_top" in probe.lastMirrors.map { it.id })
+                },
+            ) { repository, ksafe ->
+                repository.refreshCatalog().getOrThrow()
+                val catalog = withTimeout(3_000L) { repository.observeCatalog().first { it.isNotEmpty() } }
+                assertTrue(catalog.none { it.id in deadIds }, "fresh refresh must filter dead mirrors: ${catalog.map { it.id }}")
+                assertTrue("ghfast_top" in catalog.map { it.id })
+                val cached =
+                    Json.decodeFromString(
+                        MirrorListResponse.serializer(),
+                        ksafe.safeGet("mirror_cached_list_json", ""),
+                    )
+                assertTrue(cached.mirrors.none { it.id in deadIds }, "cached JSON must not persist dead mirrors")
+                repository.measureLatencies().getOrThrow()
+            }
+        }
+
     private suspend fun withMirrorFixture(
         prepare: suspend (KSafe) -> Unit,
+        apiResponse: MirrorListResponse? = null,
+        expectedFetchCalls: Int = 0,
+        expectedProbeCalls: Int = 0,
+        inspect: (suspend (CountingMirrorLatencyProbe, CountingMirrorApiClient) -> Unit)? = null,
         block: suspend (MirrorRepositoryImpl, KSafe) -> Unit,
     ) {
         val tempDir = Files.createTempDirectory("mirror-deprecated-cleanup").toFile()
@@ -116,6 +158,7 @@ class MirrorDeprecatedCleanupTest {
         val backend = BackendApiClient(MutableStateFlow(ProxyConfig.None), FakeTokenStore())
         val apiClient = CountingMirrorApiClient(backend)
         val probe = CountingMirrorLatencyProbe()
+        apiClient.response = apiResponse?.let { Result.success(it) }
         val ksafe = KSafe(fileName = "mirror_cleanup", baseDir = tempDir)
         try {
             val dataStore =
@@ -133,8 +176,9 @@ class MirrorDeprecatedCleanupTest {
                     appScope = appScope,
                 )
             block(repository, ksafe)
-            assertEquals(0, apiClient.fetchCalls)
-            assertEquals(0, probe.calls)
+            inspect?.invoke(probe, apiClient)
+            assertEquals(expectedFetchCalls, apiClient.fetchCalls)
+            assertEquals(expectedProbeCalls, probe.calls)
         } finally {
             appScope.cancel()
             dataStoreScope.cancel()
@@ -167,18 +211,21 @@ class MirrorDeprecatedCleanupTest {
         backend: BackendApiClient,
     ) : MirrorApiClient(backend) {
         var fetchCalls: Int = 0
+        var response: Result<MirrorListResponse>? = null
 
         override suspend fun fetchList(): Result<MirrorListResponse> {
             fetchCalls += 1
-            return Result.failure(IllegalStateException("network must not be used during cold start"))
+            return response ?: Result.failure(IllegalStateException("network must not be used during cold start"))
         }
     }
 
     private class CountingMirrorLatencyProbe : MirrorLatencyProbe {
         var calls: Int = 0
+        var lastMirrors: List<MirrorConfig> = emptyList()
 
         override suspend fun probe(mirrors: List<MirrorConfig>): Map<String, Int> {
             calls += 1
+            lastMirrors = mirrors
             return emptyMap()
         }
     }

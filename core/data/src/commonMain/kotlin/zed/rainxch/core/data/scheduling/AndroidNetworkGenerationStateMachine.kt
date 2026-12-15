@@ -23,7 +23,15 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
     var generation: Long = 0L
         private set
 
+    var physicalNetworks: Set<NetworkId> = emptySet()
+        private set
+
+    var primaryPhysicalNetwork: NetworkId? = null
+        private set
+
     private var suppressCapabilitiesFor: NetworkId? = null
+    private var lastDefaultAdvanceNetwork: NetworkId? = null
+    private var lastPhysicalAdvanceNetwork: NetworkId? = null
 
     init {
         seed(initialNetwork, initialHasInternet, initialIsValidated)
@@ -39,6 +47,15 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
             this.hasInternet = hasInternet
             this.isValidated = isValidated
             suppressCapabilitiesFor = null
+        }
+    }
+
+    fun seedPhysicalNetworks(networks: Set<NetworkId>) {
+        synchronized(lock) {
+            physicalNetworks = networks
+            primaryPhysicalNetwork = networks.firstOrNull()
+            lastDefaultAdvanceNetwork = null
+            lastPhysicalAdvanceNetwork = null
         }
     }
 
@@ -71,7 +88,14 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
             suppressCapabilitiesFor = if (switched && capabilitiesUnknown) network else null
             val internetBecameAvailable = hasInternet != null && hasInternet && !previousInternet
             val validationBecameAvailable = isValidated != null && isValidated && !previousValidated
-            advanceIf(switched || internetBecameAvailable || validationBecameAvailable)
+            val shouldAdvance = switched || internetBecameAvailable || validationBecameAvailable
+            val duplicateOfPhysical = shouldAdvance && network == lastPhysicalAdvanceNetwork
+            if (network == lastPhysicalAdvanceNetwork) lastPhysicalAdvanceNetwork = null
+            if (shouldAdvance && !duplicateOfPhysical) {
+                lastDefaultAdvanceNetwork = network
+                lastPhysicalAdvanceNetwork = null
+            }
+            advanceIf(shouldAdvance && !duplicateOfPhysical)
         }
 
     fun onCapabilitiesChanged(
@@ -92,7 +116,47 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
                 !suppressTransitions && hasInternet && !previousInternet
             val validationBecameAvailable =
                 !suppressTransitions && isValidated && !previousValidated
-            advanceIf(switched || internetBecameAvailable || validationBecameAvailable)
+            val shouldAdvance = switched || internetBecameAvailable || validationBecameAvailable
+            val duplicateOfPhysical = shouldAdvance && network == lastPhysicalAdvanceNetwork
+            if (network == lastPhysicalAdvanceNetwork) lastPhysicalAdvanceNetwork = null
+            if (shouldAdvance && !duplicateOfPhysical) {
+                lastDefaultAdvanceNetwork = network
+                lastPhysicalAdvanceNetwork = null
+            }
+            advanceIf(shouldAdvance && !duplicateOfPhysical)
+        }
+
+    // Tracks the real physical internet path independently from the default network, which stays
+    // on a VPN handle while Wi-Fi/cellular disappears and recovers. Returns true when the gateway
+    // generation should advance for a physical restoration or a primary physical handover.
+    @Suppress("CyclomaticComplexMethod")
+    fun onPhysicalNetworksChanged(networks: Set<NetworkId>): Boolean =
+        synchronized(lock) {
+            if (networks == physicalNetworks) return@synchronized false
+            val previousNetworks = physicalNetworks
+            val previousPrimary = primaryPhysicalNetwork
+            physicalNetworks = networks
+            val newPrimary =
+                when {
+                    networks.isEmpty() -> null
+                    previousPrimary != null && previousPrimary in networks -> previousPrimary
+                    else -> networks.first()
+                }
+            primaryPhysicalNetwork = newPrimary
+            val becameNonEmpty = previousNetworks.isEmpty() && networks.isNotEmpty()
+            val primarySwitched = previousPrimary != null && newPrimary != null && newPrimary != previousPrimary
+            val advancedByPhysical = becameNonEmpty || primarySwitched
+            val duplicateOfDefault = becameNonEmpty && newPrimary == lastDefaultAdvanceNetwork
+            if (becameNonEmpty && newPrimary == lastDefaultAdvanceNetwork) {
+                lastDefaultAdvanceNetwork = null
+            }
+            if (advancedByPhysical && !duplicateOfDefault) {
+                lastPhysicalAdvanceNetwork = newPrimary
+                lastDefaultAdvanceNetwork = null
+                advanceIf(true)
+            } else {
+                advanceIf(false)
+            }
         }
 
     fun onLost(network: NetworkId): Boolean =
@@ -102,6 +166,8 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
             hasInternet = false
             isValidated = false
             suppressCapabilitiesFor = null
+            lastDefaultAdvanceNetwork = null
+            if (network == lastPhysicalAdvanceNetwork) lastPhysicalAdvanceNetwork = null
             false
         }
 

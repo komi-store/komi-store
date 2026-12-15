@@ -94,4 +94,38 @@ class AndroidNetworkGenerationStateMachineTest {
         assertEquals("A", state.currentNetwork)
         assertEquals(1L, state.generation)
     }
+
+    @Test
+    fun vpn_default_network_unchanged_physical_recovery_advances_once() {
+        val state = AndroidNetworkGenerationStateMachine<String>()
+        state.seed(network = "vpn", hasInternet = true, isValidated = true)
+        state.seedPhysicalNetworks(emptySet())
+
+        assertTrue(state.onPhysicalNetworksChanged(setOf("wifi")))
+        assertEquals(1L, state.generation)
+        assertEquals("wifi", state.primaryPhysicalNetwork)
+        assertFalse(state.onAvailable("vpn", hasInternet = true, isValidated = true))
+        assertFalse(state.onPhysicalNetworksChanged(setOf("wifi")))
+        assertEquals(1L, state.generation)
+    }
+
+    @Test
+    fun default_and_physical_callbacks_for_the_same_recovered_network_advance_once() {
+        for (physicalFirst in listOf(false, true)) {
+            val state = AndroidNetworkGenerationStateMachine<String>()
+            state.seed(network = "wifi", hasInternet = true, isValidated = true)
+            state.seedPhysicalNetworks(setOf("wifi"))
+            assertFalse(state.onLost("wifi"))
+            assertFalse(state.onPhysicalNetworksChanged(emptySet()))
+
+            if (physicalFirst) {
+                assertTrue(state.onPhysicalNetworksChanged(setOf("wifi")))
+                assertFalse(state.onAvailable("wifi", hasInternet = true, isValidated = true))
+            } else {
+                assertTrue(state.onAvailable("wifi", hasInternet = true, isValidated = true))
+                assertFalse(state.onPhysicalNetworksChanged(setOf("wifi")))
+            }
+            assertEquals(1L, state.generation, "physicalFirst=$physicalFirst")
+        }
+    }
 }

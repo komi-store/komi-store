@@ -2125,6 +2125,7 @@ class AppsViewModel(
                     installedAppsRepository.discardParkedInstall(packageName, pendingPath)
                 }
                 installedAppsRepository.deleteInstalledApp(packageName)
+                externalImportRepository.unlink(packageName)
                 externalImportRepository.skipPackage(packageName, neverAsk = true)
                 _state.update { current ->
                     current.copy(

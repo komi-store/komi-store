@@ -102,52 +102,54 @@ fun DownloadDirectoryContent(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-        SettingsGroup {
-            SettingsRow(
-                title = stringResource(Res.string.tweaks_archive_destination_title),
-                subtitle =
-                    state.archiveDestinationUri?.let {
-                        stringResource(Res.string.tweaks_archive_destination_selected, it)
-                    } ?: stringResource(Res.string.tweaks_archive_destination_none),
-                last = true,
+        if (isAndroid()) {
+            SettingsGroup {
+                SettingsRow(
+                    title = stringResource(Res.string.tweaks_archive_destination_title),
+                    subtitle =
+                        state.archiveDestinationUri?.let {
+                            stringResource(Res.string.tweaks_archive_destination_selected, it)
+                        } ?: stringResource(Res.string.tweaks_archive_destination_none),
+                    last = true,
+                )
+            }
+            KomiText(
+                text = stringResource(Res.string.tweaks_archive_destination_body),
+                role = KomiTextRole.Caption,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
-        }
-        KomiText(
-            text = stringResource(Res.string.tweaks_archive_destination_body),
-            role = KomiTextRole.Caption,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KomiButton(
-                onClick = { picker(DownloadDirectoryPickTarget.ArchiveDestination) },
-                label = stringResource(Res.string.tweaks_archive_destination_choose),
-                variant = KomiButtonVariant.Tonal,
-                size = KomiButtonSize.Sm,
-                enabled = !state.isExportingArchive,
-            )
-            if (state.archiveDestinationUri != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KomiButton(
-                    onClick = { onAction(TweaksAction.OnClearArchiveDestination) },
-                    label = stringResource(Res.string.tweaks_archive_destination_clear),
-                    variant = KomiButtonVariant.Text,
+                    onClick = { picker(DownloadDirectoryPickTarget.ArchiveDestination) },
+                    label = stringResource(Res.string.tweaks_archive_destination_choose),
+                    variant = KomiButtonVariant.Tonal,
                     size = KomiButtonSize.Sm,
                     enabled = !state.isExportingArchive,
                 )
-                KomiButton(
-                    onClick = { onAction(TweaksAction.OnExportCompletedDownloads) },
-                    label =
-                        stringResource(
-                            if (state.isExportingArchive) {
-                                Res.string.tweaks_archive_destination_exporting
-                            } else {
-                                Res.string.tweaks_archive_destination_export
-                            },
-                        ),
-                    variant = KomiButtonVariant.Text,
-                    size = KomiButtonSize.Sm,
-                    enabled = !state.isExportingArchive,
-                )
+                if (state.archiveDestinationUri != null) {
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnClearArchiveDestination) },
+                        label = stringResource(Res.string.tweaks_archive_destination_clear),
+                        variant = KomiButtonVariant.Text,
+                        size = KomiButtonSize.Sm,
+                        enabled = !state.isExportingArchive,
+                    )
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnExportCompletedDownloads) },
+                        label =
+                            stringResource(
+                                if (state.isExportingArchive) {
+                                    Res.string.tweaks_archive_destination_exporting
+                                } else {
+                                    Res.string.tweaks_archive_destination_export
+                                },
+                            ),
+                        variant = KomiButtonVariant.Text,
+                        size = KomiButtonSize.Sm,
+                        enabled = !state.isExportingArchive,
+                    )
+                }
             }
         }
     }

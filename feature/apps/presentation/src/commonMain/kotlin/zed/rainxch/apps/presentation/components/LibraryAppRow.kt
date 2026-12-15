@@ -271,13 +271,15 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
         } else {
             add(KomiMenuItem(id = MENU_UNINSTALL, label = uninstall, icon = Icons.Rounded.DeleteOutline, tone = KomiMenuTone.Danger))
         }
-        add(
-            KomiMenuItem(
-                id = MENU_REMOVE_FROM_LIBRARY,
-                label = removeFromLibrary,
-                icon = Icons.Rounded.LinkOff,
-            ),
-        )
+        if (!app.isPendingInstall) {
+            add(
+                KomiMenuItem(
+                    id = MENU_REMOVE_FROM_LIBRARY,
+                    label = removeFromLibrary,
+                    icon = Icons.Rounded.LinkOff,
+                ),
+            )
+        }
     }.toImmutableList()
 }
 

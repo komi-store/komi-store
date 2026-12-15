@@ -53,6 +53,34 @@ internal data class ExternalForgejoSearchOutcome(
 
 private const val MAX_CAUSE_DEPTH = 5
 
+private val DEFAULT_FORGEJO_SEARCH_HOSTS = setOf("codeberg.org", "gitea.com", "git.disroot.org")
+
+internal fun isDefaultForgejoSearchHost(host: String): Boolean = host.trim().lowercase() in DEFAULT_FORGEJO_SEARCH_HOSTS
+
+// A single default-host search failure may degrade by skipping that slow source, but rate limits,
+// gateway refusals and user-custom failures keep their original park/retry semantics.
+@Suppress("ReturnCount")
+internal fun Throwable.isSlowDefaultForgejoSearchFailure(): Boolean {
+    var current: Throwable? = this
+    var hasIo = false
+    repeat(MAX_CAUSE_DEPTH) {
+        when (current) {
+            null -> return hasIo
+
+            is RateLimitException,
+            is RateLimitedException,
+            is GatewayAccessDeniedException,
+            is GatewayRefusedException,
+            is GatewaySwitchHopException,
+            -> return false
+
+            is IOException -> hasIo = true
+        }
+        current = current.cause
+    }
+    return hasIo
+}
+
 @Suppress("ReturnCount")
 internal fun Throwable.isRetryableExternalImportFailure(): Boolean {
     var current: Throwable? = this

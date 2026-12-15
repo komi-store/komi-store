@@ -118,12 +118,13 @@ class MirrorRepositoryImpl(
             ) {
                 apiClient.fetchList()
             }.onSuccess { response ->
-                val configs = response.mirrors.map { it.toDomain() }.withBundledDirect()
+                val activeMirrors = response.mirrors.filterNot { it.id in DEPRECATED_MIRROR_IDS }
+                val configs = activeMirrors.map { it.toDomain() }.withBundledDirect()
                 val previousCatalog = _catalog.value
                 _catalog.value = configs
                 ksafe.safePut(
                     K_CACHED_JSON,
-                    json.encodeToString(MirrorListResponse.serializer(), response)
+                    json.encodeToString(MirrorListResponse.serializer(), response.copy(mirrors = activeMirrors))
                 )
                 ksafe.safePut(K_CACHED_AT, Clock.System.now().toEpochMilliseconds())
                 checkSelectedMirrorStillExists(fresh = configs, previous = previousCatalog)

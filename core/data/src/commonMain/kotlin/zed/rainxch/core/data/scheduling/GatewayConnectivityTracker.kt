@@ -58,6 +58,10 @@ internal class GatewayConnectivityTracker {
         rateLimitedHosts.add(host)
     }
 
+    fun clearIceBreakScope(scopeKey: String) {
+        parentIceBreakKeys.remove(scopeKey)
+    }
+
     fun consumeOfflineIceBreak(
         context: NetworkAttemptContext,
         key: String,

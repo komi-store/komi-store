@@ -856,7 +856,7 @@ private fun DetailsActions(
                 enabled = !refreshDisabled,
             ),
         )
-        if (state.installedApp != null) {
+        if (state.installedApp?.isReallyInstalled() == true) {
             add(
                 KomiActionRowItem(
                     icon = Icons.Rounded.LinkOff,

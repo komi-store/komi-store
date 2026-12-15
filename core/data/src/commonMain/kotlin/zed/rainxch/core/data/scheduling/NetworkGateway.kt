@@ -99,6 +99,8 @@ interface NetworkGateway : GatewayStatusObserver {
 
     suspend fun reevaluateWaiters() {}
 
+    fun clearIceBreakScope(scopeKey: String) {}
+
     fun hasActiveAuthFreeze(): Boolean = false
 
     fun isOfflineSuspended(): Boolean = false

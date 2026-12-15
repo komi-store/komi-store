@@ -4,27 +4,39 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 
-// Turns a real Android default-network switch or internet/validation recovery into a gateway
-// network-generation advance, clearing offline locks and ban/cooldown pools from the previous
-// network path. The initial callback for the already-connected default network is seeded away.
+// Turns a real Android default-network switch, internet/validation recovery, or physical
+// network restoration behind a VPN into a gateway network-generation advance, clearing offline
+// locks and ban/cooldown pools from the previous network path. The initial callback for the
+// already-connected default network is seeded away; the physical callback fills the gap when the
+// VPN default handle never changes while Wi-Fi/cellular disappears and comes back.
 @Suppress("TooGenericExceptionCaught")
 internal class AndroidNetworkGenerationBridge(
     context: Context,
     private val gateway: NetworkGateway,
     private val appScope: CoroutineScope,
     private val logger: KomiStoreLogger,
+    private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private val connectivityManager: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val state = AndroidNetworkGenerationStateMachine<Network>()
+    private val physicalLock = Any()
+    private val physicalNetworks = mutableSetOf<Network>()
+    private val notifyLock = Any()
+    private var lastNotifyElapsedMs: Long? = null
 
     @Volatile
-    private var registered = false
+    private var defaultRegistered = false
+
+    @Volatile
+    private var physicalRegistered = false
 
     private val callback =
         object : ConnectivityManager.NetworkCallback() {
@@ -63,8 +75,27 @@ internal class AndroidNetworkGenerationBridge(
             }
         }
 
+    private val physicalCallback =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                updatePhysicalNetwork(network, available = true, capabilities = connectivityManager?.getNetworkCapabilities(network))
+            }
+
+            override fun onLost(network: Network) {
+                updatePhysicalNetwork(network, available = false, capabilities = null)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                updatePhysicalNetwork(network, available = true, capabilities = networkCapabilities)
+            }
+        }
+
     init {
         seedInitialState()
+        seedPhysicalState()
         register()
         appScope.coroutineContext[Job]?.invokeOnCompletion { unregister() }
     }
@@ -80,23 +111,91 @@ internal class AndroidNetworkGenerationBridge(
         )
     }
 
+    private fun seedPhysicalState() {
+        val manager = connectivityManager ?: return
+        val initial =
+            runCatching {
+                val activeNetwork = manager.activeNetwork
+                val capabilities = activeNetwork?.let(manager::getNetworkCapabilities)
+                if (
+                    activeNetwork != null &&
+                    capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                ) {
+                    setOf(activeNetwork)
+                } else {
+                    emptySet()
+                }
+            }.getOrDefault(emptySet())
+        synchronized(physicalLock) {
+            physicalNetworks.clear()
+            physicalNetworks += initial
+            state.seedPhysicalNetworks(physicalNetworks.toSet())
+        }
+    }
+
+    private fun updatePhysicalNetwork(
+        network: Network,
+        available: Boolean,
+        capabilities: NetworkCapabilities?,
+    ) {
+        val stillPhysical =
+            available &&
+                capabilities?.let { caps ->
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                } != false
+        val advanced =
+            synchronized(physicalLock) {
+                if (stillPhysical) physicalNetworks.add(network) else physicalNetworks.remove(network)
+                state.onPhysicalNetworksChanged(physicalNetworks.toSet())
+            }
+        if (advanced) notifyGateway()
+    }
+
     private fun register() {
         val manager = connectivityManager ?: return
         runCatching { manager.registerDefaultNetworkCallback(callback) }
-            .onSuccess { registered = true }
+            .onSuccess { defaultRegistered = true }
             .onFailure { logger.warn("Failed to register network generation callback", it) }
+        runCatching {
+            manager.registerNetworkCallback(
+                NetworkRequest
+                    .Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build(),
+                physicalCallback,
+            )
+        }.onSuccess { physicalRegistered = true }
+            .onFailure { logger.warn("Failed to register physical network generation callback", it) }
     }
 
     private fun unregister() {
-        if (!registered) return
-        registered = false
-        connectivityManager?.let { manager ->
-            runCatching { manager.unregisterNetworkCallback(callback) }
-                .onFailure { logger.warn("Failed to unregister network generation callback", it) }
+        val manager = connectivityManager
+        if (defaultRegistered) {
+            defaultRegistered = false
+            manager?.let { target ->
+                runCatching { target.unregisterNetworkCallback(callback) }
+                    .onFailure { logger.warn("Failed to unregister network generation callback", it) }
+            }
+        }
+        if (physicalRegistered) {
+            physicalRegistered = false
+            manager?.let { target ->
+                runCatching { target.unregisterNetworkCallback(physicalCallback) }
+                    .onFailure { logger.warn("Failed to unregister physical network generation callback", it) }
+            }
         }
     }
 
     private fun notifyGateway() {
+        val nowMs = elapsedRealtimeMs()
+        synchronized(notifyLock) {
+            val previous = lastNotifyElapsedMs
+            if (previous != null && nowMs - previous in 0 until NETWORK_CHANGE_MERGE_WINDOW_MS) return
+            lastNotifyElapsedMs = nowMs
+        }
         appScope.launch {
             try {
                 gateway.notifyNetworkChanged("androidNetworkChanged")
@@ -106,5 +205,9 @@ internal class AndroidNetworkGenerationBridge(
                 logger.warn("Android network generation advance failed", failure)
             }
         }
+    }
+
+    private companion object {
+        const val NETWORK_CHANGE_MERGE_WINDOW_MS = 500L
     }
 }

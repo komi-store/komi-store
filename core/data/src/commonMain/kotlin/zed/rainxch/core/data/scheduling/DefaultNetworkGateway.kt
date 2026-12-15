@@ -70,6 +70,11 @@ internal class DefaultNetworkGateway(
     private var probeAttemptId = 0L
     private var nextProbeAttemptId = 1L
     private var offlineRejudgeInFlight = false
+    private var offlineRejudgeJob: Job? = null
+    private var offlineRejudgeIntervalMs = OFFLINE_REJUDGE_FIRST_INTERVAL_MS
+    private var channelAttentionJob: Job? = null
+    private var scheduledChannelAttentionAtMs: Long? = null
+    private var stalledChannelAttentionAtMs: Long? = null
     private var anonymousDirectRestricted = false
     private val waitQueue =
         GatewayWaitQueue(
@@ -297,6 +302,10 @@ internal class DefaultNetworkGateway(
             refreshStatusLocked(monotonicClock.nowMs())
             availabilitySignalsMutable.tryEmit(Unit)
         }
+    }
+
+    override fun clearIceBreakScope(scopeKey: String) {
+        connectivity.clearIceBreakScope(scopeKey)
     }
 
     override fun hasActiveAuthFreeze(): Boolean = cooldownAndFreeze.hasActiveFreeze()
@@ -727,11 +736,16 @@ internal class DefaultNetworkGateway(
     }
 
     @Suppress("ReturnCount")
-    private fun maybeScheduleOfflineRejudgeLocked(nowMs: Long) {
+    private fun maybeScheduleOfflineRejudgeLocked(
+        nowMs: Long,
+        ignoreInterval: Boolean = false,
+    ) {
         if (offlineRejudgeInFlight) return
         val lastJudgementMs = connectivity.lastJudgementAtMs()
-        if (lastJudgementMs != null && nowMs - lastJudgementMs < OFFLINE_REJUDGE_INTERVAL_MS) return
-        val targetScope = scope ?: return
+        if (!ignoreInterval && lastJudgementMs != null && nowMs - lastJudgementMs < offlineRejudgeIntervalMs) return
+        if (scope == null) return
+        offlineRejudgeJob?.cancel()
+        offlineRejudgeJob = null
         offlineRejudgeInFlight = true
         val start =
             ConnectivityProbeStart(
@@ -739,15 +753,134 @@ internal class DefaultNetworkGateway(
                 generation = networkGen,
                 epoch = connectivity.currentEpoch(),
             )
-        targetScope.launch {
+        scope.launch {
             try {
                 runConnectivityJudgement(start)
             } finally {
                 withContext(NonCancellable) {
-                    mutex.withLock { offlineRejudgeInFlight = false }
+                    mutex.withLock {
+                        offlineRejudgeInFlight = false
+                        refreshStatusLocked(monotonicClock.nowMs())
+                    }
                 }
             }
         }
+    }
+
+    @Suppress("ReturnCount", "UnusedParameter")
+    private fun scheduleOfflineSelfWakeLocked(nowMs: Long) {
+        val hasWaiters = waitQueue.pendingWaiterCount() > 0
+        val hasSubscribers = availabilitySignalsMutable.subscriptionCount.value > 0
+        if (!connectivity.offlineSuspended || (!hasWaiters && !hasSubscribers)) {
+            offlineRejudgeJob?.cancel()
+            offlineRejudgeJob = null
+            return
+        }
+        if (offlineRejudgeInFlight || offlineRejudgeJob?.isActive == true) return
+        val targetScope = scope ?: return
+        offlineRejudgeJob =
+            targetScope.launch {
+                delayFn(offlineRejudgeIntervalMs)
+                onOfflineSelfWakeTimer()
+            }
+    }
+
+    private suspend fun onOfflineSelfWakeTimer() {
+        withContext(NonCancellable) {
+            mutex.withLock {
+                offlineRejudgeJob = null
+                val nowMs = syncClockAndFencesLocked()
+                if (!connectivity.offlineSuspended || offlineRejudgeInFlight) {
+                    refreshStatusLocked(nowMs)
+                    return@withLock
+                }
+                val lastJudgementMs = connectivity.lastJudgementAtMs()
+                if (lastJudgementMs != null && nowMs - lastJudgementMs < offlineRejudgeIntervalMs) {
+                    refreshStatusLocked(nowMs)
+                    return@withLock
+                }
+                offlineRejudgeIntervalMs = OFFLINE_REJUDGE_RETRY_INTERVAL_MS
+                maybeScheduleOfflineRejudgeLocked(nowMs, ignoreInterval = true)
+            }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun scheduleChannelAttentionLocked(nowMs: Long) {
+        val targetScope = scope ?: return
+        val earliest = channelGate.earliestAttentionAtMs(nowMs)
+        if (earliest == null) {
+            channelAttentionJob?.cancel()
+            channelAttentionJob = null
+            scheduledChannelAttentionAtMs = null
+            stalledChannelAttentionAtMs = null
+            return
+        }
+        val target =
+            if (earliest <= nowMs && stalledChannelAttentionAtMs == earliest) {
+                nowMs + CHANNEL_ATTENTION_STALL_RETRY_MS
+            } else {
+                earliest
+            }
+        val needsReschedule =
+            channelAttentionJob?.isActive != true || scheduledChannelAttentionAtMs != target
+        if (!needsReschedule) return
+        channelAttentionJob?.cancel()
+        scheduledChannelAttentionAtMs = target
+        val waitMs = (target - nowMs).coerceAtLeast(1L)
+        channelAttentionJob =
+            targetScope.launch {
+                delayFn(waitMs)
+                onChannelAttentionTimer(target)
+            }
+    }
+
+    private suspend fun onChannelAttentionTimer(targetMs: Long) {
+        var probe: PendingChannelProbe? = null
+        withContext(NonCancellable) {
+            mutex.withLock {
+                channelAttentionJob = null
+                scheduledChannelAttentionAtMs = null
+                val nowMs = syncClockAndFencesLocked()
+                if (nowMs < targetMs) {
+                    stalledChannelAttentionAtMs = targetMs
+                    refreshStatusLocked(nowMs)
+                    return@withLock
+                }
+                val trippedBefore = channelGate.trippedChannelCount(nowMs)
+                refreshStatusLocked(nowMs, scheduleTimers = false)
+                val trippedAfter = channelGate.trippedChannelCount(nowMs)
+                var shouldEmit = trippedAfter < trippedBefore
+                if (!probeInFlight) {
+                    val candidate =
+                        channelGate.nextBanPoolCandidate(
+                            excludingHost = null,
+                            nowMs = nowMs,
+                            isCooldownBlocked = { host -> cooldownAndFreeze.isHostCooldownBlocked(host, nowMs) },
+                            hostCapOf = { host -> configState.value.hostCap(host) },
+                        )
+                    if (candidate != null) {
+                        stalledChannelAttentionAtMs = null
+                        probe = startChannelProbeLocked(candidate)
+                        shouldEmit = true
+                    } else if (trippedAfter == 0) {
+                        stalledChannelAttentionAtMs = null
+                    } else {
+                        val earliest = channelGate.earliestAttentionAtMs(nowMs)
+                        stalledChannelAttentionAtMs = earliest?.takeIf { it <= nowMs }
+                    }
+                } else {
+                    stalledChannelAttentionAtMs =
+                        channelGate.earliestAttentionAtMs(nowMs)?.takeIf { it <= nowMs }
+                }
+                wakeNextWaitersLocked()
+                if (shouldEmit) availabilitySignalsMutable.tryEmit(Unit)
+                if (probe == null) {
+                    refreshStatusLocked(nowMs)
+                }
+            }
+        }
+        probe?.let { launchPiggybackProbe(it) }
     }
 
     private fun mapGateRefusal(
@@ -875,7 +1008,10 @@ internal class DefaultNetworkGateway(
         cooldownAndFreeze.clearNonAccountCooldowns()
     }
 
-    internal fun refreshStatusLocked(nowMs: Long) {
+    internal fun refreshStatusLocked(
+        nowMs: Long,
+        scheduleTimers: Boolean = true,
+    ) {
         if (anonymousDirectRestricted && !cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
             anonymousDirectRestricted = false
         }
@@ -899,6 +1035,10 @@ internal class DefaultNetworkGateway(
             delayFn = delayFn,
             onExpired = ::onCooldownExpiryTimer,
         )
+        if (scheduleTimers) {
+            scheduleChannelAttentionLocked(nowMs)
+            scheduleOfflineSelfWakeLocked(nowMs)
+        }
     }
 
     private suspend fun onCooldownExpiryTimer(targetExpiryMs: Long) {
@@ -1083,6 +1223,9 @@ internal class DefaultNetworkGateway(
                                     ),
                             )
                         if (applied) {
+                            if (!connectivity.offlineSuspended) {
+                                offlineRejudgeIntervalMs = OFFLINE_REJUDGE_FIRST_INTERVAL_MS
+                            }
                             refreshStatusLocked(nowMs)
                             wakeNextWaitersLocked()
                             reportConnectivityVerdictApplied(verdict, wasOffline, hostsInWindow)
@@ -1161,7 +1304,9 @@ internal class DefaultNetworkGateway(
         const val CONNECTIVITY_TRIGGER_COUNT = 3
         const val CONNECTIVITY_PROBE_COOLDOWN_MS = 30_000L
         const val CONNECTIVITY_PROBE_TIMEOUT_MS = 2_000L
-        const val OFFLINE_REJUDGE_INTERVAL_MS = 5_000L
+        const val OFFLINE_REJUDGE_FIRST_INTERVAL_MS = 5_000L
+        const val OFFLINE_REJUDGE_RETRY_INTERVAL_MS = 15_000L
+        const val CHANNEL_ATTENTION_STALL_RETRY_MS = 5_000L
         const val AUTH_FREEZE_BUCKET_ID = "fence:authFreeze"
         const val MAX_MEDIA_QUEUE = GatewayWaitQueue.MAX_MEDIA_QUEUE
         const val AGING_THRESHOLD_MS = GatewayWaitQueue.AGING_THRESHOLD_MS

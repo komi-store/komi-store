@@ -347,6 +347,20 @@ internal class ChannelGate {
         return entries.values.count { it.state == HealthState.Suspended }
     }
 
+    // Earliest moment any suspended channel needs attention again: either its cooldown tier
+    // expires (probe/inspect) or the 20-minute hard expiry returns it to Cautious. Read-only; the
+    // gateway owns the single attention timer and mutates state on the timer callback.
+    @Suppress("UnusedParameter")
+    fun earliestAttentionAtMs(nowMs: Long): Long? =
+        entries.values
+            .asSequence()
+            .filter { it.state == HealthState.Suspended }
+            .mapNotNull { entry ->
+                val firstBannedAtMs = entry.suspendedAtMs ?: return@mapNotNull null
+                val cooldownUntilMs = entry.suspendedUntilMs ?: Long.MAX_VALUE
+                minOf(cooldownUntilMs, firstBannedAtMs + MAX_BAN_EXPIRY_MS)
+            }.minOrNull()
+
     fun hasResettableSoftState(nowMs: Long): Boolean {
         var expiredAny = false
         for (entry in entries.values) {

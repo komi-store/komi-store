@@ -491,14 +491,25 @@ class ExternalImportRepositoryImpl(
                                 forgejoHits.getOrPut(packageName) { mutableListOf() }.addAll(suggestions)
                             }
                             val failed = outcome.failedTasks.toSet()
-                            completedForgejoTasks += pendingTasks.filter { it !in failed }
-                            if (outcome.failure != null) {
+                            val skipSlowDefaultSource =
+                                allBackendBatchesDone() &&
+                                    gateway?.isOfflineSuspended() != true &&
+                                    outcome.failure?.isSlowDefaultForgejoSearchFailure() == true
+                            val skippedDefaultTasks =
+                                if (skipSlowDefaultSource) {
+                                    outcome.failedTasks.filter { task -> isDefaultForgejoSearchHost(task.host) }.toSet()
+                                } else {
+                                    emptySet()
+                                }
+                            val unresolvedFailed = failed - skippedDefaultTasks
+                            completedForgejoTasks += pendingTasks.filter { it !in unresolvedFailed }
+                            if (unresolvedFailed.isNotEmpty()) {
                                 blockedWakeSources =
-                                    outcome.failedTasks
+                                    unresolvedFailed
                                         .map { it.toWakeSource() }
                                         .distinct()
+                                failure = outcome.failure
                             }
-                            failure = outcome.failure
                         }
                     }
                 } catch (e: CancellationException) {

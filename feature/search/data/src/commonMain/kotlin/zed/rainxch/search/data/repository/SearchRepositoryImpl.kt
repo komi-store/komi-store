@@ -67,7 +67,8 @@ class SearchRepositoryImpl(
     companion object {
         private const val OWNER = "SearchRepository"
         private const val PER_PAGE = 100
-        private const val PER_CHECK_TIMEOUT_MS = 2000L
+        private const val PER_CHECK_TIMEOUT_MS = 4000L
+        private const val RELEASE_CHECK_PER_PAGE = 3
         private const val MAX_AUTO_SKIP_PAGES = 3
         private const val BACKEND_PAGE_SIZE = 20
         private const val MAX_VERIFY_CANDIDATES = 20
@@ -140,7 +141,8 @@ class SearchRepositoryImpl(
                 }
 
             val backendResult = tryBackendSearch(query, platform, sortBy, page)
-            if (backendResult != null) {
+            val emptyFirstPage = page == 1 && backendResult?.repos?.isEmpty() == true
+            if (backendResult != null && !emptyFirstPage) {
                 val combined = backendResult.prepend(privateMatches)
                 cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
                 send(combined)
@@ -680,7 +682,7 @@ class SearchRepositoryImpl(
                             httpClient.executeRequest<List<GithubReleaseNetworkModel>> {
                                 get("/repos/${repo.owner.login}/${repo.name}/releases") {
                                     header("Accept", "application/vnd.github.v3+json")
-                                    parameter("per_page", 5)
+                                    parameter("per_page", RELEASE_CHECK_PER_PAGE)
                                 }
                             }
                         } ?: throw ReleaseCheckTimeoutCancellationException()

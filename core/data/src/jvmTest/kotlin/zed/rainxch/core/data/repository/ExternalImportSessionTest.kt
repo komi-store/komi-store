@@ -57,7 +57,7 @@ class ExternalImportSessionTest {
     fun forgejo_search_failure_parks_until_network_generation_changes() =
         runBlocking {
             val reporter = RecordingDiagnosticReporter()
-            val env = fixture(reporter = reporter)
+            val env = fixture(reporter = reporter, customForgeHosts = setOf("custom.forgejo.invalid"))
             try {
                 val session = async { env.repository.startMatchSession(candidates(3, withHints = false)) }
                 withTimeout(5_000L) {
@@ -125,6 +125,22 @@ class ExternalImportSessionTest {
                 assertEquals("availability", resumed.detailCode)
             } finally {
                 env.repository.closeMatchSession()
+                env.close()
+            }
+        }
+
+    @Test
+    fun default_forgejo_slow_failures_are_skipped_when_backend_batches_completed() =
+        runBlocking {
+            val env = fixture()
+            try {
+                val results =
+                    withTimeout(8_000L) {
+                        env.repository.startMatchSession(candidates(3, withHints = false))
+                    }
+                assertEquals(3, results.size)
+                assertEquals(ExternalMatchSessionStatus.COMPLETED, env.repository.matchSession.value.status)
+            } finally {
                 env.close()
             }
         }
@@ -331,6 +347,7 @@ class ExternalImportSessionTest {
     private suspend fun fixture(
         reporter: zed.rainxch.core.domain.diagnostics.DiagnosticReporter? = null,
         singleCandidate: ExternalAppCandidate? = null,
+        customForgeHosts: Set<String> = emptySet(),
     ): Fixture {
         val tempDir = Files.createTempDirectory("external-session-test").toFile()
         val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -350,7 +367,7 @@ class ExternalImportSessionTest {
         val api = FakeExternalMatchApi()
         val tweaks =
             object : TweaksRepository by unsupported(TweaksRepository::class.java) {
-                override fun getCustomForgeHosts() = flowOf(emptySet<String>())
+                override fun getCustomForgeHosts() = flowOf(customForgeHosts)
             }
         val starred =
             object : StarredRepository by unsupported(StarredRepository::class.java) {

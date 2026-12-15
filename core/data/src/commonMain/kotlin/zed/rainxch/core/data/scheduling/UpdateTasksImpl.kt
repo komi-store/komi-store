@@ -109,12 +109,18 @@ internal class UpdateTasksImpl(
                     val running = checkAllOperation
                     when {
                         running != null && running.isActive() && running.acceptingRefresh -> {
+                            if (userInitiated) {
+                                gateway?.clearIceBreakScope(running.operationId)
+                            }
                             val ticket = running.addWaiter(demand, userInitiated)
                             running.refreshPackagesSignal.trySend(Unit)
                             CheckAllRegistration(handle = AllTaskHandle(running, ticket, ::stopCheckAllIfNobodyWaits))
                         }
 
                         running != null && running.isActive() -> {
+                            if (userInitiated) {
+                                gateway?.clearIceBreakScope(running.operationId)
+                            }
                             CheckAllRegistration(waitFor = running)
                         }
 

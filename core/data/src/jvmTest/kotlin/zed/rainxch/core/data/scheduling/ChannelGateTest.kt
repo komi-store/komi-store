@@ -5,7 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.network.BackendRateLimitTracker
@@ -22,6 +24,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class ChannelGateTest {
     @Test
     fun new_instance_cold_starts_in_cautious_and_soft_glitch_never_trips_ban_pool() =
@@ -593,12 +596,127 @@ class ChannelGateTest {
         assertEquals(ChannelGate.HealthState.Cautious, gate.snapshot("h1", 1_000L).state)
     }
 
+    @Test
+    fun earliest_attention_uses_the_min_of_probe_cooldown_and_twenty_minute_expiry() {
+        val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+        val gate = ChannelGate()
+        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+            gate.onHardFail("h1", clock.nowMs(), isConnectivityError = false)
+        }
+        assertEquals(16_000L, gate.earliestAttentionAtMs(clock.nowMs()))
+        clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_0_MS)
+        gate.onProbeResult("h1", succeeded = false, nowMs = clock.nowMs())
+        assertEquals(76_000L, gate.earliestAttentionAtMs(clock.nowMs()))
+        clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_1_MS)
+        gate.onProbeResult("h1", succeeded = false, nowMs = clock.nowMs())
+        assertEquals(256_000L, gate.earliestAttentionAtMs(clock.nowMs()))
+        gate.onProbeResult("h1", succeeded = false, nowMs = 1_100_000L)
+        assertEquals(1_201_000L, gate.earliestAttentionAtMs(1_100_000L))
+    }
+
+    @Test
+    fun suspended_channel_self_probes_at_fifteen_sixty_and_one_eighty_second_tiers() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+                val waits = Channel<Pair<Long, CompletableDeferred<Unit>>>(Channel.UNLIMITED)
+                val probeCount = AtomicInteger(0)
+                val gateway =
+                    newGateway(
+                        clock = clock,
+                        scope = scope,
+                        prober =
+                            ChannelGate.Prober {
+                                probeCount.incrementAndGet()
+                                false
+                            },
+                        delayFn = { waitMs ->
+                            val release = CompletableDeferred<Unit>()
+                            waits.send(waitMs to release)
+                            release.await()
+                        },
+                    )
+                repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                    gateway.reportSignal(egress("slow-host"), AdapterSignal.HardFail("500"))
+                }
+                assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("slow-host").state)
+
+                val tier0 = withTimeout(2_000L) { waits.receive() }
+                assertEquals(ChannelGate.BAN_COOLDOWN_TIER_0_MS, tier0.first)
+                clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_0_MS)
+                tier0.second.complete(Unit)
+                withTimeout(2_000L) {
+                    while (probeCount.get() < 1) delay(10L)
+                }
+
+                val tier1 = withTimeout(2_000L) { waits.receive() }
+                assertEquals(ChannelGate.BAN_COOLDOWN_TIER_1_MS, tier1.first)
+                clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_1_MS)
+                tier1.second.complete(Unit)
+                withTimeout(2_000L) {
+                    while (probeCount.get() < 2) delay(10L)
+                }
+
+                val tier2 = withTimeout(2_000L) { waits.receive() }
+                assertEquals(ChannelGate.BAN_COOLDOWN_TIER_2_MS, tier2.first)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun offline_suspension_self_wakes_with_subscriber_at_five_then_fifteen_seconds() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+                val waits = Channel<Pair<Long, CompletableDeferred<Unit>>>(Channel.UNLIMITED)
+                var verdict = ConnectivityJudge.Verdict.Offline
+                val gateway =
+                    newGateway(
+                        clock = clock,
+                        scope = scope,
+                        connectivityJudge = ConnectivityJudge { verdict },
+                        delayFn = { waitMs ->
+                            val release = CompletableDeferred<Unit>()
+                            waits.send(waitMs to release)
+                            release.await()
+                        },
+                    )
+                scope.launch { gateway.availabilitySignals.collect {} }
+                withTimeout(2_000L) {
+                    while (gateway.availabilitySignalsMutable.subscriptionCount.value == 0) delay(10L)
+                }
+                gateway.connectivity.offlineSuspended = true
+                gateway.refreshStatusLocked(clock.nowMs())
+
+                val first = withTimeout(2_000L) { waits.receive() }
+                assertEquals(DefaultNetworkGateway.OFFLINE_REJUDGE_FIRST_INTERVAL_MS, first.first)
+                clock.advanceMs(first.first)
+                first.second.complete(Unit)
+
+                val second = withTimeout(2_000L) { waits.receive() }
+                assertEquals(DefaultNetworkGateway.OFFLINE_REJUDGE_RETRY_INTERVAL_MS, second.first)
+                verdict = ConnectivityJudge.Verdict.Online
+                clock.advanceMs(second.first)
+                second.second.complete(Unit)
+                withTimeout(2_000L) {
+                    while (gateway.isOfflineSuspended()) delay(10L)
+                }
+                assertFalse(gateway.isOfflineSuspended())
+            } finally {
+                scope.cancel()
+            }
+        }
+
     private fun newGateway(
         clock: FakeMonotonicClock = FakeMonotonicClock(),
         reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
         scope: CoroutineScope? = null,
         prober: ChannelGate.Prober = ChannelGate.Prober { false },
         connectivityJudge: ConnectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Online },
+        delayFn: suspend (Long) -> Unit = { delay(it) },
     ): DefaultNetworkGateway {
         val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
         val cooldownSource =
@@ -615,6 +733,7 @@ class ChannelGateTest {
             scope = scope,
             channelProber = prober,
             connectivityJudge = connectivityJudge,
+            delayFn = delayFn,
         )
     }
 

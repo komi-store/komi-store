@@ -1407,6 +1407,30 @@ class UpdateTasksTest {
         }
 
     @Test
+    fun user_initiated_join_clears_the_running_operation_ice_break_scope() =
+        withTasks { scope ->
+            val gateway = SignalRecordingGateway(newGateway(scope))
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val checker =
+                RecordingChecker {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                    completed()
+                }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)), gateway = gateway)
+
+            val first = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) { started.await() }
+            val joined = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            assertTrue(gateway.clearedScopes.isNotEmpty(), "manual join must clear the operation's old ice-break scope")
+
+            release.complete(Unit)
+            withTimeout(2_000L) { first.await() }
+            withTimeout(2_000L) { joined.await() }
+        }
+
+    @Test
     fun offline_check_all_parks_with_zero_leases_then_network_generation_resumes_remaining_packages() =
         withTasks { scope ->
             val gateway = newGateway(scope)
@@ -2174,7 +2198,14 @@ class UpdateTasksTest {
         private val lock = Any()
         private val recorded = mutableListOf<AdapterSignal>()
         val signals: List<AdapterSignal> get() = synchronized(lock) { recorded.toList() }
+        private val clearedScopeList = mutableListOf<String>()
+        val clearedScopes: List<String> get() = synchronized(lock) { clearedScopeList.toList() }
         val reevaluateCalls = AtomicInteger(0)
+
+        override fun clearIceBreakScope(scopeKey: String) {
+            synchronized(lock) { clearedScopeList += scopeKey }
+            delegate.clearIceBreakScope(scopeKey)
+        }
 
         override suspend fun reevaluateWaiters() {
             reevaluateCalls.incrementAndGet()
