@@ -37,19 +37,14 @@ internal class DynamicSourceRegistry {
             )
             return DynamicSourceRegistrationResult.Rejected(error)
         }
-        val key = profile.sourceKey
+        val key = normalizeSourceKey(profile.sourceKey, ensurePrefix = true)
         profilesBySourceKey[key] = profile
         profilesSnapshot = profilesBySourceKey.toMap()
         return DynamicSourceRegistrationResult.Registered(key)
     }
 
     fun unregister(sourceId: String): Boolean {
-        val normalizedKey =
-            if (sourceId.startsWith(DynamicSourceProfile.SOURCE_PREFIX)) {
-                sourceId.trim().lowercase()
-            } else {
-                "${DynamicSourceProfile.SOURCE_PREFIX}${sourceId.trim().lowercase()}"
-            }
+        val normalizedKey = normalizeSourceKey(sourceId, ensurePrefix = true)
         val removed = profilesBySourceKey.remove(normalizedKey) != null
         if (removed) {
             profilesSnapshot = profilesBySourceKey.toMap()
@@ -57,7 +52,20 @@ internal class DynamicSourceRegistry {
         return removed
     }
 
-    fun profileForSourceKey(sourceKey: String): DynamicSourceProfile? = profilesSnapshot[sourceKey.trim().lowercase()]
+    fun profileForSourceKey(sourceKey: String): DynamicSourceProfile? =
+        profilesSnapshot[normalizeSourceKey(sourceKey, ensurePrefix = false)]
 
     fun registeredSourceKeys(): Set<String> = profilesSnapshot.keys
+
+    private fun normalizeSourceKey(
+        raw: String,
+        ensurePrefix: Boolean,
+    ): String {
+        val normalized = raw.trim().lowercase()
+        return if (!ensurePrefix || normalized.startsWith(DynamicSourceProfile.SOURCE_PREFIX)) {
+            normalized
+        } else {
+            "${DynamicSourceProfile.SOURCE_PREFIX}$normalized"
+        }
+    }
 }

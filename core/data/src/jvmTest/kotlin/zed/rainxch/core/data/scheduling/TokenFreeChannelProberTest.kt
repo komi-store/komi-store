@@ -6,9 +6,12 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -156,6 +159,43 @@ class TokenFreeChannelProberTest {
                 }
                 assertEquals(2, nextClientIndex.get())
                 assertEquals("client-1:second.example.invalid", probedUrls.last())
+            } finally {
+                scope.cancel()
+                prober.close()
+            }
+        }
+
+    @Test
+    fun clientReplacementCancellationRetriesOnReplacementInsteadOfReportingFailure() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val configFlow = MutableStateFlow<ProxyConfig>(ProxyConfig.None)
+            val firstRequestStarted = CompletableDeferred<Unit>()
+            val nextClientIndex = AtomicInteger(0)
+            val prober =
+                TokenFreeChannelProber(
+                    proxyConfigFlow = configFlow,
+                    appScope = scope,
+                    clientFactory = { _ ->
+                        val clientIndex = nextClientIndex.getAndIncrement()
+                        HttpClient(
+                            MockEngine {
+                                if (clientIndex == 0) {
+                                    firstRequestStarted.complete(Unit)
+                                    awaitCancellation()
+                                } else {
+                                    respond("", HttpStatusCode.OK)
+                                }
+                            },
+                        ) { configureTokenFreeProbe() }
+                    },
+                )
+            try {
+                val result = async { prober.probe("probe.example.invalid") }
+                withTimeout(5_000) { firstRequestStarted.await() }
+                configFlow.value = ProxyConfig.Http(host = "127.0.0.1", port = 8080)
+                assertTrue(withTimeout(5_000) { result.await() })
+                assertEquals(2, nextClientIndex.get())
             } finally {
                 scope.cancel()
                 prober.close()

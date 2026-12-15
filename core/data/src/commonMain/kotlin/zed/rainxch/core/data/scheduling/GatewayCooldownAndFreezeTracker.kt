@@ -17,6 +17,10 @@ internal class GatewayCooldownAndFreezeTracker(
 ) {
     private val adapterCooldowns = mutableMapOf<CooldownKey, AdapterCooldown>()
     private val activeFreezes = mutableMapOf<Long, FreezeRecord>()
+
+    @Volatile
+    private var activeFreezesSnapshot: Map<Long, FreezeRecord> = emptyMap()
+
     private var nextFreezeId = 1L
     private var cooldownExpiryJob: Job? = null
     private var scheduledExpiryAtMs: Long? = null
@@ -25,7 +29,7 @@ internal class GatewayCooldownAndFreezeTracker(
     @Volatile
     private var adapterCooldownUntilByHost: Map<String, Long> = emptyMap()
 
-    fun hasActiveFreeze(): Boolean = activeFreezes.values.any { it.active }
+    fun hasActiveFreeze(): Boolean = activeFreezesSnapshot.values.any { it.active }
 
     fun activeCooldownCount(nowMs: Long): Int =
         adapterCooldowns.values.count { nowMs < it.untilMonotonicMs } +
@@ -107,7 +111,7 @@ internal class GatewayCooldownAndFreezeTracker(
         egress.host == GITHUB_API_HOST &&
             egress.trafficClass != NetworkTrafficClass.BulkTransfer &&
             egress.trafficClass != NetworkTrafficClass.AuthControl &&
-            activeFreezes.values.any { it.active && it.scope == AuthFreezeLease.Scope.GitHubApi }
+            activeFreezesSnapshot.values.any { it.active && it.scope == AuthFreezeLease.Scope.GitHubApi }
 
     @Suppress("LongParameterList")
     fun createFreeze(
@@ -122,6 +126,7 @@ internal class GatewayCooldownAndFreezeTracker(
         val freezeId = nextFreezeId++
         val created = FreezeRecord(freezeId, scope, nowMs + timeoutMs)
         activeFreezes[freezeId] = created
+        publishFreezeSnapshot()
         created.timeoutJob =
             coroScope?.launch {
                 delay(timeoutMs)
@@ -145,6 +150,7 @@ internal class GatewayCooldownAndFreezeTracker(
         val removed = activeFreezes.remove(freezeId) ?: return false
         removed.active = false
         removed.timeoutJob?.cancel()
+        publishFreezeSnapshot()
         NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
             reporter,
             removed.id,
@@ -164,12 +170,14 @@ internal class GatewayCooldownAndFreezeTracker(
             removed.timeoutJob?.cancel()
             reportFreezeTimeout(removed)
         }
+        publishFreezeSnapshot()
         return true
     }
 
     fun releaseFreezeByTimeout(freezeId: Long): Boolean {
         val removed = activeFreezes.remove(freezeId) ?: return false
         removed.active = false
+        publishFreezeSnapshot()
         reportFreezeTimeout(removed)
         return true
     }
@@ -206,7 +214,7 @@ internal class GatewayCooldownAndFreezeTracker(
         egress: NetworkEgress,
         nowMs: Long,
     ): ActiveCooldown? {
-        val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
+        val sourceCooldown = cooldownSource.previewCooldownFor(egress, nowMs)
         val adapterEntry = adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)]
         val adapterCooldown =
             adapterEntry?.takeIf { nowMs < it.untilMonotonicMs }?.let { entry ->
@@ -230,6 +238,7 @@ internal class GatewayCooldownAndFreezeTracker(
         nowMs: Long,
         connectivity: GatewayConnectivityTracker,
         channelGate: ChannelGate,
+        affectsSharedHost: Boolean = true,
     ) {
         val maxCap =
             if (egress.host == GITHUB_API_HOST) {
@@ -262,8 +271,10 @@ internal class GatewayCooldownAndFreezeTracker(
         adapterCooldowns[CooldownKey(egress.host, egress.credentialGroup)] =
             AdapterCooldown(nowMs + resolved.durationMs, egress.credentialGroup.contains(AUTH_MARKER))
         publishAdapterCooldownSnapshot()
-        connectivity.markRateLimitedHost(egress.host)
-        channelGate.onRateLimited(egress.host)
+        if (affectsSharedHost) {
+            connectivity.markRateLimitedHost(egress.host)
+            channelGate.onRateLimited(egress.host)
+        }
     }
 
     private fun publishAdapterCooldownSnapshot() {
@@ -273,6 +284,7 @@ internal class GatewayCooldownAndFreezeTracker(
         }
         val next = LinkedHashMap<String, Long>()
         for ((key, value) in adapterCooldowns) {
+            if (isExcludedFromHostSnapshot(key.credentialGroup)) continue
             val prev = next[key.host]
             if (prev == null || value.untilMonotonicMs > prev) {
                 next[key.host] = value.untilMonotonicMs
@@ -280,6 +292,16 @@ internal class GatewayCooldownAndFreezeTracker(
         }
         adapterCooldownUntilByHost = next
     }
+
+    private fun publishFreezeSnapshot() {
+        activeFreezesSnapshot = activeFreezes.toMap()
+    }
+
+    // Media/mirror probe groups and (later) auth-only groups must never collapse onto the shared
+    // host snapshot: a 429 on one of them must not drop the shared-host effective cap to zero.
+    // Append auth group prefixes here when AuthControl isolation lands.
+    private fun isExcludedFromHostSnapshot(credentialGroup: String): Boolean =
+        NON_SHARED_HOST_GROUP_PREFIXES.any { credentialGroup.startsWith(it) }
 
     private fun reportFreezeTimeout(removed: FreezeRecord) {
         NetworkGatewayDiagnostics.reportFallback(
@@ -307,6 +329,7 @@ internal class GatewayCooldownAndFreezeTracker(
         val id: Long,
         val scope: AuthFreezeLease.Scope,
         val expiresAtMonotonicMs: Long,
+        @Volatile
         var active: Boolean = true,
         var timeoutJob: Job? = null,
     )
@@ -314,5 +337,6 @@ internal class GatewayCooldownAndFreezeTracker(
     private companion object {
         const val GITHUB_API_HOST = "api.github.com"
         const val AUTH_MARKER = ":auth#"
+        val NON_SHARED_HOST_GROUP_PREFIXES = listOf("media:", "mirror-probe:")
     }
 }

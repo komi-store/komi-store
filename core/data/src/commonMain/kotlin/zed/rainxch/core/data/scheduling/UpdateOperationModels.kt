@@ -15,6 +15,7 @@ import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import zed.rainxch.core.domain.scheduling.UpdateSummary
+import kotlin.concurrent.Volatile
 
 internal class UpdateOperationModels {
     class WindowSlot {
@@ -75,6 +76,7 @@ internal class UpdateOperationModels {
         override val outcome = CompletableDeferred<TaskOutcome<UpdateCheckResult>>()
         private val waiters = WaiterGroup()
 
+        @Volatile
         var stopRequested: Boolean = false
         var ranAtLeastOnce: Boolean = false
         var demandAtRun: TaskDemand = TaskDemand.NormalProgress
@@ -120,6 +122,7 @@ internal class UpdateOperationModels {
         val refreshPackagesSignal = Channel<Unit>(Channel.CONFLATED)
         private val waiters = WaiterGroup()
 
+        @Volatile
         var stopRequested: Boolean = false
         var job: Job? = null
         var stopSupervisorJob: Job? = null

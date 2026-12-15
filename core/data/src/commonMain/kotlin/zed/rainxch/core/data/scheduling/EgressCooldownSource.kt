@@ -24,6 +24,12 @@ internal interface EgressCooldownSource {
         nowMonotonicMs: Long,
     ): ActiveCooldown?
 
+    // Read-only variant for queue wake previews: must not consume one-shot clamp diagnostics.
+    fun previewCooldownFor(
+        egress: NetworkEgress,
+        nowMonotonicMs: Long,
+    ): ActiveCooldown? = activeCooldownFor(egress, nowMonotonicMs)
+
     fun isHostCoolingDown(
         host: String,
         nowMonotonicMs: Long,
@@ -38,6 +44,7 @@ internal interface EgressCooldownSource {
     fun activeCooldownExpiriesMs(nowMonotonicMs: Long): List<Long> = emptyList()
 }
 
+@Suppress("TooManyFunctions")
 internal class DefaultEgressCooldownSource(
     private val rateLimitRepository: RateLimitRepository,
     private val credentialTracker: CredentialGenerationTracker,
@@ -68,18 +75,33 @@ internal class DefaultEgressCooldownSource(
         nowMonotonicMs: Long,
     ): ActiveCooldown? =
         synchronized(lock) {
-            when {
-                egress.credentialGroup.startsWith(GITHUB_GROUP_PREFIX) -> {
-                    githubCooldownLocked(egress.credentialGroup, nowMonotonicMs)
-                }
+            cooldownForLocked(egress, nowMonotonicMs, consumeClampReport = true)
+        }
 
-                egress.credentialGroup == BACKEND_GROUP -> {
-                    backendCooldownLocked(nowMonotonicMs)
-                }
+    override fun previewCooldownFor(
+        egress: NetworkEgress,
+        nowMonotonicMs: Long,
+    ): ActiveCooldown? =
+        synchronized(lock) {
+            cooldownForLocked(egress, nowMonotonicMs, consumeClampReport = false)
+        }
 
-                else -> {
-                    null
-                }
+    private fun cooldownForLocked(
+        egress: NetworkEgress,
+        nowMonotonicMs: Long,
+        consumeClampReport: Boolean,
+    ): ActiveCooldown? =
+        when {
+            egress.credentialGroup.startsWith(GITHUB_GROUP_PREFIX) -> {
+                githubCooldownLocked(egress.credentialGroup, nowMonotonicMs, consumeClampReport)
+            }
+
+            egress.credentialGroup == BACKEND_GROUP -> {
+                backendCooldownLocked(nowMonotonicMs, consumeClampReport)
+            }
+
+            else -> {
+                null
             }
         }
 
@@ -142,6 +164,7 @@ internal class DefaultEgressCooldownSource(
     private fun githubCooldownLocked(
         credentialGroup: String,
         nowMonotonicMs: Long,
+        consumeClampReport: Boolean,
     ): ActiveCooldown? {
         val current = rateLimitRepository.getCurrentRateLimit()
         syncRepoProjectionLocked(current, nowMonotonicMs)
@@ -150,16 +173,30 @@ internal class DefaultEgressCooldownSource(
         return githubRepoSlot.toActiveCooldown(
             nowMonotonicMs = nowMonotonicMs,
             isAccountScoped = credentialGroup.contains(AUTH_MARKER),
+            consumeClampReport = consumeClampReport,
         )
     }
 
-    private fun backendCooldownLocked(nowMonotonicMs: Long): ActiveCooldown? {
+    private fun backendCooldownLocked(
+        nowMonotonicMs: Long,
+        consumeClampReport: Boolean,
+    ): ActiveCooldown? {
         syncBackendTrackerProjectionLocked(backendSnapshotProvider(), nowMonotonicMs)
-        val trackerCooldown = backendTrackerSlot.toActiveCooldown(nowMonotonicMs, isAccountScoped = false)
+        val trackerCooldown =
+            backendTrackerSlot.toActiveCooldown(
+                nowMonotonicMs,
+                isAccountScoped = false,
+                consumeClampReport = consumeClampReport,
+            )
 
         val repoInfo = rateLimitRepository.getCurrentRateLimit()
         syncRepoProjectionLocked(repoInfo, nowMonotonicMs)
-        val repoCooldown = backendRepoSlot.toActiveCooldown(nowMonotonicMs, isAccountScoped = false)
+        val repoCooldown =
+            backendRepoSlot.toActiveCooldown(
+                nowMonotonicMs,
+                isAccountScoped = false,
+                consumeClampReport = consumeClampReport,
+            )
 
         return listOfNotNull(trackerCooldown, repoCooldown).maxByOrNull { it.untilMonotonicMs }
     }
@@ -279,17 +316,18 @@ internal class DefaultEgressCooldownSource(
         fun toActiveCooldown(
             nowMonotonicMs: Long,
             isAccountScoped: Boolean,
+            consumeClampReport: Boolean = true,
         ): ActiveCooldown? =
             untilMonotonicMs?.takeIf { nowMonotonicMs < it }?.let { until ->
                 val newlyClamped = wasClamped && !clampReported
-                if (newlyClamped) clampReported = true
+                if (newlyClamped && consumeClampReport) clampReported = true
                 ActiveCooldown(
                     untilMonotonicMs = until,
                     remainingMs = until - nowMonotonicMs,
                     isAccountScoped = isAccountScoped,
                     wasClamped = wasClamped,
                     clampReason = clampReason,
-                    newlyObservedClamp = newlyClamped,
+                    newlyObservedClamp = newlyClamped && consumeClampReport,
                 )
             }
     }

@@ -42,19 +42,25 @@ internal class TokenFreeChannelProber(
             .launchIn(appScope)
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    override suspend fun probe(host: String): Boolean =
-        try {
-            val response = ensureClient().head("https://$host/")
-            response.status.value > 0
-        } catch (_: CancellationException) {
-            // Closing a replaced client cancels its in-flight call without cancelling this probe's
-            // caller; only propagate cancellation that genuinely targets the caller.
-            currentCoroutineContext().ensureActive()
-            false
-        } catch (_: Exception) {
-            false
+    @Suppress("TooGenericExceptionCaught", "SwallowedException", "ReturnCount")
+    override suspend fun probe(host: String): Boolean {
+        repeat(MAX_PROBE_ATTEMPTS) {
+            val client = ensureClient()
+            try {
+                val response = client.head("https://$host/")
+                return response.status.value > 0
+            } catch (e: CancellationException) {
+                // A replaced client cancels its in-flight call without cancelling this probe's
+                // caller; only propagate cancellation that genuinely targets the caller and retry
+                // on the replacement instead of reporting a fake probe failure.
+                currentCoroutineContext().ensureActive()
+                if (currentClient === client) return false
+            } catch (_: Exception) {
+                if (currentClient === client) return false
+            }
         }
+        return false
+    }
 
     private suspend fun ensureClient(): HttpClient =
         currentClient ?: rebuildMutex.withLock {
@@ -72,6 +78,10 @@ internal class TokenFreeChannelProber(
 
     fun close() {
         currentClient?.close()
+    }
+
+    private companion object {
+        const val MAX_PROBE_ATTEMPTS = 2
     }
 }
 

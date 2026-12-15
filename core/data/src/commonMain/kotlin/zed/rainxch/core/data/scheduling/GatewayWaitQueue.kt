@@ -97,6 +97,8 @@ internal class GatewayWaitQueue(
         val holderJob = currentCoroutineContext()[Job]
         var waitStartedAtMs: Long? = null
         var frozenWaitMs = 0L
+        var priorSequence: Long? = null
+        var priorEnqueuedAtMs: Long? = null
         var wasWoken = false
         while (true) {
             try {
@@ -108,77 +110,87 @@ internal class GatewayWaitQueue(
             var waiter: WaiterNode? = null
             var waitReason: TaskWaitReason? = null
             val decision =
-                mutex.withLock {
-                    val admission = admit(egress, context, holderJob)
-                    when (admission) {
-                        is NetworkGateway.Admission.Grant -> {
-                            wakeNextWaitersLocked()
-                            admission
-                        }
+                try {
+                    mutex.withLock {
+                        val admission = admit(egress, context, holderJob)
+                        when (admission) {
+                            is NetworkGateway.Admission.Grant -> {
+                                wakeNextWaitersLocked()
+                                admission
+                            }
 
-                        is NetworkGateway.Admission.FailFast,
-                        is NetworkGateway.Admission.SwitchHop,
-                        -> {
-                            admission
-                        }
+                            is NetworkGateway.Admission.FailFast,
+                            is NetworkGateway.Admission.SwitchHop,
+                            -> {
+                                admission
+                            }
 
-                        is NetworkGateway.Admission.WaitSignal -> {
-                            val reason =
-                                if (admission.bucketId == DefaultNetworkGateway.AUTH_FREEZE_BUCKET_ID) {
-                                    TaskWaitReason.WaitingCooldown
-                                } else {
-                                    TaskWaitReason.WaitingSlot
-                                }
-                            when (
-                                val outcome =
-                                    enqueueWaiterLocked(
-                                        egress = egress,
-                                        context = context,
-                                        waitReason = reason,
-                                        readyAtMonotonicMs = null,
-                                        nowMs = monotonicClock.nowMs(),
-                                        priorWaitStartedAtMs = waitStartedAtMs,
-                                        priorFrozenWaitMs = frozenWaitMs,
-                                    )
-                            ) {
-                                is EnqueueOutcome.Enqueued -> {
-                                    waiter = outcome.node
-                                    waitReason = reason
-                                    admission
-                                }
+                            is NetworkGateway.Admission.WaitSignal -> {
+                                val reason =
+                                    if (admission.bucketId == DefaultNetworkGateway.AUTH_FREEZE_BUCKET_ID) {
+                                        TaskWaitReason.WaitingCooldown
+                                    } else {
+                                        TaskWaitReason.WaitingSlot
+                                    }
+                                when (
+                                    val outcome =
+                                        enqueueWaiterLocked(
+                                            egress = egress,
+                                            context = context,
+                                            waitReason = reason,
+                                            readyAtMonotonicMs = null,
+                                            nowMs = monotonicClock.nowMs(),
+                                            priorWaitStartedAtMs = waitStartedAtMs,
+                                            priorFrozenWaitMs = frozenWaitMs,
+                                            priorSequence = priorSequence,
+                                            priorEnqueuedAtMs = priorEnqueuedAtMs,
+                                        )
+                                ) {
+                                    is EnqueueOutcome.Enqueued -> {
+                                        waiter = outcome.node
+                                        waitReason = reason
+                                        admission
+                                    }
 
-                                is EnqueueOutcome.Refused -> {
-                                    outcome.admission
+                                    is EnqueueOutcome.Refused -> {
+                                        outcome.admission
+                                    }
                                 }
                             }
-                        }
 
-                        is NetworkGateway.Admission.DeferUntil -> {
-                            val reason = TaskWaitReason.WaitingCooldown
-                            when (
-                                val outcome =
-                                    enqueueWaiterLocked(
-                                        egress = egress,
-                                        context = context,
-                                        waitReason = reason,
-                                        readyAtMonotonicMs = admission.monotonicAtMs,
-                                        nowMs = monotonicClock.nowMs(),
-                                        priorWaitStartedAtMs = waitStartedAtMs,
-                                        priorFrozenWaitMs = frozenWaitMs,
-                                    )
-                            ) {
-                                is EnqueueOutcome.Enqueued -> {
-                                    waiter = outcome.node
-                                    waitReason = reason
-                                    admission
-                                }
+                            is NetworkGateway.Admission.DeferUntil -> {
+                                val reason = TaskWaitReason.WaitingCooldown
+                                when (
+                                    val outcome =
+                                        enqueueWaiterLocked(
+                                            egress = egress,
+                                            context = context,
+                                            waitReason = reason,
+                                            readyAtMonotonicMs = admission.monotonicAtMs,
+                                            nowMs = monotonicClock.nowMs(),
+                                            priorWaitStartedAtMs = waitStartedAtMs,
+                                            priorFrozenWaitMs = frozenWaitMs,
+                                            priorSequence = priorSequence,
+                                            priorEnqueuedAtMs = priorEnqueuedAtMs,
+                                        )
+                                ) {
+                                    is EnqueueOutcome.Enqueued -> {
+                                        waiter = outcome.node
+                                        waitReason = reason
+                                        admission
+                                    }
 
-                                is EnqueueOutcome.Refused -> {
-                                    outcome.admission
+                                    is EnqueueOutcome.Refused -> {
+                                        outcome.admission
+                                    }
                                 }
                             }
                         }
                     }
+                } catch (failure: CancellationException) {
+                    // Cancelled while re-acquiring the mutex after a wake: hand the wake baton on.
+                    passBatonIfWoken(wasWoken)
+                    throw failure
                 }
             try {
                 currentCoroutineContext().ensureActive()
@@ -221,10 +233,12 @@ internal class GatewayWaitQueue(
                     }
             waitStartedAtMs = node.waitStartedAtMs
             frozenWaitMs = node.frozenWaitMs
-            waitReason?.let(onWait)
+            priorSequence = node.sequence
+            priorEnqueuedAtMs = node.enqueuedAtMonotonicMs
             try {
+                waitReason?.let(onWait)
                 node.deferred.await()
-            } catch (failure: CancellationException) {
+            } catch (failure: Throwable) {
                 withContext(NonCancellable) {
                     mutex.withLock {
                         removeWaiterLocked(node)
@@ -263,6 +277,8 @@ internal class GatewayWaitQueue(
         nowMs: Long,
         priorWaitStartedAtMs: Long? = null,
         priorFrozenWaitMs: Long = 0L,
+        priorSequence: Long? = null,
+        priorEnqueuedAtMs: Long? = null,
     ): EnqueueOutcome {
         val isMedia = egress.trafficClass == NetworkTrafficClass.MediaProbe
         val demand = context.effectiveDemand()
@@ -351,8 +367,8 @@ internal class GatewayWaitQueue(
                 egress = egress,
                 context = context,
                 isMedia = isMedia,
-                sequence = nextWaiterSequence++,
-                enqueuedAtMonotonicMs = nowMs,
+                sequence = priorSequence ?: nextWaiterSequence++,
+                enqueuedAtMonotonicMs = priorEnqueuedAtMs ?: nowMs,
                 readyAtMonotonicMs = readyAtMonotonicMs,
                 waitReason = waitReason,
                 limitMs = if (isMedia) MEDIA_QUEUE_WAIT_TIMEOUT_MS else BUSINESS_QUEUE_WAIT_TIMEOUT_MS,

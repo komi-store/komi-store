@@ -30,6 +30,7 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.Volatile
 
 // Single admission boundary enforcing ControlPool + 4-pool elastic DataPool bulkheads, AuthFreeze,
 // 3-state per-host health gates, per-source caps, JS dynamic sources, and leak recovery.
@@ -60,8 +61,12 @@ internal class DefaultNetworkGateway(
     internal val cooldownAndFreeze = GatewayCooldownAndFreezeTracker(cooldownSource, monotonicClock, reporter)
 
     private var observedSleepWakeGen = monotonicClock.sleepWakeGeneration.value
+
+    @Volatile
     private var networkGen = 0L
     private var probeInFlight = false
+    private var probeAttemptId = 0L
+    private var nextProbeAttemptId = 1L
     private var offlineRejudgeInFlight = false
     private var anonymousDirectRestricted = false
     private val waitQueue =
@@ -151,7 +156,13 @@ internal class DefaultNetworkGateway(
 
     override suspend fun unregisterDynamicSource(sourceId: String): Boolean =
         mutex.withLock {
-            dynamicRegistry.unregister(sourceId)
+            val removed = dynamicRegistry.unregister(sourceId)
+            if (removed) {
+                refreshStatusLocked(monotonicClock.nowMs())
+                wakeNextWaitersLocked()
+                availabilitySignalsMutable.tryEmit(Unit)
+            }
+            removed
         }
 
     override fun dynamicSourceProfile(sourceKey: String): DynamicSourceProfile? = dynamicRegistry.profileForSourceKey(sourceKey)
@@ -313,71 +324,115 @@ internal class DefaultNetworkGateway(
         signal: AdapterSignal,
         context: NetworkAttemptContext?,
     ) {
-        var probeHost: String? = null
-        var connectivityWindowHosts: Set<String>? = null
+        var pendingProbe: PendingChannelProbe? = null
+        var connectivityProbe: ConnectivityProbeStart? = null
 
         mutex.withLock {
             val nowMs = syncClockAndFencesLocked()
             val currentConfig = configState.value
-            when (signal) {
-                AdapterSignal.Ok -> {
-                    channelGate.onOk(egress.host)
-                    if (egress.host == GITHUB_API_HOST && !egress.credentialGroup.endsWith(ANON_SUFFIX)) {
-                        anonymousDirectRestricted = false
+            if (egress.trafficClass == NetworkTrafficClass.MediaProbe) {
+                handleMediaProbeSignalLocked(egress, signal, context, nowMs)
+            } else {
+                when (signal) {
+                    AdapterSignal.Ok -> {
+                        channelGate.onOk(egress.host)
+                        if (egress.host == GITHUB_API_HOST && !egress.credentialGroup.endsWith(ANON_SUFFIX)) {
+                            anonymousDirectRestricted = false
+                        }
+                        pendingProbe = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
+                        availabilitySignalsMutable.tryEmit(Unit)
                     }
-                    probeHost = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
-                    availabilitySignalsMutable.tryEmit(Unit)
-                }
 
-                is AdapterSignal.SoftGlitch -> {
-                    channelGate.onSoftGlitch(egress.host)
-                    probeHost = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
-                }
+                    is AdapterSignal.SoftGlitch -> {
+                        channelGate.onSoftGlitch(egress.host)
+                        pendingProbe = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
+                    }
 
-                is AdapterSignal.HardFail -> {
-                    if (egress.trafficClass == NetworkTrafficClass.MediaProbe) {
-                        NetworkGatewayDiagnostics.reportFallback(
-                            reporter = reporter,
-                            fallbackKind = "MediaHardFailIsolated",
-                            severity = DiagnosticSeverity.WARN,
-                            outcome = "isolated",
-                            host = egress.host,
-                            detailCode = signal.reason,
-                            operationId = context?.operationId,
-                            parentOperationId = context?.parentOperationId,
-                            stage = "network-signal",
-                            extraData = mapOf("isConnectivityError" to signal.isConnectivityError.toString()),
-                        )
-                    } else {
+                    is AdapterSignal.HardFail -> {
                         channelGate.onHardFail(egress.host, nowMs, signal.isConnectivityError)
                         if (signal.isConnectivityError) {
-                            connectivityWindowHosts = connectivity.recordConnectivityFailure(egress.host, nowMs)
+                            connectivity.recordConnectivityFailure(egress.host, nowMs)?.let { claim ->
+                                connectivityProbe =
+                                    ConnectivityProbeStart(
+                                        claim = claim,
+                                        generation = networkGen,
+                                        epoch = connectivity.currentEpoch(),
+                                    )
+                            }
                         }
-                        probeHost = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
+                        pendingProbe = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
                     }
-                }
 
-                is AdapterSignal.RateLimited -> {
-                    cooldownAndFreeze.recordAdapterRateLimit(egress, signal, context, nowMs, connectivity, channelGate)
-                }
+                    is AdapterSignal.RateLimited -> {
+                        cooldownAndFreeze.recordAdapterRateLimit(egress, signal, context, nowMs, connectivity, channelGate)
+                    }
 
-                is AdapterSignal.TargetTerminal -> {
-                    channelGate.onTargetTerminal(egress.host)
-                }
+                    is AdapterSignal.TargetTerminal -> {
+                        channelGate.onTargetTerminal(egress.host)
+                    }
 
-                is AdapterSignal.ZombieChanged -> {
-                    if (egress.trafficClass != NetworkTrafficClass.MediaProbe) {
+                    is AdapterSignal.ZombieChanged -> {
                         channelGate.onZombieChanged(egress.host, signal.delta, signal.crashed, nowMs)
+                        availabilitySignalsMutable.tryEmit(Unit)
                     }
-                    availabilitySignalsMutable.tryEmit(Unit)
                 }
+                refreshStatusLocked(nowMs)
+                wakeNextWaitersLocked()
             }
-            refreshStatusLocked(nowMs)
-            wakeNextWaitersLocked()
         }
 
-        probeHost?.let { host -> launchPiggybackProbe(host) }
-        connectivityWindowHosts?.let { hosts -> runConnectivityJudgement(hosts) }
+        pendingProbe?.let { probe -> launchPiggybackProbe(probe) }
+        connectivityProbe?.let { start -> runConnectivityJudgement(start) }
+    }
+
+    // MediaProbe traffic (Coil images, mirror latency probes) is fully isolated from shared host
+    // health: only its own (host, credentialGroup) adapter cooldown may pause media requests.
+    @Suppress("CyclomaticComplexMethod")
+    private fun handleMediaProbeSignalLocked(
+        egress: NetworkEgress,
+        signal: AdapterSignal,
+        context: NetworkAttemptContext?,
+        nowMs: Long,
+    ) {
+        when (signal) {
+            is AdapterSignal.RateLimited -> {
+                cooldownAndFreeze.recordAdapterRateLimit(
+                    egress = egress,
+                    signal = signal,
+                    context = context,
+                    nowMs = nowMs,
+                    connectivity = connectivity,
+                    channelGate = channelGate,
+                    affectsSharedHost = false,
+                )
+                refreshStatusLocked(nowMs)
+                wakeNextWaitersLocked()
+            }
+
+            is AdapterSignal.HardFail -> {
+                NetworkGatewayDiagnostics.reportFallback(
+                    reporter = reporter,
+                    fallbackKind = "MediaHardFailIsolated",
+                    severity = DiagnosticSeverity.WARN,
+                    outcome = "isolated",
+                    host = egress.host,
+                    detailCode = signal.reason,
+                    operationId = context?.operationId,
+                    parentOperationId = context?.parentOperationId,
+                    stage = "network-signal",
+                    extraData = mapOf("isConnectivityError" to signal.isConnectivityError.toString()),
+                )
+                refreshStatusLocked(nowMs)
+            }
+
+            AdapterSignal.Ok,
+            is AdapterSignal.SoftGlitch,
+            is AdapterSignal.TargetTerminal,
+            is AdapterSignal.ZombieChanged,
+            -> {
+                refreshStatusLocked(nowMs)
+            }
+        }
     }
 
     override suspend fun acquireAuthFreeze(
@@ -435,6 +490,7 @@ internal class DefaultNetworkGateway(
             val nowMs = syncClockAndFencesLocked()
             channelGate.resetSoftState()
             connectivity.resetSoftState()
+            probeInFlight = false
             anonymousDirectRestricted = false
             cooldownAndFreeze.clearNonAccountCooldowns()
             NetworkGatewayDiagnostics.reportFallback(
@@ -540,6 +596,7 @@ internal class DefaultNetworkGateway(
         return decision
     }
 
+    @Suppress("LongMethod")
     private fun reserveDataOrWaitLocked(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
@@ -548,42 +605,49 @@ internal class DefaultNetworkGateway(
         nowMs: Long,
         holderJob: Job?,
     ): NetworkGateway.Admission {
-        val pool = GatewayPoolLedger.resolvePool(egress.trafficClass, context.effectiveDemand())
-        val dynamicProfile = dynamicRegistry.profileForSourceKey(egress.sourceKey)
-        val declaredSourceCap = dynamicProfile?.maxConcurrent ?: currentConfig.sourceKeyCap(egress.sourceKey)
-        val effectiveSourceCap = minOf(declaredSourceCap, allow.effectiveHostCap)
-        val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
-        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: currentConfig.requestsPerWindow
-        val requestWindowMs = dynamicProfile?.requestWindowMs ?: currentConfig.requestWindowMs
-
-        val blocked =
-            ledger.checkDataCapacity(
+        val capacity =
+            assessDataCapacityLocked(
                 egress = egress,
-                pool = pool,
+                context = context,
                 config = currentConfig,
                 effectiveHostCap = allow.effectiveHostCap,
-                effectiveSourceCap = effectiveSourceCap,
+                nowMs = nowMs,
             )
+        val blocked = capacity.blocked
         if (blocked != null) {
-            val deferMs = ledger.peekRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)
+            val deferMs =
+                ledger.peekRequestWindowDeferUntil(
+                    windowKey = capacity.windowKey,
+                    nowMs = nowMs,
+                    requestsPerWindow = capacity.requestsPerWindow,
+                    requestWindowMs = capacity.requestWindowMs,
+                )
             val refusal =
                 if (deferMs != null) {
                     NetworkGateway.Admission.DeferUntil(monotonicAtMs = deferMs, reason = "requestWindow")
                 } else {
                     NetworkGateway.Admission.WaitSignal(blocked.wireName, "${blocked.wireName}:${blocked.active}/${blocked.cap}")
                 }
-            emitAdmission(egress, context, currentConfig, pool.wireName, refusal, DiagnosticSeverity.WARN, allow.state.wireName)
+            emitAdmission(
+                egress,
+                context,
+                currentConfig,
+                capacity.pool.wireName,
+                refusal,
+                DiagnosticSeverity.WARN,
+                allow.state.wireName,
+            )
             return refusal
         }
         val reservation =
             ledger.reserveDataBucketsAndWindow(
                 GatewayBucketLedger.DataReserveRequest(
                     egress = egress,
-                    pool = pool,
+                    pool = capacity.pool,
                     context = context,
-                    windowKey = windowKey,
-                    requestsPerWindow = requestsPerWindow,
-                    requestWindowMs = requestWindowMs,
+                    windowKey = capacity.windowKey,
+                    requestsPerWindow = capacity.requestsPerWindow,
+                    requestWindowMs = capacity.requestWindowMs,
                     nowMs = nowMs,
                     holderJob = holderJob,
                     onLeak = { leaseId -> recoverLeakedLease(leaseId) },
@@ -595,7 +659,7 @@ internal class DefaultNetworkGateway(
             egress,
             context,
             currentConfig,
-            pool.wireName,
+            capacity.pool.wireName,
             reservation.admission,
             severity,
             allow.state.wireName,
@@ -635,9 +699,15 @@ internal class DefaultNetworkGateway(
         if (lastJudgementMs != null && nowMs - lastJudgementMs < OFFLINE_REJUDGE_INTERVAL_MS) return
         val targetScope = scope ?: return
         offlineRejudgeInFlight = true
+        val start =
+            ConnectivityProbeStart(
+                claim = null,
+                generation = networkGen,
+                epoch = connectivity.currentEpoch(),
+            )
         targetScope.launch {
             try {
-                runConnectivityJudgement(hostsInWindow = emptySet())
+                runConnectivityJudgement(start)
             } finally {
                 withContext(NonCancellable) {
                     mutex.withLock { offlineRejudgeInFlight = false }
@@ -765,6 +835,7 @@ internal class DefaultNetworkGateway(
 
     private fun advanceNetworkGenerationLocked() {
         networkGen += 1L
+        probeInFlight = false
         connectivity.onNetworkGenerationChanged()
         channelGate.onNetworkGenerationChanged()
         cooldownAndFreeze.clearNonAccountCooldowns()
@@ -816,7 +887,7 @@ internal class DefaultNetworkGateway(
         currentHost: String,
         nowMs: Long,
         currentConfig: NetworkGatewayConfig,
-    ): String? {
+    ): PendingChannelProbe? {
         val candidate =
             if (probeInFlight || scope == null) {
                 null
@@ -828,8 +899,7 @@ internal class DefaultNetworkGateway(
                     hostCapOf = { host -> currentConfig.hostCap(host) },
                 )
             }
-        if (candidate != null) probeInFlight = true
-        return candidate
+        return candidate?.let { host -> startChannelProbeLocked(host) }
     }
 
     @Suppress("ReturnCount")
@@ -842,16 +912,22 @@ internal class DefaultNetworkGateway(
         if (snapshot.state != ChannelGate.HealthState.Suspended) return
         val suspendedUntilMs = snapshot.suspendedUntilMs ?: return
         if (nowMs < suspendedUntilMs) return
-        probeInFlight = true
-        launchPiggybackProbe(host)
+        launchPiggybackProbe(startChannelProbeLocked(host))
     }
 
-    private fun launchPiggybackProbe(host: String) {
+    private fun startChannelProbeLocked(host: String): PendingChannelProbe {
+        probeInFlight = true
+        val attemptId = nextProbeAttemptId++
+        probeAttemptId = attemptId
+        return PendingChannelProbe(host = host, generation = networkGen, attemptId = attemptId)
+    }
+
+    private fun launchPiggybackProbe(probe: PendingChannelProbe) {
         val targetScope = scope ?: return
         targetScope.launch {
             val succeeded =
                 try {
-                    withTimeoutOrNull(ChannelGate.PROBE_TIMEOUT_MS) { channelProber.probe(host) } == true
+                    withTimeoutOrNull(ChannelGate.PROBE_TIMEOUT_MS) { channelProber.probe(probe.host) } == true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -860,33 +936,64 @@ internal class DefaultNetworkGateway(
             withContext(NonCancellable) {
                 mutex.withLock {
                     val nowMs = monotonicClock.nowMs()
-                    channelGate.onProbeResult(host = host, succeeded = succeeded, nowMs = nowMs)
-                    probeInFlight = false
-                    refreshStatusLocked(nowMs)
-                    wakeNextWaitersLocked()
-                    availabilitySignalsMutable.tryEmit(Unit)
+                    val currentAttempt = probeInFlight && probeAttemptId == probe.attemptId
+                    if (currentAttempt) {
+                        probeInFlight = false
+                        if (networkGen == probe.generation) {
+                            channelGate.onProbeResult(host = probe.host, succeeded = succeeded, nowMs = nowMs)
+                            refreshStatusLocked(nowMs)
+                            wakeNextWaitersLocked()
+                            availabilitySignalsMutable.tryEmit(Unit)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private suspend fun runConnectivityJudgement(hostsInWindow: Set<String>) {
-        val verdict =
-            try {
-                withTimeoutOrNull(CONNECTIVITY_PROBE_TIMEOUT_MS) { connectivityJudge.judge() }
-                    ?: ConnectivityJudge.Verdict.Online
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                ConnectivityJudge.Verdict.Online
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun runConnectivityJudgement(start: ConnectivityProbeStart) {
+        var applied = false
+        try {
+            val verdict =
+                try {
+                    withTimeoutOrNull(CONNECTIVITY_PROBE_TIMEOUT_MS) { connectivityJudge.judge() }
+                        ?: ConnectivityJudge.Verdict.Online
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ConnectivityJudge.Verdict.Online
+                }
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    val nowMs = monotonicClock.nowMs()
+                    if (networkGen == start.generation) {
+                        applied =
+                            connectivity.applyVerdict(
+                                verdict = verdict,
+                                hostsInWindow = start.claim?.hostsInWindow ?: emptySet(),
+                                nowMs = nowMs,
+                                channelGate = channelGate,
+                                stamp =
+                                    GatewayConnectivityTracker.ProbeStamp(
+                                        epoch = start.epoch,
+                                        token = start.claim?.token,
+                                    ),
+                            )
+                        if (applied) {
+                            refreshStatusLocked(nowMs)
+                            wakeNextWaitersLocked()
+                            availabilitySignalsMutable.tryEmit(Unit)
+                        }
+                    }
+                }
             }
-        withContext(NonCancellable) {
-            mutex.withLock {
-                val nowMs = monotonicClock.nowMs()
-                connectivity.applyVerdict(verdict, hostsInWindow, nowMs, channelGate)
-                refreshStatusLocked(nowMs)
-                wakeNextWaitersLocked()
-                availabilitySignalsMutable.tryEmit(Unit)
+        } finally {
+            val claim = start.claim
+            if (!applied && claim != null) {
+                withContext(NonCancellable) {
+                    mutex.withLock { connectivity.abortProbe(claim) }
+                }
             }
         }
     }
@@ -924,6 +1031,18 @@ internal class DefaultNetworkGateway(
     private data class CooldownCheckResult(
         val refusal: NetworkGateway.Admission? = null,
         val bypassedSoftCooldown: Boolean = false,
+    )
+
+    private data class PendingChannelProbe(
+        val host: String,
+        val generation: Long,
+        val attemptId: Long,
+    )
+
+    private data class ConnectivityProbeStart(
+        val claim: GatewayConnectivityTracker.ProbeClaim?,
+        val generation: Long,
+        val epoch: Long,
     )
 
     companion object {

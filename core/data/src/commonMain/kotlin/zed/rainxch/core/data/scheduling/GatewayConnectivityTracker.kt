@@ -2,13 +2,29 @@ package zed.rainxch.core.data.scheduling
 
 // Tracks short-window connectivity failures to trigger a single-flight ConnectivityJudge
 // and exercise offline exoneration without touching hosts that received HTTP 429.
+@Suppress("TooManyFunctions")
 internal class GatewayConnectivityTracker {
     private val failures = ArrayDeque<FailureRecord>()
     private val rateLimitedHosts = mutableSetOf<String>()
     private val parentIceBreakKeys = LinkedHashMap<String, MutableSet<String>>()
-    private var probeInFlight = false
+    private var probeInFlightToken: Long? = null
+    private var nextProbeToken = 1L
+    private var probeEpoch = 0L
     private var lastProbeAtMs: Long? = null
     var offlineSuspended: Boolean = false
+
+    data class ProbeClaim(
+        val hostsInWindow: Set<String>,
+        val token: Long,
+        val epoch: Long,
+    )
+
+    data class ProbeStamp(
+        val epoch: Long,
+        val token: Long?,
+    )
+
+    fun currentEpoch(): Long = probeEpoch
 
     fun canIceBreak(
         context: NetworkAttemptContext,
@@ -38,7 +54,7 @@ internal class GatewayConnectivityTracker {
     fun recordConnectivityFailure(
         host: String,
         nowMs: Long,
-    ): Set<String>? {
+    ): ProbeClaim? {
         failures.addLast(FailureRecord(host, nowMs))
         while (failures.isNotEmpty() && nowMs - failures.first().atMs > DefaultNetworkGateway.CONNECTIVITY_FAILURE_WINDOW_MS) {
             failures.removeFirst()
@@ -46,19 +62,33 @@ internal class GatewayConnectivityTracker {
         val cooldownDone =
             lastProbeAtMs == null ||
                 nowMs - lastProbeAtMs!! >= DefaultNetworkGateway.CONNECTIVITY_PROBE_COOLDOWN_MS
-        val shouldProbe = failures.size >= DefaultNetworkGateway.CONNECTIVITY_TRIGGER_COUNT && !probeInFlight && cooldownDone
+        val shouldProbe =
+            failures.size >= DefaultNetworkGateway.CONNECTIVITY_TRIGGER_COUNT &&
+                probeInFlightToken == null &&
+                cooldownDone
         if (!shouldProbe) return null
-        probeInFlight = true
-        return failures.map { it.host }.toSet()
+        val token = nextProbeToken++
+        probeInFlightToken = token
+        return ProbeClaim(hostsInWindow = failures.map { it.host }.toSet(), token = token, epoch = probeEpoch)
     }
 
+    fun abortProbe(claim: ProbeClaim) {
+        if (claim.epoch == probeEpoch && probeInFlightToken == claim.token) {
+            probeInFlightToken = null
+        }
+    }
+
+    // Returns false when the generation/epoch moved on or the claim was already superseded; stale
+    // verdicts must never touch the new network's offlineSuspended or channel state.
     fun applyVerdict(
         verdict: ConnectivityJudge.Verdict,
         hostsInWindow: Set<String>,
         nowMs: Long,
         channelGate: ChannelGate,
-    ) {
-        probeInFlight = false
+        stamp: ProbeStamp,
+    ): Boolean {
+        if (stamp.epoch != probeEpoch || (stamp.token != null && probeInFlightToken != stamp.token)) return false
+        if (stamp.token != null) probeInFlightToken = null
         lastProbeAtMs = nowMs
         if (verdict == ConnectivityJudge.Verdict.Offline) {
             channelGate.exonerateHosts(hostsInWindow - rateLimitedHosts)
@@ -68,17 +98,25 @@ internal class GatewayConnectivityTracker {
         }
         failures.clear()
         rateLimitedHosts.clear()
+        return true
     }
 
     fun lastJudgementAtMs(): Long? = lastProbeAtMs
 
     fun onNetworkGenerationChanged() {
+        probeEpoch += 1
+        probeInFlightToken = null
+        lastProbeAtMs = null
         offlineSuspended = false
         failures.clear()
+        rateLimitedHosts.clear()
         parentIceBreakKeys.clear()
     }
 
     fun resetSoftState() {
+        probeEpoch += 1
+        probeInFlightToken = null
+        lastProbeAtMs = null
         offlineSuspended = false
         failures.clear()
         rateLimitedHosts.clear()

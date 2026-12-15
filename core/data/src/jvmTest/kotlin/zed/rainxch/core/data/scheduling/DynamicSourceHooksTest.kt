@@ -17,6 +17,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DynamicSourceHooksTest {
@@ -72,6 +74,24 @@ class DynamicSourceHooksTest {
                     .filter { it.fallbackKind == "DynamicSourceRejected" && it.severity == DiagnosticSeverity.WARN }
             assertEquals(invalidProfiles.size, warnEvents.size)
         }
+
+    @Test
+    fun dynamic_source_keys_share_trim_and_lowercase_normalization() {
+        val reporter = RecordingDiagnosticReporter()
+        val registry = DynamicSourceRegistry()
+        val profile = DynamicSourceProfile(sourceId = "Mixed-Case", maxConcurrent = 2)
+
+        val registered = assertIs<DynamicSourceRegistrationResult.Registered>(registry.register(profile, reporter))
+        assertEquals("js:mixed-case", registered.sourceKey)
+        assertNotNull(registry.profileForSourceKey(" JS:MIXED-CASE "))
+        // Lookup stays keyed by the namespaced source key; bare source ids are never remapped.
+        assertNull(registry.profileForSourceKey("mixed-case"))
+        assertEquals(setOf("js:mixed-case"), registry.registeredSourceKeys())
+
+        assertFalse(registry.unregister("js:missing"))
+        assertTrue(registry.unregister(" JS:MIXED-CASE "))
+        assertNull(registry.profileForSourceKey("js:mixed-case"))
+    }
 
     @Test
     fun test_d_multi_step_session_releases_http_slot_before_sandbox_and_holds_zero_slots_on_challenge() =

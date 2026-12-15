@@ -1,7 +1,59 @@
+@file:Suppress("MatchingDeclarationName")
+
 package zed.rainxch.core.data.scheduling
 
 import zed.rainxch.core.domain.scheduling.FailureCode
-import zed.rainxch.core.domain.scheduling.TaskDemand
+
+internal data class DataCapacityAssessment(
+    val pool: DataPoolKind,
+    val windowKey: String,
+    val requestsPerWindow: Int,
+    val requestWindowMs: Long,
+    val blocked: GatewayBucketLedger.BlockedBucket?,
+    val previewRequestWindowDeferUntilMs: Long?,
+)
+
+// Single read-only capacity judgement shared by real admission and queue wake previews so the two
+// paths cannot drift; callers must hold the gateway mutex.
+@Suppress("LongParameterList")
+internal fun DefaultNetworkGateway.assessDataCapacityLocked(
+    egress: NetworkEgress,
+    context: NetworkAttemptContext,
+    config: NetworkGatewayConfig,
+    effectiveHostCap: Int,
+    nowMs: Long,
+): DataCapacityAssessment {
+    val pool = GatewayPoolLedger.resolvePool(egress.trafficClass, context.effectiveDemand())
+    val dynamicProfile = dynamicRegistry.profileForSourceKey(egress.sourceKey)
+    val declaredSourceCap = dynamicProfile?.maxConcurrent ?: config.sourceKeyCap(egress.sourceKey)
+    val effectiveSourceCap = minOf(declaredSourceCap, effectiveHostCap)
+    val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
+    val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindow
+    val requestWindowMs = dynamicProfile?.requestWindowMs ?: config.requestWindowMs
+    val blocked =
+        ledger.checkDataCapacity(
+            egress = egress,
+            pool = pool,
+            config = config,
+            effectiveHostCap = effectiveHostCap,
+            effectiveSourceCap = effectiveSourceCap,
+        )
+    val deferUntilMs =
+        ledger.previewRequestWindowDeferUntil(
+            windowKey = windowKey,
+            nowMs = nowMs,
+            requestsPerWindow = requestsPerWindow,
+            requestWindowMs = requestWindowMs,
+        )
+    return DataCapacityAssessment(
+        pool = pool,
+        windowKey = windowKey,
+        requestsPerWindow = requestsPerWindow,
+        requestWindowMs = requestWindowMs,
+        blocked = blocked,
+        previewRequestWindowDeferUntilMs = deferUntilMs,
+    )
+}
 
 // Read-only admission preview used by GatewayWaitQueue's wake selection. It must never reserve
 // buckets, consume a request-window slot, or commit ice-break state; the woken waiter re-enters
@@ -58,32 +110,19 @@ internal fun DefaultNetworkGateway.classifyWaiterLocked(node: WaiterNode): WaitA
     if (cooldownAndFreeze.isAuthFrozenFor(egress)) return WaitAdmission.Skip
 
     val demand = context.effectiveDemand()
-    if (config.globalMaxConcurrent > 1 &&
-        demand != TaskDemand.ForegroundNeeded &&
-        ledger.activeGlobalCount() >= config.globalMaxConcurrent - 1
-    ) {
-        return WaitAdmission.Skip
-    }
-    val pool = GatewayPoolLedger.resolvePool(egress.trafficClass, demand)
-    val dynamicProfile = dynamicRegistry.profileForSourceKey(egress.sourceKey)
-    val declaredSourceCap = dynamicProfile?.maxConcurrent ?: config.sourceKeyCap(egress.sourceKey)
-    val effectiveSourceCap = minOf(declaredSourceCap, allow.effectiveHostCap)
-    val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
-    val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindow
-    val requestWindowMs = dynamicProfile?.requestWindowMs ?: config.requestWindowMs
-    val blocked =
-        ledger.checkDataCapacity(
+    val capacity =
+        assessDataCapacityLocked(
             egress = egress,
-            pool = pool,
+            context = context,
             config = config,
             effectiveHostCap = allow.effectiveHostCap,
-            effectiveSourceCap = effectiveSourceCap,
+            nowMs = nowMs,
         )
-    if (blocked != null) {
-        val deferMs = ledger.peekRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)
+    if (capacity.blocked != null) {
+        val deferMs = capacity.previewRequestWindowDeferUntilMs
         return if (deferMs != null) WaitAdmission.Defer(deferMs) else WaitAdmission.Skip
     }
-    val deferMs = ledger.peekRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)
+    val deferMs = capacity.previewRequestWindowDeferUntilMs
     if (deferMs != null) return WaitAdmission.Defer(deferMs)
     return WaitAdmission.Grantable(
         controlPool = false,

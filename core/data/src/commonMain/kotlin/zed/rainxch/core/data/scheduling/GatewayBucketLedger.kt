@@ -131,6 +131,19 @@ internal class GatewayBucketLedger {
         return if (window.size >= requestsPerWindow) window.first() + requestWindowMs else null
     }
 
+    // Pure preview variant: never prunes the stored timestamps, so wake classification cannot
+    // mutate the window that the subsequent real admission will inspect.
+    fun previewRequestWindowDeferUntil(
+        windowKey: String,
+        nowMs: Long,
+        requestsPerWindow: Int,
+        requestWindowMs: Long,
+    ): Long? {
+        val window = requestWindows[windowKey] ?: return null
+        val active = window.filter { nowMs - it < requestWindowMs }
+        return if (active.size >= requestsPerWindow) active.first() + requestWindowMs else null
+    }
+
     @Suppress("TooGenericExceptionCaught")
     fun reserveDataBucketsAndWindow(request: DataReserveRequest): DataReservation {
         val keys =
