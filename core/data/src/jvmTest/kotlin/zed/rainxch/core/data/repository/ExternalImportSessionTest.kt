@@ -22,6 +22,7 @@ import zed.rainxch.core.data.network.GatewayRefusedException
 import zed.rainxch.core.data.scheduling.FakeHostTokenRepository
 import zed.rainxch.core.data.scheduling.FakeMonotonicClock
 import zed.rainxch.core.data.scheduling.FakeTokenStore
+import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.data.scheduling.createInMemoryNetworkGateway
 import zed.rainxch.core.domain.model.installation.ManifestHint
 import zed.rainxch.core.domain.model.installation.ManifestHintSource
@@ -30,6 +31,7 @@ import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.InstallerKind
@@ -43,6 +45,49 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ExternalImportSessionTest {
+    @Test
+    fun park_and_auto_resume_emit_external_match_diagnostics() =
+        runBlocking {
+            val reporter = RecordingDiagnosticReporter()
+            val env = fixture(reporter = reporter)
+            try {
+                val candidates = candidates(30)
+                var calls = 0
+                env.api.handler = { request ->
+                    calls += 1
+                    if (calls == 2) {
+                        Result.failure(GatewayRefusedException(FailureCode.NetworkUnreachable))
+                    } else {
+                        Result.success(successResponse(request))
+                    }
+                }
+                val session = async { env.repository.startMatchSession(candidates) }
+                withTimeout(3_000L) {
+                    env.repository.matchSession.first {
+                        it.status == ExternalMatchSessionStatus.WAITING_FOR_NETWORK
+                    }
+                }
+
+                env.gateway.notifyNetworkChanged("proxyChanged")
+                withTimeout(3_000L) { session.await() }
+
+                val kinds =
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .map { it.fallbackKind }
+                        .filter { it == "ExternalMatchParked" || it == "ExternalMatchResumed" }
+                assertEquals(listOf("ExternalMatchParked", "ExternalMatchResumed"), kinds)
+                val events = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+                assertEquals("external-import-match", events.first { it.fallbackKind == "ExternalMatchParked" }.stage)
+                assertEquals(
+                    "availability",
+                    events.first { it.fallbackKind == "ExternalMatchResumed" }.detailCode,
+                )
+            } finally {
+                env.close()
+            }
+        }
+
     @Test
     fun aRetryableBatchFailureParksWithCachedBatchesAndAutoResumesOnlyTheUnfinishedBatch() =
         runBlocking {
@@ -153,7 +198,7 @@ class ExternalImportSessionTest {
             }
         }
 
-    private suspend fun fixture(): Fixture {
+    private suspend fun fixture(reporter: zed.rainxch.core.domain.diagnostics.DiagnosticReporter? = null): Fixture {
         val tempDir = Files.createTempDirectory("external-session-test").toFile()
         val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val dataStore =
@@ -210,6 +255,7 @@ class ExternalImportSessionTest {
                 starredRepository = starred,
                 gateway = gateway,
                 appScope = appScope,
+                reporter = reporter ?: zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter,
             )
         return Fixture(
             repository = repository,

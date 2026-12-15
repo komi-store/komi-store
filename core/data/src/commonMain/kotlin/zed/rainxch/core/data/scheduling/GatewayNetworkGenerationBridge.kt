@@ -29,7 +29,7 @@ internal class GatewayNetworkGenerationBridge(
                 .distinctUntilChanged()
                 .collect {
                     try {
-                        gateway.onNetworkGenerationChanged()
+                        gateway.notifyNetworkChanged(ProxyManager.lastNetworkChangeReason)
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {

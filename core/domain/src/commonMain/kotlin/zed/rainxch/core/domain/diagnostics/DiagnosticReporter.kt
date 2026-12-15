@@ -4,6 +4,10 @@ import kotlinx.coroutines.flow.StateFlow
 
 fun interface DiagnosticReporter {
     fun report(event: DiagnosticEvent)
+
+    // Drains all events already reported to this reporter. Workers/receivers call this before
+    // returning so an asynchronous recorder queue cannot lose its final events on process death.
+    suspend fun flush() {}
 }
 
 interface DiagnosticCaptureController {

@@ -2,6 +2,8 @@ package zed.rainxch.core.domain.diagnostics
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,6 +78,26 @@ class DiagnosticRecorderTest {
             assertFalse(export.records.contains("secret"))
         }
 
+    @Test
+    fun flush_waits_until_all_previously_queued_events_reach_the_sink() =
+        runBlocking {
+            val sink = SlowSink()
+            val recorder =
+                DiagnosticRecorder(
+                    sink = sink,
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                )
+            repeat(5) { index ->
+                recorder.report(event(severity = DiagnosticSeverity.WARN, outcome = "event-$index"))
+            }
+
+            recorder.flush()
+
+            assertEquals(5, sink.records.size)
+            assertEquals(1, sink.flushCalls)
+            assertTrue(sink.records.last().contains("\"outcome\":\"event-4\""))
+        }
+
     private fun event(
         severity: DiagnosticSeverity,
         outcome: String,
@@ -100,5 +122,21 @@ class DiagnosticRecorderTest {
         }
 
         override suspend fun read(): String = records.joinToString("\n")
+    }
+
+    private class SlowSink : DiagnosticSink {
+        val records = mutableListOf<String>()
+        var flushCalls = 0
+
+        override suspend fun append(record: String) {
+            delay(15L)
+            records += record
+        }
+
+        override suspend fun read(): String = records.joinToString("\n")
+
+        override suspend fun flush() {
+            flushCalls += 1
+        }
     }
 }

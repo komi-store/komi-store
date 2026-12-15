@@ -17,7 +17,9 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.repository.MirrorRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
+import kotlin.concurrent.Volatile
 
+@Suppress("TooManyFunctions")
 object ProxyManager {
     private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig>> =
         ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig>(ProxyConfig.System) }
@@ -26,6 +28,10 @@ object ProxyManager {
     val mirrorFlow: StateFlow<MirrorActive?> = _mirrorFlow.asStateFlow()
     private val networkChangeSignalState = MutableStateFlow(0L)
     internal val networkChangeSignal: StateFlow<Long> = networkChangeSignalState.asStateFlow()
+
+    @Volatile
+    private var networkChangeReason: String = "proxyOrMirrorChanged"
+    internal val lastNetworkChangeReason: String get() = networkChangeReason
     private var mirrorCollectorJob: Job? = null
 
     private val seedMutex = Mutex()
@@ -57,7 +63,7 @@ object ProxyManager {
                                 changed = true
                             }
                         }
-                        if (changed) bumpNetworkChangeSignal()
+                        if (changed) bumpNetworkChangeSignal("proxyBootstrap")
                     }
                 seedJob = job
                 job.invokeOnCompletion { if (seedJob === job) seedJob = null }
@@ -87,9 +93,22 @@ object ProxyManager {
         bumpNetworkChangeSignal()
     }
 
-    private fun bumpNetworkChangeSignal() {
+    private fun bumpNetworkChangeSignal(reason: String = "proxyOrMirrorChanged") {
+        networkChangeReason = reason
         networkChangeSignalState.update { it + 1L }
     }
+
+    internal fun proxyTypeSummary(): String =
+        ProxyScope.entries.joinToString(",") { scope ->
+            val type =
+                when (currentConfig(scope)) {
+                    ProxyConfig.None -> "none"
+                    ProxyConfig.System -> "system"
+                    is ProxyConfig.Http -> "http"
+                    is ProxyConfig.Socks -> "socks"
+                }
+            "${scope.name.lowercase()}=$type"
+        }
 
     fun startMirrorCollector(
         repository: MirrorRepository,

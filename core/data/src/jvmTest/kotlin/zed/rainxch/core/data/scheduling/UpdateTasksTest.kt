@@ -1527,6 +1527,7 @@ class UpdateTasksTest {
     fun online_check_all_fails_only_the_remaining_targets_of_an_attempted_suspended_source() =
         withTasks { scope ->
             val gateway = newGateway(scope)
+            val reporter = RecordingDiagnosticReporter()
             val badTarget = PackageTarget("com.example.bad", sourceHost = "bad.example")
             val badTarget2 = PackageTarget("com.example.bad2", sourceHost = "bad.example")
             val badEgress =
@@ -1547,7 +1548,14 @@ class UpdateTasksTest {
                         completed()
                     }
                 }
-            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A), badTarget, badTarget2), gateway = gateway)
+            val tasks =
+                newTasks(
+                    scope,
+                    checker,
+                    listOf(PackageTarget(PKG_A), badTarget, badTarget2),
+                    gateway = gateway,
+                    reporter = reporter,
+                )
 
             val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { tasks.checkAll().await() }).value
 
@@ -1562,6 +1570,14 @@ class UpdateTasksTest {
                 val failure = assertIs<TaskOutcome.Failed>(result.outcome).error
                 assertEquals(FailureCode.NetworkUnreachable, failure.code)
             }
+            val drained =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .single { it.fallbackKind == "SuspendedSourceTailDrained" }
+            assertEquals(DiagnosticSeverity.WARN, drained.severity)
+            assertEquals("check-all-drain", drained.stage)
+            assertEquals("bad.example", drained.host)
+            assertEquals("2", drained.extraData["drainedCount"])
         }
 
     @Test
@@ -1824,6 +1840,125 @@ class UpdateTasksTest {
             }
             assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("api.github.com").state)
             assertTrue(UpdateTasksHelper.isSourceSuspended("github", gateway))
+        }
+
+    @Test
+    fun offline_park_then_proxy_generation_recovery_emits_the_four_diagnostic_nodes_in_order() =
+        withTasks { scope ->
+            val reporter = RecordingDiagnosticReporter()
+            val gateway =
+                newGateway(
+                    scope = scope,
+                    reporter = reporter,
+                    connectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Offline },
+                )
+            val deadProxy = AtomicBoolean(true)
+            val egress =
+                NetworkEgress(
+                    host = "api.github.com",
+                    credentialGroup = "api.github.com",
+                    trafficClass = NetworkTrafficClass.Metadata,
+                    source = NetworkSource.UpdateCheck,
+                )
+            val checker =
+                RecordingChecker { request ->
+                    val context = requestContext(request)
+                    when (
+                        val outcome =
+                            gateway.withLease(egress, context) {
+                                if (deadProxy.get()) {
+                                    gateway.reportSignal(
+                                        egress,
+                                        AdapterSignal.HardFail("deadProxy", isConnectivityError = true),
+                                        context,
+                                    )
+                                    WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                                } else {
+                                    gateway.reportSignal(egress, AdapterSignal.Ok, context)
+                                    completed()
+                                }
+                            }
+                    ) {
+                        is NetworkGateway.LeaseOutcome.Executed -> {
+                            outcome.value
+                        }
+
+                        is NetworkGateway.LeaseOutcome.Refused -> {
+                            WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                        }
+                    }
+                }
+            val packages =
+                (0 until 3).map { PackageTarget("com.example.park$it", sourceHost = "api.github.com") }
+            val tasks = newTasks(scope, checker, packages, gateway = gateway, reporter = reporter)
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+
+            withTimeout(2_000L) {
+                while (
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .none { it.fallbackKind == "CheckAllParked" }
+                ) {
+                    delay(5L)
+                }
+            }
+            deadProxy.set(false)
+            gateway.notifyNetworkChanged("proxyChanged")
+            val summary =
+                assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            assertEquals(3, summary.completed)
+            assertEquals(0, summary.failed)
+
+            val kinds =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .map { it.fallbackKind }
+                    .filter {
+                        it in
+                            setOf(
+                                "ConnectivityVerdictApplied",
+                                "CheckAllParked",
+                                "NetworkGenerationAdvanced",
+                                "CheckAllResumed",
+                            )
+                    }
+            assertEquals(
+                listOf(
+                    "ConnectivityVerdictApplied",
+                    "CheckAllParked",
+                    "NetworkGenerationAdvanced",
+                    "CheckAllResumed",
+                ),
+                kinds,
+            )
+            val events = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+            val verdict = events.first { it.fallbackKind == "ConnectivityVerdictApplied" }
+            assertEquals(DiagnosticSeverity.WARN, verdict.severity)
+            assertEquals("connectivity-judge", verdict.stage)
+            assertEquals("offline", verdict.detailCode)
+            val parked = events.first { it.fallbackKind == "CheckAllParked" }
+            assertEquals(DiagnosticSeverity.INFO, parked.severity)
+            assertEquals("check-all-park", parked.stage)
+            assertEquals("waitingCooldown", parked.detailCode)
+            assertTrue((parked.extraData["pendingCount"]?.toInt() ?: 0) > 0)
+            assertNotNull(parked.extraData["blockedSources"])
+            assertNotNull(parked.extraData["networkGen"])
+            val advanced = events.first { it.fallbackKind == "NetworkGenerationAdvanced" }
+            assertEquals("proxyChanged", advanced.detailCode)
+            assertEquals("network-gateway", advanced.stage)
+            assertNotNull(advanced.extraData["networkGeneration"])
+            val resumed = events.first { it.fallbackKind == "CheckAllResumed" }
+            assertEquals("availability", resumed.detailCode)
+            assertNotNull(resumed.extraData["parkedMs"])
+            assertNotNull(resumed.extraData["networkGen"])
+            assertTrue(
+                events.none { event ->
+                    event.extraData.values.any { value ->
+                        value.contains("://") || value.contains("@") || value.contains("password", ignoreCase = true)
+                    }
+                },
+                "new lifecycle diagnostics must not carry raw URLs/queries/credentials",
+            )
         }
 
     private fun withTasks(block: suspend (CoroutineScope) -> Unit) =

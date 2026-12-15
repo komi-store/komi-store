@@ -36,12 +36,16 @@ import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.ExternalMatchSession
 import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.ExternalDecisionSnapshot
@@ -69,6 +73,7 @@ class ExternalImportRepositoryImpl(
     private val starredRepository: StarredRepository,
     private val gateway: NetworkGateway? = null,
     private val appScope: CoroutineScope,
+    private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : ExternalImportRepository {
     private val networkHelper =
         ExternalImportNetworkHelper(
@@ -463,13 +468,44 @@ class ExternalImportRepositoryImpl(
                 if (failureValue != null) {
                     val failureCode = failureValue.toExternalMatchFailureCode()
                     val partial = rawResults(completedPackages(), emptyList())
-                    awaitSessionWake(handle) {
-                        publish(
-                            status = ExternalMatchSessionStatus.WAITING_FOR_NETWORK,
-                            results = partial,
-                            failureCode = failureCode,
-                        )
-                    }
+                    val pendingCount =
+                        candidates.size - completedPackages().size
+                    val wakeReason =
+                        awaitSessionWake(handle) {
+                            publish(
+                                status = ExternalMatchSessionStatus.WAITING_FOR_NETWORK,
+                                results = partial,
+                                failureCode = failureCode,
+                            )
+                            reporter.report(
+                                SchedulingFallbackEvent(
+                                    fallbackKind = "ExternalMatchParked",
+                                    severity = DiagnosticSeverity.INFO,
+                                    outcome = "parked",
+                                    stage = "external-import-match",
+                                    detailCode = failureCode.wireName,
+                                    extraData =
+                                        mapOf(
+                                            "pendingPackages" to pendingCount.toString(),
+                                            "candidates" to candidates.size.toString(),
+                                        ),
+                                ),
+                            )
+                        }
+                    reporter.report(
+                        SchedulingFallbackEvent(
+                            fallbackKind = "ExternalMatchResumed",
+                            severity = DiagnosticSeverity.INFO,
+                            outcome = "resumed",
+                            stage = "external-import-match",
+                            detailCode = wakeReason,
+                            extraData =
+                                mapOf(
+                                    "pendingPackages" to pendingCount.toString(),
+                                    "networkGeneration" to (gateway?.networkGeneration ?: 0L).toString(),
+                                ),
+                        ),
+                    )
                     continue
                 }
 
@@ -519,9 +555,9 @@ class ExternalImportRepositoryImpl(
     private suspend fun awaitSessionWake(
         handle: MatchSessionHandle,
         onWaiting: suspend () -> Unit,
-    ) {
+    ): String {
         val availability = Channel<Unit>(Channel.CONFLATED)
-        coroutineScope {
+        return coroutineScope {
             val subscription =
                 if (gateway != null) {
                     launch(start = CoroutineStart.UNDISPATCHED) {
@@ -532,9 +568,9 @@ class ExternalImportRepositoryImpl(
                 }
             try {
                 onWaiting()
-                select<Unit> {
-                    availability.onReceive { }
-                    handle.retry.onReceive { }
+                select<String> {
+                    availability.onReceive { "availability" }
+                    handle.retry.onReceive { "retry" }
                 }
             } finally {
                 subscription?.cancel()

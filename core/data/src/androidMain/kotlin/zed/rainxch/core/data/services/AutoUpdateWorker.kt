@@ -16,6 +16,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
@@ -30,6 +31,7 @@ import zed.rainxch.core.data.services.dhizuku.DhizukuServiceManager
 import zed.rainxch.core.data.services.root.RootServiceManager
 import zed.rainxch.core.data.services.shizuku.ShizukuServiceManager
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -41,6 +43,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallPolicy
@@ -51,6 +54,7 @@ import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 
+@Suppress("TooManyFunctions")
 class AutoUpdateWorker(
     context: Context,
     params: WorkerParameters,
@@ -66,12 +70,36 @@ class AutoUpdateWorker(
     private val rootServiceManager: RootServiceManager by inject()
     private val systemInstallSerializer: SystemInstallSerializer by inject()
 
-    override suspend fun doWork(): Result = withContext(BackgroundRequest()) { runAutoUpdate() }
+    override suspend fun doWork(): Result =
+        withContext(BackgroundRequest()) {
+            try {
+                runAutoUpdate()
+            } finally {
+                flushDiagnostics()
+            }
+        }
+
+    private fun diagnosticReporter(): DiagnosticReporter =
+        runCatching { getKoin().getOrNull<DiagnosticReporter>() }.getOrNull() ?: NoOpDiagnosticReporter
+
+    private suspend fun flushDiagnostics() {
+        val reporter = diagnosticReporter()
+        withContext(NonCancellable) {
+            try {
+                reporter.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Diagnostics must never fail the worker's result.
+            }
+        }
+    }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun runAutoUpdate(): Result {
         return try {
             Logger.i { "AutoUpdateWorker: Starting auto-update" }
+            val diagnostics = diagnosticReporter()
 
             val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
             val installerType = tweaksRepository.getInstallerType().first()
@@ -94,10 +122,28 @@ class AutoUpdateWorker(
 
             if (!autoUpdateEnabled || !silentReady) {
                 if (autoUpdateEnabled && silentBackend && appsWithUpdates.isNotEmpty()) {
-                    UpdateNotificationHelper.showUpdatesAvailable(
-                        context = applicationContext,
-                        appsWithUpdates = appsWithUpdates,
-                        tag = "AutoUpdateWorker",
+                    val shown =
+                        UpdateNotificationHelper.showUpdatesAvailable(
+                            context = applicationContext,
+                            appsWithUpdates = appsWithUpdates,
+                            tag = "AutoUpdateWorker",
+                        )
+                    diagnostics.report(
+                        SchedulingFallbackEvent(
+                            fallbackKind = "SilentBackendFallbackNotify",
+                            severity = DiagnosticSeverity.WARN,
+                            outcome = "notification",
+                            stage = "auto-update-worker",
+                            detailCode = "silentBackendUnavailable",
+                            extraData =
+                                mapOf(
+                                    "installerType" to installerType.name,
+                                    "appsCount" to appsWithUpdates.size.toString(),
+                                    "notificationId" to
+                                        UpdateNotificationHelper.NOTIFICATION_ID.toString(),
+                                    "notified" to shown.toString(),
+                                ),
+                        ),
                     )
                 }
                 Logger.i {
@@ -117,7 +163,7 @@ class AutoUpdateWorker(
                 AutoUpdateForegroundYieldPolicy(
                     gateway = getKoin().getOrNull<NetworkGateway>(),
                     downloadOrchestrator = getKoin().getOrNull<DownloadOrchestrator>(),
-                    reporter = getKoin().getOrNull<DiagnosticReporter>() ?: NoOpDiagnosticReporter,
+                    reporter = diagnostics,
                 )
             val outcome =
                 yieldPolicy.runBatch(

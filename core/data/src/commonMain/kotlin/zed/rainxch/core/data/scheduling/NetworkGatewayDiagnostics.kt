@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
@@ -26,7 +27,7 @@ internal object NetworkGatewayDiagnostics {
             NetworkAdmissionOutcome(
                 outcome = fields.outcome,
                 severity = severity,
-                host = egress.host,
+                host = GatewayNetworkRunner.extractHost(egress.host, egress.host),
                 credentialGroup = egress.credentialGroup,
                 trafficClass = egress.trafficClass.name,
                 source = egress.source.name,
@@ -93,7 +94,7 @@ internal object NetworkGatewayDiagnostics {
                 fallbackKind = fallbackKind,
                 severity = severity,
                 outcome = outcome,
-                host = host,
+                host = host?.let { GatewayNetworkRunner.extractHost(it, it) },
                 detailCode = detailCode,
                 operationId = operationId,
                 parentOperationId = parentOperationId,

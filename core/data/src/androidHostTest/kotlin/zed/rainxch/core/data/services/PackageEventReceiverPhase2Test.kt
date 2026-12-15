@@ -18,10 +18,15 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
+import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -117,6 +122,7 @@ class PackageEventReceiverPhase2Test {
     fun aRealPackageBroadcastStillRunsTheBackfill() =
         runBlocking {
             var scans = 0
+            val reporter = ReceiverFlushReporter()
             val external =
                 FakeExternalImport(
                     onDeltaScan = {
@@ -124,6 +130,13 @@ class PackageEventReceiverPhase2Test {
                     },
                 )
             val receiver = receiver(external)
+            startKoin {
+                modules(
+                    module {
+                        single<DiagnosticReporter> { reporter }
+                    },
+                )
+            }
             ContextCompat.registerReceiver(
                 context,
                 receiver,
@@ -139,11 +152,16 @@ class PackageEventReceiverPhase2Test {
                 withTimeout(3_000L) {
                     while (scans == 0) delay(10L)
                 }
+                withTimeout(3_000L) {
+                    while (reporter.flushCalls == 0) delay(10L)
+                }
             } finally {
                 context.unregisterReceiver(receiver)
+                stopKoin()
             }
 
             assertEquals(1, scans)
+            assertTrue(reporter.flushCalls >= 1)
         }
 
     private fun receiver(
@@ -183,6 +201,17 @@ class PackageEventReceiverPhase2Test {
                 permissionGranted = true,
             )
         }
+    }
+}
+
+private class ReceiverFlushReporter : DiagnosticReporter {
+    var flushCalls: Int = 0
+        private set
+
+    override fun report(event: DiagnosticEvent) = Unit
+
+    override suspend fun flush() {
+        flushCalls += 1
     }
 }
 

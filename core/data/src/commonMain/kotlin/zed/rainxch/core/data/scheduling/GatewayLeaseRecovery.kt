@@ -83,12 +83,20 @@ internal fun DefaultNetworkGateway.recoverLeakedLeaseLocked(leaseId: Long) {
     val record = ledger.releaseLease(leaseId, disposeHandle = false) ?: return
     val nowMs = monotonicClock.nowMs()
     if (record.isZombie && record.trafficClass != NetworkTrafficClass.MediaProbe) {
+        val wasSuspended =
+            channelGate.readOnlyHealth(record.host, nowMs).state == ChannelGate.HealthState.Suspended
         channelGate.onZombieChanged(
             host = record.host,
             delta = -1,
             crashed = true,
             nowMs = nowMs,
         )
+        if (
+            !wasSuspended &&
+            channelGate.readOnlyHealth(record.host, nowMs).state == ChannelGate.HealthState.Suspended
+        ) {
+            reportChannelBanTripped(record.host)
+        }
     }
     if (!record.isZombie) {
         NetworkGatewayDiagnostics.reportFallback(

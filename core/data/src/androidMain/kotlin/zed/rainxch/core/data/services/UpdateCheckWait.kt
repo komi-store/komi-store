@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskHandle
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
@@ -22,6 +26,7 @@ internal const val QUEUED_WAIT_BUDGET_MS = 15_000L
 internal suspend fun awaitUpdateCheckWithQueuedBudget(
     handle: TaskHandle<UpdateSummary>,
     queuedBudgetMs: Long = QUEUED_WAIT_BUDGET_MS,
+    reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ): TaskOutcome<UpdateSummary>? =
     coroutineScope {
         val outcome = async(start = CoroutineStart.UNDISPATCHED) { handle.await() }
@@ -45,6 +50,16 @@ internal suspend fun awaitUpdateCheckWithQueuedBudget(
             select<TaskOutcome<UpdateSummary>?> {
                 outcome.onAwait { it }
                 queuedExpired.onAwait {
+                    reporter.report(
+                        SchedulingFallbackEvent(
+                            fallbackKind = "WorkerParkedDetach",
+                            severity = DiagnosticSeverity.WARN,
+                            outcome = "detached",
+                            stage = "update-check-worker",
+                            detailCode = "queuedTimeout",
+                            extraData = mapOf("queuedBudgetMs" to queuedBudgetMs.toString()),
+                        ),
+                    )
                     handle.detachWait()
                     null
                 }

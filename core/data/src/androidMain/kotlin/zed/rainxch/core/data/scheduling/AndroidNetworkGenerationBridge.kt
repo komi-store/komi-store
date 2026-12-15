@@ -89,7 +89,7 @@ internal class AndroidNetworkGenerationBridge(
     private fun notifyGateway() {
         appScope.launch {
             try {
-                gateway.onNetworkGenerationChanged()
+                gateway.notifyNetworkChanged("androidNetworkChanged")
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {

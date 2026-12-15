@@ -11,17 +11,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.PackageCheckResult
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskHandle
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import zed.rainxch.core.domain.scheduling.UpdateSummary
+import kotlin.time.TimeSource
 
 // Runs a single checkAll round using per-source lazy-pull backpressure: targets stay in light
 // source buckets (0 coroutines, 0 queue slots) and saturated sources pause pulling while idle
@@ -161,13 +164,29 @@ internal class CheckAllRunner(
         }
         val shouldPark = gateway.isOfflineSuspended() || !state.hasCompletedPackage()
         if (!shouldPark) {
-            state.drainSuspendedBlockedBuckets(
-                effectiveCapOf = ::effectiveCapOf,
-                isSourceSuspended = ctx.isSourceSuspended,
-                failureFor = { packageName ->
-                    state.requeuedFailure(packageName) ?: TaskFailure(FailureCode.NetworkUnreachable)
-                },
-            )
+            val drainedBySource =
+                state.drainSuspendedBlockedBuckets(
+                    effectiveCapOf = ::effectiveCapOf,
+                    isSourceSuspended = ctx.isSourceSuspended,
+                    failureFor = { packageName ->
+                        state.requeuedFailure(packageName) ?: TaskFailure(FailureCode.NetworkUnreachable)
+                    },
+                )
+            drainedBySource.forEach { (sourceKey, drainedCount) ->
+                reporter.report(
+                    SchedulingFallbackEvent(
+                        fallbackKind = "SuspendedSourceTailDrained",
+                        severity = DiagnosticSeverity.WARN,
+                        stage = "check-all-drain",
+                        host = GatewayNetworkRunner.extractHost(sourceKey, sourceKey),
+                        operationId = ctx.operationId,
+                        taskKey = CHECK_ALL_TASK_KEY,
+                        detailCode = FailureCode.NetworkUnreachable.wireName,
+                        outcome = "failed",
+                        extraData = mapOf("drainedCount" to drainedCount.toString()),
+                    ),
+                )
+            }
             ctx.onStageChange(TaskStage.Running(state.resultsByPackage.size, state.scheduledPackages.size))
             if (!state.hasPendingTargets()) return
             refillWindow(state, ctx)
@@ -206,11 +225,48 @@ internal class CheckAllRunner(
                 ctx.onStageChange(TaskStage.Queued(reason))
                 ctx.afterParkSubscription()
                 if (parkShouldReturnImmediately(state, ctx, reason)) return@coroutineScope
+                reporter.report(
+                    SchedulingFallbackEvent(
+                        fallbackKind = "CheckAllParked",
+                        severity = DiagnosticSeverity.INFO,
+                        stage = "check-all-park",
+                        operationId = ctx.operationId,
+                        taskKey = CHECK_ALL_TASK_KEY,
+                        detailCode = reason.wireName,
+                        outcome = "parked",
+                        extraData =
+                            mapOf(
+                                "pendingCount" to state.pendingTargetCount().toString(),
+                                "blockedSources" to
+                                    state
+                                        .blockedPendingSourceKeys(::effectiveCapOf)
+                                        .joinToString(",") { GatewayNetworkRunner.extractHost(it, it) },
+                                "networkGen" to gateway.networkGeneration.toString(),
+                            ),
+                    ),
+                )
+                val parkedAt = TimeSource.Monotonic.markNow()
                 val refreshed =
                     select<Boolean> {
                         availability.onReceive { false }
                         ctx.refreshPackagesSignal.onReceive { true }
                     }
+                reporter.report(
+                    SchedulingFallbackEvent(
+                        fallbackKind = "CheckAllResumed",
+                        severity = DiagnosticSeverity.INFO,
+                        stage = "check-all-park",
+                        operationId = ctx.operationId,
+                        taskKey = CHECK_ALL_TASK_KEY,
+                        detailCode = if (refreshed) "refresh" else "availability",
+                        outcome = "resumed",
+                        extraData =
+                            mapOf(
+                                "parkedMs" to parkedAt.elapsedNow().inWholeMilliseconds.toString(),
+                                "networkGen" to gateway.networkGeneration.toString(),
+                            ),
+                    ),
+                )
                 if (refreshed) {
                     state.beginNewRound()
                     state.enqueueDelta(enabledPackages())
@@ -562,23 +618,31 @@ internal class CheckAllRunner(
             effectiveCapOf: (String) -> Int,
             isSourceSuspended: (String) -> Boolean,
             failureFor: (String) -> TaskFailure,
-        ): Boolean {
-            var changed = false
+        ): Map<String, Int> {
+            val drained = mutableMapOf<String, Int>()
             val keys = pendingBuckets.keys.toList()
             for (key in keys) {
                 if (!isSourceSuspended(key) || effectiveCapOf(key) > 0) continue
                 val bucket = pendingBuckets.remove(key) ?: continue
+                if (bucket.isNotEmpty()) drained[key] = bucket.size
                 for (target in bucket) {
                     resultsByPackage[target.packageName] =
                         PackageCheckResult(
                             packageName = target.packageName,
                             outcome = TaskOutcome.Failed(failureFor(target.packageName)),
                         )
-                    changed = true
                 }
             }
-            return changed
+            return drained
         }
+
+        fun pendingTargetCount(): Int = pendingBuckets.values.sumOf { it.size }
+
+        fun blockedPendingSourceKeys(effectiveCapOf: (String) -> Int): List<String> =
+            pendingBuckets
+                .filter { (key, bucket) -> bucket.isNotEmpty() && effectiveCapOf(key) <= 0 }
+                .keys
+                .sorted()
 
         fun closeAndDetach() {
             watchdogJob?.cancel()

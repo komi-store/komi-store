@@ -28,6 +28,9 @@ import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.network.AndroidDigestVerifier
 import zed.rainxch.core.data.services.root.RootServiceManager
+import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
@@ -40,6 +43,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
@@ -241,12 +245,13 @@ class AutoUpdateWorkerValidationTest {
         runBlocking {
             stopKoin()
             shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            val reporter = TestDiagnosticReporter()
             val unavailableRoot =
                 object : RootServiceManager(context, CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
                     override suspend fun awaitReady(timeoutMs: Long): Boolean = false
                 }
             val repo = RecordingInstalledAppsRepository(installedApp(declaredDigest))
-            startAutoUpdateKoin(repo, unavailableRoot)
+            startAutoUpdateKoin(repo, unavailableRoot, reporter = reporter)
 
             val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
 
@@ -257,6 +262,17 @@ class AutoUpdateWorkerValidationTest {
                 shadowOf(notificationManager).getNotification(UpdateNotificationHelper.NOTIFICATION_ID) != null,
                 "silent backend fallback must use the shared id 1001 update notification",
             )
+            val event =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .single { it.fallbackKind == "SilentBackendFallbackNotify" }
+            assertEquals(DiagnosticSeverity.WARN, event.severity)
+            assertEquals("auto-update-worker", event.stage)
+            assertEquals(
+                UpdateNotificationHelper.NOTIFICATION_ID.toString(),
+                event.extraData["notificationId"],
+            )
+            assertTrue(reporter.flushCalls >= 1)
         }
 
     @Test
@@ -321,6 +337,7 @@ class AutoUpdateWorkerValidationTest {
         root: RootServiceManager,
         downloaderOverride: Downloader? = null,
         refetcher: AssetSourceRefetcher? = null,
+        reporter: DiagnosticReporter? = null,
     ) {
         stopKoin()
         startKoin {
@@ -334,9 +351,24 @@ class AutoUpdateWorkerValidationTest {
                     single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
                     single<RootServiceManager> { root }
                     if (refetcher != null) single<AssetSourceRefetcher> { refetcher }
+                    if (reporter != null) single<DiagnosticReporter> { reporter }
                 },
             )
         }
+    }
+}
+
+private class TestDiagnosticReporter : DiagnosticReporter {
+    val events = mutableListOf<DiagnosticEvent>()
+    var flushCalls: Int = 0
+        private set
+
+    override fun report(event: DiagnosticEvent) {
+        events += event
+    }
+
+    override suspend fun flush() {
+        flushCalls += 1
     }
 }
 

@@ -295,6 +295,7 @@ val coreModule =
                 starredRepository = get(),
                 gateway = get(),
                 appScope = get(),
+                reporter = get(),
             )
         }
 

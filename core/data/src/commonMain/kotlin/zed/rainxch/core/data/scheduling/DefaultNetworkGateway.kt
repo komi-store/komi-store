@@ -21,6 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.data.network.GatewayNetworkRunner
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
@@ -341,6 +343,8 @@ internal class DefaultNetworkGateway(
             if (egress.trafficClass == NetworkTrafficClass.MediaProbe) {
                 handleMediaProbeSignalLocked(egress, signal, context, nowMs)
             } else {
+                val wasSuspended =
+                    channelGate.readOnlyHealth(egress.host, nowMs).state == ChannelGate.HealthState.Suspended
                 when (signal) {
                     AdapterSignal.Ok -> {
                         connectivity.pendingOfflineIceBreakConfirmation = false
@@ -385,6 +389,7 @@ internal class DefaultNetworkGateway(
                         availabilitySignalsMutable.tryEmit(Unit)
                     }
                 }
+                reportChannelBanTrippedIfNew(egress.host, nowMs, wasSuspended)
                 refreshStatusLocked(nowMs)
                 wakeNextWaitersLocked()
             }
@@ -477,6 +482,19 @@ internal class DefaultNetworkGateway(
             waitQueue.clearDeferredReadinessLocked()
             wakeNextWaitersLocked()
             refreshStatusLocked(nowMs)
+            NetworkGatewayDiagnostics.reportFallback(
+                reporter = reporter,
+                fallbackKind = "NetworkGenerationAdvanced",
+                severity = DiagnosticSeverity.INFO,
+                outcome = "advanced",
+                detailCode = reason,
+                stage = "network-gateway",
+                extraData =
+                    mapOf(
+                        "networkGeneration" to networkGen.toString(),
+                        "proxyTypes" to ProxyManager.proxyTypeSummary(),
+                    ),
+            )
             availabilitySignalsMutable.tryEmit(Unit)
         }
     }
@@ -923,6 +941,67 @@ internal class DefaultNetworkGateway(
         launchPiggybackProbe(startChannelProbeLocked(host))
     }
 
+    internal fun reportChannelBanTripped(host: String) {
+        NetworkGatewayDiagnostics.reportFallback(
+            reporter = reporter,
+            fallbackKind = "ChannelBanTripped",
+            severity = DiagnosticSeverity.WARN,
+            outcome = "banned",
+            host = GatewayNetworkRunner.extractHost(host, host),
+            detailCode = "suspended",
+            stage = "channel-gate",
+            extraData = mapOf("networkGeneration" to networkGen.toString()),
+        )
+    }
+
+    private fun reportChannelBanTrippedIfNew(
+        host: String,
+        nowMs: Long,
+        wasSuspended: Boolean,
+    ) {
+        if (!wasSuspended && channelGate.readOnlyHealth(host, nowMs).state == ChannelGate.HealthState.Suspended) {
+            reportChannelBanTripped(host)
+        }
+    }
+
+    private fun reportChannelProbeSettled(
+        host: String,
+        succeeded: Boolean,
+    ) {
+        NetworkGatewayDiagnostics.reportFallback(
+            reporter = reporter,
+            fallbackKind = "ChannelProbeSettled",
+            severity = if (succeeded) DiagnosticSeverity.INFO else DiagnosticSeverity.WARN,
+            outcome = if (succeeded) "succeeded" else "failed",
+            host = GatewayNetworkRunner.extractHost(host, host),
+            detailCode = if (succeeded) "success" else "failure",
+            stage = "channel-probe",
+            extraData = mapOf("networkGeneration" to networkGen.toString()),
+        )
+    }
+
+    private fun reportConnectivityVerdictApplied(
+        verdict: ConnectivityJudge.Verdict,
+        wasOffline: Boolean,
+        hostsInWindow: Set<String>,
+    ) {
+        val offline = verdict == ConnectivityJudge.Verdict.Offline
+        if (!offline && wasOffline == connectivity.offlineSuspended) return
+        NetworkGatewayDiagnostics.reportFallback(
+            reporter = reporter,
+            fallbackKind = "ConnectivityVerdictApplied",
+            severity = if (offline) DiagnosticSeverity.WARN else DiagnosticSeverity.INFO,
+            outcome = if (offline) "offline" else "online",
+            detailCode = if (offline) "offline" else "online",
+            stage = "connectivity-judge",
+            extraData =
+                mapOf(
+                    "hostsInWindow" to hostsInWindow.size.toString(),
+                    "networkGeneration" to networkGen.toString(),
+                ),
+        )
+    }
+
     private fun startChannelProbeLocked(host: String): PendingChannelProbe {
         probeInFlight = true
         val attemptId = nextProbeAttemptId++
@@ -948,7 +1027,12 @@ internal class DefaultNetworkGateway(
                     if (currentAttempt) {
                         probeInFlight = false
                         if (networkGen == probe.generation) {
+                            val wasSuspended =
+                                channelGate.readOnlyHealth(probe.host, nowMs).state ==
+                                    ChannelGate.HealthState.Suspended
                             channelGate.onProbeResult(host = probe.host, succeeded = succeeded, nowMs = nowMs)
+                            reportChannelProbeSettled(probe.host, succeeded)
+                            reportChannelBanTrippedIfNew(probe.host, nowMs, wasSuspended)
                             refreshStatusLocked(nowMs)
                             wakeNextWaitersLocked()
                             availabilitySignalsMutable.tryEmit(Unit)
@@ -975,11 +1059,13 @@ internal class DefaultNetworkGateway(
             withContext(NonCancellable) {
                 mutex.withLock {
                     val nowMs = monotonicClock.nowMs()
+                    val hostsInWindow = start.claim?.hostsInWindow ?: emptySet()
                     if (networkGen == start.generation) {
+                        val wasOffline = connectivity.offlineSuspended
                         applied =
                             connectivity.applyVerdict(
                                 verdict = verdict,
-                                hostsInWindow = start.claim?.hostsInWindow ?: emptySet(),
+                                hostsInWindow = hostsInWindow,
                                 nowMs = nowMs,
                                 channelGate = channelGate,
                                 stamp =
@@ -991,6 +1077,7 @@ internal class DefaultNetworkGateway(
                         if (applied) {
                             refreshStatusLocked(nowMs)
                             wakeNextWaitersLocked()
+                            reportConnectivityVerdictApplied(verdict, wasOffline, hostsInWindow)
                             availabilitySignalsMutable.tryEmit(Unit)
                         }
                     }
@@ -1019,6 +1106,13 @@ internal class DefaultNetworkGateway(
         channelState: String? = null,
         rolledBack: Boolean = false,
     ) {
+        if (
+            egress.trafficClass == NetworkTrafficClass.MediaProbe &&
+            admission is NetworkGateway.Admission.Grant &&
+            !rolledBack
+        ) {
+            return
+        }
         val active = if (pool == POOL_CONTROL) ledger.activeControlCount else ledger.activeGlobalCount()
         val cap = if (pool == POOL_CONTROL) config.controlPoolMaxConcurrent else config.globalMaxConcurrent
         NetworkGatewayDiagnostics.reportAdmission(

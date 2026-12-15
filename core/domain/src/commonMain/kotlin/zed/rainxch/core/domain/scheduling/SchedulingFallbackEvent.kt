@@ -4,7 +4,8 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticComponent
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 
-// Every self-healing fallback must report at least WARN so release builds never silently mask bugs.
+// Reused for scheduled lifecycle/transition diagnostics (both INFO and WARN). Fallback reports
+// still use WARN/ERROR; lifecycle events may use INFO so they remain visible in normal captures.
 data class SchedulingFallbackEvent(
     val fallbackKind: String,
     override val severity: DiagnosticSeverity,
@@ -20,8 +21,8 @@ data class SchedulingFallbackEvent(
     val extraData: Map<String, String> = emptyMap(),
 ) : DiagnosticEvent {
     init {
-        require(severity.rank >= DiagnosticSeverity.WARN.rank) {
-            "SchedulingFallbackEvent requires WARN or ERROR severity, was $severity"
+        require(severity.rank >= DiagnosticSeverity.INFO.rank) {
+            "SchedulingFallbackEvent requires INFO, WARN or ERROR severity, was $severity"
         }
     }
 

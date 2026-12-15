@@ -89,6 +89,7 @@ class GatewayNetworkGenerationBridgeTest {
             dispatcher.runAll()
 
             assertEquals(before + 1, gateway.generation)
+            assertEquals("proxyOrMirrorChanged", gateway.reasons.lastOrNull())
         } finally {
             scope.cancel()
             dispatcher.runAll()
@@ -119,6 +120,7 @@ class GatewayNetworkGenerationBridgeTest {
         override val availabilitySignals: SharedFlow<Unit> = MutableSharedFlow()
         override val statusFlow: StateFlow<GatewayUiStatus> = MutableStateFlow(GatewayUiStatus())
         var generation = 0
+        val reasons = mutableListOf<String>()
         override val networkGeneration: Long get() = generation.toLong()
 
         override suspend fun admit(
@@ -140,6 +142,11 @@ class GatewayNetworkGenerationBridgeTest {
         ): AuthFreezeLease = throw UnsupportedOperationException()
 
         override suspend fun onNetworkGenerationChanged() {
+            generation += 1
+        }
+
+        override suspend fun notifyNetworkChanged(reason: String) {
+            reasons += reason
             generation += 1
         }
 

@@ -14,10 +14,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.network.BackendRateLimitTracker
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
 import zed.rainxch.core.domain.scheduling.DynamicSourceRegistrationResult
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.lang.reflect.Modifier
@@ -800,6 +802,130 @@ class GatewayKernelHardeningTest {
             ),
         )
     }
+
+    @Test
+    fun notify_network_changed_reports_generation_reason_and_only_safe_proxy_types() =
+        runBlocking {
+            val reporter = RecordingDiagnosticReporter()
+            val gateway = gateway(reporter = reporter)
+
+            gateway.notifyNetworkChanged("proxyBootstrap")
+
+            val event =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .last { it.fallbackKind == "NetworkGenerationAdvanced" }
+            assertEquals(DiagnosticSeverity.INFO, event.severity)
+            assertEquals("network-gateway", event.stage)
+            assertEquals("proxyBootstrap", event.detailCode)
+            assertEquals(gateway.networkGeneration.toString(), event.extraData["networkGeneration"])
+            assertNotNull(event.extraData["proxyTypes"])
+            assertTrue(!event.extraData.values.any { it.contains("://") || it.contains("@") })
+        }
+
+    @Test
+    fun fifty_normal_media_grants_emit_no_admission_events_but_media_refusals_still_do() =
+        runBlocking {
+            val reporter = RecordingDiagnosticReporter()
+            val gateway =
+                gateway(
+                    config =
+                        NetworkGatewayConfig(
+                            globalMaxConcurrent = 1,
+                            hostMaxConcurrent = 1,
+                            credentialGroupMaxConcurrent = 1,
+                            trafficClassMaxConcurrent = 1,
+                            sourceMaxConcurrent = 1,
+                        ),
+                    reporter = reporter,
+                )
+            val media =
+                egress(
+                    host = "media-noise.example",
+                    group = "media:media-noise.example",
+                    trafficClass = NetworkTrafficClass.MediaProbe,
+                    sourceKey = "media:media-noise.example",
+                )
+            repeat(50) { index ->
+                val grant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(media, context("media-$index")))
+                gateway.release(grant.lease)
+            }
+            assertTrue(
+                reporter.events.filterIsInstance<NetworkAdmissionOutcome>().isEmpty(),
+                "normal media grants must not flood admission diagnostics",
+            )
+
+            val held = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(media, context("media-held")))
+            val refused = gateway.admit(media, context("media-refused"))
+            assertTrue(refused !is NetworkGateway.Admission.Grant)
+            assertTrue(
+                reporter.events
+                    .filterIsInstance<NetworkAdmissionOutcome>()
+                    .any { it.trafficClass == "MediaProbe" },
+                "media refusals must still be reported",
+            )
+            gateway.release(held.lease)
+        }
+
+    @Test
+    fun channel_ban_trip_and_probe_settlement_emit_structured_events() =
+        runBlocking {
+            val reporter = RecordingDiagnosticReporter()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val probeStarted = CompletableDeferred<Unit>()
+            val probeGate = CompletableDeferred<Boolean>()
+            val gateway =
+                gateway(
+                    clock = clock,
+                    reporter = reporter,
+                    scope = scope,
+                    channelProber =
+                        ChannelGate.Prober {
+                            probeStarted.complete(Unit)
+                            probeGate.await()
+                        },
+                )
+            try {
+                val bannedHost = "ban-event.example"
+                val bannedEgress = egress(host = bannedHost, group = "g:ban-event")
+                repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                    gateway.reportSignal(bannedEgress, AdapterSignal.HardFail("500", isConnectivityError = false))
+                }
+                val banEvents =
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .filter { it.fallbackKind == "ChannelBanTripped" }
+                assertEquals(1, banEvents.size)
+                assertEquals(DiagnosticSeverity.WARN, banEvents.single().severity)
+                assertEquals("channel-gate", banEvents.single().stage)
+                assertEquals(bannedHost, banEvents.single().host)
+
+                clock.advanceMs(ChannelGate.BAN_COOLDOWN_TIER_0_MS + 1_000L)
+                gateway.reportSignal(egress(host = "trigger-event.example"), AdapterSignal.Ok)
+                withTimeout(5_000L) { probeStarted.await() }
+                probeGate.complete(false)
+                withTimeout(5_000L) {
+                    while (
+                        reporter.events
+                            .filterIsInstance<SchedulingFallbackEvent>()
+                            .none { it.fallbackKind == "ChannelProbeSettled" }
+                    ) {
+                        delay(5L)
+                    }
+                }
+                val probeEvent =
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .first { it.fallbackKind == "ChannelProbeSettled" }
+                assertEquals(DiagnosticSeverity.WARN, probeEvent.severity)
+                assertEquals("channel-probe", probeEvent.stage)
+                assertNotNull(probeEvent.host)
+                assertEquals(1, banEvents.size, "an already-banned host must not emit a duplicate ban trip")
+            } finally {
+                scope.cancel()
+            }
+        }
 
     private fun gateway(
         config: NetworkGatewayConfig = NetworkGatewayConfig(),

@@ -9,15 +9,18 @@ import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
@@ -52,6 +55,7 @@ class PackageEventReceiver() :
     private var explicitExternalLinkDao: ExternalLinkDao? = null
     private var explicitAppScope: CoroutineScope? = null
     private var explicitSystemInstallSerializer: SystemInstallSerializer? = null
+    private var explicitDiagnosticReporter: DiagnosticReporter? = null
     private var backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -64,6 +68,7 @@ class PackageEventReceiver() :
         appScope: CoroutineScope,
         systemInstallSerializer: SystemInstallSerializer,
         backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS,
+        diagnosticReporter: DiagnosticReporter? = null,
     ) : this() {
         this.explicitRepository = installedAppsRepository
         this.explicitMonitor = packageMonitor
@@ -72,6 +77,7 @@ class PackageEventReceiver() :
         this.explicitAppScope = appScope
         this.explicitSystemInstallSerializer = systemInstallSerializer
         this.backfillWaitMs = backfillWaitMs
+        this.explicitDiagnosticReporter = diagnosticReporter
     }
 
     private fun getRepository(): InstalledAppsRepository = explicitRepository ?: installedAppsRepositoryKoin
@@ -112,7 +118,27 @@ class PackageEventReceiver() :
             } catch (e: Exception) {
                 Logger.e(e) { "PackageEventReceiver: Failed to handle ${intent?.action}" }
             } finally {
-                pendingResult.finish()
+                try {
+                    flushDiagnostics()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
+    }
+
+    private suspend fun flushDiagnostics() {
+        val reporter =
+            explicitDiagnosticReporter
+                ?: runCatching { getKoin().getOrNull<DiagnosticReporter>() }.getOrNull()
+                ?: return
+        withContext(NonCancellable) {
+            try {
+                reporter.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The receiver must still finish its goAsync result if diagnostics fail.
             }
         }
     }

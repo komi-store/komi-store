@@ -18,6 +18,8 @@ interface DiagnosticSink {
     suspend fun append(record: String)
 
     suspend fun read(): String
+
+    suspend fun flush() {}
 }
 
 data class DiagnosticExport(
@@ -59,6 +61,13 @@ class DiagnosticRecorder(
                     }
 
                     is QueueItem.Flush -> {
+                        try {
+                            sink.flush()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            writeFailures.update { it + 1 }
+                        }
                         item.done.complete(Unit)
                     }
                 }
@@ -84,10 +93,14 @@ class DiagnosticRecorder(
         _level.value = level
     }
 
-    suspend fun buildExport(): DiagnosticExport {
+    override suspend fun flush() {
         val done = CompletableDeferred<Unit>()
         queue.send(QueueItem.Flush(done))
         done.await()
+    }
+
+    suspend fun buildExport(): DiagnosticExport {
+        flush()
         return DiagnosticExport(
             records = sink.read(),
             captureLevel = activeLevel(),

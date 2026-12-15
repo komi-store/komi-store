@@ -422,13 +422,24 @@ class GatewayNetworkRunner(
         fun extractHost(
             url: String,
             fallback: String,
-        ): String =
-            url
-                .substringAfter("://", "")
-                .substringBefore('/')
-                .substringBefore(':')
-                .lowercase()
-                .ifBlank { fallback }
+        ): String {
+            val authority =
+                url
+                    .substringAfter("://", url)
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .substringBefore('/')
+                    .substringAfterLast('@')
+            val colon = authority.lastIndexOf(':')
+            val port = if (colon > 0) authority.substring(colon + 1) else ""
+            val host =
+                if (port.isNotEmpty() && port.all { it.isDigit() }) {
+                    authority.substring(0, colon)
+                } else {
+                    authority
+                }
+            return host.lowercase().ifBlank { fallback }
+        }
 
         fun classifyResultSignal(result: Result<*>): AdapterSignal =
             if (result.isSuccess) {

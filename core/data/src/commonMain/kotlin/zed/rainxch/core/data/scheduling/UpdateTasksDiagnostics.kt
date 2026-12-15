@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.scheduling.UpdateOperationModels.CheckAllOperation
 import zed.rainxch.core.data.scheduling.UpdateOperationModels.WindowOperation
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
@@ -136,7 +137,7 @@ internal object UpdateTasksDiagnostics {
                 fallbackKind = fallbackKind,
                 severity = severity,
                 outcome = outcome,
-                host = host,
+                host = host?.let { GatewayNetworkRunner.extractHost(it, it) },
                 taskKey = taskKey,
                 detailCode = detailCode,
                 operationId = operationId,

@@ -9,6 +9,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
@@ -16,12 +17,19 @@ import org.koin.core.component.inject
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.scheduling.shouldRetryUpdateCheck
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskOutcome
+import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
@@ -39,9 +47,32 @@ class UpdateCheckWorker(
     private val externalLinkDao: ExternalLinkDao by inject()
     private val packageMonitor: PackageMonitor by inject()
 
-    override suspend fun doWork(): Result = withContext(BackgroundRequest()) { runCheck() }
+    override suspend fun doWork(): Result =
+        withContext(BackgroundRequest()) {
+            try {
+                runCheck()
+            } finally {
+                flushDiagnostics()
+            }
+        }
 
-    @Suppress("LongMethod", "NestedBlockDepth")
+    private fun diagnosticReporter(): DiagnosticReporter =
+        runCatching { getKoin().getOrNull<DiagnosticReporter>() }.getOrNull() ?: NoOpDiagnosticReporter
+
+    private suspend fun flushDiagnostics() {
+        val reporter = diagnosticReporter()
+        withContext(NonCancellable) {
+            try {
+                reporter.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Diagnostics must never fail the worker's result.
+            }
+        }
+    }
+
+    @Suppress("LongMethod", "NestedBlockDepth", "CyclomaticComplexMethod")
     private suspend fun runCheck(): Result =
         try {
             Logger.i { "UpdateCheckWorker: Starting periodic update check" }
@@ -53,10 +84,13 @@ class UpdateCheckWorker(
                 Logger.w { "UpdateCheckWorker: Sync had issues: ${syncResult.exceptionOrNull()?.message}" }
             }
 
+            val reporter = diagnosticReporter()
             val outcome =
                 awaitUpdateCheckWithQueuedBudget(
-                    updateTasks
-                        .checkAll(demand = TaskDemand.NormalProgress, userInitiated = false),
+                    handle =
+                        updateTasks
+                            .checkAll(demand = TaskDemand.NormalProgress, userInitiated = false),
+                    reporter = reporter,
                 )
             val appsWithUpdates =
                 installedAppsRepository
@@ -72,7 +106,25 @@ class UpdateCheckWorker(
                         "(timedOut=${outcome == null}, knownUpdates=${appsWithUpdates.size})"
                 }
                 if (appsWithUpdates.isEmpty()) {
-                    return if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                    val retrying = runAttemptCount < MAX_RETRY_ATTEMPTS
+                    if (retrying && hasCooldownFailure(outcome)) {
+                        reporter.report(
+                            SchedulingFallbackEvent(
+                                fallbackKind = "WorkerCooldownRetry",
+                                severity = DiagnosticSeverity.INFO,
+                                outcome = "retry",
+                                stage = "update-check-worker",
+                                taskKey = WORK_NAME,
+                                detailCode = FailureCode.CooldownActive.wireName,
+                                extraData =
+                                    mapOf(
+                                        "runAttempt" to runAttemptCount.toString(),
+                                        "knownUpdates" to "0",
+                                    ),
+                            ),
+                        )
+                    }
+                    return if (retrying) {
                         Result.retry()
                     } else {
                         Result.failure()
@@ -145,6 +197,26 @@ class UpdateCheckWorker(
             Logger.w { "UpdateCheckWorker: external delta scan failed: ${e.message}" }
         }
     }
+
+    private fun hasCooldownFailure(outcome: TaskOutcome<UpdateSummary>?): Boolean =
+        when (outcome) {
+            is TaskOutcome.Failed -> {
+                outcome.error.code == FailureCode.CooldownActive
+            }
+
+            is TaskOutcome.Completed -> {
+                val summary = outcome.value
+                summary.total > 0 &&
+                    summary.completed == 0 &&
+                    summary.results.any { result ->
+                        (result.outcome as? TaskOutcome.Failed)?.error?.code == FailureCode.CooldownActive
+                    }
+            }
+
+            TaskOutcome.Cancelled, null -> {
+                false
+            }
+        }
 
     private fun createForegroundInfo(message: String): ForegroundInfo {
         val notification =

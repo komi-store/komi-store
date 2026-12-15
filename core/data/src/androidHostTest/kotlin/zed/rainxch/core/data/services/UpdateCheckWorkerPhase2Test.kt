@@ -29,6 +29,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.scheduling.shouldRetryUpdateCheck
+import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
@@ -40,6 +43,7 @@ import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskHandle
 import zed.rainxch.core.domain.scheduling.TaskOutcome
@@ -57,7 +61,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Suppress("MagicNumber")
+@Suppress("MagicNumber", "TooManyFunctions")
 class UpdateCheckWorkerPhase2Test {
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
@@ -76,15 +80,23 @@ class UpdateCheckWorkerPhase2Test {
     @Test
     fun cooldownActiveWithoutKnownUpdatesRequestsRetry() =
         runBlocking {
+            val reporter = RecordingReporter()
             val outcome = TaskOutcome.Failed(TaskFailure(FailureCode.CooldownActive))
             startWorkerKoin(
                 apps = emptyList(),
                 tasks = FakeUpdateTasks(outcome),
+                reporter = reporter,
             )
 
             val result = TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
 
             assertIs<ListenableWorker.Result.Retry>(result)
+            val event =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .single { it.fallbackKind == "WorkerCooldownRetry" }
+            assertEquals(DiagnosticSeverity.INFO, event.severity)
+            assertEquals("update-check-worker", event.stage)
             Unit
         }
 
@@ -180,11 +192,39 @@ class UpdateCheckWorkerPhase2Test {
     @Test
     fun queuedBudgetExpiryDetachesWithoutCancellingTheTask() =
         runBlocking {
+            val reporter = RecordingReporter()
             val handle = ManualHandle(TaskStage.Queued(zed.rainxch.core.domain.scheduling.TaskWaitReason.WaitingCooldown))
-            val outcome = awaitUpdateCheckWithQueuedBudget(handle, queuedBudgetMs = 80L)
+            val outcome =
+                awaitUpdateCheckWithQueuedBudget(
+                    handle = handle,
+                    queuedBudgetMs = 80L,
+                    reporter = reporter,
+                )
 
             assertNull(outcome)
             assertEquals(1, handle.detachCount)
+            val event =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .single { it.fallbackKind == "WorkerParkedDetach" }
+            assertEquals(DiagnosticSeverity.WARN, event.severity)
+            assertEquals("update-check-worker", event.stage)
+        }
+
+    @Test
+    fun workerFlushesDiagnosticsBeforeReturning() =
+        runBlocking {
+            val reporter = RecordingReporter()
+            startWorkerKoin(
+                apps = emptyList(),
+                tasks = FakeUpdateTasks(TaskOutcome.Completed(UpdateSummary(emptyList()))),
+                reporter = reporter,
+            )
+
+            val result = TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            assertTrue(reporter.flushCalls >= 1)
         }
 
     @Test
@@ -204,6 +244,7 @@ class UpdateCheckWorkerPhase2Test {
         tasks: UpdateTasks,
         monitor: FakeMonitor = FakeMonitor(),
         externalImport: ExternalImportRepository = FakeExternalImport(),
+        reporter: DiagnosticReporter? = null,
     ) {
         stopKoin()
         val repo = FakeInstalledAppsRepository(apps)
@@ -221,8 +262,23 @@ class UpdateCheckWorkerPhase2Test {
                     single<ExternalImportRepository> { externalImport }
                     single<ExternalLinkDao> { linkDao }
                     single<PackageMonitor> { monitor }
+                    if (reporter != null) single<DiagnosticReporter> { reporter }
                 },
             )
+        }
+    }
+
+    private class RecordingReporter : DiagnosticReporter {
+        val events = mutableListOf<DiagnosticEvent>()
+        var flushCalls: Int = 0
+            private set
+
+        override fun report(event: DiagnosticEvent) {
+            events += event
+        }
+
+        override suspend fun flush() {
+            flushCalls += 1
         }
     }
 
