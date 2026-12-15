@@ -2,9 +2,7 @@ package zed.rainxch.tweaks.presentation
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Environment
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
@@ -15,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import org.jetbrains.compose.resources.stringResource
+import org.koin.core.context.GlobalContext
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -25,14 +24,9 @@ import zed.rainxch.tweaks.presentation.res.tweaks_download_directory_picker_titl
 import java.io.File
 import zed.rainxch.tweaks.presentation.res.Res as TweaksRes
 
-private object AndroidDownloadDirectoryContext {
-    var applicationContext: Context? = null
-}
-
 @Composable
 actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResult) -> Unit): (DownloadDirectoryPickTarget) -> Unit {
     val context = LocalContext.current
-    AndroidDownloadDirectoryContext.applicationContext = context.applicationContext
     var showFolderChooser by remember { mutableStateOf(false) }
     val archiveLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -64,6 +58,7 @@ actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResul
                         KomiButton(
                             onClick = {
                                 showFolderChooser = false
+                                File(externalCustom).mkdirs()
                                 onResult(DownloadDirectoryPickResult.LocalDirectory(externalCustom))
                             },
                             label = stringResource(TweaksRes.string.tweaks_download_directory_android_external),
@@ -73,6 +68,7 @@ actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResul
                     KomiButton(
                         onClick = {
                             showFolderChooser = false
+                            File(internalCustom).mkdirs()
                             onResult(DownloadDirectoryPickResult.LocalDirectory(internalCustom))
                         },
                         label = stringResource(TweaksRes.string.tweaks_download_directory_android_internal),
@@ -100,34 +96,20 @@ actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResul
     }
 }
 
-@Suppress("ReturnCount")
+@Suppress("UNUSED_PARAMETER")
 actual fun archiveDocumentFor(
     destinationUri: String,
     fileName: String,
-): String? {
-    val context = AndroidDownloadDirectoryContext.applicationContext ?: return null
-    val treeUri = runCatching { Uri.parse(destinationUri) }.getOrNull() ?: return null
-    return runCatching {
-        val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val parentDocumentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
-        DocumentsContract
-            .createDocument(
-                context.contentResolver,
-                parentDocumentUri,
-                "application/vnd.android.package-archive",
-                fileName,
-            )?.toString()
-    }.getOrNull()
-}
+): String? = destinationUri
 
 actual fun loadArchiveDestinationUri(): String? =
-    AndroidDownloadDirectoryContext.applicationContext
+    appContext()
         ?.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         ?.getString(KEY_ARCHIVE_DESTINATION, null)
         ?.takeIf { it.isNotBlank() }
 
 actual fun saveArchiveDestinationUri(uri: String?) {
-    val context = AndroidDownloadDirectoryContext.applicationContext ?: return
+    val context = appContext() ?: return
     context
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         .edit()
@@ -139,6 +121,11 @@ actual fun saveArchiveDestinationUri(uri: String?) {
             }
         }.apply()
 }
+
+private fun appContext(): Context? =
+    runCatching {
+        GlobalContext.get().get<Context>()
+    }.getOrNull()
 
 private const val PREFERENCES_NAME = "komi_download_settings"
 private const val KEY_ARCHIVE_DESTINATION = "archive_destination_uri"

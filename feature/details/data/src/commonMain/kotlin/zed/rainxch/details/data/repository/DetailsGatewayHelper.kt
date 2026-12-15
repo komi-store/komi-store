@@ -192,6 +192,7 @@ internal class DetailsGatewayHelper(
     suspend fun <T> raw(
         url: String,
         operationId: String,
+        isSignedIn: Boolean,
         block: suspend () -> Result<T>,
     ): Result<T> {
         val host = GatewayNetworkRunner.extractHost(url, GatewayNetworkRunner.RAW_GITHUB_HOST)
@@ -208,7 +209,7 @@ internal class DetailsGatewayHelper(
                 operationId = operationId,
                 owner = OWNER,
                 demand = TaskDemand.NormalProgress,
-                hasNextHop = true,
+                hasNextHop = isSignedIn,
             )
         return runner.execute(
             egress = egress,

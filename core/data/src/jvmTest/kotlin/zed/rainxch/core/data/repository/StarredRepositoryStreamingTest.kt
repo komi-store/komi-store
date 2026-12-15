@@ -165,6 +165,49 @@ class StarredRepositoryStreamingTest {
         }
 
     @Test
+    fun streaming_prunes_cancelled_stars_only_when_the_last_page_is_reached() =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.github.pages = { _, page ->
+                    when (page) {
+                        1 -> (1..50).map { RepoFixture(100L + it, "first$it") }
+                        2 -> listOf(RepoFixture(200L, "last"))
+                        else -> emptyList()
+                    }
+                }
+                harness.backend.releases = { null }
+                harness.db.starredReposDao.insertStarred(entity(id = 999L, lastSyncedAt = 1L))
+
+                val pageOne = harness.repository.syncStarredPage(1, forceRefresh = true).getOrThrow()
+                assertTrue(pageOne.hasMore)
+                assertTrue(
+                    harness.repository
+                        .getAllStarred()
+                        .first()
+                        .any { it.repoId == 999L },
+                    "a partial round must not drop rows that may belong to later pages",
+                )
+
+                val pageTwo = harness.repository.syncStarredPage(2).getOrThrow()
+                assertFalse(pageTwo.hasMore)
+                val afterLastPage = harness.repository.getAllStarred().first()
+                assertEquals(51, afterLastPage.size)
+                assertTrue(afterLastPage.none { it.repoId == 999L })
+
+                harness.db.starredReposDao.insertStarred(entity(id = 1000L, lastSyncedAt = 1L))
+                harness.github.pages = { _, _ -> listOf(RepoFixture(300L, "fresh")) }
+                val refreshed = harness.repository.syncStarredPage(1, forceRefresh = true).getOrThrow()
+                assertFalse(refreshed.hasMore)
+                val afterRefresh = harness.repository.getAllStarred().first()
+                assertEquals(listOf(300L), afterRefresh.map { it.repoId })
+                harness.repository.awaitReleaseValidation()
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
     fun user_initiated_is_only_true_for_force_refresh_page_one_and_validation_is_background() =
         runBlocking {
             val gateway = RecordingGateway()
@@ -236,6 +279,36 @@ class StarredRepositoryStreamingTest {
                 assertFalse(context.userInitiated)
             } finally {
                 harness.close()
+            }
+        }
+
+    @Test
+    fun github_401_and_404_page_responses_report_terminal_signals_not_hard_fail() =
+        runBlocking {
+            val cases =
+                listOf(
+                    HttpStatusCode.Unauthorized to AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized),
+                    HttpStatusCode.NotFound to AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound),
+                )
+            for ((status, expectedSignal) in cases) {
+                val gateway = RecordingGateway()
+                val harness = Harness(token = "gho_token", gateway = gateway)
+                try {
+                    harness.github.pageStatus = status
+                    val result = harness.repository.syncStarredPage(1, forceRefresh = true)
+                    assertTrue(result.isFailure, "HTTP ${status.value} must fail the page fetch")
+                    val signals = gateway.signals.filter { it.first == "starred-sync:1" }
+                    assertTrue(
+                        signals.any { it.second == expectedSignal },
+                        "HTTP ${status.value} must settle as $expectedSignal, got $signals",
+                    )
+                    assertTrue(
+                        signals.none { it.second is AdapterSignal.HardFail },
+                        "HTTP ${status.value} must not be classified as HardFail: $signals",
+                    )
+                } finally {
+                    harness.close()
+                }
             }
         }
 
@@ -528,6 +601,7 @@ private class GitHubMock {
     val releaseCalls = AtomicInteger(0)
     var pages: suspend (String, Int) -> List<RepoFixture> = { _, _ -> emptyList() }
     var releases: suspend (RecordedRequest) -> ReleaseFixture? = { null }
+    var pageStatus: HttpStatusCode? = null
 
     val client =
         HttpClient(
@@ -536,11 +610,16 @@ private class GitHubMock {
                 requests += recorded
                 when {
                     recorded.path == "/user/starred" -> {
-                        respond(
-                            content = pageJson(pages(recorded.path, recorded.page ?: 1)),
-                            status = HttpStatusCode.OK,
-                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
-                        )
+                        val errorStatus = pageStatus
+                        if (errorStatus != null) {
+                            respond("", errorStatus)
+                        } else {
+                            respond(
+                                content = pageJson(pages(recorded.path, recorded.page ?: 1)),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        }
                     }
 
                     recorded.path.startsWith("/users/") && recorded.path.endsWith("/starred") -> {
@@ -692,6 +771,7 @@ private class RecordingGateway(
     override val networkGeneration = 0L
     val admitted =
         CopyOnWriteArrayList<Pair<zed.rainxch.core.data.scheduling.NetworkEgress, zed.rainxch.core.data.scheduling.NetworkAttemptContext>>()
+    val signals = CopyOnWriteArrayList<Pair<String?, AdapterSignal>>()
     private val nextLeaseId = AtomicLong(1L)
 
     override suspend fun admit(
@@ -709,7 +789,9 @@ private class RecordingGateway(
         egress: zed.rainxch.core.data.scheduling.NetworkEgress,
         signal: AdapterSignal,
         context: zed.rainxch.core.data.scheduling.NetworkAttemptContext?,
-    ) = Unit
+    ) {
+        signals += context?.operationId to signal
+    }
 
     override suspend fun acquireAuthFreeze(
         scope: AuthFreezeLease.Scope,

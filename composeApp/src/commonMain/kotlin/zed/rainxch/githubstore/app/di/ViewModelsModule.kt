@@ -201,7 +201,27 @@ val viewModelsModule =
             )
         }
         viewModelOf(::ProfileViewModel)
-        viewModelOf(::TweaksViewModel)
+        viewModel {
+            TweaksViewModel(
+                tweaksRepository = get(),
+                externalInstallerRepository = get(),
+                appVersionInfo = get(),
+                installerStatusProvider = get(),
+                proxyRepository = get(),
+                proxyTester = get(),
+                updateScheduleManager = get(),
+                seenReposRepository = get(),
+                logger = get(),
+                aggressiveOemDetector = get(),
+                cacheRepository = get(),
+                diagnosticSession = get(),
+                shareManager = get(),
+                updateTasks = get(),
+                downloadTargetResolver = get(),
+                downloadArchiveExporter = get(),
+                fileLocationsProvider = get(),
+            )
+        }
         viewModelOf(::FeedbackViewModel)
         viewModelOf(::StarredReposViewModel)
         viewModelOf(::StarredPickerViewModel)

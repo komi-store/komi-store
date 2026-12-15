@@ -2,6 +2,7 @@ package zed.rainxch.apps.presentation
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -26,10 +28,10 @@ import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
  */
 class AppsAutoUpdateCheckController(
     private val appScope: CoroutineScope,
-    private val syncInstalledAppsUseCase: SyncInstalledAppsUseCase,
-    private val installedAppsRepository: InstalledAppsRepository,
+    private val syncInstalledAppsUseCase: () -> SyncInstalledAppsUseCase,
+    private val installedAppsRepository: () -> InstalledAppsRepository,
     private val tweaksRepository: TweaksRepository,
-    private val updateTasks: UpdateTasks,
+    private val updateTasks: () -> UpdateTasks,
     private val logger: KomiStoreLogger,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
@@ -83,11 +85,16 @@ class AppsAutoUpdateCheckController(
         return runClaimedAutoCheck(trigger)
     }
 
-    @Suppress("ReturnCount", "TooGenericExceptionCaught")
-    private suspend fun runClaimedAutoCheck(trigger: Trigger): Boolean {
+    private suspend fun runClaimedAutoCheck(trigger: Trigger): Boolean =
+        withContext(Dispatchers.IO) {
+            runClaimedAutoCheckOnIo(trigger)
+        }
+
+    @Suppress("LongMethod", "ReturnCount", "TooGenericExceptionCaught")
+    private suspend fun runClaimedAutoCheckOnIo(trigger: Trigger): Boolean {
         var checkStarted = false
         try {
-            val syncResult = syncInstalledAppsUseCase()
+            val syncResult = syncInstalledAppsUseCase()()
             syncResult.onFailure { error ->
                 logger.warn("Auto update check: installed-app sync failed; continuing with persisted rows: ${error.message}")
             }
@@ -100,6 +107,7 @@ class AppsAutoUpdateCheckController(
 
             val oldestTrackedCheckMs =
                 installedAppsRepository
+                    .invoke()
                     .getAllInstalledApps()
                     .first()
                     .filter { it.updateCheckEnabled }
@@ -114,6 +122,7 @@ class AppsAutoUpdateCheckController(
             _state.value = _state.value.copy(isCheckingForUpdates = true)
             val outcome =
                 updateTasks
+                    .invoke()
                     .checkAll(demand = TaskDemand.NormalProgress, userInitiated = false)
                     .await()
             val completedAt = nowMs()

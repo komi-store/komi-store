@@ -21,10 +21,10 @@ val mainModule: Module =
         single {
             AppsAutoUpdateCheckController(
                 appScope = get(),
-                syncInstalledAppsUseCase = get(),
-                installedAppsRepository = get(),
+                syncInstalledAppsUseCase = { get() },
+                installedAppsRepository = { get() },
                 tweaksRepository = get(),
-                updateTasks = get(),
+                updateTasks = { get() },
                 logger = get(),
             )
         }

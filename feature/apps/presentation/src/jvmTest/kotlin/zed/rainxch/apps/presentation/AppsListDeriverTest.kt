@@ -706,6 +706,77 @@ class AppsListDeriverTest {
             }
         }
 
+    @Test
+    fun concurrentLifecycleReconcileResetsOrphanedInstallingUiIdempotently() =
+        runBlocking {
+            val reconcileCalls = AtomicInteger(0)
+            val domain = sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true)
+            val appsFlow = MutableStateFlow(listOf(domain))
+            val downloadsFlow = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
+            val reconciler =
+                object : SystemInstallReconciler {
+                    override suspend fun reconcilePendingSystemInstalls(): SystemInstallReconcileResult {
+                        reconcileCalls.incrementAndGet()
+                        return SystemInstallReconcileResult(
+                            listOf(
+                                SystemInstallReconcileItem(
+                                    packageName = "com.demo.alpha",
+                                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    reconciler = reconciler,
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .isEmpty()
+                    ) {
+                        delay(10L)
+                    }
+                }
+                val updateAppState =
+                    AppsViewModel::class.java.getDeclaredMethod(
+                        "updateAppState",
+                        String::class.java,
+                        UpdateState::class.java,
+                    )
+                updateAppState.isAccessible = true
+                updateAppState.invoke(vm, "com.demo.alpha", UpdateState.Installing)
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .none { it.updateState is UpdateState.Installing }
+                    ) {
+                        delay(10L)
+                    }
+                }
+                vm.onAction(AppsAction.OnLifecycleResume)
+                vm.onAction(AppsAction.OnLifecycleResume)
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps
+                            .any { it.updateState is UpdateState.Installing }
+                    ) {
+                        delay(10L)
+                    }
+                }
+                assertTrue(reconcileCalls.get() >= 1)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     @Suppress("CyclomaticComplexMethod")
     private fun createAppsViewModel(
         appsFlow: Flow<List<InstalledApp>>,

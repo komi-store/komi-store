@@ -877,7 +877,7 @@ class DetailsRepositoryImpl internal constructor(
         return try {
             val rawMarkdown =
                 gw
-                    .raw("$baseUrl$path", "details-readme-raw:$owner/$repo") {
+                    .raw("$baseUrl$path", "details-readme-raw:$owner/$repo", isSignedIn = isSignedIn()) {
                         httpClient.executeRequest<String> {
                             get("$baseUrl$path")
                         }
@@ -1348,7 +1348,7 @@ class DetailsRepositoryImpl internal constructor(
         return try {
             val rawMarkdown =
                 gw
-                    .raw(fetchUrl, "details-raw-md:$fetchUrl") {
+                    .raw(fetchUrl, "details-raw-md:$fetchUrl", isSignedIn = isSignedIn()) {
                         httpClient.executeRequest<String> {
                             get(fetchUrl)
                         }

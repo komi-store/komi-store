@@ -259,6 +259,70 @@ class DownloadDirectorySettingsTest {
             }
         }
 
+    @Test
+    fun tweaks_repository_plaintext_internal_fallback_roundtrips_and_syncs_provider() =
+        runBlocking {
+            val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val ksafe = KSafe(fileName = "download_fallback_prefs", baseDir = root)
+            val dataStore =
+                PreferenceDataStoreFactory.create(
+                    scope = dataStoreScope,
+                    produceFile = { File(root, "download_fallback.preferences_pb") },
+                )
+            var providerFallback = false
+            val provider =
+                object : FileLocationsProvider {
+                    override fun appDownloadsDir(): String = File(root, "app").absolutePath
+
+                    override fun userDownloadsDir(): String = File(root, "user").absolutePath
+
+                    override fun isInternalDownloadFallbackActive(): Boolean = providerFallback
+
+                    override fun setInternalDownloadFallbackActive(active: Boolean) {
+                        providerFallback = active
+                    }
+
+                    override fun setExecutableIfNeeded(path: String) = Unit
+
+                    override fun getCacheSizeBytes(): Long = 0L
+
+                    override fun clearCacheFiles(): Boolean = true
+                }
+            try {
+                val tweaks =
+                    TweaksRepositoryImpl(
+                        ksafe = ksafe,
+                        legacyDataStore = dataStore,
+                        fileLocationsProvider = provider,
+                    )
+                assertFalse(tweaks.getInternalDownloadFallbackActive().first())
+
+                tweaks.setInternalDownloadFallbackActive(true)
+                assertTrue(tweaks.getInternalDownloadFallbackActive().first())
+                assertTrue(providerFallback)
+                assertTrue(
+                    ksafe.getDirect("download_internal_fallback_active", false),
+                    "the fallback flag must stay readable as plaintext",
+                )
+
+                val reopened =
+                    TweaksRepositoryImpl(
+                        ksafe = ksafe,
+                        legacyDataStore = dataStore,
+                        fileLocationsProvider = provider,
+                    )
+                assertTrue(reopened.getInternalDownloadFallbackActive().first())
+
+                reopened.setInternalDownloadFallbackActive(false)
+                assertFalse(reopened.getInternalDownloadFallbackActive().first())
+                assertFalse(providerFallback)
+                assertFalse(ksafe.getDirect("download_internal_fallback_active", false))
+            } finally {
+                dataStoreScope.cancel()
+                ksafe.close()
+            }
+        }
+
     private fun fakeOkHttpClient(): OkHttpClient =
         OkHttpClient
             .Builder()

@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,7 +18,9 @@ import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.apps.presentation.AppsAutoUpdateCheckController
@@ -65,7 +68,6 @@ fun App(
     }
 
     val coilHttpClientProvider: CoilHttpClientProvider = koinInject()
-    val autoUpdateCheckController: AppsAutoUpdateCheckController = koinInject()
     setSingletonImageLoaderFactory { context ->
         createKomiImageLoader(
             context = context,
@@ -78,9 +80,13 @@ fun App(
         return
     }
 
+    val autoUpdateCheckController: AppsAutoUpdateCheckController = koinInject()
     LaunchedEffect(Unit) {
+        withFrameNanos { }
         onContentPainted()
-        autoUpdateCheckController.onFirstFramePainted()
+        launch(Dispatchers.Default) {
+            autoUpdateCheckController.onFirstFramePainted()
+        }
     }
 
     val imageContext = LocalPlatformContext.current

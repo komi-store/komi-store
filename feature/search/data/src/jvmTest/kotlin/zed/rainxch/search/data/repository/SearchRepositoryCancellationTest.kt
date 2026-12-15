@@ -283,6 +283,51 @@ class SearchRepositoryCancellationTest {
             }
         }
 
+    @Test
+    fun releaseCheckTimeoutDoesNotReportHardFailOrCacheNegativeResult() =
+        runBlocking {
+            val releaseCalls = AtomicInteger(0)
+            val gateway = RecordingGateway()
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    gateway = gateway,
+                    githubHandler = { request ->
+                        if (request.url.encodedPath.endsWith("/search/repositories")) {
+                            respond(
+                                content = searchResponseJson(1),
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        } else {
+                            releaseCalls.incrementAndGet()
+                            delay(3_000L)
+                            respond(
+                                content = RELEASE_WITH_APK_RESPONSE,
+                                status = HttpStatusCode.OK,
+                                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                            )
+                        }
+                    },
+                )
+            try {
+                fixture.repo.search(1).toList()
+                val verifySignals = gateway.signals.filter { it.first?.startsWith("search-verify:") == true }
+                assertTrue(
+                    verifySignals.none { it.second is AdapterSignal.HardFail },
+                    "release-check timeout must not be reported as HardFail: $verifySignals",
+                )
+                fixture.repo.search(1).toList()
+                assertEquals(
+                    2,
+                    releaseCalls.get(),
+                    "a timed-out release check must not write a negative cache entry",
+                )
+            } finally {
+                fixture.close()
+            }
+        }
+
     private class SearchFixture(
         val repo: SearchRepositoryImpl,
         private val closeFn: suspend () -> Unit,
@@ -320,6 +365,7 @@ class SearchRepositoryCancellationTest {
             )
         override val networkGeneration = 0L
         val admissions = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        val signals = CopyOnWriteArrayList<Pair<String?, AdapterSignal>>()
         private var nextLeaseId = 1L
 
         override suspend fun admit(
@@ -338,7 +384,9 @@ class SearchRepositoryCancellationTest {
             egress: NetworkEgress,
             signal: AdapterSignal,
             context: NetworkAttemptContext?,
-        ) = Unit
+        ) {
+            signals += context?.operationId to signal
+        }
 
         override suspend fun acquireAuthFreeze(
             scope: AuthFreezeLease.Scope,

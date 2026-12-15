@@ -11,7 +11,6 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +25,9 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -43,12 +44,14 @@ import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.repository.StarredPage
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
@@ -81,6 +84,9 @@ class StarredRepositoryImpl(
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val ownedValidationScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     private val releaseValidationInFlight = MutableStateFlow(0)
+    private val streamingRoundLock = Mutex()
+    private val streamingSeenRepoIds = mutableSetOf<Long>()
+    private var streamingRoundActive = false
 
     companion object {
         private const val OWNER = "StarredRepository"
@@ -300,16 +306,48 @@ class StarredRepositoryImpl(
                 page = page,
                 userInitiated = forceRefresh && page == 1,
                 signedIn = signedIn,
-                errorMessage = { status ->
-                    if (status.value == 401) {
-                        "Authentication required. Please sign in with GitHub."
-                    } else {
-                        "Failed to fetch starred repos: ${status.description}"
-                    }
-                },
             )
         val raw = rawResult.getOrElse { return Result.failure(it) }
-        return persistSelfPage(page, raw, signedIn)
+        val payload = persistSelfPage(page, raw, signedIn)
+        payload.onSuccess { pagePayload ->
+            recordStreamingPage(page, pagePayload.repoIds, pagePayload.hasMore)
+        }
+        return payload
+    }
+
+    private suspend fun recordStreamingPage(
+        page: Int,
+        repoIds: List<Long>,
+        hasMore: Boolean,
+    ) {
+        streamingRoundLock.withLock {
+            if (page == 1) {
+                streamingSeenRepoIds.clear()
+                streamingRoundActive = true
+            }
+            if (!streamingRoundActive) return@withLock
+            streamingSeenRepoIds.addAll(repoIds)
+            if (!hasMore) {
+                pruneStarredNotIn(streamingSeenRepoIds)
+                streamingSeenRepoIds.clear()
+                streamingRoundActive = false
+            }
+        }
+    }
+
+    private suspend fun pruneStarredNotIn(seenRepoIds: Set<Long>) {
+        if (seenRepoIds.isEmpty()) {
+            starredRepoDao.clearAll()
+            return
+        }
+        val staleIds =
+            starredRepoDao
+                .getAllStarred()
+                .firstOrNull()
+                .orEmpty()
+                .map { it.repoId }
+                .filter { it !in seenRepoIds }
+        staleIds.forEach { staleId -> starredRepoDao.deleteStarredById(staleId) }
     }
 
     private suspend fun fetchUserPage(
@@ -324,13 +362,6 @@ class StarredRepositoryImpl(
                 page = page,
                 userInitiated = false,
                 signedIn = signedIn,
-                errorMessage = { status ->
-                    when (status.value) {
-                        404 -> "User '$username' not found."
-                        403 -> "GitHub rate limit reached. Try again later or sign in."
-                        else -> "Failed to fetch stars: ${status.description}"
-                    }
-                },
             )
         val raw = rawResult.getOrElse { return Result.failure(it) }
         val now = Clock.System.now().toEpochMilliseconds()
@@ -352,28 +383,44 @@ class StarredRepositoryImpl(
         page: Int,
         userInitiated: Boolean,
         signedIn: Boolean,
-        errorMessage: (HttpStatusCode) -> String,
     ): Result<List<GitHubStarredResponseWithTimestamp>> =
-        networkRunner.runGithubResult(
-            owner = OWNER,
-            operationId = operationId,
-            source = NetworkSource.Browse,
-            trafficClass = NetworkTrafficClass.BatchScan,
-            demand = TaskDemand.NormalProgress,
-            userInitiated = userInitiated,
-            isSignedInOverride = signedIn,
-        ) {
-            val response =
-                httpClient.get(path) {
-                    header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
-                    parameter("per_page", STARRED_PAGE_SIZE)
-                    parameter("page", page)
-                }
-            if (response.status.isSuccess()) {
-                Result.success(parseStarredPage(gitHubJson, response.body()))
-            } else {
-                Result.failure(Exception(errorMessage(response.status)))
-            }
+        try {
+            val rows =
+                networkRunner.runGithubHttp(
+                    owner = OWNER,
+                    operationId = operationId,
+                    source = NetworkSource.Browse,
+                    trafficClass = NetworkTrafficClass.BatchScan,
+                    demand = TaskDemand.NormalProgress,
+                    userInitiated = userInitiated,
+                    isSignedInOverride = signedIn,
+                    request = {
+                        httpClient.get(path) {
+                            header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
+                            parameter("per_page", STARRED_PAGE_SIZE)
+                            parameter("page", page)
+                        }
+                    },
+                    decode = { response ->
+                        if (!response.status.isSuccess()) {
+                            val statusError = HttpStatusException.fromResponse(response)
+                            if (statusError.isRateLimitedResponse) {
+                                throw statusError.toRateLimitException()
+                            }
+                            throw statusError
+                        }
+                        parseStarredPage(gitHubJson, response.body())
+                    },
+                )
+            Result.success(rows)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RateLimitException) {
+            Result.failure(e)
+        } catch (e: HttpStatusException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
 
     private suspend fun persistSelfPage(
@@ -682,6 +729,20 @@ private data class StableReleaseInfo(
     val version: String?,
     val url: String?,
 )
+
+private fun HttpStatusException.toRateLimitException(): RateLimitException =
+    RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "starred",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 
 private fun pickValidStableFromBackend(
     releases: List<zed.rainxch.core.data.dto.ReleaseNetwork>,

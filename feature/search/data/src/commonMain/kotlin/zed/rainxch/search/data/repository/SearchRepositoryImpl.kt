@@ -659,30 +659,36 @@ class SearchRepositoryImpl(
                 }
         }
 
+    @Suppress("SwallowedException")
     private suspend fun checkRepoHasInstallers(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
         signedIn: Boolean,
     ): GithubRepoSummary? {
         val allReleases =
-            networkRunner
-                .runGithubResult(
-                    owner = OWNER,
-                    operationId = "search-verify:${repo.owner.login}/${repo.name}",
-                    source = NetworkSource.Search,
-                    trafficClass = NetworkTrafficClass.BatchScan,
-                    demand = TaskDemand.SpareCapacityOnly,
-                    isSignedInOverride = signedIn,
-                ) {
-                    withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) {
-                        httpClient.executeRequest<List<GithubReleaseNetworkModel>> {
-                            get("/repos/${repo.owner.login}/${repo.name}/releases") {
-                                header("Accept", "application/vnd.github.v3+json")
-                                parameter("per_page", 5)
+            try {
+                networkRunner
+                    .runGithubResult(
+                        owner = OWNER,
+                        operationId = "search-verify:${repo.owner.login}/${repo.name}",
+                        source = NetworkSource.Search,
+                        trafficClass = NetworkTrafficClass.BatchScan,
+                        demand = TaskDemand.SpareCapacityOnly,
+                        isSignedInOverride = signedIn,
+                    ) {
+                        withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) {
+                            httpClient.executeRequest<List<GithubReleaseNetworkModel>> {
+                                get("/repos/${repo.owner.login}/${repo.name}/releases") {
+                                    header("Accept", "application/vnd.github.v3+json")
+                                    parameter("per_page", 5)
+                                }
                             }
-                        }
-                    } ?: Result.failure(ReleaseCheckTimeoutException())
-                }.getOrThrow()
+                        } ?: throw ReleaseCheckTimeoutCancellationException()
+                    }.getOrThrow()
+            } catch (e: ReleaseCheckTimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                throw ReleaseCheckTimeoutException()
+            }
 
         val stableRelease = allReleases.firstOrNull { it.draft != true && it.prerelease != true }
         val hasRelevantAssets =
@@ -770,6 +776,8 @@ class SearchRepositoryImpl(
 }
 
 private class ReleaseCheckTimeoutException : Exception("Release check timed out")
+
+private class ReleaseCheckTimeoutCancellationException : CancellationException()
 
 private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
     if (!isRateLimitedResponse) return null

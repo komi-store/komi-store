@@ -4,9 +4,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -57,6 +59,75 @@ class AppsAutoUpdateCheckControllerTest {
                 assertEquals(now, controller.state.value.lastCheckedTimestamp)
                 assertFalse(controller.state.value.isCheckingForUpdates)
                 assertFalse(controller.runAutoCheckOnce(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+                assertEquals(1, tasks.checkAllCalls)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun constructionDoesNotResolveLazyDependencies() {
+        var resolved = 0
+        val tweaks =
+            Proxy.newProxyInstance(
+                TweaksRepository::class.java.classLoader,
+                arrayOf(TweaksRepository::class.java),
+            ) { _, _, _ -> null } as TweaksRepository
+        val logger =
+            object : KomiStoreLogger {
+                override fun debug(message: String) = Unit
+
+                override fun info(message: String) = Unit
+
+                override fun warn(
+                    message: String,
+                    throwable: Throwable?,
+                ) = Unit
+
+                override fun error(
+                    message: String,
+                    throwable: Throwable?,
+                ) = Unit
+            }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            AppsAutoUpdateCheckController(
+                appScope = scope,
+                syncInstalledAppsUseCase = {
+                    resolved += 1
+                    error("sync dependency resolved during construction")
+                },
+                installedAppsRepository = {
+                    resolved += 1
+                    error("repository dependency resolved during construction")
+                },
+                tweaksRepository = tweaks,
+                updateTasks = {
+                    resolved += 1
+                    error("update tasks resolved during construction")
+                },
+                logger = logger,
+            )
+            assertEquals(0, resolved)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun firstFrameRequestTriggersTheClaimedBackgroundCheck() =
+        runBlocking {
+            val tasks = RecordingUpdateTasks()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val controller = controller(enabled = true, tasks = tasks, scope = scope)
+                controller.onFirstFramePainted()
+                withTimeout(5_000L) {
+                    while (tasks.checkAllCalls < 1) delay(10L)
+                }
+                assertEquals(1, tasks.checkAllCalls)
+                controller.onLibraryEntered()
+                delay(50L)
                 assertEquals(1, tasks.checkAllCalls)
             } finally {
                 scope.cancel()
@@ -118,10 +189,10 @@ class AppsAutoUpdateCheckControllerTest {
             }
         return AppsAutoUpdateCheckController(
             appScope = scope,
-            syncInstalledAppsUseCase = SyncInstalledAppsUseCase(monitor, installedRepo, Platform.ANDROID, logger),
-            installedAppsRepository = installedRepo,
+            syncInstalledAppsUseCase = { SyncInstalledAppsUseCase(monitor, installedRepo, Platform.ANDROID, logger) },
+            installedAppsRepository = { installedRepo },
             tweaksRepository = tweaks,
-            updateTasks = tasks,
+            updateTasks = { tasks },
             logger = logger,
             nowMs = { now },
         )

@@ -387,6 +387,20 @@ class AppsViewModel(
                             updateAppState(item.packageName, UpdateState.Idle)
                         }
                     }
+                val activePackages = activeUpdates.keys
+                val orchestratorInstalling =
+                    downloadOrchestrator.downloads.value
+                        .filterValues { entry -> entry.stage.phase == DownloadStagePhase.Installing }
+                        .keys
+                _state.value.apps
+                    .filter { item -> item.updateState is UpdateState.Installing }
+                    .map { item -> item.installedApp.packageName }
+                    .filter { packageName ->
+                        packageName !in activePackages &&
+                            packageName !in orchestratorInstalling
+                    }.forEach { packageName ->
+                        updateAppState(packageName, UpdateState.Idle)
+                    }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

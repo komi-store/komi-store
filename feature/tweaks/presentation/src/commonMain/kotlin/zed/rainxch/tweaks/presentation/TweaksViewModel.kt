@@ -6,6 +6,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -19,8 +20,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.isDesktop
@@ -83,6 +86,7 @@ class TweaksViewModel(
     private val updateTasks: UpdateTasks,
     private val downloadTargetResolver: DownloadTargetResolver? = null,
     private val downloadArchiveExporter: DownloadArchiveExporter? = null,
+    private val fileLocationsProvider: FileLocationsProvider? = null,
 ) : ViewModel() {
     private companion object {
         private const val BATTERY_OPT_PREF_READ_TIMEOUT_MS: Long = 1_000
@@ -235,6 +239,12 @@ class TweaksViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
             try {
+                withContext(Dispatchers.IO) {
+                    val directory = File(normalized)
+                    if (directory.isAbsolute && !directory.exists()) {
+                        directory.mkdirs()
+                    }
+                }
                 tweaksRepository.setCustomDownloadDirectory(normalized)
                 val resolver = downloadTargetResolver
                 if (resolver != null) {
@@ -352,20 +362,13 @@ class TweaksViewModel(
             _state.update { it.copy(isExportingArchive = true, downloadDirectoryError = null) }
             try {
                 val snapshot = resolver.resolveForNewDownload()
-                val directory = File(snapshot.directoryPath)
-                val files =
-                    directory
-                        .listFiles()
-                        ?.filter { file ->
-                            file.isFile &&
-                                !file.name.endsWith(".part") &&
-                                !file.name.endsWith(".part.meta") &&
-                                (
-                                    file.name.endsWith(".apk", ignoreCase = true) ||
-                                        file.name.endsWith(".apks", ignoreCase = true) ||
-                                        file.name.endsWith(".xapk", ignoreCase = true)
-                                )
-                        }.orEmpty()
+                val directories =
+                    listOfNotNull(
+                        snapshot.directoryPath,
+                        fileLocationsProvider?.externalDownloadsDir(),
+                        fileLocationsProvider?.internalDownloadsDir(),
+                    ).distinct()
+                val files = collectCompletedDownloads(directories)
                 if (files.isEmpty()) {
                     _state.update {
                         it.copy(

@@ -29,6 +29,7 @@ import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safeGetFlow
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -46,11 +47,13 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 class TweaksRepositoryImpl(
     private val ksafe: KSafe,
     private val legacyDataStore: DataStore<Preferences>,
+    private val fileLocationsProvider: FileLocationsProvider? = null,
 ) : TweaksRepository {
     private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val migrationDeferred = CompletableDeferred<Unit>()
     private val rmwLock = Mutex()
     private val customDownloadDirectoryState = MutableStateFlow(getCustomDownloadDirectoryValue())
+    private val internalDownloadFallbackState = MutableStateFlow(readInternalDownloadFallback())
 
     init {
         migrationScope.launch {
@@ -515,7 +518,7 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_FAVOURITES_SORT_RULE, name)
     }
 
-    override fun getInternalDownloadFallbackActive(): Flow<Boolean> = gatedGetFlow(K_INTERNAL_DOWNLOAD_FALLBACK, false)
+    override fun getInternalDownloadFallbackActive(): Flow<Boolean> = internalDownloadFallbackState.asStateFlow()
 
     override suspend fun setInternalDownloadFallbackActive(active: Boolean) {
         migrationDeferred.await()
@@ -524,7 +527,16 @@ class TweaksRepositoryImpl(
         runCatching {
             ksafe.putDirect(K_INTERNAL_DOWNLOAD_FALLBACK, active, KSafeWriteMode.Plain)
         }
+        internalDownloadFallbackState.value = active
+        runCatching {
+            fileLocationsProvider?.setInternalDownloadFallbackActive(active)
+        }
     }
+
+    private fun readInternalDownloadFallback(): Boolean =
+        runCatching {
+            ksafe.getDirect(K_INTERNAL_DOWNLOAD_FALLBACK, false)
+        }.getOrDefault(false)
 
     override fun getCustomDownloadDirectory(): Flow<String?> = customDownloadDirectoryState.asStateFlow()
 

@@ -58,6 +58,7 @@ import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.services.BuildKonfigAppVersionInfo
 import zed.rainxch.core.data.services.DefaultDownloadOrchestrator
 import zed.rainxch.core.data.services.DefaultSystemInstallSerializer
+import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyScope
@@ -154,6 +155,7 @@ val coreModule =
             TweaksRepositoryImpl(
                 ksafe = get(qualifier = named("prefs")),
                 legacyDataStore = get(),
+                fileLocationsProvider = get(),
             )
         }
 
