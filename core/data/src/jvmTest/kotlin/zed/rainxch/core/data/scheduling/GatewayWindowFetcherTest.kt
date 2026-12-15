@@ -34,6 +34,7 @@ import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @Suppress("LargeClass")
@@ -350,6 +351,50 @@ class GatewayWindowFetcherTest {
             assertEquals(120_000L, failure.failure.retryAfterMs)
             val signal = assertIs<AdapterSignal.RateLimited>(gateway.signals.single().second)
             assertEquals(120L, signal.retryAfterSeconds)
+        }
+
+    @Test
+    fun forgejo_http_429_cools_only_the_forgejo_adapter_and_keeps_the_github_rate_limit_empty() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val githubRateLimit = FakeRateLimitRepository()
+            val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
+            val gateway =
+                DefaultNetworkGateway(
+                    cooldownSource = DefaultEgressCooldownSource(githubRateLimit, tracker, clock),
+                    monotonicClock = clock,
+                    reporter = RecordingDiagnosticReporter(),
+                    initialConfig = NetworkGatewayConfig(),
+                )
+            var forgejoCalls = 0
+            val fetcher =
+                fetcher(
+                    gateway = gateway,
+                    forgejoFetch = { _, _ ->
+                        forgejoCalls += 1
+                        Result.failure(
+                            HttpStatusException(
+                                statusCode = 429,
+                                description = "Too Many Requests",
+                                retryAfterHeader = "120",
+                                retryAfterSeconds = 120L,
+                                httpDateHeader = "Wed, 21 Oct 2015 07:27:00 GMT",
+                            ),
+                        )
+                    },
+                )
+
+            val result = fetcher.fetchWindow(testApp().copy(sourceHost = "codeberg.org"), CONTEXT)
+            val failure = assertIs<WindowFetchResult.TerminalFailure>(result)
+            assertEquals(FailureCode.CooldownActive, failure.failure.code)
+            assertEquals(120_000L, failure.failure.retryAfterMs)
+            assertEquals(1, forgejoCalls)
+            assertNull(
+                githubRateLimit.getCurrentRateLimit(),
+                "a Forgejo 429 must not write the global GitHub RateLimitRepository",
+            )
+            assertEquals(0, gateway.effectiveCapForSource("codeberg.org", "codeberg.org"))
+            assertTrue(gateway.effectiveCapForSource("api.github.com", "api.github.com") > 0)
         }
 
     @Test

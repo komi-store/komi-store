@@ -4,7 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -19,9 +19,13 @@ internal class GatewayNetworkGenerationBridge(
     private val logger: KomiStoreLogger,
 ) {
     init {
+        // Anchor before launch: under Dispatchers.IO the collector may not start before a
+        // bootstrap/config write lands, and StateFlow would then conflate that first change into
+        // the initial value that drop(1) discards.
+        val initialSignal = ProxyManager.networkChangeSignal.value
         scope.launch {
             ProxyManager.networkChangeSignal
-                .drop(1)
+                .filter { it != initialSignal }
                 .distinctUntilChanged()
                 .collect {
                     try {

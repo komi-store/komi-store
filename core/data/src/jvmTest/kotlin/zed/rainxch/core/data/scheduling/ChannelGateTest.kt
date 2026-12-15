@@ -343,6 +343,61 @@ class ChannelGateTest {
         }
 
     @Test
+    fun cautious_allows_a_spare_capacity_batch_request_and_heals_after_two_ok() =
+        runBlocking {
+            val gateway = newGateway()
+            val batchEgress = egress("batch.example")
+            val batchContext = CONTEXT.copy(demand = TaskDemand.SpareCapacityOnly)
+
+            assertEquals(ChannelGate.HealthState.Cautious, gateway.channelSnapshot("batch.example").state)
+            val first = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(batchEgress, batchContext))
+            gateway.release(first.lease)
+            gateway.reportSignal(batchEgress, AdapterSignal.Ok)
+            gateway.reportSignal(batchEgress, AdapterSignal.Ok)
+
+            assertEquals(ChannelGate.HealthState.Normal, gateway.channelSnapshot("batch.example").state)
+            val second = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(batchEgress, batchContext))
+            gateway.release(second.lease)
+        }
+
+    @Test
+    fun suspended_still_blocks_both_prefetch_source_and_spare_capacity_batch_requests() =
+        runBlocking {
+            val gateway = newGateway()
+            val host = "suspended.example"
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                gateway.reportSignal(egress(host), AdapterSignal.HardFail("http503", isConnectivityError = false))
+            }
+            assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot(host).state)
+
+            val prefetch =
+                gateway.admit(
+                    egress(host, source = NetworkSource.Prefetch),
+                    CONTEXT.copy(demand = TaskDemand.NormalProgress),
+                )
+            assertEquals("prefetchBlockedInDegradedChannel", assertIs<NetworkGateway.Admission.FailFast>(prefetch).reason)
+
+            val spare =
+                gateway.admit(
+                    egress(host),
+                    CONTEXT.copy(demand = TaskDemand.SpareCapacityOnly),
+                )
+            assertEquals("prefetchBlockedInDegradedChannel", assertIs<NetworkGateway.Admission.FailFast>(spare).reason)
+        }
+
+    @Test
+    fun effective_cap_for_source_is_zero_while_connectivity_is_offline_suspended() =
+        runBlocking {
+            val gateway = newGateway()
+            assertTrue(gateway.effectiveCapForSource("api.github.com", "api.github.com") > 0)
+
+            gateway.connectivity.offlineSuspended = true
+
+            assertEquals(0, gateway.effectiveCapForSource("api.github.com", "api.github.com"))
+            assertEquals(0, gateway.effectiveCapForSource("codeberg.org", "codeberg.org"))
+        }
+
+    @Test
     fun network_generation_change_clears_server_error_bans_hard_failures_and_non_account_cooldowns_only() =
         runBlocking {
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)

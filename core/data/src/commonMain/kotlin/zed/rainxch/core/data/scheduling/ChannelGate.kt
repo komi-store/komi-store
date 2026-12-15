@@ -121,10 +121,9 @@ internal class ChannelGate {
 
                 else -> entry.state
             }
-        val isPrefetch =
-            request.demand == TaskDemand.SpareCapacityOnly || request.source == NetworkSource.Prefetch
+        val isSourcePrefetch = request.source == NetworkSource.Prefetch
         if (effectiveState == HealthState.Suspended) {
-            if (isPrefetch) return AdmitCheck.PrefetchBlocked
+            if (isSourcePrefetch || request.demand == TaskDemand.SpareCapacityOnly) return AdmitCheck.PrefetchBlocked
             if (!request.userInitiated) return AdmitCheck.Suspended
             return AdmitCheck.Allow(
                 effectiveHostCap = minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT),
@@ -132,7 +131,7 @@ internal class ChannelGate {
                 brokeIce = true,
             )
         }
-        if (isPrefetch && effectiveState != HealthState.Normal) {
+        if (isSourcePrefetch && effectiveState == HealthState.Cautious) {
             return AdmitCheck.PrefetchBlocked
         }
         val cap =

@@ -170,6 +170,10 @@ class GatewayKernelHardeningTest {
                 )
             }
             assertEquals(ChannelGate.HealthState.Cautious, gateway.channelSnapshot(host).state)
+            assertTrue(gateway.isOfflineSuspended())
+            assertEquals(0, gateway.effectiveCapForSource("app:$host", host))
+            gateway.onNetworkGenerationChanged()
+            assertFalse(gateway.isOfflineSuspended())
 
             // Mirror-probe credential groups are excluded from the host snapshot as well.
             val mirrorHost = "mirror-probe.example"

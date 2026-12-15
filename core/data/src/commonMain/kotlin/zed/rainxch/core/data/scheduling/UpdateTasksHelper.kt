@@ -37,6 +37,19 @@ internal object UpdateTasksHelper {
         }
     }
 
+    fun isSourceSuspended(
+        sourceKey: String,
+        gateway: NetworkGateway?,
+    ): Boolean {
+        if (gateway == null) return false
+        return if (sourceKey == DEFAULT_GITHUB_CHANNEL) {
+            gateway.isSourceSuspended(UpdateEgress.GITHUB_HOST) ||
+                gateway.isSourceSuspended(UpdateEgress.BACKEND_HOST)
+        } else {
+            gateway.isSourceSuspended(sourceKey)
+        }
+    }
+
     fun upToDateOutcome(): TaskOutcome.Completed<UpdateCheckResult> =
         TaskOutcome.Completed(UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE))
 

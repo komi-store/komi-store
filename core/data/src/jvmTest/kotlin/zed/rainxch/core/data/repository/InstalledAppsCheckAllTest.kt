@@ -106,7 +106,33 @@ class InstalledAppsCheckAllTest {
             assertIs<TaskOutcome.Failed>(failed.outcome)
             val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG_B))
             assertFalse(row.isUpdateAvailable)
-            assertTrue(row.lastCheckedAt > 0L, "a failed fetch still records that it was tried")
+            assertEquals(0L, row.lastCheckedAt, "a transient network failure must not look like a completed check")
+        }
+
+    @Test
+    fun a_terminal_failure_still_records_that_the_package_was_checked() =
+        withRepo(
+            fetcher =
+                FakeWindowFetcher { app, _ ->
+                    if (app.packageName == PKG_B) {
+                        WindowFetchResult.TerminalFailure(TaskFailure(FailureCode.TargetNotFound))
+                    } else {
+                        WindowFetchResult.Releases(updateWindow())
+                    }
+                },
+        ) { repo, db ->
+            db.installedAppDao.insertApp(testApp(packageName = PKG_A))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_B))
+
+            val summary =
+                repo.scheduledUpdates
+                    .checkAll()
+                    .await()
+                    .awaitSummary()
+
+            assertEquals(1, summary.failed)
+            val failed = assertNotNull(db.installedAppDao.getAppByPackage(PKG_B))
+            assertTrue(failed.lastCheckedAt > 0L, "a terminal target failure still proves the fetch happened")
         }
 
     @Test

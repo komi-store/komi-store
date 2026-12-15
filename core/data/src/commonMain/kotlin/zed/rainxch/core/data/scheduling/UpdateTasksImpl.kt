@@ -66,6 +66,8 @@ internal class UpdateTasksImpl(
             isTargetFrozen = { target -> gateway?.isAuthFreezeBlocking(targetEgress(target)) == true },
             beforeRefreshGateCheck = beforeCheckAllRefreshGate,
             afterRefreshGateClosed = afterCheckAllRefreshGateClosed,
+            gateway = gateway,
+            isSourceSuspended = { key -> UpdateTasksHelper.isSourceSuspended(key, gateway) },
         )
     private val stopSupervisor =
         UpdateTaskStopSupervisor(
@@ -461,6 +463,7 @@ internal class UpdateTasksImpl(
         }
     }
 
+    @Suppress("LongMethod")
     private suspend fun executeCheckAllOperation(operation: CheckAllOperation) {
         var result: TaskOutcome<UpdateSummary> = TaskOutcome.Failed(TaskFailure(FailureCode.Unexpected, detail = "notStarted"))
         try {
@@ -478,6 +481,7 @@ internal class UpdateTasksImpl(
                             }
                         },
                         closeRefreshGate = { closeCheckAllRefreshGate(operation) },
+                        isUserInitiated = { operation.isUserInitiated() },
                         registerChild = { target ->
                             val handle =
                                 registryMutex.withLock {

@@ -13,12 +13,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
-import zed.rainxch.core.domain.repository.RateLimitRepository
 
 class ForgejoClientRegistry(
     private val proxyConfigFlow: StateFlow<ProxyConfig>,
     private val hostTokenRepository: HostTokenRepository,
-    private val rateLimitRepository: RateLimitRepository? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
@@ -44,7 +42,6 @@ class ForgejoClientRegistry(
                     host = key,
                     proxyConfig = proxyConfigFlow.value,
                     hostTokenRepository = hostTokenRepository,
-                    rateLimitRepository = rateLimitRepository,
                 )
             }
         }

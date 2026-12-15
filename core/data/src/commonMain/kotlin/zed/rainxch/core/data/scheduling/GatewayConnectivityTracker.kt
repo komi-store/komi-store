@@ -1,5 +1,7 @@
 package zed.rainxch.core.data.scheduling
 
+import kotlin.concurrent.Volatile
+
 // Tracks short-window connectivity failures to trigger a single-flight ConnectivityJudge
 // and exercise offline exoneration without touching hosts that received HTTP 429.
 @Suppress("TooManyFunctions")
@@ -11,6 +13,8 @@ internal class GatewayConnectivityTracker {
     private var nextProbeToken = 1L
     private var probeEpoch = 0L
     private var lastProbeAtMs: Long? = null
+
+    @Volatile
     var offlineSuspended: Boolean = false
 
     data class ProbeClaim(

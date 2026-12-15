@@ -337,10 +337,11 @@ class SourceCapAndBackfillTest {
 
                 enqueue("batch-1", batchEgress, TaskDemand.NormalProgress)
 
-                // Prefetch/spare waiters are refused outright on a cautious channel instead of queueing.
+                // Prefetch-source waiters are refused outright on a cautious channel instead of queueing.
+                val prefetchEgress = batchEgress.copy(source = NetworkSource.Prefetch)
                 val spareOutcome =
                     gateway.withLease<Unit>(
-                        egress = batchEgress,
+                        egress = prefetchEgress,
                         context = gatewayContext("spare-1", TaskDemand.SpareCapacityOnly),
                     ) {
                         error("a prefetch waiter must not run on a cautious channel")
@@ -620,9 +621,9 @@ class SourceCapAndBackfillTest {
         assertTrue(metrics.jsStartedWhileGithubPending.get() > 0, "JS sources must backfill before source A finishes")
         assertTrue(metrics.admittedCalls.get() >= 190, "Must route through real gateway admission, got ${metrics.admittedCalls.get()}")
         assertEquals(
-            10,
+            0,
             metrics.refusedAdmissions.get(),
-            "Only the suspended hosts may be refused; healthy sources must not be dropped by the queue",
+            "Suspended hosts are not drained through the gateway FailFast path anymore",
         )
     }
 

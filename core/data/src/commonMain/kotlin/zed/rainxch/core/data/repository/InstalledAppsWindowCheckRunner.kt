@@ -36,6 +36,7 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.Installer
@@ -149,7 +150,9 @@ internal class InstalledAppsWindowCheckRunner(
 
             is WindowFetchResult.TerminalFailure -> {
                 logger.warn("Release window fetch failed for ${request.packageName}: ${fetchResult.failure.reasonCode}")
-                updateStore.markChecked(request.packageName)
+                if (fetchResult.failure.code !in TRANSIENT_FAILURE_CODES) {
+                    updateStore.markChecked(request.packageName)
+                }
                 WindowCheckOutcome.Failed(fetchResult.failure)
             }
         }
@@ -372,6 +375,14 @@ private suspend fun fetchForgejoWindow(
 private fun upToDateResult(): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
 private fun nextRunnerOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
+
+private val TRANSIENT_FAILURE_CODES =
+    setOf(
+        FailureCode.NetworkUnreachable,
+        FailureCode.CooldownActive,
+        FailureCode.ResourceStuck,
+        FailureCode.AuthRequired,
+    )
 
 private sealed interface WindowCheckPreparation {
     data class Ready(

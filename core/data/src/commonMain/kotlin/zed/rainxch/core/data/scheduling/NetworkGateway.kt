@@ -101,6 +101,10 @@ interface NetworkGateway : GatewayStatusObserver {
 
     fun hasActiveAuthFreeze(): Boolean = false
 
+    fun isOfflineSuspended(): Boolean = false
+
+    fun isSourceSuspended(sourceKey: String): Boolean = effectiveCapForSource(sourceKey, sourceKey) <= 0
+
     fun isAuthFreezeBlocking(egress: NetworkEgress): Boolean = false
 
     suspend fun registerDynamicSource(profile: DynamicSourceProfile): DynamicSourceRegistrationResult =

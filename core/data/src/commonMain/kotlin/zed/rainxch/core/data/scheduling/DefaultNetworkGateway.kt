@@ -118,11 +118,10 @@ internal class DefaultNetworkGateway(
             channelGate.snapshot(host, nowMs)
         }
 
-    internal suspend fun isOfflineSuspended(): Boolean =
-        mutex.withLock {
-            syncClockAndFencesLocked()
-            connectivity.offlineSuspended
-        }
+    override fun isOfflineSuspended(): Boolean = connectivity.offlineSuspended
+
+    override fun isSourceSuspended(sourceKey: String): Boolean =
+        channelGate.readOnlyHealth(sourceKey, monotonicClock.nowMs()).state == ChannelGate.HealthState.Suspended
 
     override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean =
         mutex.withLock {
@@ -175,6 +174,7 @@ internal class DefaultNetworkGateway(
         sourceKey: String,
         host: String,
     ): Int {
+        if (connectivity.offlineSuspended) return 0
         val nowMs = monotonicClock.nowMs()
         return SourceConcurrencyPolicy.effectiveCap(
             sourceKey = sourceKey,

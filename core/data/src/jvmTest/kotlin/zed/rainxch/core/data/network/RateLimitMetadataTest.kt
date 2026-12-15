@@ -228,7 +228,7 @@ class RateLimitMetadataTest {
         }
 
     @Test
-    fun forgejo_client_installs_rate_limit_interceptor_and_keeps_429_metadata() =
+    fun forgejo_client_returns_http_status_429_without_touching_the_github_rate_limit_repository() =
         runBlocking {
             val repository = FakeRateLimitRepository()
             val baseClient =
@@ -255,10 +255,52 @@ class RateLimitMetadataTest {
                     rateLimitRepository = repository,
                 )
             try {
-                val error = assertFailsWith<RateLimitException> { client.getReleases("owner", "repo") }
-                assertEquals(120L, error.rateLimitInfo.retryAfterSeconds)
-                assertEquals("120", error.rateLimitInfo.retryAfterHeader)
-                assertTrue(repository.getCurrentRateLimit() != null)
+                val failure = client.getReleases("owner", "repo").exceptionOrNull()
+                val error = assertIs<HttpStatusException>(failure)
+                assertEquals(429, error.statusCode)
+                assertEquals(120L, error.retryAfterSeconds)
+                assertEquals("120", error.retryAfterHeader)
+                assertEquals("Wed, 21 Oct 2015 07:27:00 GMT", error.httpDateHeader)
+                assertNull(repository.getCurrentRateLimit())
+            } finally {
+                client.close()
+                baseClient.close()
+            }
+        }
+
+    @Test
+    fun forgejo_client_keeps_http_date_retry_after_in_http_status_exception() =
+        runBlocking {
+            val repository = FakeRateLimitRepository()
+            val baseClient =
+                HttpClient(
+                    MockEngine {
+                        respond(
+                            content = "",
+                            status = HttpStatusCode.TooManyRequests,
+                            headers =
+                                headersOf(
+                                    HttpHeaders.RetryAfter to listOf("Wed, 21 Oct 2015 07:28:00 GMT"),
+                                    HttpHeaders.Date to listOf("Wed, 21 Oct 2015 07:27:00 GMT"),
+                                ),
+                        )
+                    },
+                ) {
+                    expectSuccess = false
+                }
+            val client =
+                ForgejoApiClient.createForTesting(
+                    host = "codeberg.org",
+                    baseClient = baseClient,
+                    hostTokenRepository = FakeHostTokenRepository(),
+                )
+            try {
+                val failure = client.getReleases("owner", "repo").exceptionOrNull()
+                val error = assertIs<HttpStatusException>(failure)
+                assertEquals("Wed, 21 Oct 2015 07:28:00 GMT", error.retryAfterHeader)
+                assertNull(error.retryAfterSeconds)
+                assertEquals("Wed, 21 Oct 2015 07:27:00 GMT", error.httpDateHeader)
+                assertNull(repository.getCurrentRateLimit())
             } finally {
                 client.close()
                 baseClient.close()
@@ -329,7 +371,6 @@ class RateLimitMetadataTest {
                     host = "codeberg.org",
                     baseClient = baseClient,
                     hostTokenRepository = FakeHostTokenRepository(),
-                    rateLimitRepository = FakeRateLimitRepository(),
                 )
             val gateway = RecordingGateway()
             val runner = GatewayNetworkRunner(gateway)

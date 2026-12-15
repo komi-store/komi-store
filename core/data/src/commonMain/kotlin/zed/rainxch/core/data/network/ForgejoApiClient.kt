@@ -18,7 +18,6 @@ import zed.rainxch.core.data.dto.ForgejoSearchResponse
 import zed.rainxch.core.data.dto.GithubReadmeResponseDto
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.network.interceptor.HostTokenInterceptor
-import zed.rainxch.core.data.network.interceptor.RateLimitInterceptor
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.RateLimitRepository
@@ -31,10 +30,9 @@ class ForgejoApiClient private constructor(
         host: String,
         proxyConfig: ProxyConfig = ProxyConfig.System,
         hostTokenRepository: HostTokenRepository,
-        rateLimitRepository: RateLimitRepository? = null,
     ) : this(
         baseUrl = baseUrlFor(host),
-        client = buildForgejoClient(baseUrlFor(host), proxyConfig, hostTokenRepository, rateLimitRepository),
+        client = buildForgejoClient(baseUrlFor(host), proxyConfig, hostTokenRepository),
     )
 
     suspend fun getRepository(
@@ -119,22 +117,21 @@ class ForgejoApiClient private constructor(
             baseUrl: String,
             proxyConfig: ProxyConfig,
             hostTokenRepository: HostTokenRepository,
-            rateLimitRepository: RateLimitRepository?,
         ): HttpClient =
             createPlatformHttpClient(proxyConfig).config {
-                configureForgejoClient(baseUrl, hostTokenRepository, rateLimitRepository)
+                configureForgejoClient(baseUrl, hostTokenRepository)
             }
 
         internal fun createForTesting(
             host: String,
             baseClient: HttpClient,
             hostTokenRepository: HostTokenRepository,
-            rateLimitRepository: RateLimitRepository? = null,
+            @Suppress("UNUSED_PARAMETER") rateLimitRepository: RateLimitRepository? = null,
         ): ForgejoApiClient {
             val baseUrl = baseUrlFor(host)
             val configured =
                 baseClient.config {
-                    configureForgejoClient(baseUrl, hostTokenRepository, rateLimitRepository)
+                    configureForgejoClient(baseUrl, hostTokenRepository)
                 }
             return ForgejoApiClient(baseUrl = baseUrl, client = configured)
         }
@@ -143,7 +140,6 @@ class ForgejoApiClient private constructor(
         private fun HttpClientConfig<*>.configureForgejoClient(
             baseUrl: String,
             hostTokenRepository: HostTokenRepository,
-            rateLimitRepository: RateLimitRepository?,
         ) {
             install(ContentNegotiation) {
                 json(JSON)
@@ -152,11 +148,6 @@ class ForgejoApiClient private constructor(
                 requestTimeoutMillis = REQUEST_TIMEOUT_MS
                 connectTimeoutMillis = CONNECT_TIMEOUT_MS
                 socketTimeoutMillis = SOCKET_TIMEOUT_MS
-            }
-            if (rateLimitRepository != null) {
-                install(RateLimitInterceptor) {
-                    this.rateLimitRepository = rateLimitRepository
-                }
             }
             install(HttpRedirect) { checkHttpMethod = false }
             install(HostTokenInterceptor) { repository = hostTokenRepository }

@@ -39,6 +39,7 @@ import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTaskOutcomeEvent
 import zed.rainxch.core.domain.scheduling.UpdateTaskStopEvent
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1364,6 +1365,267 @@ class UpdateTasksTest {
             release.complete(Unit)
             assertIs<TaskOutcome.Completed<UpdateCheckResult>>(withTimeout(2_000L) { background.await() })
             assertEquals(listOf(PKG_A), checker.calls)
+        }
+
+    @Test
+    fun check_all_with_empty_initial_packages_waits_for_the_refresh_gate_before_completing() =
+        withTasks { scope ->
+            val gateEntered = CompletableDeferred<Unit>()
+            val gateRelease = CompletableDeferred<Unit>()
+            var firstGate = true
+            val packages = mutableListOf<PackageTarget>()
+            val checker = RecordingChecker { completed() }
+            val tasks =
+                UpdateTasksImpl(
+                    scope = scope,
+                    checker = checker,
+                    enabledPackages = { synchronized(packages) { packages.toList() } },
+                    logger = NoopLogger,
+                    monotonicClock = FakeMonotonicClock(),
+                    beforeCheckAllRefreshGate = {
+                        if (firstGate) {
+                            firstGate = false
+                            gateEntered.complete(Unit)
+                            gateRelease.await()
+                        }
+                    },
+                )
+
+            val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(1_000L) { gateEntered.await() }
+            synchronized(packages) { packages += PackageTarget(PKG_A) }
+            val joinedRun = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            gateRelease.complete(Unit)
+
+            val firstSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { firstRun.await() }).value
+            val joinedSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { joinedRun.await() }).value
+            assertEquals(setOf(PKG_A), firstSummary.results.map { it.packageName }.toSet())
+            assertEquals(firstSummary, joinedSummary)
+            assertEquals(1, checker.calls.count { it == PKG_A })
+        }
+
+    @Test
+    fun offline_check_all_parks_with_zero_leases_then_network_generation_resumes_remaining_packages() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            gateway.connectivity.offlineSuspended = true
+            val packages = (0 until 30).map { PackageTarget("com.example.offline$it") }
+            val checker =
+                RecordingChecker { req ->
+                    val context = requestContext(req)
+                    when (val outcome = gateway.withLease(hostEgress(), context) { completed() }) {
+                        is NetworkGateway.LeaseOutcome.Executed -> {
+                            gateway.reportSignal(hostEgress(), AdapterSignal.Ok, context)
+                            outcome.value
+                        }
+
+                        is NetworkGateway.LeaseOutcome.Refused -> {
+                            WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                        }
+                    }
+                }
+            val tasks = newTasks(scope, checker, packages, gateway = gateway)
+
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            assertFalse(handle.stage.value is TaskStage.Terminal)
+            assertTrue(checker.calls.isEmpty(), "parking must not drain the remaining packages")
+            assertEquals(0, gateway.activeCountForSource("github"))
+            assertEquals(0, gateway.activeCountForSource("api.github.com"))
+            assertEquals(0, gateway.effectiveCapForSource("github", "github"))
+
+            gateway.notifyNetworkChanged("reconnect")
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            assertEquals(30, summary.results.size)
+            assertEquals(30, summary.completed)
+            assertEquals(30, checker.calls.size)
+        }
+
+    @Test
+    fun manual_refresh_join_while_parked_probes_ice_break_and_parks_again_when_network_is_still_down() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            gateway.connectivity.offlineSuspended = true
+            val probeEntered = CompletableDeferred<Unit>()
+            val probeRelease = CompletableDeferred<Unit>()
+            val firstProbe = AtomicBoolean(true)
+            val checker =
+                RecordingChecker { req ->
+                    val context = requestContext(req)
+                    if (firstProbe.compareAndSet(true, false)) {
+                        probeEntered.complete(Unit)
+                        probeRelease.await()
+                        val outcome =
+                            gateway.withLease(hostEgress(), context) {
+                                // Simulate the network still being down after the ice-break trial.
+                                gateway.connectivity.offlineSuspended = true
+                                WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                            }
+                        when (outcome) {
+                            is NetworkGateway.LeaseOutcome.Executed -> {
+                                outcome.value
+                            }
+
+                            is NetworkGateway.LeaseOutcome.Refused -> {
+                                WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                            }
+                        }
+                    } else {
+                        val outcome =
+                            gateway.withLease(hostEgress(), context) {
+                                gateway.reportSignal(hostEgress(), AdapterSignal.Ok, context)
+                                completed()
+                            }
+                        when (outcome) {
+                            is NetworkGateway.LeaseOutcome.Executed -> {
+                                outcome.value
+                            }
+
+                            is NetworkGateway.LeaseOutcome.Refused -> {
+                                WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                            }
+                        }
+                    }
+                }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A), PackageTarget(PKG_B)),
+                    gateway = gateway,
+                )
+
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            val joined = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+            withTimeout(2_000L) { probeEntered.await() }
+            withTimeout(2_000L) {
+                while (handle.stage.value !is TaskStage.Running) delay(5L)
+            }
+            probeRelease.complete(Unit)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            assertFalse(handle.stage.value is TaskStage.Terminal)
+            assertEquals(1, checker.calls.size, "the manual refresh must probe at most one ice-break target")
+
+            gateway.notifyNetworkChanged("reconnect")
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            val joinedSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { joined.await() }).value
+            assertEquals(2, summary.results.size)
+            assertEquals(summary, joinedSummary)
+            assertEquals(3, checker.calls.size, "the requeued probe target and the other package must both be checked")
+        }
+
+    @Test
+    fun online_check_all_fails_only_the_remaining_targets_of_an_attempted_suspended_source() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            val badTarget = PackageTarget("com.example.bad", sourceHost = "bad.example")
+            val badTarget2 = PackageTarget("com.example.bad2", sourceHost = "bad.example")
+            val badEgress =
+                NetworkEgress(
+                    host = "bad.example",
+                    credentialGroup = "bad.example",
+                    trafficClass = NetworkTrafficClass.Metadata,
+                    source = NetworkSource.UpdateCheck,
+                )
+            val checker =
+                RecordingChecker { req ->
+                    if (req.packageName == badTarget.packageName) {
+                        repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) {
+                            gateway.reportSignal(badEgress, AdapterSignal.HardFail("http503", isConnectivityError = false))
+                        }
+                        WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+                    } else {
+                        completed()
+                    }
+                }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A), badTarget, badTarget2), gateway = gateway)
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { tasks.checkAll().await() }).value
+
+            assertEquals(1, summary.completed)
+            assertEquals(2, summary.failed)
+            assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("bad.example").state)
+            assertEquals(0, gateway.effectiveCapForSource("bad.example", "bad.example"))
+            assertTrue(checker.calls.none { it == badTarget2.packageName }, "the suspended source tail is failed without a request")
+            val failed = summary.results.filter { it.packageName != PKG_A }
+            assertEquals(2, failed.size)
+            failed.forEach { result ->
+                val failure = assertIs<TaskOutcome.Failed>(result.outcome).error
+                assertEquals(FailureCode.NetworkUnreachable, failure.code)
+            }
+        }
+
+    @Test
+    fun cancelling_parked_check_all_settles_terminally_without_leaking_a_watchdog_or_operation() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            gateway.connectivity.offlineSuspended = true
+            val reporter = RecordingDiagnosticReporter()
+            val checker = RecordingChecker { completed() }
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    zeroProgressTimeoutMs = 40L,
+                    reporter = reporter,
+                    gateway = gateway,
+                )
+
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingCooldown)) delay(5L)
+            }
+            delay(120L)
+            assertTrue(
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .none { it.fallbackKind == "ZeroProgressWatchdog" },
+                "a parked check-all has no watchdog to expire",
+            )
+            assertTrue(checker.calls.isEmpty())
+
+            tasks.cancelAll()
+            assertIs<TaskOutcome.Cancelled>(withTimeout(2_000L) { handle.await() })
+            assertEquals(TaskStage.Terminal, handle.stage.value)
+            assertTrue(checker.calls.isEmpty())
+
+            gateway.connectivity.offlineSuspended = false
+            gateway.notifyNetworkChanged("reconnected")
+            val next = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { next.await() })
+            assertEquals(1, checker.calls.size)
+        }
+
+    @Test
+    fun check_all_parks_with_waiting_slot_while_github_is_auth_frozen_and_resumes_after_release() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            val freeze = gateway.acquireAuthFreeze(AuthFreezeLease.Scope.GitHubApi, timeoutMs = 60_000L)
+            val checker = RecordingChecker { completed() }
+            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)), gateway = gateway)
+
+            val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
+            withTimeout(2_000L) {
+                while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingSlot)) delay(5L)
+            }
+            assertTrue(checker.calls.isEmpty())
+            assertEquals(0, gateway.activeCountForSource("github"))
+
+            freeze.release()
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            assertEquals(1, summary.results.size)
+            assertEquals(1, checker.calls.size)
         }
 
     private fun withTasks(block: suspend (CoroutineScope) -> Unit) =

@@ -122,7 +122,6 @@ val coreModule =
             ForgejoClientRegistry(
                 proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
                 hostTokenRepository = get(),
-                rateLimitRepository = get(),
             )
         }
 
