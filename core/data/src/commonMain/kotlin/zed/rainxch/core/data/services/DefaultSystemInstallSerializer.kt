@@ -49,6 +49,15 @@ class DefaultSystemInstallSerializer : SystemInstallSerializer {
         pending.value = null
     }
 
+    // Only clear the gate if this package is still the holder. A stale reconciliation pass must
+    // never release a newer package's installer hand-off.
+    override fun releasePending(packageName: String) {
+        val heldBy = pending.value ?: return
+        if (heldBy == packageName && pending.compareAndSet(heldBy, null)) {
+            Logger.i { "SystemInstallSerializer: released $heldBy for reconciliation" }
+        }
+    }
+
     // The app only resumes once an installer screen it opened has closed. A cancelled one sends no
     // package broadcast, so its hold would otherwise make the next install wait out the timeout.
     override fun onAppResumed() {

@@ -84,6 +84,8 @@ import zed.rainxch.core.domain.system.AppVersionInfo
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 
@@ -313,7 +315,7 @@ val coreModule =
             )
         }
 
-        single<DownloadOrchestrator> {
+        single {
             DefaultDownloadOrchestrator(
                 downloader = get(),
                 multiSourceDownloader = get(),
@@ -326,7 +328,16 @@ val coreModule =
                 systemInstallSerializer = get(),
                 tokenStore = get(),
                 targetResolver = getOrNull(),
+                packageMonitor = get<PackageMonitor>(),
             )
+        }
+
+        single<DownloadOrchestrator> {
+            get<DefaultDownloadOrchestrator>()
+        }
+
+        single<SystemInstallReconciler> {
+            get<DefaultDownloadOrchestrator>()
         }
 
         single<SystemInstallSerializer> {
