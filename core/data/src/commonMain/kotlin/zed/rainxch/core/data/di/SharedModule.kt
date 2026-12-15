@@ -54,6 +54,7 @@ import zed.rainxch.core.data.repository.SeenReposRepositoryImpl
 import zed.rainxch.core.data.repository.StarredRepositoryImpl
 import zed.rainxch.core.data.repository.TweaksRepositoryImpl
 import zed.rainxch.core.data.repository.UserSessionRepositoryImpl
+import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.services.BuildKonfigAppVersionInfo
 import zed.rainxch.core.data.services.DefaultDownloadOrchestrator
 import zed.rainxch.core.data.services.DefaultSystemInstallSerializer
@@ -359,7 +360,7 @@ val networkModule =
             HostTokenRepositoryImpl(
                 ksafe = get(qualifier = named("tokens")),
                 httpClientProvider = { get<DiscoveryAuxClientProvider>().client },
-                gateway = get(),
+                gatewayProvider = { get<NetworkGateway>() },
             )
         }
 
