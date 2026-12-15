@@ -58,7 +58,8 @@ class AppsListDeriver(
     fun derive(input: AppsDerivationInput): AppsDerivedOutput {
         onFullDerive?.invoke()
 
-        val filteredApps = computeFilteredApps(input.apps, input.searchQuery, input.sortRule)
+        val distinctApps = input.apps.distinctBy { it.installedApp.packageName }.toImmutableList()
+        val filteredApps = computeFilteredApps(distinctApps, input.searchQuery, input.sortRule)
         val sortedDevice = computeFilteredDeviceApps(input.deviceApps, input.deviceAppSearchQuery)
         val linkAssets = computeFilteredLinkAssets(input.linkInstallableAssets, input.linkAssetFilter)
 

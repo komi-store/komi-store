@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,8 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.repository.ExternalImportRepository
+import zed.rainxch.core.domain.repository.ExternalMatchSession
+import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ExternalAppCandidate
@@ -60,6 +63,7 @@ class ExternalImportViewModel(
     private val installedAppsRepository: InstalledAppsRepository,
     private val logger: KomiStoreLogger,
     private val tweaksRepository: TweaksRepository,
+    private val appScope: CoroutineScope? = null,
 ) : ViewModel() {
     private var candidatesByPackage: Map<String, ExternalAppCandidate> = emptyMap()
 
@@ -72,6 +76,7 @@ class ExternalImportViewModel(
     private var scanJob: Job? = null
     private var searchJob: Job? = null
     private var pendingUndo: PendingUndo? = null
+    private val removedDuringWaiting = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(ExternalImportState())
     val state =
@@ -90,6 +95,18 @@ class ExternalImportViewModel(
 
     private val _events = Channel<ExternalImportEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    init {
+        val sessionFlow =
+            runCatching { externalImportRepository.matchSession }.getOrNull()
+        if (sessionFlow != null) {
+            viewModelScope.launch {
+                sessionFlow.collect { session ->
+                    syncMatchSession(session)
+                }
+            }
+        }
+    }
 
     fun onAction(action: ExternalImportAction) {
         when (action) {
@@ -164,9 +181,7 @@ class ExternalImportViewModel(
             }
 
             ExternalImportAction.OnExit -> {
-                viewModelScope.launch {
-                    _events.send(ExternalImportEvent.NavigateBack)
-                }
+                closeMatchSessionAndSend(ExternalImportEvent.NavigateBack)
             }
 
             ExternalImportAction.OnDismissCompletionToast -> {
@@ -182,8 +197,114 @@ class ExternalImportViewModel(
             }
 
             ExternalImportAction.OnAddManually -> {
+                closeMatchSessionAndSend(ExternalImportEvent.NavigateBackAndOpenManualLink)
+            }
+
+            ExternalImportAction.OnRetryMatchSession -> {
                 viewModelScope.launch {
-                    _events.send(ExternalImportEvent.NavigateBackAndOpenManualLink)
+                    try {
+                        externalImportRepository.retryMatchSession()
+                        _state.update {
+                            it.copy(
+                                isWaitingForNetwork = true,
+                                waitingForNetworkCount = maxOf(it.waitingForNetworkCount, 1),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.warn("Retry match session failed: ${e.message}")
+                        _events.send(
+                            ExternalImportEvent.ShowError(
+                                e.message ?: getString(Res.string.external_import_error_scan_failed_default),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun closeMatchSessionAndSend(event: ExternalImportEvent) {
+        viewModelScope.launch {
+            try {
+                externalImportRepository.closeMatchSession()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Closing match session failed: ${e.message}")
+            }
+            _events.send(event)
+        }
+    }
+
+    private suspend fun syncMatchSession(session: ExternalMatchSession) {
+        if (session.candidates.isEmpty()) {
+            if (session.status == ExternalMatchSessionStatus.CLOSED ||
+                session.status == ExternalMatchSessionStatus.IDLE
+            ) {
+                if (_state.value.isWaitingForNetwork) {
+                    _state.update {
+                        it.copy(
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
+                        )
+                    }
+                }
+            }
+            return
+        }
+        when (session.status) {
+            ExternalMatchSessionStatus.RUNNING -> {
+                if (_state.value.isWaitingForNetwork) {
+                    _state.update {
+                        it.copy(
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
+                        )
+                    }
+                }
+            }
+
+            ExternalMatchSessionStatus.WAITING_FOR_NETWORK -> {
+                candidatesByPackage = candidatesByPackage + session.candidates.associateBy { it.packageName }
+                lastResolvedMatches =
+                    (
+                        lastResolvedMatches.associateBy { it.packageName } +
+                            session.results.associateBy { it.packageName }
+                    ).values.toList()
+                val matchesByPackage = lastResolvedMatches.associateBy { it.packageName }
+                val existingCards = _state.value.cards.associateBy { it.packageName }
+                val expectedPackages = candidatesByPackage.keys
+                val builtCards =
+                    candidatesByPackage.values
+                        .filter { it.packageName !in removedDuringWaiting }
+                        .mapNotNull { candidate ->
+                            existingCards[candidate.packageName] ?: buildCard(candidate, matchesByPackage[candidate.packageName])
+                        }.toImmutableList()
+                _state.update { current ->
+                    current.copy(
+                        isWaitingForNetwork = true,
+                        waitingForNetworkCount =
+                            session.pendingPackageNames.size.takeIf { it > 0 }
+                                ?: (expectedPackages.size - session.results.size).coerceAtLeast(0),
+                        totalCandidates = maxOf(current.totalCandidates, expectedPackages.size),
+                        cards = builtCards,
+                    )
+                }
+            }
+
+            ExternalMatchSessionStatus.COMPLETED,
+            ExternalMatchSessionStatus.CLOSED,
+            ExternalMatchSessionStatus.IDLE,
+            -> {
+                if (_state.value.isWaitingForNetwork) {
+                    _state.update {
+                        it.copy(
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
+                        )
+                    }
                 }
             }
         }
@@ -216,6 +337,10 @@ class ExternalImportViewModel(
         if (!force && _state.value.phase != ImportPhase.Idle) return
         if (scanJob?.isActive == true) return
 
+        candidatesByPackage = emptyMap()
+        lastResolvedMatches = emptyList()
+        removedDuringWaiting.clear()
+
         skipRevealJob?.cancel()
         skipRevealJob =
             viewModelScope.launch {
@@ -231,6 +356,8 @@ class ExternalImportViewModel(
                             errorMessage = null,
                             scanStartedAtMs = System.currentTimeMillis(),
                             isSkipAvailable = false,
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
                         )
                     }
 
@@ -246,7 +373,7 @@ class ExternalImportViewModel(
                         )
                     }
 
-                    val matches = externalImportRepository.resolveMatches(candidates)
+                    val matches = externalImportRepository.startMatchSession(candidates)
                     lastResolvedMatches = matches
                     val autoLinked = autoMaterialize(matches)
                     val autoLinkedPackages = autoLinked.toSet()
@@ -280,6 +407,8 @@ class ExternalImportViewModel(
                                 autoLinkedLabels = autoLinkedLabels.toPersistentList(),
                                 scanStartedAtMs = null,
                                 isSkipAvailable = false,
+                                isWaitingForNetwork = false,
+                                waitingForNetworkCount = 0,
                             )
                         }
                     } else if (cards.isEmpty()) {
@@ -291,6 +420,8 @@ class ExternalImportViewModel(
                                 showCompletionToast = true,
                                 scanStartedAtMs = null,
                                 isSkipAvailable = false,
+                                isWaitingForNetwork = false,
+                                waitingForNetworkCount = 0,
                                 confettiPlayCount = it.confettiPlayCount + 1,
                             )
                         }
@@ -302,6 +433,8 @@ class ExternalImportViewModel(
                                 autoImported = 0,
                                 scanStartedAtMs = null,
                                 isSkipAvailable = false,
+                                isWaitingForNetwork = false,
+                                waitingForNetworkCount = 0,
                             )
                         }
                     }
@@ -315,6 +448,8 @@ class ExternalImportViewModel(
                             errorMessage = e.message,
                             scanStartedAtMs = null,
                             isSkipAvailable = false,
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
                         )
                     }
                     _events.send(
@@ -354,6 +489,8 @@ class ExternalImportViewModel(
                     scanStartedAtMs = null,
                     isSkipAvailable = false,
                     errorMessage = null,
+                    isWaitingForNetwork = false,
+                    waitingForNetworkCount = 0,
                 )
             }
         }
@@ -927,6 +1064,7 @@ class ExternalImportViewModel(
         packageName: String,
         tally: (ExternalImportState) -> ExternalImportState,
     ) {
+        removedDuringWaiting += packageName
         _state.update { current ->
             val newCards = current.cards.filterNot { it.packageName == packageName }.toImmutableList()
             val tallied =
@@ -998,5 +1136,21 @@ class ExternalImportViewModel(
         private const val PRESELECT_MAX = 0.85
 
         private const val SKIP_REVEAL_DELAY_MS = 5_000L
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        scanJob?.cancel()
+        searchJob?.cancel()
+        val scope = appScope ?: return
+        scope.launch {
+            try {
+                externalImportRepository.closeMatchSession()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Closing match session on cleared failed: ${e.message}")
+            }
+        }
     }
 }

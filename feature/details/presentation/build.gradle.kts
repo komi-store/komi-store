@@ -40,3 +40,9 @@ kotlin {
         }
     }
 }
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "zed.rainxch.details.presentation.res"
+    generateResClass = auto
+}

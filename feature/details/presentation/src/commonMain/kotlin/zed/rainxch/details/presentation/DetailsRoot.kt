@@ -60,7 +60,6 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
-import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.model.toUi
@@ -102,6 +101,11 @@ import zed.rainxch.details.presentation.components.sections.stats
 import zed.rainxch.details.presentation.components.sections.whatsNew
 import zed.rainxch.details.presentation.components.states.ErrorState
 import zed.rainxch.githubstore.core.presentation.res.*
+import zed.rainxch.details.presentation.res.Res as DetailsRes
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_body
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_confirm
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_title
+import zed.rainxch.details.presentation.res.details_remove_from_library_menu
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
@@ -466,14 +470,14 @@ fun DetailsRoot(
                 },
                 title = {
                     KomiText(
-                        text = stringResource(Res.string.details_unlink_external_app_dialog_title),
+          text = stringResource(DetailsRes.string.details_remove_from_library_dialog_title),
                         role = KomiTextRole.CardTitle,
                     )
                 },
                 text = {
                     KomiText(
                         text = stringResource(
-                            Res.string.details_unlink_external_app_dialog_body,
+              DetailsRes.string.details_remove_from_library_dialog_body,
                             appName
                         ),
                         role = KomiTextRole.Body,
@@ -484,7 +488,7 @@ fun DetailsRoot(
                         onClick = {
                             viewModel.onAction(DetailsAction.OnConfirmUnlinkExternalApp)
                         },
-                        label = stringResource(Res.string.details_unlink_external_app_dialog_confirm),
+          label = stringResource(DetailsRes.string.details_remove_from_library_dialog_confirm),
                         variant = KomiButtonVariant.Text,
                         size = KomiButtonSize.Sm,
                     )
@@ -852,11 +856,11 @@ private fun DetailsActions(
                 enabled = !refreshDisabled,
             ),
         )
-        if (state.installedApp?.installSource == InstallSource.MANUAL) {
+        if (state.installedApp != null) {
             add(
                 KomiActionRowItem(
                     icon = Icons.Rounded.LinkOff,
-                    title = stringResource(Res.string.details_unlink_external_app_menu),
+                title = stringResource(DetailsRes.string.details_remove_from_library_menu),
                     onClick = {
                         onAction(DetailsAction.OnUnlinkExternalApp)
                     },

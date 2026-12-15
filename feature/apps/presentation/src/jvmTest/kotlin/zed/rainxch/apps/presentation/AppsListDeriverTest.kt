@@ -415,6 +415,29 @@ class AppsListDeriverTest {
             }
         }
 
+    @Test
+    fun duplicateRowsAreDeduplicatedBeforeBucketsAndLazyListGroups() {
+        val duplicate = sampleAppItem("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true)
+        val input =
+            AppsDerivationInput(
+                apps = persistentListOf(duplicate, duplicate.copy(installedApp = duplicate.installedApp.copy(appName = "Alpha duplicate"))),
+                searchQuery = "",
+                sortRule = AppSortRule.Name,
+                deviceApps = persistentListOf(),
+                deviceAppSearchQuery = "",
+                linkInstallableAssets = persistentListOf(),
+                linkAssetFilter = "",
+                hiddenRowPackages = persistentSetOf(),
+            )
+        val output = AppsListDeriver().derive(input)
+        assertEquals(listOf("com.demo.alpha"), output.filteredApps.map { it.installedApp.packageName })
+        assertEquals(listOf("com.demo.alpha"), output.updateApps.map { it.installedApp.packageName })
+        assertEquals(
+            listOf("com.demo.alpha"),
+            output.updateGroups.flatMap { group -> group.items.map { it.installedApp.packageName } },
+        )
+    }
+
     private fun createAppsViewModel(
         appsFlow: Flow<List<InstalledApp>>,
         downloadsFlow: MutableStateFlow<Map<String, OrchestratedDownload>>,

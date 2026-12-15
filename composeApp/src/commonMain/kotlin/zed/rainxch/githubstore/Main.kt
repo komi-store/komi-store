@@ -20,6 +20,7 @@ import coil3.request.ImageRequest
 import kotlinx.coroutines.channels.Channel
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.apps.presentation.AppsAutoUpdateCheckController
 import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -64,6 +65,7 @@ fun App(
     }
 
     val coilHttpClientProvider: CoilHttpClientProvider = koinInject()
+    val autoUpdateCheckController: AppsAutoUpdateCheckController = koinInject()
     setSingletonImageLoaderFactory { context ->
         createKomiImageLoader(
             context = context,
@@ -76,7 +78,10 @@ fun App(
         return
     }
 
-    LaunchedEffect(Unit) { onContentPainted() }
+    LaunchedEffect(Unit) {
+        onContentPainted()
+        autoUpdateCheckController.onFirstFramePainted()
+    }
 
     val imageContext = LocalPlatformContext.current
     val avatarSizePx = with(LocalDensity.current) { ProfileAvatarSpec.Size.roundToPx() }

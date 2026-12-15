@@ -104,12 +104,12 @@ import zed.rainxch.details.presentation.model.LogResult.Error
 import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
+import zed.rainxch.details.presentation.res.details_remove_from_library_failure
+import zed.rainxch.details.presentation.res.details_remove_from_library_success
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
-import zed.rainxch.githubstore.core.presentation.res.details_unlink_external_app_failure
-import zed.rainxch.githubstore.core.presentation.res.details_unlink_external_app_success
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load_details
 import zed.rainxch.githubstore.core.presentation.res.failed_to_open_app
@@ -137,6 +137,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock.System
 import kotlin.time.ExperimentalTime
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
+import zed.rainxch.details.presentation.res.Res as DetailsRes
 
 // The backend serves a copy up to an hour old, so re-reading a younger list can't return anything newer.
 private const val RELEASES_REVALIDATE_MIN_AGE_MS = 60L * 60L * 1000L
@@ -330,16 +331,25 @@ class DetailsViewModel(
         _state.update { it.copy(showUnlinkConfirmation = false) }
         val installedApp = _state.value.installedApp ?: return
         val packageName = installedApp.packageName
-        logger.debug("Unlinking externally-imported app: $packageName")
+        logger.debug("Removing app from library (stop tracking): $packageName")
         viewModelScope.launch {
             try {
-                installedAppsRepository.executeInTransaction {
-                    externalImportRepository.unlink(packageName)
-                    installedAppsRepository.deleteInstalledApp(packageName)
+                currentDownloadJob?.cancel()
+                try {
+                    downloadOrchestrator.discard(packageName)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn("Failed to discard in-flight download for $packageName: ${e.message}")
                 }
+                installedApp.pendingInstallFilePath?.let { pendingPath ->
+                    installedAppsRepository.discardParkedInstall(packageName, pendingPath)
+                }
+                installedAppsRepository.deleteInstalledApp(packageName)
+                externalImportRepository.skipPackage(packageName, neverAsk = true)
                 _events.send(
                     DetailsEvent.OnMessage(
-                        getString(Res.string.details_unlink_external_app_success),
+                        getString(DetailsRes.string.details_remove_from_library_success),
                     ),
                 )
             } catch (e: CancellationException) {
@@ -348,7 +358,7 @@ class DetailsViewModel(
                 logger.error("Failed to unlink $packageName: ${e.message}")
                 _events.send(
                     DetailsEvent.OnMessage(
-                        getString(Res.string.details_unlink_external_app_failure),
+                        getString(DetailsRes.string.details_remove_from_library_failure),
                     ),
                 )
             }

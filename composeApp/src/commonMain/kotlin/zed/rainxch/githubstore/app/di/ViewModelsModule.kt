@@ -56,6 +56,9 @@ val viewModelsModule =
                 systemInstallSerializer = get(),
                 reviewsRepository = get(),
                 appScope = get(),
+                autoUpdateCheckController = get(),
+                systemInstallReconciler = get(),
+                packageMonitor = get(),
             )
         }
         viewModelOf(::ExternalImportViewModel)

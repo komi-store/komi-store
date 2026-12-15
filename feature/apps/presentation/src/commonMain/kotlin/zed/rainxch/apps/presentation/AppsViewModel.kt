@@ -51,16 +51,20 @@ import zed.rainxch.apps.presentation.model.UpdateAllProgress
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.model.VariantOption
 import zed.rainxch.apps.presentation.model.VariantPickerError
+import zed.rainxch.apps.presentation.res.apps_remove_from_library_failure
+import zed.rainxch.apps.presentation.res.apps_remove_from_library_success
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
+import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -74,9 +78,13 @@ import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
+import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.utils.AssetFileName
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.presentation.utils.CoalescedProgressDispatcher
@@ -87,6 +95,7 @@ import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
+import zed.rainxch.apps.presentation.res.Res as AppsRes
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 
 @Suppress("LongParameterList")
@@ -108,6 +117,9 @@ class AppsViewModel(
     private val derivationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val listDeriver: AppsListDeriver = AppsListDeriver(),
     private val progressCoalesceWindowMs: Long = DEFAULT_PROGRESS_COALESCE_WINDOW_MS,
+    private val autoUpdateCheckController: AppsAutoUpdateCheckController? = null,
+    private val systemInstallReconciler: SystemInstallReconciler? = null,
+    private val packageMonitor: PackageMonitor? = null,
 ) : ViewModel() {
     companion object {
         private const val BANNER_THRESHOLD = 1
@@ -119,6 +131,7 @@ class AppsViewModel(
     private val storedMatchFailures = mutableSetOf<String>()
     private var updateAllJob: Job? = null
     private var updateCheckCooldownState = AppsUpdateCheckPolicy.CooldownState()
+    private var isLeavingScreen = false
 
     @Volatile
     private var localBannerDismissedAtCount: Int = 0
@@ -171,6 +184,100 @@ class AppsViewModel(
 
     init {
         observeOrchestratorDownloads()
+        observeAutoUpdateCheckState()
+        observeSmartMatchSession()
+    }
+
+    private fun observeSmartMatchSession() {
+        val sessionFlow =
+            runCatching { externalImportRepository.matchSession }.getOrNull() ?: return
+        viewModelScope.launch {
+            sessionFlow.collect { session ->
+                val selected = _state.value.selectedDeviceApp ?: return@collect
+                val inSession = session.candidates.any { it.packageName == selected.packageName }
+                if (!inSession &&
+                    session.status != ExternalMatchSessionStatus.IDLE &&
+                    session.status != ExternalMatchSessionStatus.CLOSED
+                ) {
+                    return@collect
+                }
+                when (session.status) {
+                    ExternalMatchSessionStatus.RUNNING -> {
+                        if (inSession) {
+                            _state.update {
+                                it.copy(
+                                    linkSearchLoading = true,
+                                    linkWaitingForNetwork = false,
+                                    linkSearchError = null,
+                                )
+                            }
+                        }
+                    }
+
+                    ExternalMatchSessionStatus.WAITING_FOR_NETWORK -> {
+                        if (inSession) {
+                            val suggestions =
+                                session.results
+                                    .firstOrNull { it.packageName == selected.packageName }
+                                    ?.suggestions
+                                    ?.sortedByDescending { it.confidence }
+                                    ?.take(8)
+                                    ?.toImmutableList()
+                            _state.update {
+                                it.copy(
+                                    linkSearchLoading = false,
+                                    linkWaitingForNetwork = true,
+                                    linkSearchError = null,
+                                    linkSuggestions = suggestions ?: it.linkSuggestions,
+                                )
+                            }
+                        }
+                    }
+
+                    ExternalMatchSessionStatus.COMPLETED,
+                    ExternalMatchSessionStatus.CLOSED,
+                    -> {
+                        if (inSession || session.candidates.isEmpty()) {
+                            _state.update {
+                                it.copy(
+                                    linkWaitingForNetwork = false,
+                                    linkSearchLoading = false,
+                                )
+                            }
+                        }
+                    }
+
+                    ExternalMatchSessionStatus.IDLE -> {
+                        if (session.candidates.isEmpty()) {
+                            _state.update {
+                                if (it.linkWaitingForNetwork || it.linkSearchLoading) {
+                                    it.copy(
+                                        linkWaitingForNetwork = false,
+                                        linkSearchLoading = false,
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeAutoUpdateCheckState() {
+        val controller = autoUpdateCheckController ?: return
+        viewModelScope.launch {
+            controller.state.collect { status ->
+                _state.update { current ->
+                    current.copy(
+                        isCheckingForUpdates = status.isCheckingForUpdates,
+                        lastCheckedTimestamp = status.lastCheckedTimestamp ?: current.lastCheckedTimestamp,
+                    )
+                }
+            }
+        }
     }
 
     private fun observePendingExternalImports() {
@@ -197,6 +304,7 @@ class AppsViewModel(
     val events = _events.receiveAsFlow()
 
     private fun loadApps() {
+        autoUpdateCheckController?.onLibraryEntered()
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
 
@@ -254,8 +362,35 @@ class AppsViewModel(
                     it.copy(isLoading = false)
                 }
             }
+        }
+    }
 
-            autoCheckForUpdatesIfNeeded()
+    private fun onHostResumed() {
+        autoUpdateCheckController?.onLibraryEntered()
+        reconcileSystemInstallUi()
+    }
+
+    private fun reconcileSystemInstallUi() {
+        val reconciler = systemInstallReconciler ?: return
+        appScope.launch {
+            try {
+                val result = reconciler.reconcilePendingSystemInstalls()
+                result.items
+                    .filter { it.outcome != SystemInstallReconcileOutcome.STILL_PENDING }
+                    .forEach { item ->
+                        val current =
+                            _state.value.apps.firstOrNull {
+                                it.installedApp.packageName == item.packageName
+                            }
+                        if (current == null || current.updateState is UpdateState.Installing) {
+                            updateAppState(item.packageName, UpdateState.Idle)
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("System-install reconciliation failed: ${e.message}")
+            }
         }
     }
 
@@ -286,21 +421,6 @@ class AppsViewModel(
     }
 
     private fun AppItem.withRating(rating: RepoRating?): AppItem = copy(ratingAverage = rating?.average, ratingCount = rating?.count ?: 0)
-
-    private fun autoCheckForUpdatesIfNeeded() {
-        val now = System.currentTimeMillis()
-        if (!AppsUpdateCheckPolicy.shouldAutoCheck(now, oldestTrackedCheck(), updateCheckCooldownState)) {
-            logger.debug("Skipping auto-check: cooldown or failure backoff still active")
-            return
-        }
-        checkAllForUpdates(userInitiated = false)
-    }
-
-    private fun oldestTrackedCheck(): Long =
-        _state.value.apps
-            .map { it.installedApp }
-            .filter { it.updateCheckEnabled }
-            .minOfOrNull { it.lastCheckedAt } ?: 0L
 
     private fun checkAllForUpdates(userInitiated: Boolean) {
         viewModelScope.launch {
@@ -444,6 +564,19 @@ class AppsViewModel(
                 _state.update { it.copy(appPendingDiscard = null) }
             }
 
+            is AppsAction.OnRemoveFromLibrary -> {
+                _state.update { it.copy(appPendingRemoveFromLibrary = action.app) }
+            }
+
+            is AppsAction.OnConfirmRemoveFromLibrary -> {
+                _state.update { it.copy(appPendingRemoveFromLibrary = null) }
+                removeFromLibrary(action.app)
+            }
+
+            AppsAction.OnDismissRemoveFromLibraryDialog -> {
+                _state.update { it.copy(appPendingRemoveFromLibrary = null) }
+            }
+
             is AppsAction.OnCancelInProgressDownload -> {
                 runOrchestratorAction("cancel", action.key) { downloadOrchestrator.cancel(it) }
             }
@@ -487,7 +620,7 @@ class AppsViewModel(
             }
 
             AppsAction.OnLifecycleResume -> {
-                autoCheckForUpdatesIfNeeded()
+                onHostResumed()
             }
 
             AppsAction.OnToggleUpToDateSection -> {
@@ -556,7 +689,35 @@ class AppsViewModel(
 
             AppsAction.OnRetryLinkSearch -> {
                 val app = _state.value.selectedDeviceApp ?: return
-                startSmartMatch(app)
+                val sessionStatus =
+                    runCatching { externalImportRepository.matchSession.value.status }.getOrNull()
+                if (sessionStatus == ExternalMatchSessionStatus.WAITING_FOR_NETWORK) {
+                    viewModelScope.launch {
+                        _state.update {
+                            it.copy(
+                                linkSearchLoading = true,
+                                linkWaitingForNetwork = true,
+                                linkSearchError = null,
+                            )
+                        }
+                        try {
+                            externalImportRepository.retryMatchSession()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            logger.warn("Smart match retry failed for ${app.packageName}: ${e.message}")
+                            _state.update {
+                                it.copy(
+                                    linkSearchLoading = false,
+                                    linkWaitingForNetwork = false,
+                                    linkSearchError = e.message ?: "search failed",
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    startSmartMatch(app)
+                }
             }
 
             is AppsAction.OnRepoUrlChanged -> {
@@ -586,6 +747,7 @@ class AppsViewModel(
                         linkSuggestions = persistentListOf(),
                         linkSearchError = null,
                         linkSearchLoading = false,
+                        linkWaitingForNetwork = false,
                     )
                 }
             }
@@ -1240,8 +1402,10 @@ class AppsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger.error("Failed to resolve the tracked release: ${e.message}")
-                throw IllegalStateException("Failed to fetch latest release: ${e.message}")
+                // Network, gateway-denial and rate-limit failures must surface as the real
+                // failure instead of being flattened into a "no release" verdict.
+                logger.error("Failed to resolve the tracked release for ${app.packageName}: ${e.message}")
+                throw e
             } ?: throw NoReleaseFoundException(app.appName)
 
         return UpdateTarget(
@@ -1291,7 +1455,10 @@ class AppsViewModel(
                     val ext = latestAssetName.substringAfterLast('.', "").lowercase()
                     installer.ensurePermissionsOrThrow(ext)
 
-                    val existingPath = downloader.getDownloadedFilePath(latestAssetName)
+                    val existingPath =
+                        downloader.getDownloadedFilePath(
+                            AssetFileName.scoped(app.repoOwner, app.repoName, latestAssetName),
+                        )
                     if (existingPath != null) {
                         val file = File(existingPath)
                         try {
@@ -1432,13 +1599,9 @@ class AppsViewModel(
                     logger.debug("Launched installer for ${app.appName} $latestVersion, waiting for system confirmation")
                 } catch (e: CancellationException) {
                     logger.debug("Update cancelled for ${app.packageName}")
-                    cleanupUpdate(app.packageName, app.latestAssetName)
-                    try {
-                        installedAppsRepository.updatePendingStatus(app.packageName, false)
-                    } catch (clearEx: Exception) {
-                        logger.error("Failed to clear pending status on cancellation: ${clearEx.message}")
+                    if (!isLeavingScreen) {
+                        updateAppState(app.packageName, UpdateState.Idle)
                     }
-                    updateAppState(app.packageName, UpdateState.Idle)
                     throw e
                 } catch (_: RateLimitException) {
                     logger.debug("Rate limited during update for ${app.packageName}")
@@ -1451,13 +1614,17 @@ class AppsViewModel(
                     _events.send(
                         AppsEvent.ShowError(getString(Res.string.rate_limit_exceeded)),
                     )
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: NoReleaseFoundException) {
                     reportMissingRelease(app, e)
                 } catch (e: Exception) {
                     logger.error("Update failed for ${app.packageName}: ${e.message}")
-                    cleanupUpdate(app.packageName, app.latestAssetName)
+                    try {
+                        downloadOrchestrator.discard(app.packageName)
+                    } catch (discardEx: CancellationException) {
+                        throw discardEx
+                    } catch (discardEx: Exception) {
+                        logger.warn("Failed to discard orchestrator download on update error: ${discardEx.message}")
+                    }
                     try {
                         installedAppsRepository.updatePendingStatus(app.packageName, false)
                     } catch (clearEx: Exception) {
@@ -1600,9 +1767,6 @@ class AppsViewModel(
                 if (appItem.updateState != UpdateState.Idle &&
                     appItem.updateState != UpdateState.Success
                 ) {
-                    appItem.installedApp.latestAssetName?.let { assetName ->
-                        cleanupUpdate(appItem.installedApp.packageName, assetName)
-                    }
                     try {
                         downloadOrchestrator.discard(appItem.installedApp.packageName)
                     } catch (e: CancellationException) {
@@ -1907,8 +2071,97 @@ class AppsViewModel(
         activeUpdates[app.packageName] = job
     }
 
+    private fun removeFromLibrary(app: InstalledAppUi) {
+        val packageName = app.packageName
+        viewModelScope.launch {
+            try {
+                activeUpdates.remove(packageName)?.cancel()
+                try {
+                    downloadOrchestrator.discard(packageName)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.warn("removeFromLibrary: orchestrator discard failed for $packageName: ${t.message}")
+                }
+                val row =
+                    try {
+                        installedAppsRepository.getAppByPackage(packageName)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        logger.warn("removeFromLibrary: row lookup failed for $packageName: ${t.message}")
+                        null
+                    }
+                val pendingPath = row?.pendingInstallFilePath ?: app.pendingInstallFilePath
+                if (pendingPath != null) {
+                    installedAppsRepository.discardParkedInstall(packageName, pendingPath)
+                }
+                installedAppsRepository.deleteInstalledApp(packageName)
+                externalImportRepository.skipPackage(packageName, neverAsk = true)
+                _state.update { current ->
+                    current.copy(
+                        apps =
+                            current.apps
+                                .filterNot { it.installedApp.packageName == packageName }
+                                .toImmutableList(),
+                    )
+                }
+                _events.send(
+                    AppsEvent.ShowSuccess(
+                        getString(AppsRes.string.apps_remove_from_library_success, app.appName),
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("removeFromLibrary failed for $packageName: ${e.message}")
+                _events.send(
+                    AppsEvent.ShowError(
+                        getString(AppsRes.string.apps_remove_from_library_failure, app.appName),
+                    ),
+                )
+            }
+        }
+    }
+
     private fun discardPendingInstall(app: InstalledAppUi) {
         viewModelScope.launch {
+            val row =
+                try {
+                    installedAppsRepository.getAppByPackage(app.packageName)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.warn("discardPendingInstall: row lookup failed for ${app.packageName}: ${t.message}")
+                    null
+                }
+            val expectedPath = row?.pendingInstallFilePath ?: app.pendingInstallFilePath
+            val reallyInstalled = row?.isReallyInstalled() ?: !app.isPendingInstall
+            val systemInstalled =
+                packageMonitor?.let { monitor ->
+                    try {
+                        monitor.isPackageInstalled(app.packageName)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        logger.warn(
+                            "discardPendingInstall: package monitor failed for ${app.packageName}: ${t.message}",
+                        )
+                        true
+                    }
+                } ?: true
+
+            if (expectedPath != null) {
+                try {
+                    installedAppsRepository.discardParkedInstall(app.packageName, expectedPath)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.warn(
+                        "discardPendingInstall: parked install discard failed for ${app.packageName}: ${t.message}",
+                    )
+                }
+            }
             try {
                 downloadOrchestrator.discard(app.packageName)
             } catch (e: CancellationException) {
@@ -1917,14 +2170,9 @@ class AppsViewModel(
                 logger.warn("discardPendingInstall: orchestrator discard failed: ${t.message}")
             }
 
-            app.pendingInstallFilePath?.let { path ->
-                runCatching { File(path).takeIf { it.exists() }?.delete() }
-                    .onFailure {
-                        logger.warn(
-                            "discardPendingInstall: failed to delete parked file: ${it.message}",
-                        )
-                    }
-            }
+            // A row that was never installed is only a placeholder and can be removed. An
+            // installed app keeps its installed_apps row even when its parked update is discarded.
+            if (reallyInstalled || systemInstalled) return@launch
             try {
                 installedAppsRepository.deleteInstalledApp(app.packageName)
             } catch (e: CancellationException) {
@@ -1945,22 +2193,6 @@ class AppsViewModel(
         }
     }
 
-    private suspend fun cleanupUpdate(
-        packageName: String,
-        assetName: String?,
-    ) {
-        try {
-            if (assetName != null) {
-                val deleted = downloader.cancelDownload(assetName)
-                logger.debug("Cleanup for $packageName - file deleted: $deleted")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logger.error("Cleanup failed for $packageName: ${e.message}")
-        }
-    }
-
     private var smartMatchJob: Job? = null
     private var loadDeviceAppsJob: Job? = null
     private var validateRepoJob: Job? = null
@@ -1973,6 +2205,7 @@ class AppsViewModel(
                 selectedDeviceApp = app,
                 linkStep = LinkStep.SmartMatch,
                 linkSearchLoading = true,
+                linkWaitingForNetwork = false,
                 linkSuggestions = persistentListOf(),
                 linkSearchError = null,
                 repoUrl = "",
@@ -1997,7 +2230,7 @@ class AppsViewModel(
                                     .now()
                                     .toEpochMilliseconds(),
                         )
-                    val results = externalImportRepository.resolveMatches(listOf(candidate))
+                    val results = externalImportRepository.startMatchSession(listOf(candidate))
                     val suggestions =
                         results
                             .firstOrNull()
@@ -2009,6 +2242,7 @@ class AppsViewModel(
                     _state.update {
                         it.copy(
                             linkSearchLoading = false,
+                            linkWaitingForNetwork = false,
                             linkSuggestions = suggestions,
                         )
                     }
@@ -2019,6 +2253,7 @@ class AppsViewModel(
                     _state.update {
                         it.copy(
                             linkSearchLoading = false,
+                            linkWaitingForNetwork = false,
                             linkSearchError = e.message ?: "search failed",
                         )
                     }
@@ -2072,6 +2307,18 @@ class AppsViewModel(
         loadDeviceAppsJob = null
         validateRepoJob?.cancel()
         validateRepoJob = null
+        val closeSession = _state.value.selectedDeviceApp != null
+        if (closeSession) {
+            viewModelScope.launch {
+                try {
+                    externalImportRepository.closeMatchSession()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn("Failed to close smart-match session: ${e.message}")
+                }
+            }
+        }
         _state.update {
             it.copy(
                 showLinkSheet = false,
@@ -2093,6 +2340,7 @@ class AppsViewModel(
                 linkSuggestions = persistentListOf(),
                 linkSearchError = null,
                 linkSearchLoading = false,
+                linkWaitingForNetwork = false,
             )
         }
     }
@@ -2472,12 +2720,22 @@ class AppsViewModel(
         super.onCleared()
 
         progressDispatcher.clear()
+        isLeavingScreen = true
         updateAllJob?.cancel()
         smartMatchJob?.cancel()
         loadDeviceAppsJob?.cancel()
         validateRepoJob?.cancel()
         variantPickerJob?.cancel()
-        val packageNames = activeUpdates.keys.toList()
+        val packageNames =
+            (
+                activeUpdates.keys +
+                    _state.value.apps
+                        .filter { app ->
+                            app.updateState is UpdateState.Installing ||
+                                app.updateState is UpdateState.Downloading
+                        }.map { app -> app.installedApp.packageName }
+            ).toSet()
+                .toList()
         activeUpdates.values.forEach { it.cancel() }
 
         appScope.launch {
