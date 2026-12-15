@@ -25,6 +25,8 @@ data class GitHubStarredResponse(
     @SerialName("forks_count") val forksCount: Int,
     @SerialName("open_issues_count") val openIssuesCount: Int,
     @SerialName("starred_at") val starredAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("pushed_at") val pushedAt: String? = null,
 ) {
     @Serializable
     data class Owner(

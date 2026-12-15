@@ -10,7 +10,7 @@ import zed.rainxch.core.data.local.db.entities.StarredRepositoryEntity
 
 @Dao
 interface StarredRepoDao {
-    @Query("SELECT * FROM starred_repos ORDER BY starredAt DESC")
+    @Query("SELECT * FROM starred_repos ORDER BY COALESCE(starredAt, addedAt) DESC")
     fun getAllStarred(): Flow<List<StarredRepositoryEntity>>
 
     @Query("SELECT * FROM starred_repos WHERE repoId = :repoId")

@@ -145,6 +145,8 @@ val coreModule =
                 clientProvider = get(),
                 backendApiClient = get(),
                 gateway = get(),
+                tokenStore = get(),
+                validationScope = get(),
             )
         }
 
