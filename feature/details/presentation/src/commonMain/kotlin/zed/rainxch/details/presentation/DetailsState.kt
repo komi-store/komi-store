@@ -15,6 +15,7 @@ import zed.rainxch.core.domain.model.apk.ApkInspection
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.system.SystemArchitecture
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.utils.PlatformRelease
 import zed.rainxch.core.presentation.components.reviews.RatingSummaryUi
 import zed.rainxch.core.presentation.components.reviews.ReviewUi
@@ -31,10 +32,12 @@ import zed.rainxch.details.presentation.model.TranslationTarget
 @Immutable
 data class DetailsState(
     val isLoading: Boolean = true,
+    val areSectionsPending: Boolean = true,
     val isCurrentUserOwner: Boolean = false,
     val isRefreshing: Boolean = false,
     val refreshCooldownUntilEpochMs: Long? = null,
     val errorMessage: String? = null,
+    val accessNotice: GatewayAccessNotice? = null,
     val userProfile: GithubUserProfile? = null,
     val repository: GithubRepoSummary? = null,
     val primaryAsset: GithubAsset? = null,
@@ -49,6 +52,7 @@ data class DetailsState(
     val stats: RepoStats? = null,
     val readmeMarkdown: String? = null,
     val readmeLanguage: String? = null,
+    val sectionsLoad: SectionsLoad = SectionsLoad(),
     val installLogs: ImmutableList<InstallLogItem> = persistentListOf(),
     val isDownloading: Boolean = false,
     val downloadProgressPercent: Int? = null,

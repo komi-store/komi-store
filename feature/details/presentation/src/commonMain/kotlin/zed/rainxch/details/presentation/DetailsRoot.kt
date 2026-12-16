@@ -60,8 +60,9 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
-import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -73,7 +74,6 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
-import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
 import zed.rainxch.core.presentation.components.refresh.KomiPullToRefresh
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -91,6 +91,8 @@ import zed.rainxch.core.presentation.utils.rememberIconSeedColor
 import zed.rainxch.details.presentation.components.ApkInspectSheet
 import zed.rainxch.details.presentation.components.PlatformHandoffSheet
 import zed.rainxch.details.presentation.components.sections.about
+import zed.rainxch.details.presentation.components.sections.deferredSections
+import zed.rainxch.details.presentation.components.sections.detailsSkeleton
 import zed.rainxch.details.presentation.components.sections.header
 import zed.rainxch.details.presentation.components.sections.logs
 import zed.rainxch.details.presentation.components.sections.releaseChannel
@@ -99,6 +101,11 @@ import zed.rainxch.details.presentation.components.sections.stats
 import zed.rainxch.details.presentation.components.sections.whatsNew
 import zed.rainxch.details.presentation.components.states.ErrorState
 import zed.rainxch.githubstore.core.presentation.res.*
+import zed.rainxch.details.presentation.res.Res as DetailsRes
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_body
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_confirm
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_title
+import zed.rainxch.details.presentation.res.details_remove_from_library_menu
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
@@ -122,6 +129,7 @@ fun DetailsRoot(
         version: String?,
         appLabel: String?,
     ) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
     viewModel: DetailsViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -179,6 +187,7 @@ fun DetailsRoot(
         DetailsScreen(
             state = state,
             toastState = toastState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
             onAction = { action ->
                 when (action) {
                     DetailsAction.OnNavigateBackClick -> {
@@ -461,14 +470,14 @@ fun DetailsRoot(
                 },
                 title = {
                     KomiText(
-                        text = stringResource(Res.string.details_unlink_external_app_dialog_title),
+          text = stringResource(DetailsRes.string.details_remove_from_library_dialog_title),
                         role = KomiTextRole.CardTitle,
                     )
                 },
                 text = {
                     KomiText(
                         text = stringResource(
-                            Res.string.details_unlink_external_app_dialog_body,
+              DetailsRes.string.details_remove_from_library_dialog_body,
                             appName
                         ),
                         role = KomiTextRole.Body,
@@ -479,7 +488,7 @@ fun DetailsRoot(
                         onClick = {
                             viewModel.onAction(DetailsAction.OnConfirmUnlinkExternalApp)
                         },
-                        label = stringResource(Res.string.details_unlink_external_app_dialog_confirm),
+          label = stringResource(DetailsRes.string.details_remove_from_library_dialog_confirm),
                         variant = KomiButtonVariant.Text,
                         size = KomiButtonSize.Sm,
                     )
@@ -557,6 +566,7 @@ fun DetailsScreen(
     onOpenIssues: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -572,12 +582,17 @@ fun DetailsScreen(
         },
         toastState = toastState
     ) { innerPadding ->
-        if (state.isLoading) {
+        if (state.repository == null && state.accessNotice != null) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                KomiLoadingIndicator()
+                GatewayAccessNoticeBanner(
+                    notice = state.accessNotice.toUi(),
+                    onSignInClick = onNavigateToAuthentication,
+                    onRetryClick = { onAction(DetailsAction.Retry) },
+                    modifier = Modifier.widthIn(max = 480.dp),
+                )
             }
 
             return@KomiScaffold
@@ -653,59 +668,79 @@ fun DetailsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        header(
-                            state = state,
-                            onAction = onAction,
-                        )
+                        if (state.repository == null) {
+                            detailsSkeleton()
+                        } else {
+                            state.accessNotice?.let { notice ->
+                                item(key = "gateway_access_notice") {
+                                    GatewayAccessNoticeBanner(
+                                        notice = notice.toUi(),
+                                        onSignInClick = onNavigateToAuthentication,
+                                        onRetryClick = { onAction(DetailsAction.Refresh) },
+                                    )
+                                }
+                            }
 
-                        state.stats?.let { stats ->
-                            stats(
-                                repoStats = stats,
-                                onOpenIssues = onOpenIssues,
-                                onOpenSecurity = onOpenSecurity,
+                            header(
+                                state = state,
+                                onAction = onAction,
                             )
-                        }
 
-                        releaseChannel(
-                            state = state,
-                            onAction = onAction,
-                        )
-
-                        state.selectedRelease?.let { release ->
-                            whatsNew(
-                                release = release,
-                                isExpanded = state.isWhatsNewExpanded,
-                                onToggleExpanded = { onAction(DetailsAction.ToggleWhatsNewExpanded) },
-                                collapsedHeight = collapsedSectionHeight,
-                                measuredHeightPx = state.whatsNewMeasuredHeightPx,
-                                onMeasured = { onAction(DetailsAction.OnWhatsNewMeasured(it)) },
-                                onReadMore = onReadMoreWhatsNew,
-                            )
-                        }
-
-                        if (onOpenReviews != null) {
-                            state.reviewSummary?.let { summary ->
-                                reviews(
-                                    summary = summary,
-                                    topReviews = state.topReviews,
-                                    canWrite = !state.isCurrentUserOwner,
-                                    onRate = { rating -> onOpenReviews(rating) },
-                                    onSeeAll = { onOpenReviews(null) },
+                            if (state.sectionsLoad.showsCard) {
+                                deferredSections(
+                                    load = state.sectionsLoad,
+                                    onLoad = { onAction(DetailsAction.LoadDeferredSections) },
                                 )
                             }
-                        }
 
-                        state.readmeMarkdown?.let {
-                            about(
-                                readmeMarkdown = state.readmeMarkdown,
-                                readmeLanguage = state.readmeLanguage,
-                                onTranslateLanguage = onTranslateLanguage,
+                            state.stats?.let { stats ->
+                                stats(
+                                    repoStats = stats,
+                                    onOpenIssues = onOpenIssues,
+                                    onOpenSecurity = onOpenSecurity,
+                                )
+                            }
+
+                            releaseChannel(
+                                state = state,
+                                onAction = onAction,
                             )
-                        }
 
+                            state.selectedRelease?.let { release ->
+                                whatsNew(
+                                    release = release,
+                                    isExpanded = state.isWhatsNewExpanded,
+                                    onToggleExpanded = { onAction(DetailsAction.ToggleWhatsNewExpanded) },
+                                    collapsedHeight = collapsedSectionHeight,
+                                    measuredHeightPx = state.whatsNewMeasuredHeightPx,
+                                    onMeasured = { onAction(DetailsAction.OnWhatsNewMeasured(it)) },
+                                    onReadMore = onReadMoreWhatsNew,
+                                )
+                            }
 
-                        if (state.installLogs.isNotEmpty()) {
-                            logs(state)
+                            if (onOpenReviews != null) {
+                                state.reviewSummary?.let { summary ->
+                                    reviews(
+                                        summary = summary,
+                                        topReviews = state.topReviews,
+                                        canWrite = !state.isCurrentUserOwner,
+                                        onRate = { rating -> onOpenReviews(rating) },
+                                        onSeeAll = { onOpenReviews(null) },
+                                    )
+                                }
+                            }
+
+                            state.readmeMarkdown?.let {
+                                about(
+                                    readmeMarkdown = state.readmeMarkdown,
+                                    readmeLanguage = state.readmeLanguage,
+                                    onTranslateLanguage = onTranslateLanguage,
+                                )
+                            }
+
+                            if (state.installLogs.isNotEmpty()) {
+                                logs(state)
+                            }
                         }
                     }
                 }
@@ -821,11 +856,11 @@ private fun DetailsActions(
                 enabled = !refreshDisabled,
             ),
         )
-        if (state.installedApp?.installSource == InstallSource.MANUAL) {
+        if (state.installedApp?.isReallyInstalled() == true) {
             add(
                 KomiActionRowItem(
                     icon = Icons.Rounded.LinkOff,
-                    title = stringResource(Res.string.details_unlink_external_app_menu),
+                title = stringResource(DetailsRes.string.details_remove_from_library_menu),
                     onClick = {
                         onAction(DetailsAction.OnUnlinkExternalApp)
                     },

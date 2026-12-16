@@ -512,6 +512,11 @@ fun AppNavigation(
                                                 ),
                                             )
                                         },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(
+                                                GithubStoreGraph.AuthenticationScreen,
+                                            )
+                                        },
                                         viewModel =
                                             koinViewModel {
                                                 parametersOf(
