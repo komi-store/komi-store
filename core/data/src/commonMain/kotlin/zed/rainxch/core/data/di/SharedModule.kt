@@ -152,6 +152,8 @@ val coreModule =
             )
         }
 
+        registerScheduling()
+
         single<StarredRepository> {
             StarredRepositoryImpl(
                 installedAppsDao = get(),

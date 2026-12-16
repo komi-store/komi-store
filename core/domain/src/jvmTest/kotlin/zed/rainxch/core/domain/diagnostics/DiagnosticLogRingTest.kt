@@ -47,6 +47,21 @@ class DiagnosticLogRingTest {
     }
 
     @Test
+    fun trimming_the_shared_file_evicts_lowest_severity_first() {
+        val content =
+            buildList {
+                repeat(20) { index -> add("{\"severity\":\"DEBUG\",\"recordOrder\":$index}") }
+                repeat(3) { index -> add("{\"severity\":\"ERROR\",\"recordOrder\":${100 + index}}") }
+            }.joinToString("\n")
+        val trimmed = DiagnosticLogRing.trimBySeverity(content, maxBytes = 600, targetBytes = 300)
+        val lines = trimmed.lines()
+
+        assertTrue(trimmed.encodeToByteArray().size <= 300)
+        assertEquals(3, lines.count { it.contains("\"severity\":\"ERROR\"") })
+        assertTrue(lines.count { it.contains("\"severity\":\"DEBUG\"") } < 20)
+    }
+
+    @Test
     fun empty_content_stays_empty() {
         assertEquals("", DiagnosticLogRing.trimOldest("", maxBytes = 100))
     }

@@ -5,6 +5,12 @@ plugins {
 }
 
 kotlin {
+    android {
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
+    }
+
     sourceSets {
         commonMain {
             dependencies {
@@ -62,6 +68,12 @@ kotlin {
                 implementation(libs.ktor.client.mock)
                 implementation(libs.androidx.room.testing)
             }
+        }
+
+        getByName("androidHostTest").dependencies {
+            implementation(libs.robolectric)
+            implementation(libs.androidx.work.testing)
+            implementation(libs.kotlinx.coroutines.core)
         }
     }
 }

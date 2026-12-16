@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.model.account.HostNames
@@ -16,6 +17,8 @@ import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.RateLimitRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.TaskFailure
 
 // Shared test doubles for scheduling and repository tests to avoid per-file duplicates.
 internal class FakeMonotonicClock(
@@ -159,4 +162,35 @@ internal class FakeHostTokenRepository : HostTokenRepository {
         Result.success(
             TokenValidation(login = null, scopes = emptyList(), rateLimitRemaining = null),
         )
+}
+
+internal class FakeWindowFetcher(
+    private val onFetch: suspend (InstalledAppEntity, NetworkAttemptContext) -> WindowFetchResult = { _, _ ->
+        WindowFetchResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable))
+    },
+) : UpdateWindowFetcher {
+    val calls = mutableListOf<String>()
+    val contexts = mutableListOf<NetworkAttemptContext>()
+
+    override fun routeFor(app: InstalledAppEntity): List<UpdateHop> =
+        if (app.sourceHost != null) {
+            listOf(UpdateHop(UpdateHopKind.Forgejo, app.sourceHost.trim().lowercase()))
+        } else {
+            listOf(
+                UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
+                UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST),
+            )
+        }
+
+    override suspend fun fetchWindow(
+        app: InstalledAppEntity,
+        context: NetworkAttemptContext,
+        onHostSelected: (String) -> Unit,
+    ): WindowFetchResult {
+        synchronized(this) {
+            calls += app.packageName
+            contexts += context
+        }
+        return onFetch(app, context)
+    }
 }

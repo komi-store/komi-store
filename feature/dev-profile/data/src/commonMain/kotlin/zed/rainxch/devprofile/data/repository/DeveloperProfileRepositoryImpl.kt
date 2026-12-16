@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package zed.rainxch.devprofile.data.repository
 
 import io.ktor.client.HttpClient
