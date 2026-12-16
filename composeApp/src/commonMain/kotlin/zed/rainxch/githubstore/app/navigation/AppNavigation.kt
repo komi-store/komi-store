@@ -405,6 +405,11 @@ fun AppNavigation(
                                                         ),
                                                     )
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(
+                                                        GithubStoreGraph.AuthenticationScreen,
+                                                    )
+                                                },
                                                 viewModel = searchViewModel,
                                             )
                                         },

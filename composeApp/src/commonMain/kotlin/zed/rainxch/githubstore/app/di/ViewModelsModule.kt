@@ -174,6 +174,8 @@ val viewModelsModule =
                 userSessionRepository = get(),
                 browseFilterStore = get(),
                 initialPlatform = params.getOrNull<DiscoveryPlatform>(),
+                gatewayStatusObserver = get(),
+                sceneRegistry = get(),
             )
         }
         viewModelOf(::ProfileViewModel)

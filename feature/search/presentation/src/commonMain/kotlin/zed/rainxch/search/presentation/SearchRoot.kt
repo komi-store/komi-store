@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,6 +59,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -69,6 +74,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -132,11 +139,17 @@ fun SearchRoot(
     onNavigateToDetails: (repoId: Long, owner: String, repo: String, sourceHost: String?) -> Unit,
     onNavigateToDetailsFromLink: (owner: String, repo: String) -> Unit,
     onNavigateToDeveloperProfile: (username: String) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
     viewModel: SearchViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val toastState = rememberKomiToastState()
+
+    DisposableEffect(viewModel) {
+        viewModel.onSceneVisible()
+        onDispose { viewModel.onSceneInvisible() }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -155,6 +168,7 @@ fun SearchRoot(
     SearchScreen(
         state = state,
         toastState = toastState,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 is SearchAction.OnRepositoryClick -> {
@@ -243,6 +257,7 @@ fun SearchScreen(
     state: SearchState,
     toastState: KomiToastState,
     onAction: (SearchAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     val colors = LocalPersonality.current.colors
     val focusRequester = remember { FocusRequester() }
@@ -402,6 +417,15 @@ fun SearchScreen(
                     state = state,
                     onAction = onAction
                 )
+
+                state.accessNotice?.let { notice ->
+                    Spacer(Modifier.height(6.dp))
+                    GatewayAccessNoticeBanner(
+                        notice = notice.toUi(),
+                        onSignInClick = onNavigateToAuthentication,
+                        onRetryClick = { onAction(SearchAction.Retry) },
+                    )
+                }
 
                 Spacer(Modifier.height(6.dp))
 
@@ -861,6 +885,15 @@ private fun SearchTopbar(
                 onClear = { onAction(SearchAction.OnClearClick) },
                 keyboardType = KeyboardType.Text,
                 onCommit = { onAction(SearchAction.OnSearchImeClick) },
+                onPreviewKeyEvent = { event ->
+                    val isSubmitKey = event.key == Key.Enter || event.key == Key.NumPadEnter
+                    if (isSubmitKey && event.type == KeyEventType.KeyDown) {
+                        onAction(SearchAction.OnSearchImeClick)
+                        true
+                    } else {
+                        false
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),

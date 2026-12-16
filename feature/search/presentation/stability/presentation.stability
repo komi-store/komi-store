@@ -18,7 +18,7 @@ private fun zed.rainxch.search.presentation.ActiveFiltersStrip(state: zed.rainxc
   skippable: true
   restartable: true
   params:
-    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - state: STABLE (marked @Stable or @Immutable)
     - onAction: STABLE (function type)
 
 @Composable
@@ -59,11 +59,11 @@ public fun zed.rainxch.search.presentation.PlatformPicker(state: zed.rainxch.sea
   skippable: true
   restartable: true
   params:
-    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - state: STABLE (marked @Stable or @Immutable)
     - onAction: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.search.presentation.SearchRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function4<@[ParameterName(name = \, onNavigateToDetailsFromLink: kotlin.Function2<@[ParameterName(name = \, onNavigateToDeveloperProfile: kotlin.Function1<@[ParameterName(name = \, viewModel: zed.rainxch.search.presentation.SearchViewModel): kotlin.Unit
+public fun zed.rainxch.search.presentation.SearchRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function4<@[ParameterName(name = \, onNavigateToDetailsFromLink: kotlin.Function2<@[ParameterName(name = \, onNavigateToDeveloperProfile: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.search.presentation.SearchViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -71,16 +71,18 @@ public fun zed.rainxch.search.presentation.SearchRoot(onNavigateBack: kotlin.Fun
     - onNavigateToDetails: STABLE (function type)
     - onNavigateToDetailsFromLink: STABLE (function type)
     - onNavigateToDeveloperProfile: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
 
 @Composable
-public fun zed.rainxch.search.presentation.SearchScreen(state: zed.rainxch.search.presentation.SearchState, toastState: zed.rainxch.core.presentation.components.overlays.KomiToastState, onAction: kotlin.Function1<zed.rainxch.search.presentation.SearchAction, kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.search.presentation.SearchScreen(state: zed.rainxch.search.presentation.SearchState, toastState: zed.rainxch.core.presentation.components.overlays.KomiToastState, onAction: kotlin.Function1<zed.rainxch.search.presentation.SearchAction, kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - state: STABLE (marked @Stable or @Immutable)
     - toastState: STABLE (marked @Stable or @Immutable)
     - onAction: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.search.presentation.SearchTopbar(onAction: kotlin.Function1<zed.rainxch.search.presentation.SearchAction, kotlin.Unit>, state: zed.rainxch.search.presentation.SearchState, focusRequester: androidx.compose.ui.focus.FocusRequester): kotlin.Unit
@@ -88,7 +90,7 @@ private fun zed.rainxch.search.presentation.SearchTopbar(onAction: kotlin.Functi
   restartable: true
   params:
     - onAction: STABLE (function type)
-    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - state: STABLE (marked @Stable or @Immutable)
     - focusRequester: STABLE (marked @Stable or @Immutable)
 
 @Composable

@@ -873,6 +873,8 @@
     <string name="apps_section_state_expanded">已展开</string>
     <string name="apps_section_up_to_date">已是最新</string>
     <string name="confirm_discard_pending_message">放弃 %1$s 的待安装文件并从应用库中移除？已下载的 APK 将被删除。</string>
+    <string name="confirm_discard_staged_update_title">放弃待装更新？</string>
+    <string name="confirm_discard_staged_update_message">放弃 %1$s 已下载的待装更新？已下载的 APK 将被删除，应用仍保留在应用库中。</string>
     <string name="confirm_discard_pending_title">放弃待安装项？</string>
     <string name="dhizuku_grant_permission">授予权限</string>
     <string name="dhizuku_install_hint">安装 Dhizuku 并将其激活为 Device Owner，以启用静默安装</string>
@@ -895,6 +897,7 @@
     <string name="dhizuku_status_permission_needed">需要权限</string>
     <string name="dhizuku_status_ready">就绪</string>
     <string name="discard_pending_install">放弃</string>
+    <string name="discard_staged_update">放弃待装更新</string>
     <string name="delete_task">删除任务</string>
     <string name="error_state_go_back">返回</string>
     <string name="error_state_subtitle_generic">无法加载该仓库，请点击下方按钮重试。</string>
@@ -1460,6 +1463,21 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">开发者与诊断</string>
+    <string name="tweaks_diagnostics_display_title">显示级别</string>
+    <string name="tweaks_diagnostics_display_hint">隐藏的级别仍会记录。</string>
+    <string name="tweaks_diagnostics_capacity_title">总缓存（MiB）</string>
+    <string name="tweaks_diagnostics_capacity_error">请输入不小于 4 的整数 MiB。</string>
+    <string name="tweaks_diagnostics_storage_title">日志文件（log.txt）</string>
+    <string name="tweaks_diagnostics_records_title">最近记录</string>
+    <string name="tweaks_diagnostics_empty_hidden">没有选择要显示的级别。</string>
+    <string name="tweaks_diagnostics_empty_filtered">没有匹配的记录。</string>
+    <string name="tweaks_diagnostics_clear_title">清除诊断历史</string>
+    <string name="tweaks_diagnostics_clear_action">清除</string>
+    <string name="tweaks_diagnostics_clear_confirm">清除诊断日志？此操作无法撤销。</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">全部清除</string>
+    <string name="tweaks_diagnostics_cancel">取消</string>
+    <string name="tweaks_diagnostics_export_current">导出当前视图</string>
+    <string name="tweaks_diagnostics_export_all">导出全部留存</string>
     <string name="tweaks_diagnostics_share_title">分享诊断日志</string>
     <string name="tweaks_diagnostics_share_body">将会话日志、最近的崩溃报告和设备信息合并为一个文本文件。</string>
     <string name="tweaks_diagnostics_share_action">分享</string>
@@ -1579,4 +1597,17 @@
     <string name="reviews_moderation_dismissed_done">举报已驳回</string>
     <string name="reviews_moderation_deleted_done">评价已删除</string>
     <string name="reviews_moderation_banned_done">已禁止该作者参与评价</string>
+    <string name="gateway_auth_required_title">请先登录 GitHub 以继续</string>
+    <string name="gateway_auth_required_message">直连 GitHub 需要登录账号，以避免匿名访问受限。</string>
+    <string name="gateway_auth_required_action">去登录</string>
+    <string name="gateway_cooldown_active_title">请求冷却中</string>
+    <string name="gateway_cooldown_active_message">触发限流保护，请 %1$d 秒后重试。</string>
+    <string name="gateway_cooldown_active_message_short">触发限流保护，请稍后重试。</string>
+    <string name="gateway_notice_retry">重试</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README 和发行说明</string>
+    <string name="tweaks_detail_auto_load_sections_description">打开详情页时自动加载。关闭后，只有点按加载内容才会获取并解析它们。</string>
+    <string name="details_sections_deferred_title">README 和发行说明</string>
+    <string name="details_sections_deferred_body">尚未加载。点按加载内容即可获取并显示此仓库的内容。</string>
+    <string name="details_sections_deferred_load">加载内容</string>
 </resources>

@@ -18,5 +18,13 @@ kotlin {
                 implementation(libs.bundles.koin.common)
             }
         }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.ktor.client.mock)
+            }
+        }
     }
 }
