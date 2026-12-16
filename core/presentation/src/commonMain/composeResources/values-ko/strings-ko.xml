@@ -1629,4 +1629,11 @@
     <string name="reviews_moderation_dismissed_done">신고를 기각했습니다</string>
     <string name="reviews_moderation_deleted_done">리뷰를 삭제했습니다</string>
     <string name="reviews_moderation_banned_done">작성자를 리뷰에서 차단했습니다</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">데이터베이스가 복원되었습니다</string>
+    <string name="database_recovery_message">데이터베이스가 버전 %1$d에서 복원되었습니다.</string>
+    <string name="database_recovery_backup_path">백업 저장 위치: %1$s</string>
+    <string name="database_recovery_dropped_tables">삭제된 테이블: %1$s</string>
+    <string name="database_recovery_recreated">데이터베이스가 버전 %1$d에서 다시 생성되었습니다. 일부 데이터가 손실되었을 수 있습니다.</string>
+    <string name="database_recovery_dismiss">확인</string>
 </resources>

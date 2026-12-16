@@ -809,6 +809,9 @@
     <string name="fallback_older_releases_description">Walk back through past releases until one matches the filter. Required for monorepos where the latest release belongs to a sibling app.</string>
     <string name="advanced_settings_title">Advanced filter</string>
     <string name="advanced_settings_description">Configure how this app is matched in the repository. Use these settings when the repo ships multiple apps.</string>
+    <string name="advanced_detect_asset_rebuilds_title">Detect rebuilt assets</string>
+    <string name="advanced_detect_asset_rebuilds_description">Treat a changed asset in the same release as an update, even when the tag and publish time did not move.</string>
+    <string name="apps_detect_asset_rebuilds_error">Couldn\'t save the rebuild detection setting</string>
     <string name="advanced_settings_open">Open advanced filter</string>
     <string name="advanced_save">Save</string>
     <string name="advanced_preview_title">Preview</string>
@@ -1679,4 +1682,21 @@
     <string name="reviews_moderation_dismissed_done">Reports dismissed</string>
     <string name="reviews_moderation_deleted_done">Review deleted</string>
     <string name="reviews_moderation_banned_done">Author banned from reviews</string>
+
+    <!-- Database recovery -->
+    <string name="database_recovery_title">Database restored</string>
+    <string name="database_recovery_message">The database was recovered from version %1$d.</string>
+    <string name="database_recovery_backup_path">Backup saved to: %1$s</string>
+    <string name="database_recovery_dropped_tables">Dropped tables: %1$s</string>
+    <string name="database_recovery_recreated">The database was recreated from version %1$d. Some data may have been lost.</string>
+    <string name="database_recovery_dismiss">Got it</string>
+
+    <!-- Update evidence -->
+    <string name="update_check_incomplete">Check incomplete</string>
+    <string name="update_check_incomplete_hint">Komi Store couldn\'t prove this app is up to date.</string>
+    <string name="update_evidence_missing">Missing evidence: %1$s</string>
+    <string name="update_evidence_version">Version</string>
+    <string name="update_evidence_release_timestamp">Release timestamp</string>
+    <string name="update_evidence_artifact_digest">Artifact digest</string>
+    <string name="update_evidence_installed_version">Installed version</string>
 </resources>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Upgrade
@@ -33,6 +34,7 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.installed
 import zed.rainxch.githubstore.core.presentation.res.pending_install
 import zed.rainxch.githubstore.core.presentation.res.update_available
+import zed.rainxch.githubstore.core.presentation.res.update_check_incomplete
 
 // Classic's status: a burst on the picture's corner, its label in the tooltip and for screen readers.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -90,18 +92,21 @@ internal enum class HeaderStatus(
 ) {
     Pending(Res.string.pending_install, Icons.Rounded.InstallMobile, true),
     Update(Res.string.update_available, Icons.Rounded.Upgrade, true),
+    Unknown(Res.string.update_check_incomplete, Icons.AutoMirrored.Rounded.HelpOutline, false),
     Installed(Res.string.installed, Icons.Rounded.CheckCircle, false),
 }
 
-// The plain "Installed" status gives way to the app switcher; pending and update stay.
+// The plain "Installed" status gives way to the app switcher; pending, update and unknown stay.
 internal fun headerStatusOf(
     app: InstalledApp?,
     showAppSwitcher: Boolean,
+    updateCheckIncomplete: Boolean = false,
 ): HeaderStatus? =
     when {
         app == null -> null
         app.isPendingInstall -> HeaderStatus.Pending
         app.isUpdateAvailable -> HeaderStatus.Update
+        updateCheckIncomplete -> HeaderStatus.Unknown
         showAppSwitcher -> null
         else -> HeaderStatus.Installed
     }

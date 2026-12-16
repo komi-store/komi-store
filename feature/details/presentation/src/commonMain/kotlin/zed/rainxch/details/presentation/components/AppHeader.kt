@@ -95,6 +95,7 @@ fun AppHeader(
     modifier: Modifier = Modifier,
     installedApps: List<InstalledApp> = emptyList(),
     onSelectInstalledApp: (String) -> Unit = {},
+    updateCheckIncomplete: Boolean = false,
     downloadStage: DownloadStage = DownloadStage.IDLE,
     downloadProgress: Int? = null,
     isCurrentUserOwner: Boolean = false,
@@ -108,7 +109,7 @@ fun AppHeader(
     val personality = LocalPersonality.current
     val manga = personality is MangaPersonality
     val showAppSwitcher = installedApps.size > 1 || (installedApps.isNotEmpty() && installedApp == null)
-    val status = headerStatusOf(installedApp, showAppSwitcher)
+    val status = headerStatusOf(installedApp, showAppSwitcher, updateCheckIncomplete)
     val switcherApps =
         remember(installedApps, showAppSwitcher) {
             if (showAppSwitcher) installedApps.sortedBy { it.appName.lowercase() } else emptyList()

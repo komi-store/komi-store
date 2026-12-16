@@ -1643,4 +1643,11 @@
     <string name="reviews_moderation_dismissed_done">Raporlar yok sayıldı</string>
     <string name="reviews_moderation_deleted_done">Yorum silindi</string>
     <string name="reviews_moderation_banned_done">Yazar yorumlardan engellendi</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">Veritabanı geri yüklendi</string>
+    <string name="database_recovery_message">Veritabanı %1$d sürümünden kurtarıldı.</string>
+    <string name="database_recovery_backup_path">Yedek şuraya kaydedildi: %1$s</string>
+    <string name="database_recovery_dropped_tables">Kaldırılan tablolar: %1$s</string>
+    <string name="database_recovery_recreated">Veritabanı %1$d sürümünden yeniden oluşturuldu. Bazı veriler kaybolmuş olabilir.</string>
+    <string name="database_recovery_dismiss">Anladım</string>
 </resources>

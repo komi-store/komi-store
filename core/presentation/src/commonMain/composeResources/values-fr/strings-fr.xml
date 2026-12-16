@@ -1612,4 +1612,11 @@
     <string name="reviews_moderation_dismissed_done">Signalements ignorés</string>
     <string name="reviews_moderation_deleted_done">Avis supprimé</string>
     <string name="reviews_moderation_banned_done">Auteur banni des avis</string>
+    <!-- Database recovery -->
+    <string name="database_recovery_title">Base de données restaurée</string>
+    <string name="database_recovery_message">La base de données a été récupérée depuis la version %1$d.</string>
+    <string name="database_recovery_backup_path">Sauvegarde enregistrée dans : %1$s</string>
+    <string name="database_recovery_dropped_tables">Tables supprimées : %1$s</string>
+    <string name="database_recovery_recreated">La base de données a été recréée depuis la version %1$d. Certaines données peuvent avoir été perdues.</string>
+    <string name="database_recovery_dismiss">Compris</string>
 </resources>

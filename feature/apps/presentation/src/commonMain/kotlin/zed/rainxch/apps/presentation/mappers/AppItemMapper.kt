@@ -1,10 +1,13 @@
 package zed.rainxch.apps.presentation.mappers
 
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.resolveVersionLine
+import zed.rainxch.core.domain.model.update.EvidenceField
 import zed.rainxch.core.presentation.utils.formatEpochDate
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -24,6 +27,8 @@ suspend fun InstalledAppUi.toAppItem(
     updateState: UpdateState = UpdateState.Idle,
     downloadProgress: Int? = null,
     error: String? = null,
+    updateCheckIncomplete: Boolean = false,
+    missingEvidence: ImmutableList<EvidenceField> = persistentListOf(),
 ): AppItem {
     val canSkipVersion =
         isUpdateAvailable &&
@@ -69,6 +74,8 @@ suspend fun InstalledAppUi.toAppItem(
             ),
         versionTargetVersion = versionLine.targetVersion,
         isVersionDowngrade = versionLine.isDowngrade,
+        updateCheckIncomplete = updateCheckIncomplete,
+        missingEvidence = missingEvidence,
     )
 }
 

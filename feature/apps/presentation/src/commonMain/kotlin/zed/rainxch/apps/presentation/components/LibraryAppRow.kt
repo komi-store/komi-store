@@ -14,6 +14,7 @@ import zed.rainxch.apps.presentation.AppsAction
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
+import zed.rainxch.apps.presentation.model.showsUpdateCheckIncomplete
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -45,6 +46,7 @@ import zed.rainxch.githubstore.core.presentation.res.pre_release_badge
 import zed.rainxch.githubstore.core.presentation.res.ready_to_install
 import zed.rainxch.githubstore.core.presentation.res.uninstall
 import zed.rainxch.githubstore.core.presentation.res.update
+import zed.rainxch.githubstore.core.presentation.res.update_check_incomplete
 import zed.rainxch.githubstore.core.presentation.res.variant_label_inline
 import zed.rainxch.githubstore.core.presentation.res.variant_picker_open
 import zed.rainxch.githubstore.core.presentation.res.variant_stale_hint
@@ -123,6 +125,10 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
 
         app.isUpdateAvailable && app.updateCheckEnabled -> {
             versionLabel to LibraryStatusTone.Accent
+        }
+
+        showsUpdateCheckIncomplete -> {
+            stringResource(Res.string.update_check_incomplete) to LibraryStatusTone.Plain
         }
 
         else -> {

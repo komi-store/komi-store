@@ -137,6 +137,11 @@ sealed interface AppsAction {
         val enabled: Boolean,
     ) : AppsAction
 
+    data class OnToggleDetectAssetRebuildsInRelease(
+        val packageName: String,
+        val enabled: Boolean,
+    ) : AppsAction
+
     data class OnSkipReleaseTag(
         val packageName: String,
         val tag: String,

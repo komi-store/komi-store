@@ -64,6 +64,7 @@ data class AppsState(
     val advancedPreviewTag: String? = null,
     val advancedPreviewMessage: AdvancedPreviewMessage? = null,
     val advancedSavingFilter: Boolean = false,
+    val advancedRebuildSaving: Boolean = false,
     val variantPickerApp: InstalledAppUi? = null,
     val variantPickerLoading: Boolean = false,
     val variantPickerOptions: ImmutableList<VariantOption> = persistentListOf(),

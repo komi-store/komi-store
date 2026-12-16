@@ -60,6 +60,7 @@ internal data class RawDetailsState(
     val isAppManagerEnabled: Boolean = false,
     val installedApp: InstalledApp? = null,
     val installedApps: List<InstalledApp> = emptyList(),
+    val updateCheckIncomplete: Boolean = false,
     val isFavourite: Boolean = false,
     val isStarred: Boolean = false,
     val isTrackingApp: Boolean = false,

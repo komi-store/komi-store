@@ -22,10 +22,12 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.utils.STARTUP_PREFERENCE_TIMEOUT_MS
 import kotlin.time.Duration.Companion.milliseconds
 
+@Suppress("LongParameterList")
 class MainViewModel(
     private val tweaksRepository: TweaksRepository,
     private val installedAppsRepository: InstalledAppsRepository,
@@ -34,6 +36,7 @@ class MainViewModel(
     private val syncUseCase: SyncInstalledAppsUseCase,
     private val logger: KomiStoreLogger,
     private val localizationManager: LocalizationManager,
+    private val databaseRecoverySource: DatabaseRecoverySource,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
@@ -169,10 +172,23 @@ class MainViewModel(
                 installedAppsRepository.checkAllForUpdates()
             }
         }
+
+        viewModelScope.launch {
+            databaseRecoverySource.recoveryNotice.collect { notice ->
+                if (notice != null) {
+                    _state.update { it.copy(databaseRecoveryNotice = notice) }
+                    databaseRecoverySource.consumeRecoveryNotice()
+                }
+            }
+        }
     }
 
     fun onAction(action: MainAction) {
         when (action) {
+            MainAction.DismissDatabaseRecovery -> {
+                _state.update { it.copy(databaseRecoveryNotice = null) }
+            }
+
             MainAction.DismissRateLimitDialog -> {
                 _state.update { it.copy(showRateLimitDialog = false) }
             }
