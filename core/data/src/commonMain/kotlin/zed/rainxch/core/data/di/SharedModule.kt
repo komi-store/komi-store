@@ -167,6 +167,7 @@ val coreModule =
             AnnouncementsCacheStoreImpl(
                 ksafe = get(qualifier = named("announcements_cache")),
                 legacyDataStore = get(qualifier = named("announcements")),
+                appScope = get(),
             )
         }
 
@@ -177,6 +178,7 @@ val coreModule =
                 cacheStore = get(),
                 localizationManager = get(),
                 appVersionInfo = get(),
+                gateway = get(),
             )
         }
 
@@ -271,7 +273,7 @@ val coreModule =
 
         single { BackendReviewsApi(get()) }
 
-        single<ReviewsRepository> { ReviewsRepositoryImpl(get()) }
+        single<ReviewsRepository> { ReviewsRepositoryImpl(get(), gateway = get()) }
 
         single { MockExternalMatchApi() }
 

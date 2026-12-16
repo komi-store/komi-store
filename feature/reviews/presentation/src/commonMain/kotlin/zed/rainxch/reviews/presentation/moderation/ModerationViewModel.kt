@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +39,8 @@ class ModerationViewModel(
     val events = _events.receiveAsFlow()
 
     private var requestGeneration = 0
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         load(ModerationStatus.REPORTED)
@@ -81,6 +85,8 @@ class ModerationViewModel(
     }
 
     private fun load(status: ModerationStatus) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         requestGeneration += 1
         _state.update {
             it.copy(
@@ -92,7 +98,7 @@ class ModerationViewModel(
                 errorMessage = null,
             )
         }
-        loadPage(page = 1, generation = requestGeneration, append = false)
+        loadJob = loadPage(page = 1, generation = requestGeneration, append = false)
     }
 
     // A decision takes its review out of the server's queue as well, so the first unseen review sits at
@@ -101,19 +107,20 @@ class ModerationViewModel(
     private fun loadNextPage() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
+        if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         _state.update { it.copy(loadMoreFailed = false) }
-        loadPage(page = current.items.size / QUEUE_PAGE_SIZE + 1, generation = requestGeneration, append = true)
+        loadMoreJob = loadPage(page = current.items.size / QUEUE_PAGE_SIZE + 1, generation = requestGeneration, append = true)
     }
 
     private fun loadPage(
         page: Int,
         generation: Int,
         append: Boolean,
-    ) {
+    ): Job =
         viewModelScope.launch {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
-            repository
-                .getModerationQueue(_state.value.status, page)
+            val response = repository.getModerationQueue(_state.value.status, page)
+            response
                 .onSuccess { result ->
                     if (generation != requestGeneration) return@onSuccess
                     _state.update { st ->
@@ -129,6 +136,7 @@ class ModerationViewModel(
                         )
                     }
                 }.onFailure { error ->
+                    if (error is CancellationException) throw error
                     if (generation != requestGeneration) return@onFailure
                     _state.update {
                         it.copy(
@@ -141,7 +149,6 @@ class ModerationViewModel(
                     if (append) message(error.reviewMessage())
                 }
         }
-    }
 
     private fun askBan(reviewId: String) {
         val item = _state.value.items.firstOrNull { it.review.id == reviewId } ?: return
@@ -224,6 +231,12 @@ class ModerationViewModel(
             reports = reports.map { ModerationReportUi(reason = it.reason, note = it.note) }.toImmutableList(),
             hiddenReason = hiddenReason,
         )
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+    }
 
     private companion object {
         // The queue's page size, fixed by the backend.

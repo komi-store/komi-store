@@ -36,6 +36,13 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
@@ -59,6 +66,8 @@ class HomeViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private class ChartCache {
         var repos: List<GithubRepoSummary> = emptyList()
@@ -73,6 +82,10 @@ class HomeViewModel(
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private val sceneTicket = SceneTicket(SceneSlot.ChartsTab, "charts")
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
 
     private var selectedPlatform: DiscoveryPlatform = DiscoveryPlatform.All
     private var installedById: Map<Long, List<InstalledApp>> = emptyMap()
@@ -100,6 +113,7 @@ class HomeViewModel(
                     observeBrowseFilter()
                     observeHideSeenEnabled()
                     observeRepoGridLayout()
+                    observeGatewayStatus()
                     loadChart(ChartTab.Trending, isRefresh = false)
                     hasLoadedInitialData = true
                 }
@@ -255,11 +269,12 @@ class HomeViewModel(
                             isRefreshing = isRefresh,
                             isLoadingMore = false,
                             errorMessage = null,
+                            accessNotice = null,
                         )
                     }
                     if (!isRefresh) rebuild()
                 }
-                fetchPage(tab, page = 1, replace = true)
+                fetchPage(tab, page = 1, replace = true, forceRefresh = isRefresh)
             }
     }
 
@@ -269,7 +284,7 @@ class HomeViewModel(
         _state.update { it.copy(isLoadingMore = true) }
         loadMoreJob =
             viewModelScope.launch {
-                fetchPage(selectedChart, page = c.nextPage, replace = false)
+                fetchPage(selectedChart, page = c.nextPage, replace = false, forceRefresh = false)
             }
     }
 
@@ -277,9 +292,10 @@ class HomeViewModel(
         tab: ChartTab,
         page: Int,
         replace: Boolean,
+        forceRefresh: Boolean,
     ) {
         try {
-            val result = chartFlow(tab, page).first()
+            val result = chartFlow(tab, page, forceRefresh).first()
             val c = cache.getValue(tab)
             c.repos = if (replace) result.repos else (c.repos + result.repos).distinctBy { it.id }
             c.hasMore = result.hasMore
@@ -292,12 +308,27 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = null,
+                        accessNotice = null,
                     )
                 }
             }
             rebuild()
         } catch (t: CancellationException) {
             throw t
+        } catch (e: GatewayAccessDeniedException) {
+            logger.warn("Chart $tab blocked by gateway: ${e.failureCode.wireName}")
+            cache.getValue(tab).loaded = true
+            if (tab == selectedChart) {
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isLoadingMore = false,
+                        errorMessage = null,
+                        accessNotice = e.notice,
+                    )
+                }
+            }
         } catch (t: Throwable) {
             logger.error("Chart $tab load failed: ${t.message}")
             cache.getValue(tab).loaded = true
@@ -308,8 +339,7 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage =
-                            it.errorMessage ?: t.message
-                                ?: getString(Res.string.home_failed_to_load_repositories),
+                            it.errorMessage ?: getString(Res.string.home_failed_to_load_repositories),
                     )
                 }
             }
@@ -322,11 +352,12 @@ class HomeViewModel(
     private fun chartFlow(
         tab: ChartTab,
         page: Int,
+        forceRefresh: Boolean,
     ): Flow<PaginatedDiscoveryRepositories> =
         when (tab) {
-            ChartTab.Trending -> homeRepository.getTrendingRepositories(platformSet(), page)
-            ChartTab.Releases -> homeRepository.getHotReleaseRepositories(platformSet(), page)
-            ChartTab.Popular -> homeRepository.getMostPopular(platformSet(), page)
+            ChartTab.Trending -> homeRepository.getTrendingRepositories(platformSet(), page, forceRefresh)
+            ChartTab.Releases -> homeRepository.getHotReleaseRepositories(platformSet(), page, forceRefresh)
+            ChartTab.Popular -> homeRepository.getMostPopular(platformSet(), page, forceRefresh)
         }
 
     private fun resetAllCharts() {
@@ -410,7 +441,12 @@ class HomeViewModel(
                 if (next != selectedPlatform) {
                     selectedPlatform = next
                     resetAllCharts()
-                    loadChart(selectedChart, isRefresh = false)
+                    if (isSceneVisible) {
+                        loadChart(selectedChart, isRefresh = false)
+                    } else {
+                        pendingPlatformDirty = true
+                        sceneRegistry?.markDirty(SceneSlot.ChartsTab)
+                    }
                 }
             }
         }
@@ -478,9 +514,81 @@ class HomeViewModel(
         }
     }
 
+    private fun observeGatewayStatus() {
+        viewModelScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        viewModelScope.launch {
+            observer.statusFlow.collect { status ->
+                _state.update { current ->
+                    val shouldClear =
+                        when (current.accessNotice) {
+                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
+                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
+                            null -> false
+                        }
+                    if (shouldClear) current.copy(accessNotice = null) else current
+                }
+            }
+        }
+    }
+
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.ChartsTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        if (!hasLoadedInitialData) return
+        if (consumedDirty) {
+            resetAllCharts()
+            loadChart(selectedChart, isRefresh = false)
+        } else if (!cache.getValue(selectedChart).loaded && loadJob?.isActive != true) {
+            loadChart(selectedChart, isRefresh = false)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        loadJob?.cancel()
+        loadJob = null
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        loadJob?.cancel()
-        loadMoreJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

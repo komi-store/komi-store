@@ -1,9 +1,6 @@
 package zed.rainxch.home.data.data_source.impl
 
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
@@ -16,9 +13,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.home.data.data_source.CachedRepositoriesDataSource
 import zed.rainxch.home.data.dto.CachedGithubRepoSummary
 import zed.rainxch.home.data.dto.CachedRepoResponse
@@ -34,7 +38,9 @@ import kotlin.time.Instant
 @OptIn(ExperimentalTime::class)
 class CachedRepositoriesDataSourceImpl(
     private val backendApiClient: BackendApiClient,
+    private val auxClientProvider: DiscoveryAuxClientProvider,
     private val logger: KomiStoreLogger,
+    private val gateway: NetworkGateway? = null,
 ) : CachedRepositoriesDataSource {
     private val json =
         Json {
@@ -42,15 +48,7 @@ class CachedRepositoriesDataSourceImpl(
             isLenient = true
         }
 
-    private val fallbackHttpClient =
-        HttpClient {
-            install(HttpTimeout) {
-                requestTimeoutMillis = 10_000
-                connectTimeoutMillis = 5_000
-                socketTimeoutMillis = 10_000
-            }
-            expectSuccess = false
-        }
+    private val networkRunner = GatewayNetworkRunner(gateway)
 
     private val cacheMutex = Mutex()
     private val memoryCache = mutableMapOf<CacheKey, CacheEntry>()
@@ -61,90 +59,110 @@ class CachedRepositoriesDataSourceImpl(
         val fetchedAt: Instant,
     )
 
-    override suspend fun getCachedTrendingRepos(platform: DiscoveryPlatform): CachedRepoResponse? =
-        fetchCachedReposForCategory(platform, HomeCategory.TRENDING)
+    override suspend fun getCachedTrendingRepos(
+        platform: DiscoveryPlatform,
+        forceRefresh: Boolean,
+    ): CachedRepoResponse? = fetchCachedReposForCategory(platform, HomeCategory.TRENDING, forceRefresh)
 
-    override suspend fun getCachedHotReleaseRepos(platform: DiscoveryPlatform): CachedRepoResponse? =
-        fetchCachedReposForCategory(platform, HomeCategory.HOT_RELEASE)
+    override suspend fun getCachedHotReleaseRepos(
+        platform: DiscoveryPlatform,
+        forceRefresh: Boolean,
+    ): CachedRepoResponse? = fetchCachedReposForCategory(platform, HomeCategory.HOT_RELEASE, forceRefresh)
 
-    override suspend fun getCachedMostPopularRepos(platform: DiscoveryPlatform): CachedRepoResponse? =
-        fetchCachedReposForCategory(platform, HomeCategory.MOST_POPULAR)
+    override suspend fun getCachedMostPopularRepos(
+        platform: DiscoveryPlatform,
+        forceRefresh: Boolean,
+    ): CachedRepoResponse? = fetchCachedReposForCategory(platform, HomeCategory.MOST_POPULAR, forceRefresh)
 
     override suspend fun getCachedTopicRepos(
         topic: TopicCategory,
         platform: DiscoveryPlatform,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? {
         val topicCacheKey = TopicCacheKey(topic, platform)
-        val cached = cacheMutex.withLock { topicMemoryCache[topicCacheKey] }
-        if (cached != null) {
-            val age = Clock.System.now() - cached.fetchedAt
-            if (age < CACHE_TTL) {
-                logger.debug("Topic memory cache hit for $topicCacheKey (age: ${age.inWholeSeconds}s)")
-                return cached.data
+        val cachedHit =
+            if (!forceRefresh) {
+                val cached = cacheMutex.withLock { topicMemoryCache[topicCacheKey] }
+                cached?.takeIf { Clock.System.now() - it.fetchedAt < CACHE_TTL }?.data
+            } else {
+                null
             }
-        }
+        if (cachedHit != null) return cachedHit
 
-        val backendResult = fetchTopicFromBackend(topic, platform)
-        if (backendResult != null) {
+        val backendResult = fetchTopicFromBackend(topic, platform, forceRefresh)
+        return if (backendResult != null) {
             cacheMutex.withLock {
                 topicMemoryCache[topicCacheKey] =
                     CacheEntry(data = backendResult, fetchedAt = Clock.System.now())
             }
-            return backendResult
+            backendResult
+        } else {
+            logger.debug("Backend failed for topic $topicCacheKey, falling back to GitHub raw JSON")
+            fetchTopicFromFallback(topic, platform, topicCacheKey, forceRefresh)
         }
-
-        logger.debug("Backend failed for topic $topicCacheKey, falling back to GitHub raw JSON")
-        return fetchTopicFromFallback(topic, platform, topicCacheKey)
     }
 
     private suspend fun fetchCachedReposForCategory(
         platform: DiscoveryPlatform,
         category: HomeCategory,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? {
         val cacheKey = CacheKey(platform, category)
-
-        val cached = cacheMutex.withLock { memoryCache[cacheKey] }
-        if (cached != null) {
-            val age = Clock.System.now() - cached.fetchedAt
-            if (age < CACHE_TTL) {
-                logger.debug("Memory cache hit for $cacheKey (age: ${age.inWholeSeconds}s)")
-                return cached.data
+        val cachedHit =
+            if (!forceRefresh) {
+                val cached = cacheMutex.withLock { memoryCache[cacheKey] }
+                cached?.takeIf { Clock.System.now() - it.fetchedAt < CACHE_TTL }?.data
             } else {
-                logger.debug("Memory cache expired for $cacheKey (age: ${age.inWholeSeconds}s)")
+                null
             }
-        }
+        if (cachedHit != null) return cachedHit
 
-        val backendResult = fetchCategoryFromBackend(category, platform)
-        if (backendResult != null) {
+        val backendResult = fetchCategoryFromBackend(category, platform, forceRefresh)
+        return if (backendResult != null) {
             cacheMutex.withLock {
                 memoryCache[cacheKey] =
                     CacheEntry(data = backendResult, fetchedAt = Clock.System.now())
             }
-            return backendResult
+            backendResult
+        } else {
+            logger.debug("Backend failed for $cacheKey, falling back to GitHub raw JSON")
+            fetchCategoryFromFallback(category, platform, cacheKey, forceRefresh)
         }
-
-        logger.debug("Backend failed for $cacheKey, falling back to GitHub raw JSON")
-        return fetchCategoryFromFallback(category, platform, cacheKey)
     }
 
     private suspend fun fetchCategoryFromBackend(
         category: HomeCategory,
         platform: DiscoveryPlatform,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? {
-        val categorySlug = when (category) {
-            HomeCategory.TRENDING -> "trending"
-            HomeCategory.HOT_RELEASE -> "new-releases"
-            HomeCategory.MOST_POPULAR -> "most-popular"
-        }
+        val categorySlug =
+            when (category) {
+                HomeCategory.TRENDING -> "trending"
+                HomeCategory.HOT_RELEASE -> "new-releases"
+                HomeCategory.MOST_POPULAR -> "most-popular"
+            }
 
         if (platform == DiscoveryPlatform.All) {
-            return fetchAllPlatformsFromBackend(categorySlug, category)
+            return fetchAllPlatformsFromBackend(categorySlug, forceRefresh)
         }
 
-        val platformSlug = platform.toApiSlug() ?: return null
-        val result = backendApiClient.getCategory(categorySlug, platformSlug)
-        return result.getOrNull()?.let { repos ->
-            if (repos.isEmpty()) return null
+        val platformSlug = platform.toApiSlug()
+        val repos =
+            platformSlug?.let { slug ->
+                networkRunner
+                    .runBackendResult(
+                        owner = OWNER,
+                        operationId = "home-cat:$categorySlug:$slug",
+                        source = NetworkSource.Browse,
+                        trafficClass = NetworkTrafficClass.InteractiveUi,
+                        demand = TaskDemand.ForegroundNeeded,
+                        userInitiated = forceRefresh,
+                    ) {
+                        backendApiClient.getCategory(categorySlug, slug)
+                    }.getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+            }
+        return if (platformSlug != null && repos != null) {
             logger.debug("Backend returned ${repos.size} repos for $categorySlug/$platformSlug")
             CachedRepoResponse(
                 category = categorySlug,
@@ -153,18 +171,30 @@ class CachedRepositoriesDataSourceImpl(
                 totalCount = repos.size,
                 repositories = repos.map { it.toCachedGithubRepoSummary(platform) },
             )
+        } else {
+            null
         }
     }
 
     private suspend fun fetchAllPlatformsFromBackend(
         categorySlug: String,
-        category: HomeCategory,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? = withContext(Dispatchers.IO) {
         val platforms = listOf("android", "windows", "macos", "linux")
         val responses = coroutineScope {
             platforms.map { plat ->
                 async {
-                    val r = backendApiClient.getCategory(categorySlug, plat)
+                    val r =
+                        networkRunner.runBackendResult(
+                            owner = OWNER,
+                            operationId = "home-cat:$categorySlug:$plat",
+                            source = NetworkSource.Browse,
+                            trafficClass = NetworkTrafficClass.InteractiveUi,
+                            demand = TaskDemand.ForegroundNeeded,
+                            userInitiated = forceRefresh,
+                        ) {
+                            backendApiClient.getCategory(categorySlug, plat)
+                        }
                     r.getOrNull()?.map { it.toCachedGithubRepoSummary() }
                 }
             }.awaitAll().filterNotNull()
@@ -207,17 +237,30 @@ class CachedRepositoriesDataSourceImpl(
     private suspend fun fetchTopicFromBackend(
         topic: TopicCategory,
         platform: DiscoveryPlatform,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? {
         val topicSlug = topic.toApiSlug()
-
         if (platform == DiscoveryPlatform.All) {
-            return fetchAllPlatformsTopicFromBackend(topicSlug)
+            return fetchAllPlatformsTopicFromBackend(topicSlug, forceRefresh)
         }
 
-        val platformSlug = platform.toApiSlug() ?: return null
-        val result = backendApiClient.getTopic(topicSlug, platformSlug)
-        return result.getOrNull()?.let { repos ->
-            if (repos.isEmpty()) return null
+        val platformSlug = platform.toApiSlug()
+        val repos =
+            platformSlug?.let { slug ->
+                networkRunner
+                    .runBackendResult(
+                        owner = OWNER,
+                        operationId = "home-topic:$topicSlug:$slug",
+                        source = NetworkSource.Browse,
+                        trafficClass = NetworkTrafficClass.InteractiveUi,
+                        demand = TaskDemand.ForegroundNeeded,
+                        userInitiated = forceRefresh,
+                    ) {
+                        backendApiClient.getTopic(topicSlug, slug)
+                    }.getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+            }
+        return if (platformSlug != null && repos != null) {
             logger.debug("Backend returned ${repos.size} repos for topic $topicSlug/$platformSlug")
             CachedRepoResponse(
                 category = "topic",
@@ -226,19 +269,31 @@ class CachedRepositoriesDataSourceImpl(
                 totalCount = repos.size,
                 repositories = repos.map { it.toCachedGithubRepoSummary(platform) },
             )
+        } else {
+            null
         }
     }
 
     private suspend fun fetchAllPlatformsTopicFromBackend(
         topicSlug: String,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? = withContext(Dispatchers.IO) {
         val platforms = listOf("android", "windows", "macos", "linux")
         val responses = coroutineScope {
             platforms.map { plat ->
                 async {
-                    backendApiClient.getTopic(topicSlug, plat).getOrNull()?.map {
-                        it.toCachedGithubRepoSummary()
-                    }
+                    networkRunner
+                        .runBackendResult(
+                            owner = OWNER,
+                            operationId = "home-topic:$topicSlug:$plat",
+                            source = NetworkSource.Browse,
+                            trafficClass = NetworkTrafficClass.InteractiveUi,
+                            demand = TaskDemand.ForegroundNeeded,
+                            userInitiated = forceRefresh,
+                        ) {
+                            backendApiClient.getTopic(topicSlug, plat)
+                        }.getOrNull()
+                        ?.map { it.toCachedGithubRepoSummary() }
                 }
             }.awaitAll().filterNotNull()
         }
@@ -275,89 +330,84 @@ class CachedRepositoriesDataSourceImpl(
         category: HomeCategory,
         platform: DiscoveryPlatform,
         cacheKey: CacheKey,
-    ): CachedRepoResponse? = withContext(Dispatchers.IO) {
-        val paths = when (category) {
-            HomeCategory.TRENDING -> listOf(
-                "cached-data/trending/android.json",
-                "cached-data/trending/windows.json",
-                "cached-data/trending/macos.json",
-                "cached-data/trending/linux.json",
-            )
-            HomeCategory.HOT_RELEASE -> listOf(
-                "cached-data/new-releases/android.json",
-                "cached-data/new-releases/windows.json",
-                "cached-data/new-releases/macos.json",
-                "cached-data/new-releases/linux.json",
-            )
-            HomeCategory.MOST_POPULAR -> listOf(
-                "cached-data/most-popular/android.json",
-                "cached-data/most-popular/windows.json",
-                "cached-data/most-popular/macos.json",
-                "cached-data/most-popular/linux.json",
-            )
-        }
-
-        val responses = coroutineScope {
-            paths.map { path ->
-                async {
-                    fetchFallbackFile(path)
+        forceRefresh: Boolean,
+    ): CachedRepoResponse? =
+        withContext(Dispatchers.IO) {
+            val paths = fallbackPathsForCategory(category)
+            val responses =
+                coroutineScope {
+                    paths.map { path -> async { fetchFallbackFile(path, forceRefresh) } }.awaitAll().filterNotNull()
                 }
-            }.awaitAll().filterNotNull()
-        }
+            if (responses.isEmpty()) {
+                logger.error("All fallback mirrors failed for $cacheKey")
+                return@withContext null
+            }
 
-        if (responses.isEmpty()) {
-            logger.error("All fallback mirrors failed for $cacheKey")
-            return@withContext null
-        }
-
-        val allMergedRepos = responses
-            .asSequence()
-            .flatMap { it.repositories.asSequence() }
-            .groupBy { it.id }
-            .values
-            .map { duplicates ->
-                duplicates.reduce { acc, repo ->
-                    acc.copy(
-                        availablePlatforms = (acc.availablePlatforms + repo.availablePlatforms).distinct(),
-                        trendingScore = listOfNotNull(acc.trendingScore, repo.trendingScore).maxOrNull(),
-                        popularityScore = listOfNotNull(acc.popularityScore, repo.popularityScore).maxOrNull(),
-                        latestReleaseDate = listOfNotNull(acc.latestReleaseDate, repo.latestReleaseDate).maxOrNull(),
-                    )
+            val merged = mergeCategoryFallbackResponses(responses, platform)
+            if (responses.size == paths.size) {
+                cacheMutex.withLock {
+                    memoryCache[cacheKey] =
+                        CacheEntry(data = merged, fetchedAt = Clock.System.now())
                 }
             }
-            .sortedWith(
-                compareByDescending<CachedGithubRepoSummary> { it.trendingScore }
-                    .thenByDescending { it.popularityScore }
-                    .thenByDescending { it.latestReleaseDate },
-            )
+            merged
+        }
 
-        val filteredRepos = when (platform) {
-            DiscoveryPlatform.All -> allMergedRepos
-            else -> allMergedRepos.filter { platform in it.availablePlatforms }
-        }.toList()
+    private fun fallbackPathsForCategory(category: HomeCategory): List<String> {
+        val slug =
+            when (category) {
+                HomeCategory.TRENDING -> "trending"
+                HomeCategory.HOT_RELEASE -> "new-releases"
+                HomeCategory.MOST_POPULAR -> "most-popular"
+            }
+        return listOf("android", "windows", "macos", "linux").map { "cached-data/$slug/$it.json" }
+    }
 
-        val merged = CachedRepoResponse(
+    private fun mergeCategoryFallbackResponses(
+        responses: List<CachedRepoResponse>,
+        platform: DiscoveryPlatform,
+    ): CachedRepoResponse {
+        val allMergedRepos =
+            responses
+                .asSequence()
+                .flatMap { it.repositories.asSequence() }
+                .groupBy { it.id }
+                .values
+                .map { duplicates ->
+                    duplicates.reduce { acc, repo ->
+                        acc.copy(
+                            availablePlatforms = (acc.availablePlatforms + repo.availablePlatforms).distinct(),
+                            trendingScore = listOfNotNull(acc.trendingScore, repo.trendingScore).maxOrNull(),
+                            popularityScore = listOfNotNull(acc.popularityScore, repo.popularityScore).maxOrNull(),
+                            latestReleaseDate = listOfNotNull(acc.latestReleaseDate, repo.latestReleaseDate).maxOrNull(),
+                        )
+                    }
+                }.sortedWith(
+                    compareByDescending<CachedGithubRepoSummary> { it.trendingScore }
+                        .thenByDescending { it.popularityScore }
+                        .thenByDescending { it.latestReleaseDate },
+                )
+
+        val filteredRepos =
+            when (platform) {
+                DiscoveryPlatform.All -> allMergedRepos
+                else -> allMergedRepos.filter { platform in it.availablePlatforms }
+            }.toList()
+
+        return CachedRepoResponse(
             category = responses.first().category,
             platform = platform.name.lowercase(),
             lastUpdated = responses.maxOf { it.lastUpdated },
             totalCount = filteredRepos.size,
             repositories = filteredRepos,
         )
-
-        if (responses.size == paths.size) {
-            cacheMutex.withLock {
-                memoryCache[cacheKey] =
-                    CacheEntry(data = merged, fetchedAt = Clock.System.now())
-            }
-        }
-
-        merged
     }
 
     private suspend fun fetchTopicFromFallback(
         topic: TopicCategory,
         platform: DiscoveryPlatform,
         topicCacheKey: TopicCacheKey,
+        forceRefresh: Boolean,
     ): CachedRepoResponse? = withContext(Dispatchers.IO) {
         val topicFolder = topic.toApiSlug()
 
@@ -371,7 +421,7 @@ class CachedRepositoriesDataSourceImpl(
         val responses = coroutineScope {
             paths.map { path ->
                 async {
-                    fetchFallbackFile(path)
+                    fetchFallbackFile(path, forceRefresh)
                 }
             }.awaitAll().filterNotNull()
         }
@@ -419,7 +469,10 @@ class CachedRepositoriesDataSourceImpl(
         merged
     }
 
-    private suspend fun fetchFallbackFile(path: String): CachedRepoResponse? {
+    private suspend fun fetchFallbackFile(
+        path: String,
+        forceRefresh: Boolean,
+    ): CachedRepoResponse? {
         val url = "$OFFLINE_MIRROR_BASE/$path"
         val filePlatform = when {
             path.contains("/android") -> DiscoveryPlatform.Android
@@ -430,33 +483,54 @@ class CachedRepositoriesDataSourceImpl(
         }
         return try {
             logger.debug("Fetching fallback: $url")
-            val response: HttpResponse = fallbackHttpClient.get(url)
-            if (response.status.isSuccess()) {
-                json.decodeFromString<CachedRepoResponse>(response.bodyAsText())
-                    .let { repoResponse ->
-                        repoResponse.copy(
-                            repositories = repoResponse.repositories.map { repo ->
-                                if (repo.availablePlatforms.isEmpty()) {
-                                    repo.copy(availablePlatforms = listOf(filePlatform))
-                                } else {
-                                    repo
-                                }
-                            },
-                        )
+            val repoResponse = executeFallbackResponse(url, forceRefresh) ?: return null
+            repoResponse.copy(
+                repositories = repoResponse.repositories.map { repo ->
+                    if (repo.availablePlatforms.isEmpty()) {
+                        repo.copy(availablePlatforms = listOf(filePlatform))
+                    } else {
+                        repo
                     }
-            } else {
-                logger.error("HTTP ${response.status.value} from $url")
-                null
-            }
+                },
+            )
         } catch (e: SerializationException) {
             logger.error("Parse error from $url: ${e.message}")
             null
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GatewayAccessDeniedException) {
+            throw e
         } catch (e: Exception) {
             logger.error("Error with $url: ${e.message}")
             null
         }
+    }
+
+    private suspend fun executeFallbackResponse(
+        url: String,
+        forceRefresh: Boolean,
+    ): CachedRepoResponse? {
+        val host = GatewayNetworkRunner.extractHost(url, GatewayNetworkRunner.RAW_GITHUB_HOST)
+        return networkRunner.runHostHttp(
+            host = host,
+            credentialGroup = "offline",
+            sourceKey = "offline:$host",
+            owner = OWNER,
+            operationId = "home-fallback:$url",
+            source = NetworkSource.Browse,
+            trafficClass = NetworkTrafficClass.InteractiveUi,
+            demand = TaskDemand.ForegroundNeeded,
+            userInitiated = forceRefresh,
+            request = { auxClientProvider.client.get(url) },
+            decode = { response ->
+                if (response.status.isSuccess()) {
+                    json.decodeFromString<CachedRepoResponse>(response.bodyAsText())
+                } else {
+                    logger.error("HTTP ${response.status.value} from $url")
+                    null
+                }
+            },
+        )
     }
 
     private fun DiscoveryPlatform.toApiSlug(): String? = when (this) {
@@ -478,6 +552,7 @@ class CachedRepositoriesDataSourceImpl(
 
     private companion object {
         private val CACHE_TTL = 1.hours
+        private const val OWNER = "CachedRepositoriesDataSource"
     }
 
     private data class CacheKey(

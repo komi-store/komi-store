@@ -140,6 +140,7 @@ val viewModelsModule =
                 appLabel = params[6],
                 repository = get(),
                 userSessionRepository = get(),
+                writeSubmissionRunner = get(),
             )
         }
         viewModel { params ->
@@ -148,6 +149,7 @@ val viewModelsModule =
                 repo = params[1],
                 repository = get(),
                 userSessionRepository = get(),
+                writeSubmissionRunner = get(),
             )
         }
         viewModel { params ->

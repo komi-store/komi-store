@@ -293,6 +293,11 @@ fun AppNavigation(
                                                         )
                                                     }
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(
+                                                        GithubStoreGraph.AuthenticationScreen,
+                                                    )
+                                                },
                                             )
                                         },
                                         detail = { args ->
