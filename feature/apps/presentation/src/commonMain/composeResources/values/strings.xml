@@ -1,0 +1,7 @@
+<resources>
+    <string name="external_import_waiting_for_network_title">Waiting for network</string>
+    <string name="external_import_waiting_for_network_body">Scanned apps and completed matches are kept. They'll continue automatically when the network is back, or retry now.</string>
+    <string name="external_import_waiting_for_network_retry">Retry now</string>
+    <string name="starred_picker_load_more">Load more</string>
+    <string name="starred_picker_load_more_failed">Couldn't load more starred repositories. Try again.</string>
+</resources>

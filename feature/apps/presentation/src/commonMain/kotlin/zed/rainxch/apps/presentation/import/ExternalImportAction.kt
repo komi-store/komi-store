@@ -60,4 +60,6 @@ sealed interface ExternalImportAction {
     data object OnAddManually : ExternalImportAction
 
     data object OnSkipLongScan : ExternalImportAction
+
+    data object OnRetryMatchSession : ExternalImportAction
 }

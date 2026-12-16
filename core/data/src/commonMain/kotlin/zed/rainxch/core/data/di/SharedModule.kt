@@ -148,6 +148,9 @@ val coreModule =
                 platform = get(),
                 clientProvider = get(),
                 backendApiClient = get(),
+                gateway = get(),
+                tokenStore = get(),
+                validationScope = get(),
             )
         }
 
@@ -289,6 +292,9 @@ val coreModule =
                 forgejoClientRegistry = get(),
                 tweaksRepository = get(),
                 starredRepository = get(),
+                gateway = get(),
+                appScope = get(),
+                reporter = get(),
             )
         }
 

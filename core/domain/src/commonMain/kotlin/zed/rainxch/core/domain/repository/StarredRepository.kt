@@ -1,6 +1,8 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import zed.rainxch.core.domain.model.repository.StarredPage
 import zed.rainxch.core.domain.model.repository.StarredRepository
 
 interface StarredRepository {
@@ -16,7 +18,33 @@ interface StarredRepository {
 
     suspend fun syncStarredRepos(forceRefresh: Boolean = false): Result<Unit>
 
+    // Fetches one page and persists it before returning. Page 1 is enough to emit the base list;
+    // later pages are only requested when the caller asks for them.
+    suspend fun syncStarredPage(
+        page: Int = 1,
+        forceRefresh: Boolean = false,
+    ): Result<StarredPage> =
+        syncStarredRepos(forceRefresh).map {
+            StarredPage(
+                page = page,
+                repositories = getAllStarred().first(),
+                hasMore = false,
+            )
+        }
+
     suspend fun fetchStarredForUsername(username: String): Result<List<StarredRepository>>
+
+    suspend fun fetchStarredPageForUsername(
+        username: String,
+        page: Int = 1,
+    ): Result<StarredPage> =
+        fetchStarredForUsername(username).map {
+            StarredPage(
+                page = page,
+                repositories = it,
+                hasMore = false,
+            )
+        }
 
     suspend fun getLastSyncTime(): Long?
 

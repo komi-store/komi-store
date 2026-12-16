@@ -1,0 +1,4 @@
+<resources>
+    <string name="starred_load_more">Load more</string>
+    <string name="starred_load_more_failed">Couldn't load more starred repositories. Try again.</string>
+</resources>

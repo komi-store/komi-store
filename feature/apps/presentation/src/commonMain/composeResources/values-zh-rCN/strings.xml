@@ -1,0 +1,7 @@
+<resources>
+    <string name="external_import_waiting_for_network_title">正在等待网络</string>
+    <string name="external_import_waiting_for_network_body">已扫描的应用和已完成的匹配结果已保留。网络恢复后会自动继续，也可立即重试。</string>
+    <string name="external_import_waiting_for_network_retry">立即重试</string>
+    <string name="starred_picker_load_more">加载更多</string>
+    <string name="starred_picker_load_more_failed">无法加载更多已加星标仓库，请重试。</string>
+</resources>
