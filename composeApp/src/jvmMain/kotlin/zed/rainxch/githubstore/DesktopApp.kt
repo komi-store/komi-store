@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
+import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -84,6 +85,12 @@ fun main(args: Array<String>) {
     Security.setProperty("networkaddress.cache.negative.ttl", "5")
 
     initKoin()
+
+    // The first window composes database-backed view models on the AWT thread, so the one-time
+    // conversion is awaited before any frame exists. The work itself runs on the IO dispatcher.
+    runBlocking(Dispatchers.IO) {
+        GlobalContext.get().get<AppDatabase>()
+    }
 
     // title/MenuBar compose outside App() and never recompose, so apply the stored language first.
     runBlocking {
