@@ -2,31 +2,43 @@ package zed.rainxch.core.data.services
 
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
-import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.SystemPackageInfo
+import zed.rainxch.core.domain.model.installation.pendingInstallResolution
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
@@ -35,13 +47,29 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.PendingInstallNotifier
+import zed.rainxch.core.domain.system.SystemInstallReconcileItem
+import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
+import zed.rainxch.core.domain.system.SystemInstallReconcileResult
+import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
+import zed.rainxch.core.domain.utils.VersionMath
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.time.Clock
 
+@Suppress(
+    "LargeClass",
+    "LongParameterList",
+    "TooManyFunctions",
+    "TooGenericExceptionCaught",
+    "ReturnCount",
+    "ComplexCondition",
+)
 class DefaultDownloadOrchestrator(
     private val downloader: Downloader,
     private val multiSourceDownloader: MultiSourceDownloader,
@@ -53,10 +81,14 @@ class DefaultDownloadOrchestrator(
     private val appScope: CoroutineScope,
     private val systemInstallSerializer: SystemInstallSerializer,
     private val tokenStore: TokenStore,
-) : DownloadOrchestrator {
+    private val targetResolver: DownloadTargetResolver? = null,
+    private val packageMonitor: PackageMonitor? = null,
+) : DownloadOrchestrator,
+    SystemInstallReconciler {
     private companion object {
         private const val DEFAULT_MAX_CONCURRENT = 3
-        private const val QUEUE_POLL_DELAY_MS = 200L
+        private val AUTH_API_RETRYABLE_FAILURE_CODES =
+            setOf(FailureCode.NetworkUnreachable, FailureCode.Unexpected)
     }
 
     private val _downloads = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
@@ -64,104 +96,137 @@ class DefaultDownloadOrchestrator(
 
     private val stateMutex = Mutex()
 
+    // Bounds concurrent download/verify work; released before install or parking.
+    private val downloadPermits = Semaphore(DEFAULT_MAX_CONCURRENT)
+
     private val activeJobs = mutableMapOf<String, Job>()
 
     private var orphanSweepStarted = false
+
+    private val reconcileMutex = Mutex()
+    private val inFlightInstalls = ConcurrentHashMap.newKeySet<String>()
 
     override fun observe(packageName: String): Flow<OrchestratedDownload?> =
         _downloads
             .map { it[packageName] }
             .distinctUntilChanged()
 
+    override fun hasActiveUserDownload(): Boolean =
+        _downloads.value.values.any { entry ->
+            entry.stage == DownloadStage.Queued || entry.stage == DownloadStage.Downloading
+        }
+
     override suspend fun enqueue(spec: DownloadSpec): String {
         val id = generateId()
-        val initial =
-            OrchestratedDownload(
-                id = id,
-                packageName = spec.packageName,
-                repoOwner = spec.repoOwner,
-                repoName = spec.repoName,
-                repoId = spec.repoId,
-                sourceHost = spec.sourceHost,
-                repoOwnerAvatarUrl = spec.repoOwnerAvatarUrl,
-                repoDescription = spec.repoDescription,
-                displayAppName = spec.displayAppName,
-                assetName = spec.asset.name,
-                assetSize = spec.asset.size,
-                assetId = spec.asset.id,
-                assetDigest = spec.asset.digest,
-                downloadUrl = spec.asset.downloadUrl,
-                releaseTag = spec.releaseTag,
-                releaseId = spec.releaseId,
-                filePath = null,
-                installPolicy = spec.installPolicy,
-                stage = DownloadStage.Queued,
-                progressPercent = null,
-            )
+        val lockedSpec = lockTargetDir(spec)
+        val initial = buildInitialEntry(lockedSpec, id)
+        var claimedForSweep: Set<String>? = null
+        val job: Job
         stateMutex.withLock {
-            val existing = _downloads.value[spec.packageName]
+            val existing = _downloads.value[lockedSpec.packageName]
             if (existing != null && existing.stage != DownloadStage.Failed &&
                 existing.stage != DownloadStage.Cancelled &&
                 existing.stage != DownloadStage.Paused &&
                 existing.stage != DownloadStage.Completed &&
                 !existing.lostItsFile()
             ) {
-                if (existing.installPolicy != spec.installPolicy &&
-                    existing.installPolicy.priority < spec.installPolicy.priority
+                if (existing.installPolicy != lockedSpec.installPolicy &&
+                    existing.installPolicy.priority < lockedSpec.installPolicy.priority
                 ) {
                     _downloads.update { state ->
-                        state + (spec.packageName to existing.copy(installPolicy = spec.installPolicy))
+                        state + (lockedSpec.packageName to existing.copy(installPolicy = lockedSpec.installPolicy))
                     }
                 }
                 return existing.id
             }
-            _downloads.update { it + (spec.packageName to initial) }
-        }
-
-        maybeReclaimOrphanedPartials()
-
-        val job =
-            appScope.launch {
-                try {
-                    runDownload(spec)
-                } catch (e: CancellationException) {
-                    Logger.d { "Orchestrator: download cancelled for ${spec.packageName}" }
-                    throw e
-                } catch (t: Throwable) {
-                    Logger.e(t) { "Orchestrator: download/install failed for ${spec.packageName}" }
-                    markFailed(spec.packageName, t.message)
-                } finally {
-                    stateMutex.withLock {
-                        if (activeJobs[spec.packageName]?.isCompleted == true ||
-                            activeJobs[spec.packageName] == null
-                        ) {
-                            activeJobs.remove(spec.packageName)
-                        }
-                    }
-                }
+            _downloads.update { it + (lockedSpec.packageName to initial) }
+            if (!orphanSweepStarted) {
+                orphanSweepStarted = true
+                claimedForSweep =
+                    _downloads.value.values
+                        .map { AssetFileName.scoped(it.repoOwner, it.repoName, it.assetName) }
+                        .toSet()
             }
-        stateMutex.withLock {
-            activeJobs[spec.packageName] = job
+            // Start lazily after registering in activeJobs so an immediate cancel() cannot miss this job.
+            job = createDownloadJob(lockedSpec, id)
+            activeJobs[lockedSpec.packageName] = job
         }
+
+        claimedForSweep?.let(::launchOrphanSweep)
+        job.start()
         return id
     }
 
-    private suspend fun maybeReclaimOrphanedPartials() {
-        val shouldSweep =
+    private suspend fun lockTargetDir(spec: DownloadSpec): DownloadSpec {
+        val resolved = spec.targetDirSnapshot ?: targetResolver?.resolveForNewDownload()?.directoryPath
+        return if (resolved != null && spec.targetDirSnapshot == null) {
+            spec.copy(targetDirSnapshot = resolved)
+        } else {
+            spec
+        }
+    }
+
+    private fun buildInitialEntry(
+        spec: DownloadSpec,
+        id: String,
+    ): OrchestratedDownload =
+        OrchestratedDownload(
+            id = id,
+            packageName = spec.packageName,
+            repoOwner = spec.repoOwner,
+            repoName = spec.repoName,
+            repoId = spec.repoId,
+            sourceHost = spec.sourceHost,
+            repoOwnerAvatarUrl = spec.repoOwnerAvatarUrl,
+            repoDescription = spec.repoDescription,
+            displayAppName = spec.displayAppName,
+            assetName = spec.asset.name,
+            assetSize = spec.asset.size,
+            assetId = spec.asset.id,
+            assetDigest = spec.asset.digest,
+            downloadUrl = spec.asset.downloadUrl,
+            releaseTag = spec.releaseTag,
+            releaseId = spec.releaseId,
+            filePath = null,
+            installPolicy = spec.installPolicy,
+            stage = DownloadStage.Queued,
+            progressPercent = null,
+            targetDirSnapshot = spec.targetDirSnapshot,
+        )
+
+    private fun createDownloadJob(
+        spec: DownloadSpec,
+        id: String,
+    ): Job =
+        appScope.launch(start = CoroutineStart.LAZY) {
+            val selfJob = coroutineContext[Job]
+            try {
+                runDownload(spec, id)
+            } catch (e: CancellationException) {
+                Logger.d { "Orchestrator: download cancelled for ${spec.packageName}" }
+                throw e
+            } catch (t: Throwable) {
+                Logger.e(t) { "Orchestrator: download/install failed for ${spec.packageName}" }
+                markFailed(spec.packageName, t.message, onlyId = id)
+            } finally {
+                clearActiveJob(spec.packageName, selfJob)
+            }
+        }
+
+    private suspend fun clearActiveJob(
+        packageName: String,
+        job: Job?,
+    ) {
+        withContext(NonCancellable) {
             stateMutex.withLock {
-                if (orphanSweepStarted) {
-                    false
-                } else {
-                    orphanSweepStarted = true
-                    true
+                if (activeJobs[packageName] === job) {
+                    activeJobs.remove(packageName)
                 }
             }
-        if (!shouldSweep) return
+        }
+    }
 
-        val claimed =
-            _downloads.value.values
-                .map { AssetFileName.scoped(it.repoOwner, it.repoName, it.assetName) }
-                .toSet()
+    private fun launchOrphanSweep(claimed: Set<String>) {
         appScope.launch {
             try {
                 val removed = downloader.reclaimOrphanedPartials(claimed)
@@ -180,16 +245,52 @@ class DefaultDownloadOrchestrator(
         (stage == DownloadStage.AwaitingInstall || stage == DownloadStage.Installing) &&
             filePath?.let { !java.io.File(it).exists() } == true
 
-    private suspend fun runDownload(spec: DownloadSpec) {
-        while (true) {
-            val activeNow =
-                stateMutex.withLock {
-                    _downloads.value.values.count { it.stage == DownloadStage.Downloading }
-                }
-            if (activeNow < DEFAULT_MAX_CONCURRENT) break
-            kotlinx.coroutines.delay(QUEUE_POLL_DELAY_MS)
-        }
+    private data class VerifiedDownload(
+        val spec: DownloadSpec,
+        val filePath: String,
+    )
 
+    private suspend fun runDownload(
+        spec: DownloadSpec,
+        id: String,
+    ) {
+        val verified =
+            downloadPermits.withPermit {
+                downloadAndVerify(spec, id)
+            } ?: return
+
+        val effectivePolicy =
+            stateMutex.withLock {
+                val current = _downloads.value[spec.packageName]
+                if (current != null && current.id != id) return
+                current?.installPolicy ?: spec.installPolicy
+            }
+
+        when (effectivePolicy) {
+            InstallPolicy.AlwaysInstall -> {
+                runInstall(verified.spec, verified.filePath, id)
+            }
+
+            InstallPolicy.InstallWhileForeground -> {
+                parkForUser(verified.spec, verified.filePath, notify = false, id = id)
+            }
+
+            InstallPolicy.DeferUntilUserAction -> {
+                parkForUser(verified.spec, verified.filePath, notify = true, id = id)
+            }
+
+            InstallPolicy.ExternalHandoff -> {
+                updateEntry(spec.packageName, onlyId = id) {
+                    it.copy(stage = DownloadStage.AwaitingInstall, filePath = verified.filePath)
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadAndVerify(
+        spec: DownloadSpec,
+        id: String,
+    ): VerifiedDownload? {
         val scopedName =
             AssetFileName.scoped(
                 owner = spec.repoOwner,
@@ -197,7 +298,7 @@ class DefaultDownloadOrchestrator(
                 originalName = spec.asset.name,
             )
 
-        updateEntry(spec.packageName) {
+        updateEntry(spec.packageName, onlyId = id) {
             it.copy(
                 stage = DownloadStage.Downloading,
                 bytesDownloaded = 0L,
@@ -205,176 +306,259 @@ class DefaultDownloadOrchestrator(
             )
         }
 
-        suspend fun streamProgress(flow: Flow<DownloadProgress>) {
-            flow.collect { progress ->
-                updateEntry(spec.packageName) {
-                    it.copy(
-                        progressPercent = progress.percent,
-                        bytesDownloaded = progress.bytesDownloaded,
-                        totalBytes = progress.totalBytes ?: it.totalBytes,
-                    )
-                }
-            }
+        val effectiveSpec = fetchAsset(spec, scopedName, id)
+        val filePath =
+            downloadedPath(scopedName, effectiveSpec.targetDirSnapshot)
+                ?: error("Downloaded file missing: $scopedName")
+
+        updateEntry(spec.packageName, onlyId = id) {
+            it.copy(filePath = filePath, progressPercent = 100)
         }
 
-        var identity =
+        val verifiedPath =
+            verifyDigestOrRefetch(
+                spec = spec,
+                effectiveSpec = effectiveSpec,
+                scopedName = scopedName,
+                initialFilePath = filePath,
+                id = id,
+            ) ?: return null
+
+        return VerifiedDownload(spec = effectiveSpec, filePath = verifiedPath)
+    }
+
+    private suspend fun streamProgress(
+        packageName: String,
+        id: String,
+        flow: Flow<DownloadProgress>,
+    ) {
+        flow.collect { progress ->
+            updateEntry(packageName, onlyId = id) {
+                it.copy(
+                    progressPercent = progress.percent,
+                    bytesDownloaded = progress.bytesDownloaded,
+                    totalBytes = progress.totalBytes ?: it.totalBytes,
+                )
+            }
+        }
+    }
+
+    private suspend fun retryViaAuthenticatedAssetApi(
+        failure: Throwable,
+        failedSpec: DownloadSpec,
+        scopedName: String,
+        identity: AssetIdentity,
+        id: String,
+    ) {
+        val apiUrl = authenticatedGithubAssetUrl(failedSpec) ?: throw failure
+        Logger.w(failure) {
+            "Orchestrator: primary download failed for ${failedSpec.asset.name}, " +
+                "retrying via authenticated GitHub asset API"
+        }
+        updateEntry(failedSpec.packageName, onlyId = id) {
+            it.copy(bytesDownloaded = 0L, progressPercent = 0)
+        }
+        streamProgress(
+            failedSpec.packageName,
+            id,
+            downloadDirect(
+                url = apiUrl,
+                scopedName = scopedName,
+                bypassMirror = true,
+                identity = identity,
+                targetDirSnapshot = failedSpec.targetDirSnapshot,
+            ),
+        )
+    }
+
+    private suspend fun fetchAsset(
+        spec: DownloadSpec,
+        scopedName: String,
+        id: String,
+    ): DownloadSpec {
+        val identity =
             AssetIdentity(
                 assetId = spec.asset.id,
                 digest = spec.asset.digest,
                 size = spec.asset.size,
             )
-
-        var effectiveSpec = spec
-
-        suspend fun retryViaAuthenticatedAssetApi(
-            failure: Throwable,
-            failedSpec: DownloadSpec,
-        ) {
-            val apiUrl = authenticatedGithubAssetUrl(failedSpec) ?: throw failure
-            Logger.w(failure) {
-                "Orchestrator: primary download failed for ${failedSpec.asset.name}, " +
-                    "retrying via authenticated GitHub asset API"
-            }
-            updateEntry(failedSpec.packageName) {
-                it.copy(bytesDownloaded = 0L, progressPercent = 0)
-            }
+        return try {
             streamProgress(
-                downloader.download(apiUrl, scopedName, bypassMirror = true, identity = identity),
+                spec.packageName,
+                id,
+                downloadMultiSource(spec.asset.downloadUrl, scopedName, identity, spec.targetDirSnapshot),
+            )
+            spec
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AssetSourceGoneException) {
+            handleGoneAsset(spec, scopedName, identity, id, e)
+        } catch (e: DownloadFailureException) {
+            if (e.failureCode !in AUTH_API_RETRYABLE_FAILURE_CODES) throw e
+            retryViaAuthenticatedAssetApi(e, spec, scopedName, identity, id)
+            spec
+        } catch (e: Throwable) {
+            retryViaAuthenticatedAssetApi(e, spec, scopedName, identity, id)
+            spec
+        }
+    }
+
+    private suspend fun handleGoneAsset(
+        spec: DownloadSpec,
+        scopedName: String,
+        identity: AssetIdentity,
+        id: String,
+        failure: AssetSourceGoneException,
+    ): DownloadSpec {
+        // The same-name replacement covers a rebuilt asset. A renamed one only shows up when
+        // the app's tracked release is resolved again, so fall back to that before giving up.
+        val refetchedRaw = assetSourceRefetcher.refetch(spec) ?: resolveTrackedReplacement(spec)
+        if (refetchedRaw == null) {
+            retryViaAuthenticatedAssetApi(failure, spec, scopedName, identity, id)
+            return spec
+        }
+        val refetched = refetchedRaw.copy(targetDirSnapshot = spec.targetDirSnapshot)
+        Logger.w(failure) {
+            "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
+                "the repository now offers it at ${refetched.releaseTag}, retrying"
+        }
+        updateEntry(spec.packageName, onlyId = id) {
+            it.copy(
+                bytesDownloaded = 0L,
+                progressPercent = 0,
+                downloadUrl = refetched.asset.downloadUrl,
+                assetSize = refetched.asset.size,
+                assetId = refetched.asset.id,
+                assetDigest = refetched.asset.digest,
+                releaseTag = refetched.releaseTag,
+                releaseId = refetched.releaseId,
             )
         }
-
+        val refetchedIdentity =
+            AssetIdentity(
+                assetId = refetched.asset.id,
+                digest = refetched.asset.digest,
+                size = refetched.asset.size,
+            )
         try {
             streamProgress(
-                multiSourceDownloader.download(
-                    spec.asset.downloadUrl,
+                spec.packageName,
+                id,
+                downloadMultiSource(
+                    refetched.asset.downloadUrl,
                     scopedName,
+                    refetchedIdentity,
+                    refetched.targetDirSnapshot,
+                ),
+            )
+        } catch (retry: CancellationException) {
+            throw retry
+        } catch (retry: Exception) {
+            retryViaAuthenticatedAssetApi(retry, refetched, scopedName, refetchedIdentity, id)
+        }
+        return refetched
+    }
+
+    private suspend fun verifyDigestOrRefetch(
+        spec: DownloadSpec,
+        effectiveSpec: DownloadSpec,
+        scopedName: String,
+        initialFilePath: String,
+        id: String,
+    ): String? {
+        val expectedDigest = effectiveSpec.asset.digest
+        val mismatch =
+            if (expectedDigest != null) {
+                digestVerifier.verify(initialFilePath, expectedDigest)
+            } else {
+                Logger.i { "No digest for ${effectiveSpec.asset.name}, skipping SHA-256 verification" }
+                null
+            }
+        return if (mismatch == null) {
+            initialFilePath
+        } else {
+            Logger.w {
+                "Orchestrator: digest mismatch for ${spec.asset.name} ($mismatch); " +
+                    "re-fetching from the source"
+            }
+            refetchAfterDigestMismatch(spec, effectiveSpec, scopedName, initialFilePath, id)
+        }
+    }
+
+    private suspend fun discardCorruptDownload(
+        failedFilePath: String,
+        scopedName: String,
+        targetDirSnapshot: String?,
+    ) {
+        runCatching { java.io.File(failedFilePath).delete() }
+        try {
+            discardPartialFor(scopedName, targetDirSnapshot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to discard partial for $scopedName before re-fetch" }
+        }
+    }
+
+    private suspend fun refetchAfterDigestMismatch(
+        spec: DownloadSpec,
+        effectiveSpec: DownloadSpec,
+        scopedName: String,
+        failedFilePath: String,
+        id: String,
+    ): String? {
+        discardCorruptDownload(failedFilePath, scopedName, effectiveSpec.targetDirSnapshot)
+        updateEntry(spec.packageName, onlyId = id) {
+            it.copy(progressPercent = 0, bytesDownloaded = 0L)
+        }
+        val sourceUrl = authenticatedGithubAssetUrl(effectiveSpec) ?: effectiveSpec.asset.downloadUrl
+        val identity =
+            AssetIdentity(
+                assetId = effectiveSpec.asset.id,
+                digest = effectiveSpec.asset.digest,
+                size = effectiveSpec.asset.size,
+            )
+        try {
+            streamProgress(
+                spec.packageName,
+                id,
+                downloadDirect(
+                    url = sourceUrl,
+                    scopedName = scopedName,
+                    bypassMirror = true,
                     identity = identity,
+                    targetDirSnapshot = effectiveSpec.targetDirSnapshot,
                 ),
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: AssetSourceGoneException) {
-            // The same-name replacement covers a rebuilt asset. A renamed one only shows up when
-            // the app's tracked release is resolved again, so fall back to that before giving up.
-            val refetched = assetSourceRefetcher.refetch(spec) ?: resolveTrackedReplacement(spec)
-            if (refetched == null) {
-                retryViaAuthenticatedAssetApi(e, spec)
-            } else {
-                Logger.w(e) {
-                    "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
-                        "the repository now offers it at ${refetched.releaseTag}, retrying"
-                }
-                updateEntry(spec.packageName) {
-                    it.copy(
-                        bytesDownloaded = 0L,
-                        progressPercent = 0,
-                        downloadUrl = refetched.asset.downloadUrl,
-                        assetSize = refetched.asset.size,
-                        assetId = refetched.asset.id,
-                        assetDigest = refetched.asset.digest,
-                        releaseTag = refetched.releaseTag,
-                        releaseId = refetched.releaseId,
-                    )
-                }
-                effectiveSpec = refetched
-                identity =
-                    AssetIdentity(
-                        assetId = refetched.asset.id,
-                        digest = refetched.asset.digest,
-                        size = refetched.asset.size,
-                    )
-                try {
-                    streamProgress(
-                        multiSourceDownloader.download(
-                            refetched.asset.downloadUrl,
-                            scopedName,
-                            identity = identity,
-                        ),
-                    )
-                } catch (retry: CancellationException) {
-                    throw retry
-                } catch (retry: Exception) {
-                    retryViaAuthenticatedAssetApi(retry, refetched)
-                }
-            }
-        } catch (e: Throwable) {
-            retryViaAuthenticatedAssetApi(e, spec)
+        } catch (t: Throwable) {
+            Logger.e(t) { "Orchestrator: source re-fetch failed for ${spec.asset.name}" }
+            markFailed(spec.packageName, t.message, onlyId = id)
+            return null
         }
-
-        var filePath =
-            downloader.getDownloadedFilePath(scopedName)
-                ?: throw IllegalStateException("Downloaded file missing: $scopedName")
-
-        updateEntry(spec.packageName) {
-            it.copy(filePath = filePath, progressPercent = 100)
-        }
-
-        val expectedDigest = effectiveSpec.asset.digest
-        if (expectedDigest != null) {
-            val mismatch = digestVerifier.verify(filePath, expectedDigest)
-            if (mismatch != null) {
-                Logger.w {
-                    "Orchestrator: digest mismatch for ${spec.asset.name} ($mismatch); " +
-                        "re-fetching from the source"
-                }
-                runCatching { java.io.File(filePath).delete() }
-                runCatching { downloader.discardPartial(scopedName) }
-                updateEntry(spec.packageName) {
-                    it.copy(progressPercent = 0, bytesDownloaded = 0L)
-                }
-                val sourceUrl =
-                    authenticatedGithubAssetUrl(effectiveSpec) ?: effectiveSpec.asset.downloadUrl
-                try {
-                    streamProgress(
-                        downloader.download(
-                            sourceUrl,
-                            scopedName,
-                            bypassMirror = true,
-                            identity = identity,
-                        ),
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    Logger.e(t) { "Orchestrator: source re-fetch failed for ${spec.asset.name}" }
-                    markFailed(spec.packageName, t.message)
-                    return
-                }
-                filePath =
-                    downloader.getDownloadedFilePath(scopedName)
-                        ?: throw IllegalStateException(
-                            "Downloaded file missing after re-fetch: $scopedName",
-                        )
-                val stillMismatched = digestVerifier.verify(filePath, expectedDigest)
-                if (stillMismatched != null) {
-                    Logger.w {
-                        "Orchestrator: digest still mismatched after the source re-fetch for " +
-                            "${spec.asset.name}: $stillMismatched"
-                    }
-                    runCatching { java.io.File(filePath).delete() }
-                    markFailed(
-                        spec.packageName,
-                        "Checksum mismatch — file may have been tampered with",
-                    )
-                    return
-                }
-                updateEntry(spec.packageName) {
-                    it.copy(filePath = filePath, progressPercent = 100)
-                }
+        val refetchedPath =
+            downloadedPath(scopedName, effectiveSpec.targetDirSnapshot)
+                ?: error("Downloaded file missing after re-fetch: $scopedName")
+        val stillMismatched =
+            effectiveSpec.asset.digest?.let { digestVerifier.verify(refetchedPath, it) }
+        return if (stillMismatched != null) {
+            Logger.w {
+                "Orchestrator: digest still mismatched after the source re-fetch for " +
+                    "${spec.asset.name}: $stillMismatched"
             }
+            runCatching { java.io.File(refetchedPath).delete() }
+            markFailed(
+                spec.packageName,
+                "Checksum mismatch — file may have been tampered with",
+                onlyId = id,
+            )
+            null
         } else {
-            Logger.i { "No digest for ${effectiveSpec.asset.name}, skipping SHA-256 verification" }
-        }
-
-        val effectivePolicy =
-            stateMutex.withLock {
-                _downloads.value[spec.packageName]?.installPolicy ?: spec.installPolicy
+            updateEntry(spec.packageName, onlyId = id) {
+                it.copy(filePath = refetchedPath, progressPercent = 100)
             }
-
-        when (effectivePolicy) {
-            InstallPolicy.AlwaysInstall -> runInstall(effectiveSpec, filePath)
-            InstallPolicy.InstallWhileForeground -> parkForUser(effectiveSpec, filePath, notify = false)
-            InstallPolicy.DeferUntilUserAction -> parkForUser(effectiveSpec, filePath, notify = true)
+            refetchedPath
         }
     }
 
@@ -448,8 +632,10 @@ class DefaultDownloadOrchestrator(
     private suspend fun runInstall(
         spec: DownloadSpec,
         filePath: String,
+        id: String,
     ) {
-        updateEntry(spec.packageName) { it.copy(stage = DownloadStage.Installing) }
+        inFlightInstalls += spec.packageName
+        updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.Installing) }
         val ext =
             spec.asset.name
                 .substringAfterLast('.', "")
@@ -473,7 +659,7 @@ class DefaultDownloadOrchestrator(
                         Logger.w(e) { "Orchestrator: failed to clear pending install path" }
                     }
                     pendingInstallNotifier.clearPending(spec.packageName)
-                    updateEntry(spec.packageName) {
+                    updateEntry(spec.packageName, onlyId = id) {
                         it.copy(stage = DownloadStage.Completed, installOutcome = outcome)
                     }
                 }
@@ -483,7 +669,7 @@ class DefaultDownloadOrchestrator(
                         "Orchestrator: AlwaysInstall path returned DELEGATED_TO_SYSTEM " +
                             "for ${spec.packageName}; Completed-with-pending so DB row stays pending"
                     }
-                    updateEntry(spec.packageName) {
+                    updateEntry(spec.packageName, onlyId = id) {
                         it.copy(stage = DownloadStage.Completed, installOutcome = outcome)
                     }
                 }
@@ -498,7 +684,9 @@ class DefaultDownloadOrchestrator(
                     .onFailure { Logger.w(it) { "Orchestrator: failed to clear pending for ${spec.packageName}" } }
             }
             Logger.e(t) { "Orchestrator: install failed for ${spec.packageName}" }
-            markFailed(spec.packageName, t.message)
+            markFailed(spec.packageName, t.message, onlyId = id)
+        } finally {
+            inFlightInstalls -= spec.packageName
         }
     }
 
@@ -514,12 +702,14 @@ class DefaultDownloadOrchestrator(
             if (apkInfo.packageName != spec.packageName) return false
             installedAppsRepository.updateApp(
                 app
-                    .markPending(
+                    .stageInstall(
                         releaseId = releaseId,
                         assetId = spec.asset.id,
                         assetDigest = spec.asset.digest,
                         releasePublishedAt =
                             app.latestReleasePublishedAt.takeIf { app.latestReleaseId == spec.releaseId },
+                        startedAt = System.currentTimeMillis(),
+                        pendingInstallVersionCode = apkInfo.versionCode,
                     ).withLatestSnapshot(
                         version = spec.releaseTag,
                         assetName = spec.asset.name,
@@ -541,6 +731,7 @@ class DefaultDownloadOrchestrator(
         spec: DownloadSpec,
         filePath: String,
         notify: Boolean,
+        id: String,
     ) {
         val downloadedDigest =
             try {
@@ -552,8 +743,9 @@ class DefaultDownloadOrchestrator(
                 null
             }
         val releasePublishedAt = parkedReleasePublishedAt(spec)
+        val parkedVersionCode = parkedVersionCode(filePath, spec.packageName)
         try {
-            installedAppsRepository.markAwaitingInstall(
+            installedAppsRepository.stageInstall(
                 packageName = spec.packageName,
                 path = filePath,
                 version = spec.releaseTag,
@@ -562,11 +754,16 @@ class DefaultDownloadOrchestrator(
                 assetId = spec.asset.id.takeIf { it > 0L },
                 releasePublishedAt = releasePublishedAt,
                 assetDigest = downloadedDigest,
+                versionCode = parkedVersionCode,
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "Orchestrator: failed to persist pending install path" }
+            // Do not announce a park that the DB does not know about: without the path the row
+            // can never be settled and the user sees a pending install that cannot finish.
+            markFailed(spec.packageName, e.message, onlyId = id)
+            return
         }
         if (notify) {
             pendingInstallNotifier.notifyPending(
@@ -577,8 +774,21 @@ class DefaultDownloadOrchestrator(
                 versionTag = spec.releaseTag,
             )
         }
-        updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
+        updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.AwaitingInstall) }
     }
+
+    private suspend fun parkedVersionCode(
+        filePath: String,
+        packageName: String,
+    ): Long? =
+        try {
+            installer.getApkInfoExtractor().extractPackageInfo(filePath)?.versionCode
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: could not extract version code for $packageName" }
+            null
+        }
 
     private suspend fun parkedReleasePublishedAt(spec: DownloadSpec): String? =
         try {
@@ -598,6 +808,7 @@ class DefaultDownloadOrchestrator(
         val notifySpec: NotifyData?
         stateMutex.withLock {
             val existing = _downloads.value[packageName] ?: return
+            if (existing.installPolicy == InstallPolicy.ExternalHandoff) return
             when (existing.stage) {
                 DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
                     _downloads.update { state ->
@@ -684,6 +895,15 @@ class DefaultDownloadOrchestrator(
             }
 
             if (entry.stage == DownloadStage.AwaitingInstall) {
+                // Cancelling the park must drop the parked identity and its start time too:
+                // a leftover would be adopted by the next unrelated install.
+                try {
+                    installedAppsRepository.updatePendingStatus(packageName, false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
+                }
                 try {
                     installedAppsRepository.setPendingInstallFilePath(packageName, null)
                 } catch (e: CancellationException) {
@@ -755,9 +975,55 @@ class DefaultDownloadOrchestrator(
                 installPolicy = entry.installPolicy,
                 releaseTag = entry.releaseTag,
                 releaseId = entry.releaseId,
+                targetDirSnapshot = entry.targetDirSnapshot,
             )
         enqueue(spec)
     }
+
+    private fun downloadDirect(
+        url: String,
+        scopedName: String,
+        bypassMirror: Boolean,
+        identity: AssetIdentity,
+        targetDirSnapshot: String?,
+    ): Flow<DownloadProgress> =
+        if (targetDirSnapshot == null) {
+            downloader.download(url, scopedName, bypassMirror = bypassMirror, identity = identity)
+        } else {
+            downloader.download(url, scopedName, bypassMirror, identity, targetDirSnapshot)
+        }
+
+    private fun downloadMultiSource(
+        url: String,
+        scopedName: String,
+        identity: AssetIdentity,
+        targetDirSnapshot: String?,
+    ): Flow<DownloadProgress> =
+        if (targetDirSnapshot == null) {
+            multiSourceDownloader.download(url, scopedName, identity = identity)
+        } else {
+            multiSourceDownloader.download(url, scopedName, identity, targetDirSnapshot)
+        }
+
+    private suspend fun downloadedPath(
+        scopedName: String,
+        targetDirSnapshot: String?,
+    ): String? =
+        if (targetDirSnapshot == null) {
+            downloader.getDownloadedFilePath(scopedName)
+        } else {
+            downloader.getDownloadedFilePath(scopedName, targetDirSnapshot)
+        }
+
+    private suspend fun discardPartialFor(
+        scopedName: String,
+        targetDirSnapshot: String?,
+    ): Boolean =
+        if (targetDirSnapshot == null) {
+            downloader.discardPartial(scopedName)
+        } else {
+            downloader.discardPartial(scopedName, targetDirSnapshot)
+        }
 
     override suspend fun discard(packageName: String) {
         val entry = _downloads.value[packageName]
@@ -769,7 +1035,7 @@ class DefaultDownloadOrchestrator(
             val scopedName =
                 AssetFileName.scoped(entry.repoOwner, entry.repoName, entry.assetName)
             try {
-                downloader.discardPartial(scopedName)
+                discardPartialFor(scopedName, entry.targetDirSnapshot)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -787,6 +1053,435 @@ class DefaultDownloadOrchestrator(
                     }
                 }
             }
+            if (entry.stage == DownloadStage.Failed) {
+                clearPendingRecordOnDiscard(packageName)
+            }
+        }
+    }
+
+    // cancel() only clears the pending record of a park that reached AwaitingInstall, so a park
+    // that failed on its way there would keep an identity and a path no install can settle.
+    private suspend fun clearPendingRecordOnDiscard(packageName: String) {
+        clearPendingIdentityOnDiscard(packageName)
+        clearPendingPathOnDiscard(packageName)
+        clearPendingNotificationOnDiscard(packageName)
+    }
+
+    private suspend fun clearPendingIdentityOnDiscard(packageName: String) {
+        try {
+            installedAppsRepository.updatePendingStatus(packageName, false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending identity on discard" }
+        }
+    }
+
+    private suspend fun clearPendingPathOnDiscard(packageName: String) {
+        try {
+            installedAppsRepository.setPendingInstallFilePath(packageName, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending path on discard" }
+        }
+    }
+
+    private suspend fun clearPendingNotificationOnDiscard(packageName: String) {
+        try {
+            pendingInstallNotifier.clearPending(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear notification on discard" }
+        }
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    override suspend fun reconcilePendingSystemInstalls(): SystemInstallReconcileResult =
+        reconcileMutex.withLock {
+            val pendingApps =
+                try {
+                    installedAppsRepository
+                        .getAllInstalledApps()
+                        .firstOrNull()
+                        .orEmpty()
+                        .filter { it.isPendingInstall }
+                        .associateBy { it.packageName }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "Orchestrator: system install reconciliation could not read pending rows" }
+                    emptyMap()
+                }
+
+            val memoryEntries =
+                _downloads.value.values
+                    .filter {
+                        it.installOutcome == InstallOutcome.DELEGATED_TO_SYSTEM ||
+                            it.stage == DownloadStage.Installing
+                    }.associateBy { it.packageName }
+
+            val items = mutableListOf<SystemInstallReconcileItem>()
+            val candidates = (pendingApps.keys + memoryEntries.keys).toSortedSet()
+            for (packageName in candidates) {
+                val entry = _downloads.value[packageName]
+                val pendingApp =
+                    pendingApps[packageName] ?: run {
+                        try {
+                            installedAppsRepository.getAppByPackage(packageName)?.takeIf { it.isPendingInstall }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Logger.w(e) { "Orchestrator: could not load pending row for $packageName" }
+                            null
+                        }
+                    }
+                items +=
+                    reconcilePackage(
+                        packageName = packageName,
+                        entry = entry,
+                        pendingApp = pendingApp,
+                        memoryCandidate = memoryEntries[packageName] != null,
+                        installInFlight = inFlightInstalls.contains(packageName),
+                        monitor = packageMonitor,
+                    )
+            }
+            SystemInstallReconcileResult(items)
+        }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    private suspend fun reconcilePackage(
+        packageName: String,
+        entry: OrchestratedDownload?,
+        pendingApp: InstalledApp?,
+        memoryCandidate: Boolean,
+        installInFlight: Boolean,
+        monitor: PackageMonitor?,
+    ): SystemInstallReconcileItem {
+        val targetVersionName =
+            pendingApp?.pendingInstallVersion ?: pendingApp?.latestVersion ?: entry?.releaseTag
+        val targetVersionCode = pendingApp?.pendingInstallVersionCode ?: pendingApp?.latestVersionCode
+
+        if (installInFlight) {
+            return SystemInstallReconcileItem(
+                packageName = packageName,
+                outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                targetVersionName = targetVersionName,
+                targetVersionCode = targetVersionCode,
+                reason = "install command is still in flight",
+            )
+        }
+        if (monitor == null) {
+            return SystemInstallReconcileItem(
+                packageName = packageName,
+                outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                targetVersionName = targetVersionName,
+                targetVersionCode = targetVersionCode,
+                reason = "package monitor is unavailable",
+            )
+        }
+
+        val systemInfo =
+            try {
+                monitor.getInstalledPackageInfo(packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Orchestrator: could not query installed package $packageName" }
+                return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    reason = "installed package query failed",
+                )
+            }
+        val installed = systemInfo?.takeIf { it.isInstalled }
+
+        if (pendingApp != null) {
+            val resolution = pendingApp.pendingInstallResolution(installed)
+            if (resolution is PendingInstallResolution.Reached) {
+                if (!settlePendingRow(pendingApp, resolution, entry)) {
+                    return SystemInstallReconcileItem(
+                        packageName = packageName,
+                        outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                        targetVersionName = targetVersionName,
+                        targetVersionCode = targetVersionCode,
+                        installedVersionName = installed?.versionName,
+                        installedVersionCode = installed?.versionCode,
+                        reason = "pending row settlement failed",
+                    )
+                }
+                return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.SETTLED,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                )
+            }
+
+            val handedOff = pendingApp.pendingInstallStartedAt != null || memoryCandidate
+            if (!handedOff) {
+                return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                    reason = "parked install has not been handed to the system installer",
+                )
+            }
+            if (!isDefinitelyUnreached(pendingApp, installed)) {
+                return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                    reason = "system version does not prove the install was cancelled",
+                )
+            }
+            if (!rollbackPendingRow(pendingApp, entry)) {
+                return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                    reason = "pending row rollback failed",
+                )
+            }
+            finishMemoryRollback(packageName, entry, memoryCandidate)
+            return SystemInstallReconcileItem(
+                packageName = packageName,
+                outcome = SystemInstallReconcileOutcome.RETURNED_TO_PARKED,
+                targetVersionName = targetVersionName,
+                targetVersionCode = targetVersionCode,
+                installedVersionName = installed?.versionName,
+                installedVersionCode = installed?.versionCode,
+            )
+        }
+
+        // No pending row: the in-memory delegated/Installing entry is the only source.
+        val memoryEntry =
+            entry
+                ?: return SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    reason = "no pending install state available",
+                )
+        val memoryVerdict = memoryEntryTargetVerdict(memoryEntry, installed)
+        return when (memoryVerdict) {
+            true -> {
+                finishMemorySettlementOnly(packageName, memoryEntry)
+                SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.SETTLED,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                )
+            }
+
+            false -> {
+                finishMemoryRollback(packageName, memoryEntry, memoryCandidate = true)
+                SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.RETURNED_TO_PARKED,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                )
+            }
+
+            null -> {
+                SystemInstallReconcileItem(
+                    packageName = packageName,
+                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
+                    targetVersionName = targetVersionName,
+                    targetVersionCode = targetVersionCode,
+                    installedVersionName = installed?.versionName,
+                    installedVersionCode = installed?.versionCode,
+                    reason = "system version does not prove the install was cancelled",
+                )
+            }
+        }
+    }
+
+    private suspend fun settlePendingRow(
+        app: InstalledApp,
+        resolution: PendingInstallResolution.Reached,
+        entry: OrchestratedDownload?,
+    ): Boolean {
+        try {
+            installedAppsRepository.settleInstallFromEvent(
+                packageName = app.packageName,
+                tag = resolution.resolvedTag,
+                versionName = resolution.versionName,
+                versionCode = resolution.versionCode,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to settle pending row for ${app.packageName}" }
+            return false
+        }
+        try {
+            val disposal = installedAppsRepository.discardParkedInstall(app.packageName, app.pendingInstallFilePath)
+            if (disposal == zed.rainxch.core.domain.model.installation.ParkedInstallDisposal.Retained) {
+                Logger.w { "Orchestrator: parked install not fully discarded for ${app.packageName}" }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to discard parked file for ${app.packageName}" }
+        }
+        entry?.filePath?.let { path ->
+            try {
+                File(path).takeIf { it.exists() }?.delete()
+            } catch (e: Exception) {
+                Logger.w(e) { "Orchestrator: could not delete parked file $path after settlement" }
+            }
+        }
+        clearPendingNotification(app.packageName)
+        systemInstallSerializer.releasePending(app.packageName)
+        finishMemorySettlement(app.packageName, entry)
+        return true
+    }
+
+    private suspend fun rollbackPendingRow(
+        app: InstalledApp,
+        entry: OrchestratedDownload?,
+    ): Boolean {
+        val parkedRow =
+            app.copy(
+                pendingInstallStartedAt = null,
+                pendingInstallFilePath = app.pendingInstallFilePath ?: entry?.filePath,
+                pendingInstallVersion = app.pendingInstallVersion ?: entry?.releaseTag,
+                pendingInstallAssetName = app.pendingInstallAssetName ?: entry?.assetName,
+            )
+        return try {
+            installedAppsRepository.updateApp(parkedRow)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to roll back pending row for ${app.packageName}" }
+            false
+        }
+    }
+
+    private fun isDefinitelyUnreached(
+        app: InstalledApp,
+        installed: SystemPackageInfo?,
+    ): Boolean {
+        if (installed == null || !installed.isInstalled) return true
+        val targetCode = app.pendingInstallVersionCode ?: app.latestVersionCode ?: 0L
+        if (targetCode > 0L) return installed.versionCode < targetCode
+        val parkedTag = app.pendingInstallVersion ?: app.latestVersion ?: return false
+        if (
+            VersionMath.isTimestampTrackedTag(parkedTag) ||
+            VersionMath.detectScheme(parkedTag) == VersionMath.Scheme.Unknown
+        ) {
+            return false
+        }
+        if (installed.versionName.isBlank() || installed.versionName == SystemPackageInfo.UNKNOWN_VERSION_NAME) {
+            return false
+        }
+        return true
+    }
+
+    private fun memoryEntryTargetVerdict(
+        entry: OrchestratedDownload,
+        installed: SystemPackageInfo?,
+    ): Boolean? {
+        if (installed == null || !installed.isInstalled) return false
+        val targetTag = entry.releaseTag.trim()
+        if (targetTag.isEmpty()) return null
+        if (
+            VersionMath.isSameVersion(targetTag, installed.versionName) ||
+            VersionMath.isExactSameVersion(targetTag, installed.versionName)
+        ) {
+            return true
+        }
+        if (
+            VersionMath.isTimestampTrackedTag(targetTag) ||
+            VersionMath.detectScheme(targetTag) == VersionMath.Scheme.Unknown ||
+            installed.versionName.isBlank() ||
+            installed.versionName == SystemPackageInfo.UNKNOWN_VERSION_NAME
+        ) {
+            return null
+        }
+        return false
+    }
+
+    private suspend fun finishMemorySettlement(
+        packageName: String,
+        entry: OrchestratedDownload?,
+    ) {
+        if (entry == null) return
+        updateEntry(packageName) { current ->
+            if (
+                current.stage == DownloadStage.Completed &&
+                current.installOutcome == InstallOutcome.COMPLETED
+            ) {
+                current
+            } else {
+                current.copy(stage = DownloadStage.Completed, installOutcome = InstallOutcome.COMPLETED)
+            }
+        }
+    }
+
+    private suspend fun finishMemorySettlementOnly(
+        packageName: String,
+        entry: OrchestratedDownload,
+    ) {
+        clearPendingNotification(packageName)
+        systemInstallSerializer.releasePending(packageName)
+        entry.filePath?.let { path ->
+            try {
+                File(path).takeIf { it.exists() }?.delete()
+            } catch (e: Exception) {
+                Logger.w(e) { "Orchestrator: could not delete parked file $path after settlement" }
+            }
+        }
+        finishMemorySettlement(packageName, entry)
+    }
+
+    private suspend fun finishMemoryRollback(
+        packageName: String,
+        entry: OrchestratedDownload?,
+        memoryCandidate: Boolean,
+    ) {
+        systemInstallSerializer.releasePending(packageName)
+        if (entry == null || !memoryCandidate) return
+        updateEntry(packageName) { current ->
+            if (
+                current.stage == DownloadStage.Installing ||
+                current.installOutcome == InstallOutcome.DELEGATED_TO_SYSTEM
+            ) {
+                current.copy(stage = DownloadStage.AwaitingInstall, installOutcome = null)
+            } else {
+                current
+            }
+        }
+    }
+
+    private suspend fun clearPendingNotification(packageName: String) {
+        try {
+            pendingInstallNotifier.clearPending(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to clear pending notification for $packageName" }
         }
     }
 
@@ -813,6 +1508,18 @@ class DefaultDownloadOrchestrator(
         return runStandaloneInstall(packageName, filePath, ext, entry)
     }
 
+    // The APK is about to be handed to the installer: start the settle window from here,
+    // not from a download that may have been deferred for days.
+    private suspend fun markInstallHandoff(packageName: String) {
+        try {
+            installedAppsRepository.recordInstallHandoff(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: failed to record the install hand-off for $packageName" }
+        }
+    }
+
     private suspend fun runStandaloneInstall(
         packageName: String,
         filePath: String,
@@ -820,11 +1527,13 @@ class DefaultDownloadOrchestrator(
         entry: OrchestratedDownload? = null,
     ): InstallOutcome? {
         val entryId = _downloads.value[packageName]?.id
+        inFlightInstalls += packageName
         updateEntry(packageName) { it.copy(stage = DownloadStage.Installing) }
         var delegated = false
         return try {
             installer.ensurePermissionsOrThrow(ext)
             systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
+            markInstallHandoff(packageName)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
             adoptUntrackedDownload(entry, filePath, outcome)
@@ -861,9 +1570,12 @@ class DefaultDownloadOrchestrator(
             Logger.e(t) { "Orchestrator: standalone install failed for $packageName" }
             if (entryId != null) markFailed(packageName, t.message, onlyId = entryId)
             null
+        } finally {
+            inFlightInstalls -= packageName
         }
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun adoptUntrackedDownload(
         entry: OrchestratedDownload?,
         filePath: String,
@@ -895,9 +1607,12 @@ class DefaultDownloadOrchestrator(
                     repoDescription = entry.repoDescription,
                     primaryLanguage = null,
                     repoUrl = "https://${entry.sourceHost ?: "github.com"}/${entry.repoOwner}/${entry.repoName}",
-                    installedVersion = entry.releaseTag,
-                    installedAssetName = entry.assetName,
-                    installedAssetUrl = entry.downloadUrl,
+                    // A pending hand-off has not installed anything yet: keep the target in the
+                    // pending fields and leave the installed identity unset until the system
+                    // proves the package landed.
+                    installedVersion = if (isPending) "" else entry.releaseTag,
+                    installedAssetName = entry.assetName.takeUnless { isPending },
+                    installedAssetUrl = entry.downloadUrl.takeUnless { isPending },
                     latestVersion = null,
                     latestAssetName = null,
                     latestAssetUrl = null,
@@ -913,13 +1628,20 @@ class DefaultDownloadOrchestrator(
                     systemArchitecture = installer.detectSystemArchitecture().name,
                     fileExtension = entry.assetName.substringAfterLast('.', ""),
                     isPendingInstall = isPending,
-                    installedVersionName = apkInfo.versionName,
-                    installedVersionCode = apkInfo.versionCode,
-                    installedAssetId = entry.assetId.takeIf { it > 0L },
-                    installedAssetDigest = entry.assetDigest,
+                    installedVersionName = apkInfo.versionName.takeUnless { isPending },
+                    installedVersionCode = if (isPending) 0L else apkInfo.versionCode,
+                    installedReleaseId = entry.releaseId.takeUnless { isPending },
+                    installedAssetId = entry.assetId.takeIf { !isPending && it > 0L },
+                    installedAssetDigest = entry.assetDigest.takeUnless { isPending },
+                    boundAt = now.takeUnless { isPending },
                     pendingInstallFilePath = filePath.takeIf { isPending },
                     pendingInstallVersion = entry.releaseTag.takeIf { isPending },
                     pendingInstallAssetName = entry.assetName.takeIf { isPending },
+                    pendingInstallReleaseId = entry.releaseId.takeIf { isPending },
+                    pendingInstallAssetId = entry.assetId.takeIf { isPending && it > 0L },
+                    pendingInstallAssetDigest = entry.assetDigest.takeIf { isPending },
+                    pendingInstallStartedAt = now.takeIf { isPending },
+                    pendingInstallVersionCode = apkInfo.versionCode.takeIf { isPending },
                     sourceHost = entry.sourceHost,
                 ),
             )
@@ -969,6 +1691,7 @@ class DefaultDownloadOrchestrator(
 private val InstallPolicy.priority: Int
     get() =
         when (this) {
+            InstallPolicy.ExternalHandoff -> -1
             InstallPolicy.DeferUntilUserAction -> 0
             InstallPolicy.InstallWhileForeground -> 1
             InstallPolicy.AlwaysInstall -> 2

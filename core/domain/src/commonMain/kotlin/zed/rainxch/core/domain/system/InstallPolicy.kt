@@ -6,4 +6,6 @@ enum class InstallPolicy {
     InstallWhileForeground,
 
     DeferUntilUserAction,
+
+    ExternalHandoff,
 }

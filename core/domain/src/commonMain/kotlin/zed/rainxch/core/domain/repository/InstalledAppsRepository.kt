@@ -37,10 +37,8 @@ interface InstalledAppsRepository {
     suspend fun checkForUpdates(
         packageName: String,
         demand: TaskDemand? = null,
-        userInitiated: Boolean,
-    ): Boolean = checkForUpdates(packageName)
-
-    suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdates(packageName, demand = null, userInitiated = false)
+        userInitiated: Boolean = false,
+    ): Boolean
 
     suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? = null
 
@@ -48,7 +46,7 @@ interface InstalledAppsRepository {
         packageName: String,
         demand: TaskDemand? = null,
         userInitiated: Boolean = false,
-    ): UpdateCheckResult = throw NotImplementedError("N06 compatibility seam")
+    ): UpdateCheckResult
 
     // checkForUpdates on a release list the caller already read. A list without this app's
     // release changes nothing.
@@ -60,7 +58,7 @@ interface InstalledAppsRepository {
     suspend fun checkForUpdatesWithReleasesResult(
         packageName: String,
         releases: List<GithubRelease>,
-    ): UpdateCheckResult = throw NotImplementedError("N06 compatibility seam")
+    ): UpdateCheckResult
 
     // A forced refresh on the Details page records the release and asset that page shows through
     // the same verdict and revision compare-and-set as a window check. The pair is used as given,
@@ -70,16 +68,14 @@ interface InstalledAppsRepository {
         packageName: String,
         release: GithubRelease,
         asset: GithubAsset,
-    ): RefreshedReleaseResult = throw NotImplementedError("N06 compatibility seam")
+    ): RefreshedReleaseResult
 
     suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease?
 
     suspend fun checkAllForUpdates(
-        demand: TaskDemand,
-        userInitiated: Boolean,
-    ): Unit = checkAllForUpdates()
-
-    suspend fun checkAllForUpdates(): Unit = checkAllForUpdates(demand = TaskDemand.NormalProgress, userInitiated = false)
+        demand: TaskDemand = TaskDemand.NormalProgress,
+        userInitiated: Boolean = false,
+    )
 
     @Suppress("LongParameterList")
     suspend fun updateAppVersion(
@@ -155,7 +151,7 @@ interface InstalledAppsRepository {
     suspend fun setDetectAssetRebuildsInRelease(
         packageName: String,
         enabled: Boolean,
-    ) {}
+    )
 
     suspend fun setPreferredVariant(
         packageName: String,
@@ -192,7 +188,7 @@ interface InstalledAppsRepository {
         releasePublishedAt: String? = null,
         assetDigest: String? = null,
         versionCode: Long? = null,
-    ) {}
+    )
 
     suspend fun discardParkedInstall(
         packageName: String,
@@ -208,18 +204,4 @@ interface InstalledAppsRepository {
     ): MatchingPreview
 
     suspend fun <R> executeInTransaction(block: suspend () -> R): R
-
-    // N06 compatibility seam only: final install/orchestration callers land in N07.
-    suspend fun markAwaitingInstall(
-        packageName: String,
-        path: String,
-        version: String?,
-        assetName: String?,
-        releaseId: Long? = null,
-        assetId: Long? = null,
-        releasePublishedAt: String? = null,
-        assetDigest: String? = null,
-    ) {
-        setPendingInstallFilePath(packageName, path, version, assetName)
-    }
 }

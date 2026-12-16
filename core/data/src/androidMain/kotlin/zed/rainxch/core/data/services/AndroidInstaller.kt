@@ -60,10 +60,12 @@ class AndroidInstaller(
                 isArchitectureCompatible(asset.name.lowercase(), systemArch)
             }
         val assetsToConsider = compatibleAssets.ifEmpty { androidApks }
+        val isTv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
         return AssetSelector.choose(
             assets = assetsToConsider,
             deviceArch = systemArch,
             extensionPriority = listOf(".apk"),
+            preferTv = isTv,
         )
     }
 

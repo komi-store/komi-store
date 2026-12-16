@@ -509,18 +509,3 @@ fun InstalledApp.withLatestSnapshot(
         latestVersionName = versionName,
         latestVersionCode = versionCode,
     )
-
-// N06 compatibility seam only: the final install/orchestration callers land in N07.
-fun InstalledApp.markPending(
-    releaseId: Long?,
-    assetId: Long?,
-    assetDigest: String?,
-    releasePublishedAt: String? = null,
-): InstalledApp =
-    copy(
-        isPendingInstall = true,
-        pendingInstallReleaseId = releaseId,
-        pendingInstallAssetId = assetId,
-        pendingInstallAssetDigest = assetDigest,
-        pendingInstallReleasePublishedAt = releasePublishedAt,
-    )
