@@ -51,6 +51,10 @@ sealed interface TweaksAction {
         val enabled: Boolean,
     ) : TweaksAction
 
+    data class OnDetailAutoLoadSectionsToggled(
+        val enabled: Boolean,
+    ) : TweaksAction
+
     data class OnContentWidthSelected(
         val width: ContentWidth,
     ) : TweaksAction
@@ -324,4 +328,30 @@ sealed interface TweaksAction {
     data object OnClearSeenHistoryConfirm : TweaksAction
 
     data object OnShareDiagnosticLogs : TweaksAction
+
+    data object OnResetNetworkSoftState : TweaksAction
+
+    data object OnDownloadDirectoryPickRequested : TweaksAction
+
+    data class OnDownloadDirectoryPicked(
+        val path: String,
+    ) : TweaksAction
+
+    data object OnResetDownloadDirectory : TweaksAction
+
+    data object OnExitInternalDownloadFallback : TweaksAction
+
+    data object OnRefreshDownloadDirectoryStatus : TweaksAction
+
+    data object OnDismissDownloadDirectoryError : TweaksAction
+
+    data object OnArchiveDestinationPickRequested : TweaksAction
+
+    data class OnArchiveDestinationPicked(
+        val uri: String,
+    ) : TweaksAction
+
+    data object OnClearArchiveDestination : TweaksAction
+
+    data object OnExportCompletedDownloads : TweaksAction
 }

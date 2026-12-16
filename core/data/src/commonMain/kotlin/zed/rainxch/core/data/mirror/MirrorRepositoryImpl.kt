@@ -24,7 +24,11 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import zed.rainxch.core.data.dto.MirrorEntry
 import zed.rainxch.core.data.dto.MirrorListResponse
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorApiClient
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.secure.MigrationEntry
 import zed.rainxch.core.data.secure.migrateDataStoreToKSafe
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
@@ -34,26 +38,29 @@ import zed.rainxch.core.domain.model.mirror.MirrorType
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
 import zed.rainxch.core.domain.repository.MirrorRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safeGetFlow
 import zed.rainxch.core.data.secure.safePut
 import zed.rainxch.core.domain.model.mirror.MirrorRemoved
 
+@Suppress("TooManyFunctions")
 class MirrorRepositoryImpl(
     private val ksafe: KSafe,
     private val legacyDataStore: DataStore<Preferences>,
     private val apiClient: MirrorApiClient,
     private val latencyProbe: MirrorLatencyProbe,
     appScope: CoroutineScope,
+    gateway: NetworkGateway? = null,
 ) : MirrorRepository {
+    private val networkRunner = GatewayNetworkRunner(gateway)
     private val json = Json { ignoreUnknownKeys = true }
-    private val cacheTtlMs = 60L * 60 * 1000
 
     private val _catalog = MutableStateFlow<List<MirrorConfig>>(emptyList())
     private val _measuredLatencies = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val _removedNotices = MutableSharedFlow<MirrorRemoved>(
-        replay = 0,
+        replay = 1,
         extraBufferCapacity = 4,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
@@ -88,27 +95,36 @@ class MirrorRepositoryImpl(
                 )
             }
             migrationDeferred.complete(Unit)
-            _catalog.value = readCachedCatalogOrBundled()
+            val cachedEntries = readCachedMirrorEntries()
+            _catalog.value = readCachedCatalogOrBundled(cachedEntries)
+            resetDeprecatedPreferenceIfNeeded(cachedEntries)
             catalogLoaded.complete(Unit)
-            val cachedAt = runCatching { ksafe.safeGet(K_CACHED_AT, 0L) }.getOrDefault(0L)
-            if (Clock.System.now().toEpochMilliseconds() - cachedAt > cacheTtlMs) {
-                refreshCatalog()
-            }
         }
     }
 
     override fun observeCatalog(): Flow<List<MirrorConfig>> = _catalog.asStateFlow()
 
-    override suspend fun refreshCatalog(): Result<Unit> =
-        apiClient
-            .fetchList()
-            .onSuccess { response ->
-                val configs = response.mirrors.map { it.toDomain() }.withBundledDirect()
+    override suspend fun refreshCatalog(): Result<Unit> = refreshCatalog(userInitiated = false)
+
+    override suspend fun refreshCatalog(userInitiated: Boolean): Result<Unit> =
+        networkRunner
+            .runBackendResult(
+                owner = "MirrorRepository",
+                operationId = "mirrors-list",
+                source = NetworkSource.Browse,
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                demand = TaskDemand.NormalProgress,
+                userInitiated = userInitiated,
+            ) {
+                apiClient.fetchList()
+            }.onSuccess { response ->
+                val activeMirrors = response.mirrors.filterNot { it.id in DEPRECATED_MIRROR_IDS }
+                val configs = activeMirrors.map { it.toDomain() }.withBundledDirect()
                 val previousCatalog = _catalog.value
                 _catalog.value = configs
                 ksafe.safePut(
                     K_CACHED_JSON,
-                    json.encodeToString(MirrorListResponse.serializer(), response)
+                    json.encodeToString(MirrorListResponse.serializer(), response.copy(mirrors = activeMirrors))
                 )
                 ksafe.safePut(K_CACHED_AT, Clock.System.now().toEpochMilliseconds())
                 checkSelectedMirrorStillExists(fresh = configs, previous = previousCatalog)
@@ -157,9 +173,12 @@ class MirrorRepositoryImpl(
     override fun observeMeasuredLatencies(): Flow<Map<String, Int>> = _measuredLatencies.asStateFlow()
 
     override suspend fun measureLatencies(): Result<Map<String, Int>> =
+        measureLatencies(userInitiated = false)
+
+    override suspend fun measureLatencies(userInitiated: Boolean): Result<Map<String, Int>> =
         try {
             catalogLoaded.await()
-            val measured = latencyProbe.probe(_catalog.value)
+            val measured = latencyProbe.probe(_catalog.value, userInitiated)
             _measuredLatencies.value = measured
             Result.success(measured)
         } catch (e: CancellationException) {
@@ -170,24 +189,43 @@ class MirrorRepositoryImpl(
 
     override fun observeRemovedNotices(): Flow<MirrorRemoved> = _removedNotices.asSharedFlow()
 
-    private suspend fun readCachedCatalogOrBundled(): List<MirrorConfig> {
+    private suspend fun readCachedCatalogOrBundled(cachedEntries: List<MirrorEntry>? = null): List<MirrorConfig> =
+        catalogFrom(cachedEntries ?: readCachedMirrorEntries())
+
+    private suspend fun readCachedMirrorEntries(): List<MirrorEntry>? {
         val cachedJson = runCatching {
             ksafe.safeGet(key = K_CACHED_JSON, defaultValue = "")
         }.getOrDefault("")
+        if (cachedJson.isBlank()) return null
+        return runCatching {
+            json.decodeFromString(
+                deserializer = MirrorListResponse.serializer(),
+                string = cachedJson
+            ).mirrors
+        }.getOrNull()
+    }
 
-        return if (cachedJson.isBlank()) {
+    private fun catalogFrom(cachedEntries: List<MirrorEntry>?): List<MirrorConfig> =
+        if (cachedEntries == null) {
             BundledMirrors.ALL.sortedBy { it.status.ordinal }
         } else {
-            runCatching {
-                json.decodeFromString(
-                    deserializer = MirrorListResponse.serializer(),
-                    string = cachedJson
-                ).mirrors
-                    .map { it.toDomain() }
-                    .sortedBy { it.status.ordinal }
-                    .withBundledDirect()
-            }.getOrElse { BundledMirrors.ALL.sortedBy { it.status.ordinal } }
+            cachedEntries
+                .filterNot { it.id in DEPRECATED_MIRROR_IDS }
+                .map { it.toDomain() }
+                .sortedBy { it.status.ordinal }
+                .withBundledDirect()
         }
+
+    private suspend fun resetDeprecatedPreferenceIfNeeded(cachedEntries: List<MirrorEntry>?) {
+        val preferredId =
+            runCatching { ksafe.safeGet(K_PREFERRED, DIRECT_MIRROR_ID) }.getOrNull() ?: return
+        if (preferredId !in DEPRECATED_MIRROR_IDS) return
+        val displayName =
+            cachedEntries?.firstOrNull { it.id == preferredId }?.name
+                ?: DEPRECATED_MIRROR_NAMES[preferredId]
+                ?: preferredId
+        setPreference(MirrorPreference.Direct)
+        _removedNotices.tryEmit(MirrorRemoved(displayName = displayName))
     }
 
     private suspend fun checkSelectedMirrorStillExists(
@@ -236,6 +274,13 @@ class MirrorRepositoryImpl(
         const val K_CACHED_AT = "mirror_cached_list_at"
         const val DIRECT_MIRROR_ID = "direct"
         const val CUSTOM_MIRROR_ID_SENTINEL = "__custom__"
+        val DEPRECATED_MIRROR_IDS = setOf("moeyy_xyz", "ghps_cc", "gh_99988866_xyz")
+        val DEPRECATED_MIRROR_NAMES =
+            mapOf(
+                "moeyy_xyz" to "github.moeyy.xyz",
+                "ghps_cc" to "ghps.cc",
+                "gh_99988866_xyz" to "gh.api.99988866.xyz",
+            )
     }
 }
 

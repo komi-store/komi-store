@@ -10,6 +10,8 @@ interface MirrorRepository {
 
     suspend fun refreshCatalog(): Result<Unit>
 
+    suspend fun refreshCatalog(userInitiated: Boolean): Result<Unit> = refreshCatalog()
+
     fun observePreference(): Flow<MirrorPreference>
 
     suspend fun setPreference(pref: MirrorPreference)
@@ -17,6 +19,8 @@ interface MirrorRepository {
     fun observeMeasuredLatencies(): Flow<Map<String, Int>>
 
     suspend fun measureLatencies(): Result<Map<String, Int>>
+
+    suspend fun measureLatencies(userInitiated: Boolean): Result<Map<String, Int>> = measureLatencies()
 
     fun observeRemovedNotices(): Flow<MirrorRemoved>
 }

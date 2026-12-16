@@ -33,6 +33,7 @@ import zed.rainxch.core.data.mirror.MirrorRepositoryImpl
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendExternalMatchApi
 import zed.rainxch.core.data.network.BackendReviewsApi
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ExternalMatchApiSelector
 import zed.rainxch.core.data.network.ForgejoClientRegistry
@@ -191,7 +192,8 @@ val coreModule =
 
         single<MirrorLatencyProbe> {
             MirrorLatencyProbeImpl(
-                client = get(qualifier = named("test")),
+                clientProvider = { get<DiscoveryAuxClientProvider>().client },
+                gateway = get(),
             )
         }
 
@@ -203,12 +205,19 @@ val coreModule =
                     apiClient = get(),
                     latencyProbe = get(),
                     appScope = get(),
+                    gateway = get(),
                 )
-            ProxyManager.startMirrorCollector(
+            ProxyManager.bootstrapMirror(
                 repository = repo,
                 scope = get(),
             )
             repo
+        }
+
+        // Cold-start mirror bootstrap: eagerly resolve the repository (local KSafe cache only;
+        // no catalog refresh or latency probing) so the collector runs without opening UI.
+        single(qualifier = named("mirror-collector-bootstrap"), createdAtStart = true) {
+            get<MirrorRepository>()
         }
 
         single<SeenReposRepository> {

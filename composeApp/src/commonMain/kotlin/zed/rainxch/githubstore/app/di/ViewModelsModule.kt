@@ -2,7 +2,6 @@ package zed.rainxch.githubstore.app.di
 
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
-import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import zed.rainxch.apps.presentation.AppsViewModel
 import zed.rainxch.apps.presentation.import.ExternalImportViewModel
@@ -32,6 +31,7 @@ import zed.rainxch.search.presentation.SearchViewModel
 import zed.rainxch.starred.presentation.StarredReposViewModel
 import zed.rainxch.tweaks.presentation.TweaksViewModel
 import zed.rainxch.tweaks.presentation.appinfo.AppInfoViewModel
+import zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsViewModel
 import zed.rainxch.tweaks.presentation.feedback.FeedbackViewModel
 import zed.rainxch.tweaks.presentation.hidden.HiddenRepositoriesViewModel
 import zed.rainxch.tweaks.presentation.hosttokens.HostTokensViewModel
@@ -63,6 +63,7 @@ val viewModelsModule =
             )
         }
         viewModelOf(::ExternalImportViewModel)
+        viewModelOf(::DiagnosticsViewModel)
         viewModelOf(::AuthenticationViewModel)
         viewModel { params ->
             DetailsViewModel(
@@ -200,7 +201,27 @@ val viewModelsModule =
             )
         }
         viewModelOf(::ProfileViewModel)
-        viewModelOf(::TweaksViewModel)
+        viewModel {
+            TweaksViewModel(
+                tweaksRepository = get(),
+                externalInstallerRepository = get(),
+                appVersionInfo = get(),
+                installerStatusProvider = get(),
+                proxyRepository = get(),
+                proxyTester = get(),
+                updateScheduleManager = get(),
+                seenReposRepository = get(),
+                logger = get(),
+                aggressiveOemDetector = get(),
+                cacheRepository = get(),
+                diagnosticSession = get(),
+                shareManager = get(),
+                updateTasks = get(),
+                downloadTargetResolver = get(),
+                downloadArchiveExporter = get(),
+                fileLocationsProvider = get(),
+            )
+        }
         viewModelOf(::FeedbackViewModel)
         viewModelOf(::StarredReposViewModel)
         viewModelOf(::StarredPickerViewModel)
@@ -221,7 +242,7 @@ val viewModelsModule =
         viewModel {
             MirrorPickerViewModel(
                 mirrorRepository = get(),
-                testHttpClient = get(qualifier = named("test")),
+                auxClientProvider = get(),
                 logger = get(),
             )
         }
