@@ -6,6 +6,6 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 val diagnosticSessionModule =
     module {
         single<DiagnosticSessionController> {
-            AndroidDiagnosticSessionController(get())
+            AndroidDiagnosticSessionController(get(), get())
         }
     }
