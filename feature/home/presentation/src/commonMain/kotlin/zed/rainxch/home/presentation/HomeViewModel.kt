@@ -37,6 +37,7 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.presentation.model.toSeenRepo
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.home_failed_to_load_repositories
@@ -45,6 +46,7 @@ import zed.rainxch.home.domain.repository.HomeRepository
 import zed.rainxch.home.presentation.model.ChartTab
 import zed.rainxch.home.presentation.model.HomeRepoCardUi
 import zed.rainxch.home.presentation.model.toHomeRepoCardUi
+import kotlin.time.Clock.System
 
 class HomeViewModel(
     private val homeRepository: HomeRepository,
@@ -192,13 +194,7 @@ class HomeViewModel(
                     val repo = action.repo
                     try {
                         seenReposRepository.markAsSeen(
-                            repoId = repo.id,
-                            repoName = repo.name,
-                            repoOwner = repo.owner.login,
-                            repoOwnerAvatarUrl = repo.owner.avatarUrl,
-                            repoDescription = repo.description,
-                            primaryLanguage = repo.language,
-                            repoUrl = repo.htmlUrl,
+                            repo.toSeenRepo(System.now().toEpochMilliseconds()),
                         )
                     } catch (e: CancellationException) {
                         throw e

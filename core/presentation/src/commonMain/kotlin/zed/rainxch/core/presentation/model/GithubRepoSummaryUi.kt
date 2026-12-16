@@ -3,6 +3,7 @@ package zed.rainxch.core.presentation.model
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.model.repository.SeenRepo
 
 data class GithubRepoSummaryUi(
     val id: Long,
@@ -28,3 +29,18 @@ data class GithubRepoSummaryUi(
     val ratingAverage: Double? = null,
     val ratingCount: Int = 0,
 )
+
+fun GithubRepoSummaryUi.toSeenRepo(seenAt: Long): SeenRepo =
+    SeenRepo(
+        repoId = id,
+        repoName = name,
+        repoOwner = owner.login,
+        repoOwnerAvatarUrl = owner.avatarUrl,
+        repoDescription = description,
+        primaryLanguage = language,
+        repoUrl = htmlUrl,
+        seenAt = seenAt,
+        stargazersCount = stargazersCount,
+        platforms = availablePlatforms,
+        latestReleaseTag = latestReleaseTag,
+    )
