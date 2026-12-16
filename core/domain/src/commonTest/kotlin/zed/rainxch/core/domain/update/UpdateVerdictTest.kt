@@ -1,5 +1,6 @@
-package zed.rainxch.core.domain.utils
+package zed.rainxch.core.domain.update
 
+import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,7 +21,7 @@ class UpdateVerdictTest {
                 matchedAssetId = 900L,
                 matchedAssetDigest = digest,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = digest,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -42,7 +43,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -64,7 +65,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -83,7 +84,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 899L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -102,7 +103,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-01T00:00:00Z",
                 matchedAssetId = 900L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -126,7 +127,7 @@ class UpdateVerdictTest {
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-09-01T00:00:00Z",
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = "pre-release-digest",
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -147,7 +148,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-20T00:00:00Z",
                 matchedAssetId = 22L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-08T00:00:00Z",
@@ -157,10 +158,407 @@ class UpdateVerdictTest {
         assertTrue(result.isUpdateAvailable)
     }
 
+    @Test
+    fun disabling_asset_rebuild_detection_ignores_same_version_digest_changes() {
+        val enabled =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "nightly",
+                matchedPublishedAt = "2026-08-01T00:00:00Z",
+                storedPublishedAt = "2026-08-01T00:00:00Z",
+                matchedAssetDigest = "sha256:new",
+                storedAssetDigest = "sha256:old",
+            )
+        val disabled =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "nightly",
+                matchedPublishedAt = "2026-08-01T00:00:00Z",
+                storedPublishedAt = "2026-08-01T00:00:00Z",
+                matchedAssetDigest = "sha256:new",
+                storedAssetDigest = "sha256:old",
+                detectAssetRebuildsInRelease = false,
+            )
+
+        assertTrue(enabled.isUpdateAvailable)
+        assertFalse(disabled.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_distinct_unknown_tag_published_later_is_an_update() {
+        val result =
+            decide(
+                installedTag = "testbuild-o",
+                installedPublishedAt = "2026-10-24T00:00:00Z",
+                matchedTag = "testbuild-r",
+                matchedPublishedAt = "2026-10-25T00:00:00Z",
+            )
+
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    // The Details refresh names a release but cannot read the installed file, so a same-tag
+    // release without an installed identity has no proof the device runs different bytes.
+    @Test
+    fun an_unverifiable_same_tag_release_is_not_an_update() {
+        val result =
+            decide(
+                installedTag = "nightly",
+                installedVersionCode = 500L,
+                storedLatestTag = "nightly",
+                storedLatestVersionCode = 500L,
+                storedPublishedAt = "2026-09-24T11:46:11Z",
+                matchedTag = "nightly",
+                matchedPublishedAt = "2026-09-25T11:46:11Z",
+                matchedIsPrerelease = true,
+                storedReleaseId = 800L,
+                storedAssetId = 801L,
+                matchedReleaseId = 900L,
+                matchedAssetId = 901L,
+                canReadInstalledFile = false,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun an_installed_identity_keeps_an_unreadable_files_same_tag_update() {
+        val result =
+            decide(
+                installedTag = "nightly",
+                installedVersionCode = 500L,
+                storedLatestTag = "nightly",
+                storedLatestVersionCode = 500L,
+                storedPublishedAt = "2026-09-24T11:46:11Z",
+                matchedTag = "nightly",
+                matchedPublishedAt = "2026-09-25T11:46:11Z",
+                matchedIsPrerelease = true,
+                storedReleaseId = 800L,
+                storedAssetId = 801L,
+                matchedReleaseId = 900L,
+                matchedAssetId = 901L,
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 801L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-09-24T11:46:11Z",
+                    ),
+                canReadInstalledFile = false,
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_contradicting_identity_blocks_the_tag_adoption() {
+        assertTrue(
+            UpdateVerdict.shouldAdoptMatchedTag(
+                codesAlreadyMatch = true,
+                installedTag = "1.0.0",
+                matchedTag = "2.0.0",
+            ),
+        )
+        assertFalse(
+            UpdateVerdict.shouldAdoptMatchedTag(
+                codesAlreadyMatch = true,
+                installedTag = "1.0.0",
+                matchedTag = "2.0.0",
+                identityContradicts = true,
+            ),
+        )
+    }
+
+    // An asset rebuilt inside its own release keeps the tag, the release id and the publish time;
+    // only the bytes and the asset id move. The switch decides whether that counts.
+    private fun sameReleaseRebuild(detectAssetRebuildsInRelease: Boolean) =
+        decide(
+            installedTag = "2.0.5",
+            installedReleaseId = 100L,
+            installedAssetId = 899L,
+            installedAssetName = "app-2.0.5.apk",
+            matchedTag = "2.0.5",
+            matchedPublishedAt = "2026-10-01T00:00:00Z",
+            matchedReleaseId = 100L,
+            matchedAssetId = 900L,
+            matchedAssetDigest = "sha256:new",
+            matchedAssetName = "app-2.0.5.apk",
+            bound =
+                UpdateVerdict.BoundRelease(
+                    assetId = 899L,
+                    assetDigest = "sha256:old",
+                    releasePublishedAt = "2026-10-01T00:00:00Z",
+                ),
+            detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+        )
+
+    @Test
+    fun detection_off_keeps_an_asset_rebuilt_at_the_same_time_quiet() {
+        assertFalse(sameReleaseRebuild(detectAssetRebuildsInRelease = false).isUpdateAvailable)
+    }
+
+    @Test
+    fun detection_on_reports_an_asset_rebuilt_at_the_same_time() {
+        assertTrue(sameReleaseRebuild(detectAssetRebuildsInRelease = true).isUpdateAvailable)
+    }
+
+    @Test
+    fun detection_off_keeps_the_publish_time_rule() {
+        val result =
+            decide(
+                installedTag = "2.0.5",
+                matchedTag = "2.0.5",
+                matchedPublishedAt = "2026-10-20T00:00:00Z",
+                matchedAssetId = 900L,
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+                detectAssetRebuildsInRelease = false,
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun fongmi_changed_bytes_report_but_filename_only_renames_do_not() {
+        val rebuilt =
+            decide(
+                installedTag = "module",
+                installedReleaseId = 406516802L,
+                installedAssetId = 762263546L,
+                installedAssetName = "runtime-quickjs-1.0.7-arm64-v8a.apk",
+                matchedTag = "module",
+                matchedPublishedAt = "2026-10-08T07:07:40Z",
+                matchedReleaseId = 406516802L,
+                matchedAssetId = 826564966L,
+                matchedAssetDigest = "sha256:new",
+                matchedAssetName = "runtime-quickjs-1.1.3-arm64-v8a.apk",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 762263546L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-08T07:07:40Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+        val renamedOnly =
+            decide(
+                installedTag = "module",
+                installedReleaseId = 406516802L,
+                installedAssetId = 699101042L,
+                installedAssetName = "runtime-nodejs-1.0.5-arm64-v8a.apk",
+                matchedTag = "module",
+                matchedPublishedAt = "2026-10-08T07:07:40Z",
+                matchedReleaseId = 406516802L,
+                matchedAssetId = 699101042L,
+                matchedAssetDigest = "sha256:same",
+                matchedAssetName = "runtime-nodejs-1.0.7-arm64-v8a.apk",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 699101042L,
+                        assetDigest = "sha256:same",
+                        releasePublishedAt = "2026-10-08T07:07:40Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+
+        assertTrue(rebuilt.isUpdateAvailable)
+        assertFalse(renamedOnly.isUpdateAvailable)
+    }
+
+    @Test
+    fun digest_change_outranks_a_regressed_filename() {
+        val result =
+            decide(
+                installedTag = "2.0.5",
+                installedReleaseId = 100L,
+                installedAssetName = "app-2.0.6.apk",
+                matchedTag = "2.0.5",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedReleaseId = 100L,
+                matchedAssetId = 900L,
+                matchedAssetDigest = "sha256:new",
+                matchedAssetName = "app-2.0.5.apk",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_stored_latest_release_is_not_proof_of_the_installed_release() {
+        val result =
+            decide(
+                installedTag = "2.0.5",
+                installedReleaseId = 99L,
+                matchedTag = "2.0.5",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                storedReleaseId = 100L,
+                matchedReleaseId = 100L,
+                matchedAssetId = 900L,
+                matchedAssetDigest = "sha256:new",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+                detectAssetRebuildsInRelease = true,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun detection_on_reports_a_newer_asset_id_in_the_same_release() {
+        val result =
+            decide(
+                installedTag = "testbuild-b",
+                installedReleaseId = 100L,
+                installedAssetId = 899L,
+                matchedTag = "testbuild-b",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedReleaseId = 100L,
+                matchedAssetId = 900L,
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun detection_off_ignores_a_newer_asset_id_in_the_same_release() {
+        val result =
+            decide(
+                installedTag = "testbuild-b",
+                installedReleaseId = 100L,
+                installedAssetId = 899L,
+                matchedTag = "testbuild-b",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedReleaseId = 100L,
+                matchedAssetId = 900L,
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 899L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+                detectAssetRebuildsInRelease = false,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_filename_version_bump_on_the_same_tag_is_an_update() {
+        val result =
+            decide(
+                installedTag = "1.0.6",
+                installedAssetName = "runtime-nodejs-1.0.5-arm64-v8a.apk",
+                matchedTag = "1.0.6",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedAssetName = "runtime-nodejs-1.0.6-arm64-v8a.apk",
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_filename_version_downgrade_on_the_same_tag_is_not_an_update() {
+        val result =
+            decide(
+                installedTag = "1.0.6",
+                installedAssetName = "runtime-nodejs-1.0.6-arm64-v8a.apk",
+                matchedTag = "1.0.6",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedAssetName = "runtime-nodejs-1.0.5-arm64-v8a.apk",
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun detection_off_ignores_a_filename_version() {
+        val result =
+            decide(
+                installedTag = "1.0.6",
+                installedAssetName = "runtime-nodejs-1.0.5-arm64-v8a.apk",
+                matchedTag = "1.0.6",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedAssetName = "runtime-nodejs-1.0.6-arm64-v8a.apk",
+                detectAssetRebuildsInRelease = false,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    // An unparseable name leaves the digest in charge: a different file still reports.
+    @Test
+    fun an_unparseable_filename_leaves_the_digest_in_charge() {
+        val result =
+            decide(
+                installedTag = "1.0.6",
+                installedReleaseId = 100L,
+                installedAssetName = "app-arm64-v8a.apk",
+                matchedTag = "1.0.6",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedReleaseId = 100L,
+                matchedAssetName = "runtime-1.0.6-arm64-v8a.apk",
+                matchedAssetDigest = "sha256:new",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 11L,
+                        assetDigest = "sha256:old",
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun equal_digests_outrank_an_advanced_filename_version() {
+        val result =
+            decide(
+                installedTag = "1.0.6",
+                installedAssetName = "runtime-nodejs-1.0.5-arm64-v8a.apk",
+                matchedTag = "1.0.6",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedAssetName = "runtime-nodejs-1.0.6-arm64-v8a.apk",
+                matchedAssetDigest = "sha256:same",
+                bound =
+                    UpdateVerdict.BoundRelease(
+                        assetId = 11L,
+                        assetDigest = "sha256:same",
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_filename_version_does_not_reorder_two_different_tags() {
+        val result =
+            decide(
+                installedTag = "2.0.0",
+                installedAssetName = "app-2.0.0.apk",
+                matchedTag = "1.0.0",
+                matchedPublishedAt = "2026-10-01T00:00:00Z",
+                matchedAssetName = "app-3.0.0.apk",
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
     private fun decide(
         installedTag: String = "1.0.0",
         installedVersionCode: Long = 100L,
         installedVersionName: String? = null,
+        installedPublishedAt: String? = null,
+        installedReleaseId: Long? = null,
+        installedAssetId: Long? = null,
+        installedAssetName: String? = null,
         storedLatestTag: String? = null,
         storedLatestVersionCode: Long? = null,
         storedPublishedAt: String? = null,
@@ -173,39 +571,56 @@ class UpdateVerdictTest {
         storedAssetSize: Long? = null,
         matchedAssetDigest: String? = null,
         matchedAssetSize: Long? = null,
+        matchedAssetName: String? = null,
         storedReleaseId: Long? = null,
         storedAssetId: Long? = null,
         matchedReleaseId: Long? = null,
         matchedAssetId: Long? = null,
-        bound: UpdateVerdict.Bound? = null,
+        bound: UpdateVerdict.BoundRelease? = null,
         selfAttestedDigest: String? = null,
-    ): UpdateVerdict.Result =
+        canReadInstalledFile: Boolean = true,
+        detectAssetRebuildsInRelease: Boolean = true,
+    ): UpdateVerdict.Decision =
         UpdateVerdict.decide(
-            installed = UpdateVerdict.Installed(installedTag, installedVersionCode, installedVersionName),
-            stored =
-                UpdateVerdict.Stored(
-                    latestTag = storedLatestTag,
-                    latestVersionCode = storedLatestVersionCode,
-                    publishedAt = storedPublishedAt,
-                    wasUpdateAvailable = wasUpdateAvailable,
-                    latestReleaseId = storedReleaseId,
-                    latestAssetId = storedAssetId,
-                    latestAssetDigest = storedAssetDigest,
-                    latestAssetSize = storedAssetSize,
-                ),
-            matched =
-                UpdateVerdict.Matched(
-                    tag = matchedTag,
-                    publishedAt = matchedPublishedAt,
-                    isPrerelease = matchedIsPrerelease,
-                    releaseId = matchedReleaseId,
-                    assetId = matchedAssetId,
-                    assetDigest = matchedAssetDigest,
-                    assetSize = matchedAssetSize,
-                ),
-            skippedTag = skippedTag,
-            bound = bound,
-            selfAttestedDigest = selfAttestedDigest,
+            UpdateVerdict.Evidence(
+                installed =
+                    UpdateVerdict.InstalledRelease(
+                        tag = installedTag,
+                        versionCode = installedVersionCode,
+                        versionName = installedVersionName,
+                        publishedAt = installedPublishedAt,
+                        releaseId = installedReleaseId,
+                        assetId = installedAssetId,
+                        assetName = installedAssetName,
+                    ),
+                stored =
+                    UpdateVerdict.StoredRelease(
+                        latestTag = storedLatestTag,
+                        latestVersionCode = storedLatestVersionCode,
+                        publishedAt = storedPublishedAt,
+                        wasUpdateAvailable = wasUpdateAvailable,
+                        latestReleaseId = storedReleaseId,
+                        latestAssetId = storedAssetId,
+                        latestAssetDigest = storedAssetDigest,
+                        latestAssetSize = storedAssetSize,
+                    ),
+                matched =
+                    UpdateVerdict.MatchedRelease(
+                        tag = matchedTag,
+                        publishedAt = matchedPublishedAt,
+                        isPrerelease = matchedIsPrerelease,
+                        releaseId = matchedReleaseId,
+                        assetId = matchedAssetId,
+                        assetDigest = matchedAssetDigest,
+                        assetSize = matchedAssetSize,
+                        assetName = matchedAssetName,
+                    ),
+                skippedTag = skippedTag,
+                bound = bound,
+                selfAttestedDigest = selfAttestedDigest,
+                canReadInstalledFile = canReadInstalledFile,
+                detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+            ),
         )
 
     // com.yunx.app: v1.2.8 was offered, the install was blocked for want of installer
@@ -1046,7 +1461,7 @@ class UpdateVerdictTest {
                 matchedAssetId = 22L,
                 skippedTag = "1.1.0",
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-07-01T00:00:00Z",
@@ -1066,7 +1481,7 @@ class UpdateVerdictTest {
                 matchedTag = "1.1.0",
                 matchedAssetId = 42L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 42L,
                         assetDigest = null,
                         releasePublishedAt = "2026-07-01T00:00:00Z",
@@ -1093,7 +1508,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-08T12:00:00Z",
                 matchedAssetId = 22L,
                 bound =
-                    UpdateVerdict.Bound(
+                    UpdateVerdict.BoundRelease(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-08T00:00:00Z",

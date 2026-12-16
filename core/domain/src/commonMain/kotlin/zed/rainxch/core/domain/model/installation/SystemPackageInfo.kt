@@ -6,6 +6,8 @@ data class SystemPackageInfo(
     val versionCode: Long,
     val isInstalled: Boolean,
     val signingFingerprint: String?,
+    // The system's install/update time, when the platform exposes it.
+    val lastUpdateTime: Long? = null,
     // Null on desktop, which has no installed APK to read.
     val apkPath: String? = null,
 ) {

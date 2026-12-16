@@ -21,6 +21,8 @@ import zed.rainxch.core.data.services.CrashLogs
 import zed.rainxch.core.data.services.DownloadNotificationObserver
 import zed.rainxch.core.data.services.PackageEventReceiver
 import zed.rainxch.core.data.services.UpdateScheduler
+import zed.rainxch.core.domain.diagnostics.DiagnosticCapacity
+import zed.rainxch.core.domain.diagnostics.DiagnosticManagement
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -28,7 +30,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.normalizeInstalledTag
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.resolvePendingFromSystem
+import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
@@ -51,6 +53,18 @@ class GithubStoreApp : Application() {
         initKoin {
             androidContext(this@GithubStoreApp)
             modules(diagnosticSessionModule)
+        }
+
+        appScope.launch {
+            runCatching {
+                val capacity =
+                    DiagnosticCapacity.fromMebibytes(
+                        get<TweaksRepository>().getDiagnosticCapacityMiB().first(),
+                    ) ?: DiagnosticCapacity.DEFAULT
+                get<DiagnosticManagement>().setRetentionCapacity(capacity)
+            }.onFailure {
+                logger.warn("$it - Diagnostic capacity restore failed")
+            }
         }
 
         appScope.launch {
@@ -307,7 +321,7 @@ class GithubStoreApp : Application() {
                 }
 
                 is PendingInstallResolution.Reached -> {
-                    repo.updateApp(existing.resolvePendingFromSystem(resolution))
+                    repo.updateApp(existing.settleInstallFromSystem(resolution))
                     try {
                         val disposal =
                             repo.discardParkedInstall(packageName, existing.pendingInstallFilePath)

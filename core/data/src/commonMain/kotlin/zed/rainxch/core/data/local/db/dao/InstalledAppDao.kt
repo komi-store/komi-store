@@ -11,6 +11,11 @@ import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 
 @Dao
 interface InstalledAppDao {
+    @Query(
+        "SELECT packageName, sourceHost FROM installed_apps WHERE updateCheckEnabled = 1 ORDER BY installedAt DESC",
+    )
+    suspend fun getEnabledUpdateTargets(): List<EnabledUpdateTarget>
+
     @Query("SELECT * FROM installed_apps ORDER BY installedAt DESC")
     fun getAllInstalledApps(): Flow<List<InstalledAppEntity>>
 
@@ -65,10 +70,12 @@ interface InstalledAppDao {
         lastCheckedAt = :timestamp,
         latestVersionName = :latestVersionName,
         latestVersionCode = :latestVersionCode,
-        latestReleasePublishedAt = :latestReleasePublishedAt
+        latestReleasePublishedAt = :latestReleasePublishedAt,
+        updateCheckMetadataJson = :updateCheckMetadataJson
     WHERE packageName = :packageName
 """,
     )
+    @Suppress("LongParameterList")
     suspend fun updateVersionInfo(
         packageName: String,
         available: Boolean,
@@ -84,10 +91,31 @@ interface InstalledAppDao {
         latestVersionName: String?,
         latestVersionCode: Long?,
         latestReleasePublishedAt: String?,
+        updateCheckMetadataJson: String?,
+    ): Int
+
+    @Query(
+        """
+        UPDATE installed_apps
+           SET updateCheckMetadataJson = :updateCheckMetadataJson,
+               lastCheckedAt = :timestamp
+         WHERE packageName = :packageName
+        """,
     )
+    suspend fun updateCheckMetadata(
+        packageName: String,
+        updateCheckMetadataJson: String,
+        timestamp: Long,
+    ): Int
 
     @Query("UPDATE installed_apps SET includePreReleases = :enabled WHERE packageName = :packageName")
     suspend fun updateIncludePreReleases(
+        packageName: String,
+        enabled: Boolean,
+    )
+
+    @Query("UPDATE installed_apps SET detectAssetRebuildsInRelease = :enabled WHERE packageName = :packageName")
+    suspend fun updateDetectAssetRebuildsInRelease(
         packageName: String,
         enabled: Boolean,
     )
@@ -96,7 +124,7 @@ interface InstalledAppDao {
     suspend fun updateUpdateCheckEnabled(
         packageName: String,
         enabled: Boolean,
-    )
+    ): Int
 
     @Query(
         """
@@ -155,6 +183,7 @@ interface InstalledAppDao {
         """
         UPDATE installed_apps
            SET isUpdateAvailable = 0,
+               updateCheckMetadataJson = :updateCheckMetadataJson,
                lastCheckedAt = :timestamp
          WHERE packageName = :packageName
         """,
@@ -162,13 +191,15 @@ interface InstalledAppDao {
     suspend fun clearUpdateFlagKeepBaseline(
         packageName: String,
         timestamp: Long,
-    )
+        updateCheckMetadataJson: String,
+    ): Int
 
     @Query(
         """
         UPDATE installed_apps
            SET skippedReleaseTag = :tag,
-               isUpdateAvailable = CASE WHEN :tag IS NULL THEN isUpdateAvailable ELSE 0 END
+               isUpdateAvailable = CASE WHEN :tag IS NULL THEN isUpdateAvailable ELSE 0 END,
+               updateCheckMetadataJson = CASE WHEN :tag IS NULL THEN updateCheckMetadataJson ELSE NULL END
          WHERE packageName = :packageName
         """,
     )
@@ -192,7 +223,8 @@ interface InstalledAppDao {
            SET installedVersion = :installedVersion,
                installedVersionName = :installedVersionName,
                installedVersionCode = :installedVersionCode,
-               isUpdateAvailable = :isUpdateAvailable
+               isUpdateAvailable = :isUpdateAvailable,
+               updateCheckMetadataJson = CASE WHEN :isUpdateAvailable = isUpdateAvailable THEN updateCheckMetadataJson ELSE NULL END
          WHERE packageName = :packageName
         """,
     )
@@ -222,7 +254,10 @@ interface InstalledAppDao {
            SET installedReleaseId = NULL,
                installedAssetId = NULL,
                installedAssetDigest = NULL,
-               installedReleasePublishedAt = NULL
+               installedReleasePublishedAt = NULL,
+               installedAssetName = NULL,
+               installedAssetUrl = NULL,
+               boundAt = NULL
          WHERE packageName = :packageName
         """,
     )
@@ -249,13 +284,28 @@ interface InstalledAppDao {
     @Query(
         """
         UPDATE installed_apps
-           SET installedAssetDigest = :digest
+           SET installedVersion = :installedVersion,
+               installedVersionName = :installedVersionName,
+               installedVersionCode = :installedVersionCode,
+               installedReleaseId = :releaseId,
+               installedAssetId = :assetId,
+               installedAssetDigest = :digest,
+               installedReleasePublishedAt = :publishedAt,
+               boundAt = :boundAt
          WHERE packageName = :packageName
         """,
     )
-    suspend fun setInstalledAssetDigest(
+    @Suppress("LongParameterList")
+    suspend fun adoptMatchedTagWithIdentity(
         packageName: String,
+        installedVersion: String,
+        installedVersionName: String?,
+        installedVersionCode: Long,
+        releaseId: Long?,
+        assetId: Long?,
         digest: String,
+        publishedAt: String?,
+        boundAt: Long,
     )
 
     @Query(
@@ -270,12 +320,20 @@ interface InstalledAppDao {
         publishedAt: String?,
     )
 
+    // Discarding a park drops every trace of the target: a leftover identity or start time
+    // would be adopted by the next unrelated install.
     @Query(
         """
         UPDATE installed_apps
            SET pendingInstallFilePath = NULL,
                pendingInstallVersion = NULL,
                pendingInstallAssetName = NULL,
+               pendingInstallReleaseId = NULL,
+               pendingInstallAssetId = NULL,
+               pendingInstallAssetDigest = NULL,
+               pendingInstallReleasePublishedAt = NULL,
+               pendingInstallStartedAt = NULL,
+               pendingInstallVersionCode = NULL,
                isPendingInstall = 0
          WHERE packageName = :packageName
            AND pendingInstallFilePath IS :path
@@ -286,6 +344,8 @@ interface InstalledAppDao {
         path: String?,
     )
 
+    // Parking a finished download for the user must not start the expiry clock: the 24h
+    // window starts only when the APK is handed to the installer.
     @Query(
         """
         UPDATE installed_apps
@@ -296,12 +356,14 @@ interface InstalledAppDao {
                pendingInstallAssetId = :assetId,
                pendingInstallAssetDigest = :digest,
                pendingInstallReleasePublishedAt = :releasePublishedAt,
+               pendingInstallStartedAt = NULL,
+               pendingInstallVersionCode = :versionCode,
                isPendingInstall = 1
          WHERE packageName = :packageName
         """,
     )
     @Suppress("LongParameterList")
-    suspend fun markAwaitingInstall(
+    suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,
@@ -310,6 +372,7 @@ interface InstalledAppDao {
         assetId: Long?,
         releasePublishedAt: String?,
         digest: String?,
+        versionCode: Long? = null,
     )
 
     @Query(
@@ -327,12 +390,18 @@ interface InstalledAppDao {
                latestVersionCode = NULL,
                latestReleasePublishedAt = NULL,
                releaseNotes = NULL,
-               lastCheckedAt = :timestamp
+               lastCheckedAt = :timestamp,
+               updateCheckMetadataJson = NULL
          WHERE packageName = :packageName
         """,
     )
-    suspend fun clearUpdateMetadata(
+    suspend fun clearUpdateCheckMetadata(
         packageName: String,
         timestamp: Long,
-    )
+    ): Int
 }
+
+data class EnabledUpdateTarget(
+    val packageName: String,
+    val sourceHost: String?,
+)

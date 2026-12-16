@@ -1,10 +1,14 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
+import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.utils.ResolvedRelease
 
 interface InstalledAppsRepository {
@@ -30,7 +34,21 @@ interface InstalledAppsRepository {
 
     suspend fun deleteInstalledApp(packageName: String)
 
-    suspend fun checkForUpdates(packageName: String): Boolean
+    suspend fun checkForUpdates(
+        packageName: String,
+        demand: TaskDemand? = null,
+        userInitiated: Boolean,
+    ): Boolean = checkForUpdates(packageName)
+
+    suspend fun checkForUpdates(packageName: String): Boolean = checkForUpdates(packageName, demand = null, userInitiated = false)
+
+    suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? = null
+
+    suspend fun checkForUpdatesResult(
+        packageName: String,
+        demand: TaskDemand? = null,
+        userInitiated: Boolean = false,
+    ): UpdateCheckResult = throw NotImplementedError("N06 compatibility seam")
 
     // checkForUpdates on a release list the caller already read. A list without this app's
     // release changes nothing.
@@ -39,9 +57,29 @@ interface InstalledAppsRepository {
         releases: List<GithubRelease>,
     ): Boolean
 
+    suspend fun checkForUpdatesWithReleasesResult(
+        packageName: String,
+        releases: List<GithubRelease>,
+    ): UpdateCheckResult = throw NotImplementedError("N06 compatibility seam")
+
+    // A forced refresh on the Details page records the release and asset that page shows through
+    // the same verdict and revision compare-and-set as a window check. The pair is used as given,
+    // even when a generic filtered check of the same window would pick another one, and the
+    // installed file is never read: only the binding the row already stores is compared.
+    suspend fun recordRefreshedRelease(
+        packageName: String,
+        release: GithubRelease,
+        asset: GithubAsset,
+    ): RefreshedReleaseResult = throw NotImplementedError("N06 compatibility seam")
+
     suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease?
 
-    suspend fun checkAllForUpdates()
+    suspend fun checkAllForUpdates(
+        demand: TaskDemand,
+        userInitiated: Boolean,
+    ): Unit = checkAllForUpdates()
+
+    suspend fun checkAllForUpdates(): Unit = checkAllForUpdates(demand = TaskDemand.NormalProgress, userInitiated = false)
 
     @Suppress("LongParameterList")
     suspend fun updateAppVersion(
@@ -62,6 +100,21 @@ interface InstalledAppsRepository {
     suspend fun clearInstallBinding(packageName: String)
 
     suspend fun updateApp(app: InstalledApp)
+
+    // Install facts that must read and rewrite the row inside one transaction: a caller-side
+    // snapshot can be stale by the time the write lands.
+    suspend fun recordInstallHandoff(
+        packageName: String,
+        startedAt: Long = System.currentTimeMillis(),
+    ) {}
+
+    suspend fun settleInstallFromEvent(
+        packageName: String,
+        tag: String,
+        versionName: String,
+        versionCode: Long,
+        at: Long = System.currentTimeMillis(),
+    ) {}
 
     suspend fun updateInstalledVersion(
         packageName: String,
@@ -97,6 +150,13 @@ interface InstalledAppsRepository {
         fallbackToOlderReleases: Boolean,
     )
 
+    // Per app: whether a rebuild inside one release is detected from the bytes and the asset
+    // identity. Off leaves only the tag and the publish time in the comparison.
+    suspend fun setDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    ) {}
+
     suspend fun setPreferredVariant(
         packageName: String,
         variant: String?,
@@ -122,7 +182,7 @@ interface InstalledAppsRepository {
         assetName: String? = null,
     )
 
-    suspend fun markAwaitingInstall(
+    suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,
@@ -131,7 +191,8 @@ interface InstalledAppsRepository {
         assetId: Long? = null,
         releasePublishedAt: String? = null,
         assetDigest: String? = null,
-    )
+        versionCode: Long? = null,
+    ) {}
 
     suspend fun discardParkedInstall(
         packageName: String,
@@ -147,4 +208,18 @@ interface InstalledAppsRepository {
     ): MatchingPreview
 
     suspend fun <R> executeInTransaction(block: suspend () -> R): R
+
+    // N06 compatibility seam only: final install/orchestration callers land in N07.
+    suspend fun markAwaitingInstall(
+        packageName: String,
+        path: String,
+        version: String?,
+        assetName: String?,
+        releaseId: Long? = null,
+        assetId: Long? = null,
+        releasePublishedAt: String? = null,
+        assetDigest: String? = null,
+    ) {
+        setPendingInstallFilePath(packageName, path, version, assetName)
+    }
 }

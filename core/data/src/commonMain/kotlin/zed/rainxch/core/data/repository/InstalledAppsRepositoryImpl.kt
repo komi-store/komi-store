@@ -1,73 +1,62 @@
-@file:Suppress("DEPRECATION")
-
 package zed.rainxch.core.data.repository
 
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
-import co.touchlab.kermit.Logger
-import io.ktor.client.HttpClient
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
-import zed.rainxch.core.data.local.db.dao.adoptMatchedTag
-import zed.rainxch.core.data.local.db.dao.recordUnmatchedRelease
-import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
-import zed.rainxch.core.data.mappers.toReleaseWindow
-import zed.rainxch.core.data.mappers.toUpdateCheckWindow
-import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.isBackgroundRequestActive
+import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
+import zed.rainxch.core.data.update.UpdateStore
+import zed.rainxch.core.data.update.storedResult
+import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
-import zed.rainxch.core.domain.model.installation.clearPending
+import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.confirmInstall
-import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.settleInstallFromEvent
+import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
-import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
+import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
-import zed.rainxch.core.domain.system.Installer
-import zed.rainxch.core.domain.system.PackageMonitor
-import zed.rainxch.core.domain.utils.AssetFilter
-import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskOutcome
+import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.utils.ResolvedRelease
-import zed.rainxch.core.domain.utils.TrackedReleaseResolver
-import zed.rainxch.core.domain.utils.UpdateVerdict
-import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
-class InstalledAppsRepositoryImpl(
+@Suppress("LongParameterList", "TooManyFunctions", "TooGenericExceptionCaught")
+class InstalledAppsRepositoryImpl internal constructor(
     private val database: AppDatabase,
     private val installedAppsDao: InstalledAppDao,
     private val historyDao: UpdateHistoryDao,
-    private val installer: Installer,
-    private val clientProvider: GitHubClientProvider,
-    private val backendApiClient: zed.rainxch.core.data.network.BackendApiClient,
-    private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry,
-    private val packageMonitor: PackageMonitor,
-    private val digestVerifier: DigestVerifier,
+    private val updateStore: UpdateStore,
+    private val windowCheckRunner: InstalledAppsWindowCheckRunner,
+    private val updateTasks: UpdateTasks,
+    private val logger: KomiStoreLogger,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : InstalledAppsRepository {
-    private val parkedInstallSettler =
-        ParkedInstallSettler(
-            dao = installedAppsDao,
-            packageMonitor = packageMonitor,
-            digestVerifier = digestVerifier,
-            discard = { packageName, path -> discardParkedInstall(packageName, path) },
-        )
-
-    private val checkAllMutex = Mutex()
-
-    private val httpClient: HttpClient get() = clientProvider.client
+    internal val scheduledUpdates: UpdateTasks get() = updateTasks
 
     private companion object {
-        const val RELEASE_WINDOW = 50
+        const val HEX_RADIX = 16
     }
 
     override suspend fun <R> executeInTransaction(block: suspend () -> R): R =
@@ -107,307 +96,92 @@ class InstalledAppsRepositoryImpl(
     override suspend fun isAppInstalled(repoId: Long): Boolean = installedAppsDao.getAppByRepoId(repoId) != null
 
     override suspend fun saveInstalledApp(app: InstalledApp) {
-        installedAppsDao.insertApp(app.toEntity())
+        updateStore.saveInstalledApp(app.toEntity())
     }
 
     override suspend fun deleteInstalledApp(packageName: String) {
-        installedAppsDao.deleteByPackageName(packageName)
+        updateStore.delete(packageName)
     }
 
-    private suspend fun fetchReleaseWindow(
-        owner: String,
-        repo: String,
-        includePreReleases: Boolean,
-        sourceHost: String? = null,
-    ): List<GithubRelease> {
-        if (sourceHost != null) {
-            return fetchForgejoReleaseWindow(sourceHost, owner, repo, includePreReleases)
-        }
-        val backendResult = backendApiClient.getReleases(owner, repo, perPage = RELEASE_WINDOW)
-        val backendReleases =
-            backendResult.fold(
-                onSuccess = { it },
-                onFailure = { error ->
-                    if (!zed.rainxch.core.data.network
-                            .shouldFallbackToGithubOrRethrow(error)
-                    ) {
-                        return emptyList()
-                    }
-                    null
-                },
-            )
-        if (backendReleases != null) {
-            return backendReleases.toReleaseWindow(includePreReleases)
-        }
+    override suspend fun getUpdateCheckResult(packageName: String): UpdateCheckResult? =
+        installedAppsDao
+            .getAppByPackage(packageName)
+            ?.updateCheckMetadataJson
+            ?.let(UpdateCheckMetadataCodec::decode)
 
-        return fetchGithubReleaseWindow(httpClient, owner, repo, includePreReleases, RELEASE_WINDOW)
+    override suspend fun checkForUpdates(
+        packageName: String,
+        demand: TaskDemand?,
+        userInitiated: Boolean,
+    ): Boolean = checkForUpdatesResult(packageName, demand, userInitiated).isUpdateAvailable
+
+    override suspend fun checkForUpdatesResult(
+        packageName: String,
+        demand: TaskDemand?,
+        userInitiated: Boolean,
+    ): UpdateCheckResult {
+        val resolvedDemand =
+            demand
+                ?: if (currentCoroutineContext().isBackgroundRequestActive()) {
+                    TaskDemand.NormalProgress
+                } else {
+                    TaskDemand.ForegroundNeeded
+                }
+        val handle = updateTasks.checkWindow(packageName, demand = resolvedDemand, userInitiated = userInitiated)
+        return when (val outcome = handle.await()) {
+            is TaskOutcome.Completed -> {
+                outcome.value
+            }
+
+            is TaskOutcome.Failed -> {
+                logger.warn("Update check for $packageName failed: ${outcome.error.reasonCode}")
+                installedAppsDao.getAppByPackage(packageName)?.let(::storedResult) ?: upToDateResult()
+            }
+
+            TaskOutcome.Cancelled -> {
+                installedAppsDao.getAppByPackage(packageName)?.let(::storedResult) ?: upToDateResult()
+            }
+        }
     }
-
-    private suspend fun resolveTrackedReleaseFor(
-        app: InstalledAppEntity,
-        releases: List<GithubRelease>,
-    ): ResolvedRelease? {
-        val compiledFilter =
-            AssetFilter
-                .parse(app.assetFilterRegex)
-                ?.onFailure { error ->
-                    Logger.w {
-                        "Invalid asset filter for ${app.packageName} " +
-                            "(${app.assetFilterRegex}): ${error.message} — ignoring"
-                    }
-                }?.getOrNull()
-
-        return TrackedReleaseResolver.resolve(
-            releases = releases,
-            filter = compiledFilter,
-            fallbackToOlderReleases = app.fallbackToOlderReleases,
-            preferredVariant = app.preferredAssetVariant,
-            preferredTokens = AssetVariant.deserializeTokens(app.preferredAssetTokens),
-            preferredGlob = app.assetGlobPattern,
-            pickedIndex = app.pickedAssetIndex,
-            pickedSiblingCount = app.pickedAssetSiblingCount,
-            trackedPackageName = app.packageName,
-            installedAssetName = app.installedAssetName,
-            repoApps = installedAppsDao.getAppsByRepoId(app.repoId).map { it.toDomain() },
-            installer = installer,
-        )
-    }
-
-    override suspend fun checkForUpdates(packageName: String): Boolean =
-        checkEnabledApp(packageName, recordUnmatched = true) { app ->
-            fetchReleaseWindow(
-                owner = app.repoOwner,
-                repo = app.repoName,
-                includePreReleases = app.includePreReleases,
-                sourceHost = app.sourceHost,
-            )
-        }
 
     override suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,
-    ): Boolean =
-        checkEnabledApp(packageName, recordUnmatched = false) { app ->
-            releases.toUpdateCheckWindow(includePreReleases = app.includePreReleases, limit = RELEASE_WINDOW)
-        }
+    ): Boolean = checkForUpdatesWithReleasesResult(packageName, releases).isUpdateAvailable
 
-    private suspend fun checkEnabledApp(
+    // Unmanaged on purpose: caller-fed release windows keep their own evidence source.
+    override suspend fun checkForUpdatesWithReleasesResult(
         packageName: String,
-        recordUnmatched: Boolean,
-        window: suspend (InstalledAppEntity) -> List<GithubRelease>,
-    ): Boolean {
-        val stored = installedAppsDao.getAppByPackage(packageName) ?: return false
-        if (!stored.updateCheckEnabled) return false
-        val app = parkedInstallSettler.settleIfInstalled(stored)
-        val releases =
-            try {
-                window(app)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e { "Failed to check updates for $packageName: ${e.message}" }
-                installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
-                return false
-            }
-        return checkAgainstWindow(app, releases, recordUnmatched)
-    }
-
-    private suspend fun checkAgainstWindow(
-        app: InstalledAppEntity,
         releases: List<GithubRelease>,
-        recordUnmatched: Boolean,
-    ): Boolean {
-        val packageName = app.packageName
+    ): UpdateCheckResult = windowCheckRunner.checkUnmanagedWithReleases(packageName, releases)
 
-        try {
-            // An empty window is a failed fetch (backend error, rate limit, network), not
-            // proof the repo lost its releases. Keep what the last good check found and
-            // leave lastCheckedAt alone so the next check retries.
-            if (releases.isEmpty()) {
-                Logger.d { "No releases for ${app.appName} this time; keeping its stored update state" }
-                return app.isUpdateAvailable
-            }
+    override suspend fun recordRefreshedRelease(
+        packageName: String,
+        release: GithubRelease,
+        asset: GithubAsset,
+    ): RefreshedReleaseResult = windowCheckRunner.recordRefreshedRelease(packageName, release, asset)
 
-            val resolved = resolveTrackedReleaseFor(app, releases)
+    override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? = windowCheckRunner.resolveTrackedRelease(packageName)
 
-            if (resolved == null) {
-                Logger.d {
-                    "No matching release found for ${app.appName} in window of ${releases.size}; " +
-                        "filter=${app.assetFilterRegex}, fallback=${app.fallbackToOlderReleases}"
-                }
-                if (!recordUnmatched) return app.isUpdateAvailable
-                installedAppsDao.recordUnmatchedRelease(packageName)
-                return false
-            }
-
-            val (matchedRelease, primaryAsset, variantWasLost) = resolved
-
-            val bound =
-                resolveInstalledBinding(
-                    app = app,
-                    releases = releases,
-                    matchedRelease = matchedRelease,
-                    matchedAsset = primaryAsset,
-                    dao = installedAppsDao,
-                    packageMonitor = packageMonitor,
-                    verifier = digestVerifier,
-                )
-
-            // A rolling tag reuses one tag string across builds. Without a binding, only the
-            // installed file can tell whether the release is the build the device runs.
-            val tagNeedsSelfAttestation =
-                VersionMath.isTimestampTrackedTag(matchedRelease.tagName) ||
-                    VersionMath.detectScheme(matchedRelease.tagName) == VersionMath.Scheme.Unknown
-            val tagRunsRelease =
-                VersionMath.isExactSameVersion(matchedRelease.tagName, app.installedVersion)
-            val selfAttestationApplies =
-                bound == null && primaryAsset.digest != null && tagRunsRelease && tagNeedsSelfAttestation
-            val selfAttestedDigest =
-                if (selfAttestationApplies) {
-                    packageMonitor
-                        .getInstalledPackageInfo(packageName)
-                        ?.apkPath
-                        ?.let { apkPath -> digestVerifier.computeSha256(apkPath) }
-                } else {
-                    null
-                }
-
-            val verdict =
-                UpdateVerdict.decide(
-                    installed =
-                        UpdateVerdict.Installed(
-                            tag = app.installedVersion,
-                            versionCode = app.installedVersionCode,
-                            versionName = app.installedVersionName,
-                        ),
-                    stored =
-                        UpdateVerdict.Stored(
-                            latestTag = app.latestVersion,
-                            latestVersionCode = app.latestVersionCode,
-                            publishedAt = app.latestReleasePublishedAt,
-                            wasUpdateAvailable = app.isUpdateAvailable,
-                            latestReleaseId = app.latestReleaseId,
-                            latestAssetId = app.latestAssetId,
-                            latestAssetDigest = app.latestAssetDigest,
-                            latestAssetSize = app.latestAssetSize,
-                        ),
-                    matched =
-                        UpdateVerdict.Matched(
-                            tag = matchedRelease.tagName,
-                            publishedAt = matchedRelease.publishedAt,
-                            isPrerelease = matchedRelease.isPrerelease,
-                            releaseId = matchedRelease.id,
-                            assetId = primaryAsset.id,
-                            assetDigest = primaryAsset.digest,
-                            assetSize = primaryAsset.size,
-                        ),
-                    skippedTag = app.skippedReleaseTag,
-                    bound = bound,
-                    selfAttestedDigest = selfAttestedDigest,
-                )
-
-            if (verdict.skipBecameStale) {
-                installedAppsDao.setSkippedReleaseTag(packageName, null)
-            }
-
-            val isUpdateAvailable = verdict.isUpdateAvailable
-
-            Logger.d {
-                "[UPDATE-CHECK] ${app.appName} $packageName " +
-                    "installedTag=${app.installedVersion} matchedTag=${matchedRelease.tagName} " +
-                    "storedPublishedAt=${app.latestReleasePublishedAt} " +
-                    "matchedPublishedAt=${matchedRelease.publishedAt} " +
-                    "bound=${bound != null} " +
-                    "attested=${selfAttestedDigest ?: "-"} " +
-                    "isUpdate=$isUpdateAvailable"
-            }
-
-            val resolvedLatestVersionCode =
-                if (matchedRelease.tagName == app.latestVersion) app.latestVersionCode else null
-
-            installedAppsDao.updateVersionInfo(
-                packageName = packageName,
-                available = isUpdateAvailable,
-                version = matchedRelease.tagName,
-                assetName = primaryAsset.name,
-                assetUrl = primaryAsset.downloadUrl,
-                assetSize = primaryAsset.size,
-                releaseId = matchedRelease.id,
-                assetId = primaryAsset.id,
-                assetDigest = primaryAsset.digest,
-                releaseNotes = matchedRelease.description ?: "",
-                timestamp = System.currentTimeMillis(),
-                latestVersionName = matchedRelease.tagName,
-                latestVersionCode = resolvedLatestVersionCode,
-                latestReleasePublishedAt = matchedRelease.publishedAt,
-            )
-
-            val shouldRewriteTag =
-                UpdateVerdict.shouldAdoptMatchedTag(
-                    codesAlreadyMatch = verdict.codesAlreadyMatch,
-                    installedTag = app.installedVersion,
-                    matchedTag = matchedRelease.tagName,
-                    deviceRunsMatchedRelease = verdict.deviceRunsMatchedRelease,
-                )
-            if (shouldRewriteTag) {
-                installedAppsDao.adoptMatchedTag(
-                    app = app,
-                    matchedTag = matchedRelease.tagName,
-                    isUpdateAvailable = isUpdateAvailable,
+    override suspend fun checkAllForUpdates(
+        demand: TaskDemand,
+        userInitiated: Boolean,
+    ) {
+        when (val outcome = updateTasks.checkAll(demand = demand, userInitiated = userInitiated).await()) {
+            is TaskOutcome.Completed -> {
+                val summary = outcome.value
+                logger.info(
+                    "Checked ${summary.total} apps: ${summary.updated} updates, " +
+                        "${summary.failed} failures, ${summary.cancelled} cancelled",
                 )
             }
 
-            if (variantWasLost != app.preferredVariantStale) {
-                installedAppsDao.updateVariantStaleness(packageName, variantWasLost)
+            is TaskOutcome.Failed -> {
+                logger.warn("Check all failed: ${outcome.error.reasonCode}")
             }
 
-            return isUpdateAvailable
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.e { "Failed to check updates for $packageName: ${e.message}" }
-            installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
-        }
-
-        return false
-    }
-
-    override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? {
-        val app = installedAppsDao.getAppByPackage(packageName) ?: return null
-
-        // The dead URL came from the backend's stale release copy, so the fallback must read the
-        // host itself instead of asking the same backend again.
-        val releases =
-            if (app.sourceHost != null) {
-                fetchForgejoReleaseWindow(app.sourceHost, app.repoOwner, app.repoName, app.includePreReleases)
-            } else {
-                fetchGithubReleaseWindow(httpClient, app.repoOwner, app.repoName, app.includePreReleases, RELEASE_WINDOW)
-            }
-
-        if (releases.isEmpty()) return null
-
-        return resolveTrackedReleaseFor(app, releases)
-    }
-
-    override suspend fun checkAllForUpdates() {
-        // App start, Library and the background worker can ask at once; a run already in
-        // flight answers all of them.
-        if (checkAllMutex.isLocked) {
-            checkAllMutex.withLock { }
-            return
-        }
-        checkAllMutex.withLock {
-            val apps = installedAppsDao.getAllInstalledApps().first()
-            apps.forEach { app ->
-                if (app.updateCheckEnabled) {
-                    try {
-                        checkForUpdates(app.packageName)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w { "Failed to check updates for ${app.packageName}: ${e.message}" }
-                    }
-                }
+            TaskOutcome.Cancelled -> {
+                logger.info("Check all cancelled")
             }
         }
     }
@@ -428,9 +202,7 @@ class InstalledAppsRepositoryImpl(
     ) {
         val app = installedAppsDao.getAppByPackage(packageName) ?: return
 
-        Logger.d {
-            "Updating app version: $packageName from ${app.installedVersion} to $newTag"
-        }
+        logger.debug("Updating app version: $packageName from ${app.installedVersion} to $newTag")
 
         historyDao.insertHistory(
             UpdateHistoryEntity(
@@ -446,8 +218,8 @@ class InstalledAppsRepositoryImpl(
             ),
         )
 
-        installedAppsDao.updateApp(
-            app
+        updateStore.rewriteRow(packageName) { current ->
+            current
                 .toDomain()
                 .confirmInstall(
                     tag = newTag,
@@ -462,16 +234,59 @@ class InstalledAppsRepositoryImpl(
                     signingFingerprint = signingFingerprint,
                     isPending = isPendingInstall,
                     at = System.currentTimeMillis(),
-                ).toEntity(),
-        )
+                ).toEntity()
+        }
     }
 
     override suspend fun clearInstallBinding(packageName: String) {
-        installedAppsDao.clearInstallBinding(packageName)
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.clearInstallBinding(packageName)
+        }
     }
 
     override suspend fun updateApp(app: InstalledApp) {
-        installedAppsDao.updateApp(app.toEntity())
+        updateStore.rewriteRow(app.packageName) { app.toEntity() }
+    }
+
+    override suspend fun recordInstallHandoff(
+        packageName: String,
+        startedAt: Long,
+    ) {
+        updateStore.rewriteRow(packageName) { current ->
+            if (!current.isPendingInstall) {
+                current
+            } else {
+                current
+                    .toDomain()
+                    .stageInstall(
+                        releaseId = current.pendingInstallReleaseId,
+                        assetId = current.pendingInstallAssetId,
+                        assetDigest = current.pendingInstallAssetDigest,
+                        releasePublishedAt = current.pendingInstallReleasePublishedAt,
+                        startedAt = startedAt,
+                        pendingInstallVersionCode = current.pendingInstallVersionCode,
+                    ).toEntity()
+            }
+        }
+    }
+
+    override suspend fun settleInstallFromEvent(
+        packageName: String,
+        tag: String,
+        versionName: String,
+        versionCode: Long,
+        at: Long,
+    ) {
+        updateStore.rewriteRow(packageName) { current ->
+            current
+                .toDomain()
+                .settleInstallFromEvent(
+                    tag = tag,
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    at = at,
+                ).toEntity()
+        }
     }
 
     override suspend fun updateInstalledVersion(
@@ -481,13 +296,15 @@ class InstalledAppsRepositoryImpl(
         installedVersionCode: Long,
         isUpdateAvailable: Boolean,
     ) {
-        installedAppsDao.updateInstalledVersion(
-            packageName = packageName,
-            installedVersion = installedVersion,
-            installedVersionName = installedVersionName,
-            installedVersionCode = installedVersionCode,
-            isUpdateAvailable = isUpdateAvailable,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateInstalledVersion(
+                packageName = packageName,
+                installedVersion = installedVersion,
+                installedVersionName = installedVersionName,
+                installedVersionCode = installedVersionCode,
+                isUpdateAvailable = isUpdateAvailable,
+            )
+        }
     }
 
     override suspend fun updateSigningFingerprint(
@@ -501,49 +318,54 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         isPending: Boolean,
     ) {
-        val app = installedAppsDao.getAppByPackage(packageName) ?: return
-        installedAppsDao.updateApp(
-            app
-                .toDomain()
-                .let {
-                    if (isPending) {
-                        it.markPending(
-                            releaseId = app.latestReleaseId,
-                            assetId = app.latestAssetId,
-                            assetDigest = app.latestAssetDigest,
-                            releasePublishedAt = app.latestReleasePublishedAt,
-                        )
-                    } else {
-                        it.clearPending()
-                    }
-                }.toEntity(),
-        )
+        updateStore.rewriteRow(packageName) { current ->
+            val domain = current.toDomain()
+            if (isPending) {
+                domain.stageInstall(
+                    releaseId = current.latestReleaseId,
+                    assetId = current.latestAssetId,
+                    assetDigest = current.latestAssetDigest,
+                    releasePublishedAt = current.latestReleasePublishedAt,
+                    startedAt = System.currentTimeMillis(),
+                    pendingInstallVersionCode = current.latestVersionCode,
+                )
+            } else {
+                domain.clearInstall()
+            }.toEntity()
+        }
     }
 
     override suspend fun setIncludePreReleases(
         packageName: String,
         enabled: Boolean,
     ) {
-        installedAppsDao.updateIncludePreReleases(packageName, enabled)
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateIncludePreReleases(packageName, enabled)
+        }
     }
 
     override suspend fun setUpdateCheckEnabled(
         packageName: String,
         enabled: Boolean,
     ) {
-        installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
+        val operationId = newDiagnosticOperationId()
+        val updated = installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
+        reportDbWrite(
+            operationId = operationId,
+            stage = "setUpdateCheckEnabled",
+            writeKind = "updateCheckEnabled",
+            affectedRows = updated,
+        )
         if (enabled) {
             try {
-                checkForUpdates(packageName)
+                checkForUpdates(packageName, userInitiated = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.w {
-                    "Failed to re-check after enabling update check for $packageName: ${e.message}"
-                }
+                logger.warn("Failed to re-check after enabling update check for $packageName", e)
             }
         } else {
-            installedAppsDao.clearUpdateMetadata(packageName, System.currentTimeMillis())
+            updateStore.clearStoredUpdateState(packageName)
         }
     }
 
@@ -553,21 +375,43 @@ class InstalledAppsRepositoryImpl(
         fallbackToOlderReleases: Boolean,
     ) {
         val normalized = regex?.trim()?.takeIf { it.isNotEmpty() }
-        installedAppsDao.updateAssetFilter(
-            packageName = packageName,
-            regex = normalized,
-            fallback = fallbackToOlderReleases,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateAssetFilter(
+                packageName = packageName,
+                regex = normalized,
+                fallback = fallbackToOlderReleases,
+            )
+        }
 
         try {
-            checkForUpdates(packageName)
+            checkForUpdates(packageName, userInitiated = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w {
-                "Saved new asset filter for $packageName but immediate " +
-                    "re-check failed: ${e.message}"
-            }
+            logger.warn(
+                "Saved new asset filter for $packageName but immediate re-check failed",
+                e,
+            )
+        }
+    }
+
+    override suspend fun setDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updateDetectAssetRebuildsInRelease(packageName, enabled)
+        }
+
+        try {
+            checkForUpdates(packageName, userInitiated = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn(
+                "Saved rebuild detection for $packageName but immediate re-check failed",
+                e,
+            )
         }
     }
 
@@ -582,24 +426,26 @@ class InstalledAppsRepositoryImpl(
         val normalizedVariant = variant?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedTokens = tokens?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedGlob = glob?.trim()?.takeIf { it.isNotEmpty() }
-        installedAppsDao.updatePreferredVariant(
-            packageName = packageName,
-            variant = normalizedVariant,
-            tokens = normalizedTokens,
-            glob = normalizedGlob,
-            pickedIndex = pickedIndex,
-            siblingCount = siblingCount?.takeIf { it > 0 },
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updatePreferredVariant(
+                packageName = packageName,
+                variant = normalizedVariant,
+                tokens = normalizedTokens,
+                glob = normalizedGlob,
+                pickedIndex = pickedIndex,
+                siblingCount = siblingCount?.takeIf { it > 0 },
+            )
+        }
 
         try {
-            checkForUpdates(packageName)
+            checkForUpdates(packageName, userInitiated = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w {
-                "Saved new variant for $packageName but immediate " +
-                    "re-check failed: ${e.message}"
-            }
+            logger.warn(
+                "Saved new variant for $packageName but immediate re-check failed",
+                e,
+            )
         }
     }
 
@@ -618,7 +464,9 @@ class InstalledAppsRepositoryImpl(
         packageName: String,
         tag: String?,
     ) {
-        installedAppsDao.setSkippedReleaseTag(packageName, tag?.takeIf { it.isNotBlank() })
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.setSkippedReleaseTag(packageName, tag?.takeIf { it.isNotBlank() })
+        }
     }
 
     override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> =
@@ -632,15 +480,17 @@ class InstalledAppsRepositoryImpl(
         version: String?,
         assetName: String?,
     ) {
-        installedAppsDao.updatePendingInstallFilePath(
-            packageName = packageName,
-            path = path,
-            version = version,
-            assetName = assetName,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.updatePendingInstallFilePath(
+                packageName = packageName,
+                path = path,
+                version = version,
+                assetName = assetName,
+            )
+        }
     }
 
-    override suspend fun markAwaitingInstall(
+    override suspend fun stageInstall(
         packageName: String,
         path: String,
         version: String?,
@@ -649,42 +499,34 @@ class InstalledAppsRepositoryImpl(
         assetId: Long?,
         releasePublishedAt: String?,
         assetDigest: String?,
+        versionCode: Long?,
     ) {
-        installedAppsDao.markAwaitingInstall(
-            packageName = packageName,
-            path = path,
-            version = version,
-            assetName = assetName,
-            releaseId = releaseId,
-            assetId = assetId,
-            releasePublishedAt = releasePublishedAt,
-            digest = assetDigest,
-        )
+        updateStore.writeUpdateState(packageName) {
+            installedAppsDao.stageInstall(
+                packageName = packageName,
+                path = path,
+                version = version,
+                assetName = assetName,
+                releaseId = releaseId,
+                assetId = assetId,
+                releasePublishedAt = releasePublishedAt,
+                digest = assetDigest,
+                versionCode = versionCode,
+            )
+        }
     }
 
     override suspend fun discardParkedInstall(
         packageName: String,
         expectedPath: String?,
-    ): ParkedInstallDisposal {
-        if (expectedPath != null) {
-            if (tryDeleteParkedFile(expectedPath) == ParkedFileDisposal.Survived) {
-                Logger.w { "Parked file for $packageName survived the discard; pointer kept" }
-                return ParkedInstallDisposal.Retained
-            }
-        }
-        installedAppsDao.clearPendingInstallIfPathMatches(
+    ): ParkedInstallDisposal =
+        ParkedFileCleanup.discardParkedInstallRow(
             packageName = packageName,
-            path = expectedPath,
+            expectedPath = expectedPath,
+            installedAppsDao = installedAppsDao,
+            updateStore = updateStore,
+            logger = logger,
         )
-        val remainingPath = installedAppsDao.getAppByPackage(packageName)?.pendingInstallFilePath
-        return if (remainingPath != null) {
-            Logger.d { "Parked install for $packageName still names $remainingPath; row kept" }
-            ParkedInstallDisposal.Retained
-        } else {
-            Logger.d { "Discarded parked install for $packageName (path=${expectedPath ?: "none"})" }
-            ParkedInstallDisposal.Discarded
-        }
-    }
 
     override suspend fun previewMatchingAssets(
         owner: String,
@@ -692,79 +534,35 @@ class InstalledAppsRepositoryImpl(
         regex: String?,
         includePreReleases: Boolean,
         fallbackToOlderReleases: Boolean,
-    ): MatchingPreview {
-        val parseResult = AssetFilter.parse(regex)
-        if (parseResult != null && parseResult.isFailure) {
-            return MatchingPreview(
-                release = null,
-                matchedAssets = emptyList(),
-                regexError = parseResult.exceptionOrNull()?.message,
-            )
-        }
-        val filter = parseResult?.getOrNull()
+    ): MatchingPreview =
+        windowCheckRunner.previewMatchingAssets(
+            owner = owner,
+            repo = repo,
+            regex = regex,
+            includePreReleases = includePreReleases,
+            fallbackToOlderReleases = fallbackToOlderReleases,
+        )
 
-        val releases = fetchReleaseWindow(owner, repo, includePreReleases)
-        if (releases.isEmpty()) {
-            return MatchingPreview(release = null, matchedAssets = emptyList())
-        }
+    private fun upToDateResult(): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
-        val candidates =
-            if (filter != null && !fallbackToOlderReleases) {
-                releases.take(1)
-            } else {
-                releases
-            }
+    private fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
 
-        for (release in candidates) {
-            val installableForPlatform =
-                release.assets.filter { installer.isAssetInstallable(it.name) }
-            val matched =
-                if (filter == null) {
-                    installableForPlatform
-                } else {
-                    installableForPlatform.filter { filter.matches(it.name) }
-                }
-            if (matched.isNotEmpty()) {
-                return MatchingPreview(release = release, matchedAssets = matched)
-            }
-        }
-
-        return MatchingPreview(
-            release = releases.firstOrNull(),
-            matchedAssets = emptyList(),
+    private fun reportDbWrite(
+        operationId: String,
+        stage: String,
+        writeKind: String,
+        affectedRows: Int,
+    ) {
+        diagnosticReporter.report(
+            DbWriteOutcome(
+                outcome = if (affectedRows > 0) "committed" else "noWrite",
+                severity = DiagnosticSeverity.INFO,
+                writeKind = writeKind,
+                commitStatus = if (affectedRows > 0) "committed" else "noWrite",
+                operationId = operationId,
+                affectedRows = affectedRows.toLong(),
+                stage = stage,
+            ),
         )
     }
-
-    private suspend fun fetchForgejoReleaseWindow(
-        host: String,
-        owner: String,
-        repo: String,
-        includePreReleases: Boolean,
-    ): List<GithubRelease> {
-        val client = forgejoClientRegistry.clientFor(host)
-        return try {
-            val releases =
-                client.getReleases(owner, repo, perPage = RELEASE_WINDOW).getOrNull()
-                    ?: return emptyList()
-            releases.toReleaseWindow(includePreReleases)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.e { "Forgejo fetch failed for $host/$owner/$repo: ${e.message}" }
-            emptyList()
-        }
-    }
-}
-
-internal enum class ParkedFileDisposal {
-    Gone,
-
-    Survived,
-}
-
-internal fun tryDeleteParkedFile(path: String): ParkedFileDisposal {
-    val file = java.io.File(path)
-    val deleted = runCatching { file.delete() }.getOrDefault(false)
-    if (deleted) return ParkedFileDisposal.Gone
-    return if (file.exists()) ParkedFileDisposal.Survived else ParkedFileDisposal.Gone
 }
