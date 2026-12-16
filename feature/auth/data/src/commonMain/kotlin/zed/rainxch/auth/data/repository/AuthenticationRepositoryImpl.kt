@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import zed.rainxch.auth.data.crypto.PkceGenerator
 import zed.rainxch.auth.data.network.BackendHttpException
 import zed.rainxch.auth.data.network.GitHubAuthApi
+import zed.rainxch.auth.data.network.OAuthProtocolException
 import zed.rainxch.auth.data.network.PatValidation
 import zed.rainxch.auth.data.network.WebAuthApi
 import zed.rainxch.auth.domain.repository.AuthException
@@ -128,9 +129,13 @@ class AuthenticationRepositoryImpl(
 
                     val error = res.exceptionOrNull()
                     val errorMsg = (error?.message ?: "").lowercase()
+                    val protocolError = error as? OAuthProtocolException
+                    val protocolCode = protocolError?.normalizedCode
+                    val mappedError = error?.toAuthException()
 
                     when {
-                        "authorization_pending" in errorMsg -> {
+                        protocolCode == "authorization_pending" ||
+                            (protocolCode == null && "authorization_pending" in errorMsg) -> {
                             consecutiveNetworkErrors = 0
                             consecutiveUnknownErrors = 0
                             if (slowDownCount > 0) slowDownCount--
@@ -139,7 +144,8 @@ class AuthenticationRepositoryImpl(
                             delay(pollingInterval + (0..1000).random())
                         }
 
-                        "slow_down" in errorMsg -> {
+                        protocolCode == "slow_down" ||
+                            (protocolCode == null && "slow_down" in errorMsg) -> {
                             consecutiveNetworkErrors = 0
                             consecutiveUnknownErrors = 0
                             slowDownCount++
@@ -148,44 +154,72 @@ class AuthenticationRepositoryImpl(
                             logger.debug("⚠️ Rate limited. New interval: ${pollingInterval}ms (slowdown #$slowDownCount)")
 
                             if (slowDownCount > 10) {
-                                throw Exception(
-                                    "GitHub is experiencing high traffic. Please wait a few minutes and try again.",
+                                throw AuthException.RateLimited(
+                                    protocolError ?: error ?: IllegalStateException("slow_down"),
                                 )
                             }
 
                             delay(pollingInterval + (0..3000).random())
                         }
 
-                        "access_denied" in errorMsg -> {
-                            throw Exception(
-                                "Authentication was denied. Please try again if this was a mistake.",
-                            )
+                        protocolCode == "access_denied" ||
+                            (protocolCode == null && "access_denied" in errorMsg) -> {
+                            throw AuthException.Denied()
                         }
 
-                        "expired_token" in errorMsg ||
-                            "expired_device_code" in errorMsg ||
-                            "token_expired" in errorMsg -> {
-                            throw Exception(
-                                "Authorization code expired. Please try again.",
-                            )
+                        protocolCode == "expired_token" ||
+                            protocolCode == "expired_device_code" ||
+                            protocolCode == "token_expired" ||
+                            (
+                                protocolCode == null &&
+                                    (
+                                        "expired_token" in errorMsg ||
+                                            "expired_device_code" in errorMsg ||
+                                            "token_expired" in errorMsg
+                                    )
+                            ) -> {
+                            throw AuthException.CodeExpired()
+                        }
+
+                        mappedError is AuthException.RateLimited -> {
+                            consecutiveNetworkErrors = 0
+                            consecutiveUnknownErrors = 0
+                            slowDownCount++
+                            pollingInterval += 5000
+                            if (slowDownCount > 10) throw mappedError
+                            delay(pollingInterval + (0..3000).random())
+                        }
+
+                        mappedError is AuthException.Denied -> {
+                            throw mappedError
+                        }
+
+                        mappedError is AuthException.CodeExpired -> {
+                            throw mappedError
+                        }
+
+                        protocolError != null -> {
+                            throw protocolError.toAuthException()
                         }
 
                         "bad_verification_code" in errorMsg ||
                             "incorrect_device_code" in errorMsg -> {
-                            throw Exception(
-                                "Invalid verification code. Please restart authentication.",
+                            throw AuthException.Failed(
+                                error ?: IllegalStateException("Invalid verification code"),
                             )
                         }
 
-                        isNetworkError(errorMsg) -> {
+                        mappedError is AuthException.Unreachable || isNetworkError(errorMsg) -> {
                             consecutiveNetworkErrors++
                             consecutiveUnknownErrors = 0
 
                             logger.debug("⚠️ Network error ($consecutiveNetworkErrors/8): $errorMsg")
 
                             if (consecutiveNetworkErrors >= 8) {
-                                throw Exception(
-                                    "Network connection is unstable. Please check your connection and try again.",
+                                throw AuthException.Unreachable(
+                                    error ?: java.io.IOException(
+                                        "Network connection is unstable. Please check your connection and try again.",
+                                    ),
                                 )
                             }
 
@@ -202,8 +236,8 @@ class AuthenticationRepositoryImpl(
                             logger.debug("⚠️ Unknown error ($consecutiveUnknownErrors/5): $errorMsg")
 
                             if (consecutiveUnknownErrors >= 5) {
-                                throw Exception(
-                                    "Authentication failed: ${error?.message ?: "Unknown error"}",
+                                throw AuthException.Failed(
+                                    error ?: IllegalStateException("Authentication failed: Unknown error"),
                                 )
                             }
 
@@ -219,15 +253,14 @@ class AuthenticationRepositoryImpl(
                     throw e
                 } catch (e: TimeoutException) {
                     throw e
+                } catch (e: AuthException) {
+                    throw e
                 } catch (e: Exception) {
                     consecutiveUnknownErrors++
                     logger.debug("❌ Unexpected error ($consecutiveUnknownErrors/5): ${e.message}")
 
                     if (consecutiveUnknownErrors >= 5) {
-                        throw Exception(
-                            "Authentication failed after multiple errors: ${e.message}",
-                            e,
-                        )
+                        throw AuthException.Failed(e)
                     }
 
                     delay(minOf(pollingInterval * 2, 15_000L))
