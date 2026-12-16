@@ -1,6 +1,8 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -161,6 +163,10 @@ interface TweaksRepository {
 
     suspend fun setShowAllPlatforms(enabled: Boolean)
 
+    fun getDetailAutoLoadSections(): Flow<Boolean>
+
+    suspend fun setDetailAutoLoadSections(enabled: Boolean)
+
     fun getRepoGridLayout(): Flow<Boolean>
 
     suspend fun setRepoGridLayout(enabled: Boolean)
@@ -192,6 +198,14 @@ interface TweaksRepository {
 
     suspend fun setAnnouncementsLastFetchedAt(epochMillis: Long)
 
+    fun getDiagnosticVisibleLevels(): Flow<Set<DiagnosticSeverity>>
+
+    suspend fun setDiagnosticVisibleLevels(levels: Set<DiagnosticSeverity>)
+
+    fun getDiagnosticCapacityMiB(): Flow<Long>
+
+    suspend fun setDiagnosticCapacityMiB(mebibytes: Long)
+
     fun getAppsSortRule(): Flow<String?>
 
     suspend fun setAppsSortRule(name: String)
@@ -209,6 +223,25 @@ interface TweaksRepository {
     suspend fun addCustomForgeHost(host: String)
 
     suspend fun removeCustomForgeHost(host: String)
+
+    // True when downloads had to move to the app-internal directory because the external default
+    // directory was repeatedly removed or made unwritable by the platform. The Tweaks UI can show
+    // this state and switch back once external storage behaves again.
+    fun getInternalDownloadFallbackActive(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setInternalDownloadFallbackActive(active: Boolean) = Unit
+
+    // Custom download directory (Issue #881). The value is a platform-selected descriptor:
+    // on Desktop it is an absolute local directory path; on Android only app-controlled File
+    // directories registered in the FileProvider roots are accepted, and SAF content:// URIs
+    // are handled separately through DownloadArchiveExporter.
+    fun getCustomDownloadDirectory(): Flow<String?> = flowOf(null)
+
+    fun getCustomDownloadDirectoryValue(): String? = null
+
+    suspend fun setCustomDownloadDirectory(path: String?) = Unit
+
+    suspend fun resetDownloadDirectoryToDefault() = Unit
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.

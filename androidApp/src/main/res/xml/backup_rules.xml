@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Downloaded packages and partial files are re-downloadable and may contain install state
+         that must never be restored from another device. -->
+    <exclude
+        domain="file"
+        path="downloads" />
+</full-backup-content>

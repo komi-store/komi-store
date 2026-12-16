@@ -1,0 +1,145 @@
+package zed.rainxch.core.data.download
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import zed.rainxch.core.data.network.MirrorActive
+import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.MonotonicClock
+import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.model.settings.ProxyScope
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+enum class StallInterruptReason {
+    StallTimeout,
+    NetworkGenerationReconnect,
+    ProxyOrMirrorChanged,
+}
+
+// Single byte-stall watchdog covering three tolerance tiers: normal (10s -> HardFail),
+// post-network-change (1.5s -> exempt reconnect up to 2x), and proxy/mirror change (0ms).
+class DownloadStallWatchdog(
+    private val clock: MonotonicClock,
+    private val networkGenerationProvider: () -> Long,
+    private val proxyFlow: StateFlow<ProxyConfig> = ProxyManager.configFlow(ProxyScope.DOWNLOAD),
+    private val mirrorFlow: StateFlow<MirrorActive?> = ProxyManager.mirrorFlow,
+    val normalStallTimeoutMs: Long = DEFAULT_NORMAL_STALL_TIMEOUT_MS,
+    val networkChangeStallTimeoutMs: Long = DEFAULT_NETWORK_CHANGE_STALL_TIMEOUT_MS,
+    private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
+    private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
+) {
+    fun startSession(
+        watchMirror: Boolean,
+        onCancelCall: () -> Unit,
+    ): Session =
+        Session(
+            clock = clock,
+            networkGenerationProvider = networkGenerationProvider,
+            proxyFlow = proxyFlow,
+            mirrorFlow = mirrorFlow,
+            watchMirror = watchMirror,
+            normalStallTimeoutMs = normalStallTimeoutMs,
+            networkChangeStallTimeoutMs = networkChangeStallTimeoutMs,
+            pollIntervalMs = pollIntervalMs,
+            delayFn = delayFn,
+            onCancelCall = onCancelCall,
+        )
+
+    @Suppress("LongParameterList")
+    class Session internal constructor(
+        private val clock: MonotonicClock,
+        private val networkGenerationProvider: () -> Long,
+        private val proxyFlow: StateFlow<ProxyConfig>,
+        private val mirrorFlow: StateFlow<MirrorActive?>,
+        private val watchMirror: Boolean,
+        private val normalStallTimeoutMs: Long,
+        private val networkChangeStallTimeoutMs: Long,
+        private val pollIntervalMs: Long,
+        private val delayFn: suspend (Long) -> Unit,
+        private val onCancelCall: () -> Unit,
+    ) {
+        private val initialNetworkGen = networkGenerationProvider()
+        private val initialProxy = proxyFlow.value
+        private val initialMirror = mirrorFlow.value
+        private val lastProgressMs = AtomicLong(clock.nowMs())
+        private val reasonRef = AtomicReference<StallInterruptReason?>(null)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        init {
+            scope.launch {
+                proxyFlow.collect { updated ->
+                    if (updated != initialProxy) {
+                        trigger(StallInterruptReason.ProxyOrMirrorChanged)
+                    }
+                }
+            }
+            if (watchMirror) {
+                scope.launch {
+                    mirrorFlow.collect { updated ->
+                        if (updated != initialMirror) {
+                            trigger(StallInterruptReason.ProxyOrMirrorChanged)
+                        }
+                    }
+                }
+            }
+            scope.launch {
+                runStallLoop()
+            }
+        }
+
+        fun onBytesReceived(byteCount: Int) {
+            if (byteCount > 0) {
+                lastProgressMs.set(clock.nowMs())
+            }
+        }
+
+        fun interruptReason(): StallInterruptReason? = reasonRef.get()
+
+        fun stop() {
+            scope.cancel()
+        }
+
+        private suspend fun runStallLoop() {
+            while (reasonRef.get() == null) {
+                val triggered = evaluateStallReason()
+                if (triggered != null) {
+                    trigger(triggered)
+                } else {
+                    delayFn(pollIntervalMs)
+                }
+            }
+        }
+
+        private fun evaluateStallReason(): StallInterruptReason? {
+            if (hasConfigChanged()) return StallInterruptReason.ProxyOrMirrorChanged
+            val idleMs = (clock.nowMs() - lastProgressMs.get()).coerceAtLeast(0L)
+            val networkChanged = networkGenerationProvider() != initialNetworkGen
+            return when {
+                networkChanged && idleMs >= networkChangeStallTimeoutMs -> StallInterruptReason.NetworkGenerationReconnect
+                !networkChanged && idleMs >= normalStallTimeoutMs -> StallInterruptReason.StallTimeout
+                else -> null
+            }
+        }
+
+        private fun hasConfigChanged(): Boolean = proxyFlow.value != initialProxy || (watchMirror && mirrorFlow.value != initialMirror)
+
+        private fun trigger(reason: StallInterruptReason) {
+            if (reasonRef.compareAndSet(null, reason)) {
+                onCancelCall()
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_NORMAL_STALL_TIMEOUT_MS = 10_000L
+        const val DEFAULT_NETWORK_CHANGE_STALL_TIMEOUT_MS = 1_500L
+        const val DEFAULT_POLL_INTERVAL_MS = 100L
+        const val MAX_EXEMPT_NETWORK_RECONNECTS = 2
+    }
+}

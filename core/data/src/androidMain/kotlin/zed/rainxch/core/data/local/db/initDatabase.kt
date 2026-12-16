@@ -68,11 +68,3 @@ private fun buildDatabase(
         .addMigrations(*MIGRATIONS)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .build()
-
-// Temporary compatibility seam for the pre-final PlatformModule until the final DI layer.
-@Suppress("SpreadOperator")
-fun initDatabase(context: Context): AppDatabase {
-    val appContext = context.applicationContext
-    val dbFile = appContext.getDatabasePath("github_store.db")
-    return buildDatabase(appContext, dbFile)
-}

@@ -1,6 +1,8 @@
 package zed.rainxch.core.data.di
 
 import org.koin.core.module.Module
+import zed.rainxch.core.data.download.AtomicFileFinalizer
+import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.ProxyManager
@@ -115,6 +117,18 @@ private fun Module.registerSceneAndMediaPolicies() {
     single {
         WriteSubmissionRunner(
             scope = get(),
+        )
+    }
+
+    single {
+        DownloadFileKeyLock(
+            reporter = get(),
+        )
+    }
+
+    single {
+        AtomicFileFinalizer(
+            reporter = get(),
         )
     }
 }

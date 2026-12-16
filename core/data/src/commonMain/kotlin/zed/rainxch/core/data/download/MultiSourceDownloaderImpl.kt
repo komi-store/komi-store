@@ -23,27 +23,57 @@ class MultiSourceDownloaderImpl(
         githubUrl: String,
         suggestedFileName: String?,
         identity: AssetIdentity?,
+    ): Flow<DownloadProgress> =
+        download(
+            githubUrl = githubUrl,
+            suggestedFileName = suggestedFileName,
+            identity = identity,
+            targetDirSnapshot = null,
+        )
+
+    override fun download(
+        githubUrl: String,
+        suggestedFileName: String?,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
     ): Flow<DownloadProgress> {
         val active = ProxyManager.currentMirror()
-        if (active == null || TrafficKind.RELEASE_ASSET !in active.trafficKinds) {
-            return downloader.download(githubUrl, suggestedFileName, identity = identity)
-        }
         val mirrorUrl =
-            MirrorRewriter.applyTemplate(active.template, githubUrl)
-                ?: return downloader.download(githubUrl, suggestedFileName, identity = identity)
-        return mirrorFirstWithFallback(mirrorUrl, githubUrl, suggestedFileName, identity)
+            if (active != null && TrafficKind.RELEASE_ASSET in active.trafficKinds) {
+                MirrorRewriter.applyTemplate(active.template, githubUrl)
+            } else {
+                null
+            }
+        return if (mirrorUrl == null) {
+            invokeDownloader(githubUrl, suggestedFileName, false, identity, targetDirSnapshot)
+        } else {
+            mirrorFirstWithFallback(mirrorUrl, githubUrl, suggestedFileName, identity, targetDirSnapshot)
+        }
     }
+
+    private fun invokeDownloader(
+        url: String,
+        suggestedFileName: String?,
+        bypassMirror: Boolean,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
+    ): Flow<DownloadProgress> =
+        if (targetDirSnapshot == null) {
+            downloader.download(url, suggestedFileName, bypassMirror = bypassMirror, identity = identity)
+        } else {
+            downloader.download(url, suggestedFileName, bypassMirror, identity, targetDirSnapshot)
+        }
 
     private fun mirrorFirstWithFallback(
         mirrorUrl: String,
         directUrl: String,
         suggestedFileName: String?,
         identity: AssetIdentity?,
+        targetDirSnapshot: String?,
     ): Flow<DownloadProgress> =
         channelFlow {
             try {
-                downloader
-                    .download(mirrorUrl, suggestedFileName, identity = identity)
+                invokeDownloader(mirrorUrl, suggestedFileName, false, identity, targetDirSnapshot)
                     .collect { send(it) }
                 return@channelFlow
             } catch (e: CancellationException) {
@@ -51,8 +81,7 @@ class MultiSourceDownloaderImpl(
             } catch (t: Throwable) {
                 Logger.w(t) { "Mirror download failed, falling back to direct." }
             }
-            downloader
-                .download(directUrl, suggestedFileName, bypassMirror = true, identity = identity)
+            invokeDownloader(directUrl, suggestedFileName, true, identity, targetDirSnapshot)
                 .collect { send(it) }
         }.flowOn(Dispatchers.IO)
 }

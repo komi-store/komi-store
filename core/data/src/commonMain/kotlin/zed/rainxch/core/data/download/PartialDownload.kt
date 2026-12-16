@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.download
 
 import zed.rainxch.core.domain.network.AssetIdentity
+import java.io.File
 
 object PartialNaming {
     const val PART_SUFFIX = ".part"
@@ -38,12 +39,16 @@ data class PartialIdentity(
     val assetId: Long,
     val digest: String?,
     val size: Long,
+    val offset: Long? = null,
 ) {
     fun serialize(): String =
         buildString {
             append("assetId=").append(assetId).append('\n')
             append("digest=").append(digest.orEmpty()).append('\n')
             append("size=").append(size).append('\n')
+            if (offset != null) {
+                append("offset=").append(offset).append('\n')
+            }
         }
 
     companion object {
@@ -51,6 +56,7 @@ data class PartialIdentity(
             var assetId: Long? = null
             var size: Long? = null
             var digest: String? = null
+            var offset: Long? = null
 
             for (rawLine in text.lineSequence()) {
                 val line = rawLine.trim()
@@ -63,12 +69,13 @@ data class PartialIdentity(
                     "assetId" -> assetId = value.toLongOrNull()
                     "size" -> size = value.toLongOrNull()
                     "digest" -> digest = value.takeIf { it.isNotEmpty() }
+                    "offset" -> offset = value.toLongOrNull()
                 }
             }
 
             val parsedId = assetId ?: return null
             val parsedSize = size ?: return null
-            return PartialIdentity(assetId = parsedId, digest = digest, size = parsedSize)
+            return PartialIdentity(assetId = parsedId, digest = digest, size = parsedSize, offset = offset)
         }
     }
 }
@@ -194,6 +201,58 @@ object OrphanPolicy {
         if (!partExists) return OrphanVerdict.DROP_META_ONLY
 
         return OrphanVerdict.KEEP
+    }
+}
+
+object PartialOrphanScanner {
+    fun reclaimOrphans(
+        dir: File,
+        liveNames: Set<String>,
+    ): Int {
+        if (!dir.isDirectory) return 0
+        val names = dir.list()?.toList().orEmpty()
+        // Strict orphan contract: every PartialNaming.isPartFile name participates in
+        // claimed/orphan classification, including bare extensionless "name.part" files.
+        val partNames = names.filter { PartialNaming.isPartFile(it) }
+        val metaNames = names.filter { PartialNaming.isMetaFile(it) }
+        val assetNames =
+            (
+                partNames.mapNotNull { PartialNaming.assetNameOfPart(it) } +
+                    metaNames.mapNotNull { PartialNaming.assetNameOfMeta(it) }
+            ).toSet()
+
+        var removed = 0
+        for (assetName in assetNames) {
+            val part = File(dir, PartialNaming.part(assetName))
+            val meta = File(dir, PartialNaming.meta(assetName))
+            val verdict =
+                OrphanPolicy.classify(
+                    partExists = part.exists(),
+                    metaExists = meta.exists(),
+                    isClaimed = assetName in liveNames,
+                )
+            removed += applyVerdict(verdict, part, meta)
+            if (assetName in liveNames) continue
+            partNames
+                .filter { PartialNaming.assetNameOfPart(it) == assetName && it != part.name }
+                .map { File(dir, it) }
+                .forEach { if (it.delete()) removed++ }
+        }
+        return removed
+    }
+
+    private fun applyVerdict(
+        verdict: OrphanVerdict,
+        part: File,
+        meta: File,
+    ): Int {
+        var removed = 0
+        when (verdict) {
+            OrphanVerdict.KEEP -> Unit
+            OrphanVerdict.DROP_PART_ONLY -> if (part.delete()) removed++
+            OrphanVerdict.DROP_META_ONLY -> if (meta.delete()) removed++
+        }
+        return removed
     }
 }
 
