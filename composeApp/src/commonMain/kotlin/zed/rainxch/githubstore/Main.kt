@@ -4,25 +4,31 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.ImageRequest
-import coil3.svg.SvgDecoder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.apps.presentation.AppsAutoUpdateCheckController
+import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.presentation.ProfileAvatarSpec
+import zed.rainxch.core.presentation.components.createKomiImageLoader
 import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.mangaPersonality
@@ -61,11 +67,12 @@ fun App(
         deepLinkUri?.let { pendingDeepLinks.trySend(it) }
     }
 
+    val coilHttpClientProvider: CoilHttpClientProvider = koinInject()
     setSingletonImageLoaderFactory { context ->
-        ImageLoader
-            .Builder(context)
-            .components { add(SvgDecoder.Factory()) }
-            .build()
+        createKomiImageLoader(
+            context = context,
+            httpClientProvider = { coilHttpClientProvider.client },
+        )
     }
 
     if (!mainState.isAppearanceLoaded) {
@@ -73,21 +80,31 @@ fun App(
         return
     }
 
-    LaunchedEffect(Unit) { onContentPainted() }
+    val autoUpdateCheckController: AppsAutoUpdateCheckController = koinInject()
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        onContentPainted()
+        launch(Dispatchers.Default) {
+            autoUpdateCheckController.onFirstFramePainted()
+        }
+    }
 
     val imageContext = LocalPlatformContext.current
     val avatarSizePx = with(LocalDensity.current) { ProfileAvatarSpec.Size.roundToPx() }
-    LaunchedEffect(mainState.signedInAvatarUrl, avatarSizePx) {
-        mainState.signedInAvatarUrl?.let { url ->
-            runCatching {
+    DisposableEffect(mainState.signedInAvatarUrl, avatarSizePx, imageContext) {
+        val url = mainState.signedInAvatarUrl
+        val disposable =
+            url?.let {
                 SingletonImageLoader.get(imageContext).enqueue(
                     ImageRequest
                         .Builder(imageContext)
-                        .data(url)
+                        .data(it)
                         .size(avatarSizePx)
                         .build(),
                 )
             }
+        onDispose {
+            disposable?.dispose()
         }
     }
 

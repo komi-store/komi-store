@@ -1,4 +1,11 @@
 <resources>
+    <string name="apps_remove_from_library_menu">Remove from library / Stop tracking</string>
+    <string name="apps_remove_from_library_dialog_title">Remove from library?</string>
+    <string name="apps_remove_from_library_dialog_body">Stop tracking %1$s? The app stays on your device; its pending downloads and parked APK are discarded.</string>
+    <string name="apps_remove_from_library_dialog_confirm">Remove from library</string>
+    <string name="apps_remove_from_library_success">Removed %1$s from your library. We'll stop tracking it.</string>
+    <string name="apps_remove_from_library_failure">Couldn't remove %1$s from the library — try again.</string>
+    <string name="link_smart_search_waiting_for_network">Waiting for network — your scan is kept. Retry when you're back online.</string>
     <string name="external_import_waiting_for_network_title">Waiting for network</string>
     <string name="external_import_waiting_for_network_body">Scanned apps and completed matches are kept. They'll continue automatically when the network is back, or retry now.</string>
     <string name="external_import_waiting_for_network_retry">Retry now</string>

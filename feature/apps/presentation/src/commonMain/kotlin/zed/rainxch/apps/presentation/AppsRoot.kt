@@ -44,6 +44,7 @@ import zed.rainxch.apps.presentation.components.AppsTopbar
 import zed.rainxch.apps.presentation.components.ImportSummarySheet
 import zed.rainxch.apps.presentation.components.LinkAppBottomSheet
 import zed.rainxch.apps.presentation.components.PendingDiscardSheet
+import zed.rainxch.apps.presentation.components.PendingRemoveFromLibrarySheet
 import zed.rainxch.apps.presentation.components.PendingUninstallSheet
 import zed.rainxch.apps.presentation.components.UpdatesBanner
 import zed.rainxch.apps.presentation.components.VariantPickerDialog
@@ -205,6 +206,13 @@ fun AppsRoot(
         PendingDiscardSheet(
             app = app,
             onAction = viewModel::onAction
+        )
+    }
+
+    state.appPendingRemoveFromLibrary?.let { app ->
+        PendingRemoveFromLibrarySheet(
+            app = app,
+            onAction = viewModel::onAction,
         )
     }
 }

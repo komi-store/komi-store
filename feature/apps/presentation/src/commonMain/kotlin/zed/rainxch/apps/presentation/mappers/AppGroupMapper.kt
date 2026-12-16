@@ -6,8 +6,9 @@ import zed.rainxch.apps.presentation.model.AppGroup
 import zed.rainxch.apps.presentation.model.AppItem
 
 fun List<AppItem>.groupedByRepo(): ImmutableList<AppGroup> =
-    groupBy { item ->
-        val app = item.installedApp
-        if (app.repoId != 0L) "repo-${app.repoId}" else "app-${app.packageName}"
-    }.map { (key, items) -> AppGroup(key = key, items = items.toImmutableList()) }
+    distinctBy { it.installedApp.packageName }
+        .groupBy { item ->
+            val app = item.installedApp
+            if (app.repoId != 0L) "repo-${app.repoId}" else "app-${app.packageName}"
+        }.map { (key, items) -> AppGroup(key = key, items = items.toImmutableList()) }
         .toImmutableList()
