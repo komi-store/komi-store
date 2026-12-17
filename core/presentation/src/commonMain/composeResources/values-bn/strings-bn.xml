@@ -1664,4 +1664,6 @@
     <string name="mirror_open_connectivity_settings">প্রক্সি ও সংযোগ সেটিংস</string>
     <string name="mirror_measure_active">সক্রিয় রুট পরীক্ষা করুন</string>
     <string name="mirror_measure_active_sub">শুধু বর্তমান মোডে অনুমোদিত রুটগুলোই পরীক্ষা করে</string>
+
+    <string name="gateway_escape_connection_settings">রুট ও সংযোগ</string>
 </resources>

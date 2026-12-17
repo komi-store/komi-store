@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.KomiTopBarSize
@@ -47,6 +49,7 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.presentation.components.ContributionCalendarCard
@@ -61,6 +64,8 @@ fun DeveloperProfileRoot(
     onNavigateBack: () -> Unit,
     onNavigateToDetails: (repoId: Long) -> Unit,
     onNavigateToUser: (username: String) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: DeveloperProfileViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -73,6 +78,8 @@ fun DeveloperProfileRoot(
 
     DeveloperProfileScreen(
         state = state,
+        onNavigateToAuthentication = onNavigateToAuthentication,
+        onOpenRoutingSettings = onOpenRoutingSettings,
         onAction = { action ->
             when (action) {
                 DeveloperProfileAction.OnNavigateBackClick -> {
@@ -108,6 +115,8 @@ fun DeveloperProfileRoot(
 fun DeveloperProfileScreen(
     state: DeveloperProfileState,
     onAction: (DeveloperProfileAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -127,6 +136,20 @@ fun DeveloperProfileScreen(
                 state.isLoading -> {
                     KomiCircularProgress(
                         modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                state.accessNotice != null && state.profile == null -> {
+                    GatewayAccessNoticeBanner(
+                        notice = state.accessNotice.toUi(),
+                        onSignInClick = onNavigateToAuthentication,
+                        onRetryClick = { onAction(DeveloperProfileAction.OnRetry) },
+                        onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                        modifier =
+                            Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp)
+                                .widthIn(max = 480.dp),
                     )
                 }
 
@@ -152,6 +175,16 @@ fun DeveloperProfileScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                        state.accessNotice?.let { notice ->
+                            item(key = "gateway_access_notice") {
+                                GatewayAccessNoticeBanner(
+                                    notice = notice.toUi(),
+                                    onSignInClick = onNavigateToAuthentication,
+                                    onRetryClick = { onAction(DeveloperProfileAction.OnRetry) },
+                                    onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                                )
+                            }
+                        }
                         item {
                             ProfileInfoCard(
                                 profile = state.profile,

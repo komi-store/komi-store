@@ -1629,4 +1629,6 @@
     <string name="mirror_open_connectivity_settings">プロキシと接続設定</string>
     <string name="mirror_measure_active">有効な経路の遅延を計測</string>
     <string name="mirror_measure_active_sub">現在のモードで許可された経路のみ計測します</string>
+
+    <string name="gateway_escape_connection_settings">経路と接続設定</string>
 </resources>

@@ -17,6 +17,8 @@ import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.UserProfile
+import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
+import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FeedCategory
@@ -28,6 +30,11 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
 import zed.rainxch.core.domain.scheduling.SceneRegistry
@@ -37,9 +44,11 @@ import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @Suppress("LongMethod")
@@ -165,10 +174,115 @@ class BackgroundTabDirtyDeferralTest {
             }
         }
 
+    @Test
+    fun feedViewModelShowsCooldownNoticeAndAutoReloadsOnlyWhenEmpty() =
+        runBlocking {
+            val statusFlow = MutableStateFlow(GatewayUiStatus(activeCooldowns = 1, networkGeneration = 1L))
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow = statusFlow
+                }
+            val fetchCalls = AtomicInteger(0)
+            val sampleRepo =
+                GithubRepoSummary(
+                    id = 101L,
+                    name = "komi-app",
+                    fullName = "acme/komi-app",
+                    owner =
+                        GithubUser(
+                            id = 1L,
+                            login = "acme",
+                            avatarUrl = "https://example.invalid/a.png",
+                            htmlUrl = "https://github.com/acme",
+                        ),
+                    description = "Sample app",
+                    defaultBranch = "main",
+                    htmlUrl = "https://github.com/acme/komi-app",
+                    stargazersCount = 10,
+                    forksCount = 1,
+                    language = "Kotlin",
+                    topics = emptyList(),
+                    releasesUrl = "https://api.github.com/repos/acme/komi-app/releases",
+                    updatedAt = "2026-01-01T00:00:00Z",
+                )
+            val feedRepo =
+                object : FeedRepository {
+                    override suspend fun getFeed(
+                        platform: DiscoveryPlatform,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Result<FeedPage> =
+                        when (fetchCalls.incrementAndGet()) {
+                            1, 3 -> {
+                                Result.failure(
+                                    GatewayAccessDeniedException(
+                                        notice = GatewayAccessNotice.CooldownActive(remainingMs = 60_000L),
+                                        failureCode = FailureCode.CooldownActive,
+                                    ),
+                                )
+                            }
+
+                            else -> {
+                                Result.success(
+                                    FeedPage(items = listOf(sampleRepo), page = page, hasMore = false, rotation = "r1"),
+                                )
+                            }
+                        }
+                }
+            val filterStore =
+                object : BrowseFilterStore {
+                    override val platform = MutableStateFlow(DiscoveryPlatform.All)
+                    override val category = MutableStateFlow(FeedCategory.All)
+
+                    override fun setPlatform(platform: DiscoveryPlatform) {
+                        this.platform.value = platform
+                    }
+
+                    override fun setCategory(category: FeedCategory) {
+                        this.category.value = category
+                    }
+                }
+            val vm = createFeedViewModel(feedRepo, filterStore, FakeSceneRegistry(), gatewayStatusObserver = observer)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice !is GatewayAccessNotice.CooldownActive) delay(10L)
+                }
+                assertEquals(1, fetchCalls.get())
+
+                statusFlow.value = GatewayUiStatus(activeCooldowns = 0, networkGeneration = 2L)
+                withTimeout(5_000L) {
+                    while (vm.state.value.repos.size != 1 || vm.state.value.accessNotice != null) delay(10L)
+                }
+                assertEquals(2, fetchCalls.get(), "Empty feed must auto-reload once cooldown clears")
+
+                statusFlow.value = GatewayUiStatus(activeCooldowns = 1, networkGeneration = 2L)
+                vm.onAction(FeedAction.OnRefresh)
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice !is GatewayAccessNotice.CooldownActive) delay(10L)
+                }
+                assertEquals(3, fetchCalls.get())
+
+                statusFlow.value = GatewayUiStatus(activeCooldowns = 0, networkGeneration = 3L)
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice != null) delay(10L)
+                }
+                delay(80L)
+                assertNull(vm.state.value.accessNotice)
+                assertEquals(3, fetchCalls.get(), "Non-empty feed must clear banner without forced auto-reload")
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     private fun createFeedViewModel(
         feedRepo: FeedRepository,
         filterStore: BrowseFilterStore,
         sceneRegistry: SceneRegistry,
+        gatewayStatusObserver: GatewayStatusObserver? = null,
     ): FeedViewModel {
         val installedRepo =
             Proxy.newProxyInstance(
@@ -287,6 +401,7 @@ class BackgroundTabDirtyDeferralTest {
             browseFilterStore = filterStore,
             logger = logger,
             shareManager = shareManager,
+            gatewayStatusObserver = gatewayStatusObserver,
             sceneRegistry = sceneRegistry,
         )
     }

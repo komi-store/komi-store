@@ -1685,4 +1685,6 @@
     <string name="mirror_open_connectivity_settings">Настройки прокси и подключения</string>
     <string name="mirror_measure_active">Измерить активные маршруты</string>
     <string name="mirror_measure_active_sub">Проверяются только маршруты, разрешенные текущим режимом</string>
+
+    <string name="gateway_escape_connection_settings">Маршруты и сеть</string>
 </resources>

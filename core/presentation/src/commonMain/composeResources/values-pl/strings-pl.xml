@@ -1685,4 +1685,6 @@
     <string name="mirror_open_connectivity_settings">Ustawienia proxy i polaczenia</string>
     <string name="mirror_measure_active">Zmierz aktywne trasy</string>
     <string name="mirror_measure_active_sub">Sprawdza tylko trasy dozwolone w biezacym trybie</string>
+
+    <string name="gateway_escape_connection_settings">Trasy i polaczenie</string>
 </resources>

@@ -34,10 +34,14 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -45,6 +49,7 @@ import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.feed_failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.link_copied_to_clipboard
 
+@Suppress("LongParameterList")
 class FeedViewModel(
     private val feedRepository: FeedRepository,
     private val installedAppsRepository: InstalledAppsRepository,
@@ -57,6 +62,7 @@ class FeedViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
     private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
@@ -82,6 +88,7 @@ class FeedViewModel(
     private var hiddenIds: Set<Long> = emptySet()
     private var isHideSeenEnabled = false
     private var currentUserLogin: String? = null
+    private var accessNoticeCreatedGen: Long = 0L
 
     private val _state = MutableStateFlow(FeedState(selectedPlatform = selectedPlatform))
     val state: StateFlow<FeedState> =
@@ -102,6 +109,7 @@ class FeedViewModel(
                     observeHideSeenEnabled()
                     observeFeedLayout()
                     observeBrowseFilter()
+                    observeGatewayStatus()
                     reload(isRefresh = false)
                     hasLoadedInitialData = true
                 }
@@ -233,6 +241,7 @@ class FeedViewModel(
                         isRefreshing = isRefresh,
                         isLoading = !isRefresh && feedRepos.isEmpty(),
                         errorMessage = null,
+                        accessNotice = null,
                     )
                 }
                 loadPage(page = 1, replace = true, forceRefresh = isRefresh)
@@ -274,12 +283,27 @@ class FeedViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = null,
+                        accessNotice = null,
                     )
                 }
                 rebuild()
             },
             onFailure = { error ->
                 if (error is CancellationException) throw error
+                if (error is GatewayAccessDeniedException) {
+                    logger.warn("Feed blocked by gateway (page $page): ${error.failureCode.wireName}")
+                    accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            errorMessage = null,
+                            accessNotice = error.notice,
+                        )
+                    }
+                    return@fold
+                }
                 logger.error("Feed load failed (page $page): ${error.message}")
                 _state.update {
                     it.copy(
@@ -350,6 +374,34 @@ class FeedViewModel(
                     _state.update { it.copy(selectedCategory = c) }
                     _events.send(FeedEvent.OnScrollToTop)
                     rebuild()
+                }
+            }
+        }
+    }
+
+    private fun observeGatewayStatus() {
+        viewModelScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        viewModelScope.launch {
+            observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
+                }
+                if (currentNotice is GatewayAccessNotice.CooldownActive && feedRepos.isEmpty()) {
+                    reload(isRefresh = false)
                 }
             }
         }

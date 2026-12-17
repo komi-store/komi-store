@@ -15,7 +15,7 @@ public fun zed.rainxch.githubstore.App(deepLinkUri: kotlin.String?, onDeepLinkCo
     - onContentPainted: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.githubstore.app.components.RateLimitDialog(rateLimitInfo: zed.rainxch.core.domain.model.error.RateLimitInfo, isAuthenticated: kotlin.Boolean, onDismiss: kotlin.Function0<kotlin.Unit>, onSignIn: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.githubstore.app.components.RateLimitDialog(rateLimitInfo: zed.rainxch.core.domain.model.error.RateLimitInfo, isAuthenticated: kotlin.Boolean, onDismiss: kotlin.Function0<kotlin.Unit>, onSignIn: kotlin.Function0<kotlin.Unit>, onOpenConnectionSettings: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -23,6 +23,7 @@ public fun zed.rainxch.githubstore.app.components.RateLimitDialog(rateLimitInfo:
     - isAuthenticated: STABLE (primitive type)
     - onDismiss: STABLE (function type)
     - onSignIn: STABLE (function type)
+    - onOpenConnectionSettings: STABLE (function type)
 
 @Composable
 public fun zed.rainxch.githubstore.app.components.SessionExpiredDialog(onDismiss: kotlin.Function0<kotlin.Unit>, onSignIn: kotlin.Function0<kotlin.Unit>): kotlin.Unit

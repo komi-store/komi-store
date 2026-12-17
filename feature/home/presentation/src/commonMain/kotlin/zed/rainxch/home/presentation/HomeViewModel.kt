@@ -43,6 +43,7 @@ import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
@@ -96,6 +97,7 @@ class HomeViewModel(
     private var isHideSeenEnabled = false
     private var currentUserLogin: String? = null
     private var actionSheetRepoId: Long? = null
+    private var accessNoticeCreatedGen: Long = 0L
 
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> =
@@ -319,6 +321,7 @@ class HomeViewModel(
             logger.warn("Chart $tab blocked by gateway: ${e.failureCode.wireName}")
             cache.getValue(tab).loaded = true
             if (tab == selectedChart) {
+                accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -530,14 +533,13 @@ class HomeViewModel(
         val observer = gatewayStatusObserver ?: return
         viewModelScope.launch {
             observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
                 _state.update { current ->
-                    val shouldClear =
-                        when (current.accessNotice) {
-                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
-                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
-                            null -> false
-                        }
-                    if (shouldClear) current.copy(accessNotice = null) else current
+                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
+                }
+                if (currentNotice is GatewayAccessNotice.CooldownActive && cache.getValue(selectedChart).repos.isEmpty()) {
+                    loadChart(selectedChart, isRefresh = false)
                 }
             }
         }

@@ -1630,4 +1630,6 @@
     <string name="mirror_open_connectivity_settings">代理與連線設定</string>
     <string name="mirror_measure_active">測速目前啟用通道</string>
     <string name="mirror_measure_active_sub">僅探測目前模式允許使用的通道</string>
+
+    <string name="gateway_escape_connection_settings">切換通道 / 連線設定</string>
 </resources>

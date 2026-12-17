@@ -19,10 +19,14 @@ import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
@@ -38,6 +42,7 @@ class DeveloperProfileViewModel(
     private val repository: DeveloperProfileRepository,
     private val favouritesRepository: FavouritesRepository,
     private val sceneRegistry: SceneRegistry? = null,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
     @Volatile
     private var hasLoadedInitialData = false
@@ -54,6 +59,9 @@ class DeveloperProfileViewModel(
     @Volatile
     private var filterJob: Job? = null
 
+    @Volatile
+    private var accessNoticeCreatedGen: Long = 0L
+
     private val jobLock = Any()
     private val sceneTicket = SceneTicket(SceneSlot.DeveloperProfile, "dev:$username:${hashCode()}")
     private var sceneRegistration: SceneCancelRegistration? = null
@@ -64,6 +72,7 @@ class DeveloperProfileViewModel(
             .onStart {
                 if (!hasLoadedInitialData) {
                     hasLoadedInitialData = true
+                    observeGatewayStatus()
                     loadDeveloperData()
                 }
             }.stateIn(
@@ -71,6 +80,22 @@ class DeveloperProfileViewModel(
                 started = SharingStarted.WhileSubscribed(5_000L),
                 initialValue = DeveloperProfileState(username = username),
             )
+
+    private fun observeGatewayStatus() {
+        val observer = gatewayStatusObserver ?: return
+        viewModelScope.launch {
+            observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
+                }
+                if (currentNotice is GatewayAccessNotice.CooldownActive && _state.value.profile == null) {
+                    loadDeveloperData()
+                }
+            }
+        }
+    }
 
     private fun loadDeveloperData() {
         val job =
@@ -84,19 +109,14 @@ class DeveloperProfileViewModel(
                                     isLoading = true,
                                     isLoadingRepos = false,
                                     errorMessage = null,
+                                    accessNotice = null,
                                 )
                             }
 
                             val profileResult = repository.getDeveloperProfile(username)
                             val profileError = profileResult.exceptionOrNull()
                             if (profileError != null) {
-                                rethrowIfCancelled(profileError)
-                                _state.update {
-                                    it.copy(
-                                        isLoading = false,
-                                        errorMessage = profileError.toUserMessage(Res.string.failed_to_load_profile),
-                                    )
-                                }
+                                handleLoadFailure(profileError, Res.string.failed_to_load_profile)
                                 return@launch
                             }
                             val profile = profileResult.getOrThrow()
@@ -116,14 +136,7 @@ class DeveloperProfileViewModel(
                             val reposResult = repository.getDeveloperRepositories(username)
                             val reposError = reposResult.exceptionOrNull()
                             if (reposError != null) {
-                                rethrowIfCancelled(reposError)
-                                _state.update {
-                                    it.copy(
-                                        isLoading = false,
-                                        isLoadingRepos = false,
-                                        errorMessage = reposError.toUserMessage(Res.string.failed_to_load_repositories),
-                                    )
-                                }
+                                handleLoadFailure(reposError, Res.string.failed_to_load_repositories)
                             } else {
                                 ensureActive()
                                 reposLoaded = true
@@ -132,24 +145,15 @@ class DeveloperProfileViewModel(
                                         repositories = reposResult.getOrThrow().toImmutableList(),
                                         isLoading = false,
                                         isLoadingRepos = false,
+                                        accessNotice = null,
                                     )
                                 }
                                 applyFiltersAndSort()
                             }
-                        } catch (_: RateLimitException) {
-                            _state.update {
-                                it.copy(isLoading = false, isLoadingRepos = false)
-                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            _state.update {
-                                it.copy(
-                                    isLoading = false,
-                                    isLoadingRepos = false,
-                                    errorMessage = e.toUserMessage(Res.string.failed_to_load_profile),
-                                )
-                            }
+                            handleLoadFailure(e, Res.string.failed_to_load_profile)
                         }
                     }
                 loadJob = created
@@ -158,8 +162,49 @@ class DeveloperProfileViewModel(
         job.start()
     }
 
-    private fun rethrowIfCancelled(error: Throwable) {
+    private suspend fun handleLoadFailure(
+        error: Throwable,
+        fallbackRes: org.jetbrains.compose.resources.StringResource,
+    ) {
         if (error is CancellationException) throw error
+        val notice =
+            when (error) {
+                is GatewayAccessDeniedException -> {
+                    error.notice
+                }
+
+                is RateLimitException -> {
+                    GatewayAccessNotice.CooldownActive(
+                        error.rateLimitInfo
+                            .timeUntilReset()
+                            .inWholeMilliseconds
+                            .coerceAtLeast(MIN_COOLDOWN_NOTICE_MS),
+                    )
+                }
+
+                else -> {
+                    null
+                }
+            }
+        if (notice != null) {
+            accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingRepos = false,
+                    errorMessage = null,
+                    accessNotice = notice,
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isLoadingRepos = false,
+                errorMessage = error.toUserMessage(fallbackRes),
+            )
+        }
     }
 
     private fun loadContributions() {
@@ -340,6 +385,7 @@ class DeveloperProfileViewModel(
             hasLoadedInitialData &&
                 (current.profile == null || !reposLoaded) &&
                 current.errorMessage == null &&
+                current.accessNotice == null &&
                 loadJob?.isInFlight != true
         if (needsResume) {
             loadDeveloperData()
@@ -378,6 +424,10 @@ class DeveloperProfileViewModel(
         sceneRegistration = null
         sceneRegistry?.close(sceneTicket)
         cancelActiveScans()
+    }
+
+    private companion object {
+        const val MIN_COOLDOWN_NOTICE_MS = 1_000L
     }
 }
 

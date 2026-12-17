@@ -1629,4 +1629,6 @@
     <string name="mirror_open_connectivity_settings">代理与连接设置</string>
     <string name="mirror_measure_active">测速当前启用通道</string>
     <string name="mirror_measure_active_sub">仅探测当前模式允许使用的通道</string>
+
+    <string name="gateway_escape_connection_settings">切换通道 / 连接设置</string>
 </resources>

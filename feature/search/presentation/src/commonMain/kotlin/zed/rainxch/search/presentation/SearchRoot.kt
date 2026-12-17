@@ -140,6 +140,7 @@ fun SearchRoot(
     onNavigateToDetailsFromLink: (owner: String, repo: String) -> Unit,
     onNavigateToDeveloperProfile: (username: String) -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: SearchViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -169,6 +170,7 @@ fun SearchRoot(
         state = state,
         toastState = toastState,
         onNavigateToAuthentication = onNavigateToAuthentication,
+        onOpenRoutingSettings = onOpenRoutingSettings,
         onAction = { action ->
             when (action) {
                 is SearchAction.OnRepositoryClick -> {
@@ -252,12 +254,14 @@ fun SearchRoot(
     }
 }
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun SearchScreen(
     state: SearchState,
     toastState: KomiToastState,
     onAction: (SearchAction) -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
 ) {
     val colors = LocalPersonality.current.colors
     val focusRequester = remember { FocusRequester() }
@@ -424,6 +428,7 @@ fun SearchScreen(
                         notice = notice.toUi(),
                         onSignInClick = onNavigateToAuthentication,
                         onRetryClick = { onAction(SearchAction.Retry) },
+                        onOpenRoutingSettingsClick = onOpenRoutingSettings,
                     )
                 }
 

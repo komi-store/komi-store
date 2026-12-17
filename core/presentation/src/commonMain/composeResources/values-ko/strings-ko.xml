@@ -1661,4 +1661,6 @@
     <string name="mirror_open_connectivity_settings">프록시 및 연결 설정</string>
     <string name="mirror_measure_active">활성 경로 지연 측정</string>
     <string name="mirror_measure_active_sub">현재 모드에서 허용된 경로만 측정합니다</string>
+
+    <string name="gateway_escape_connection_settings">경로 및 연결 설정</string>
 </resources>

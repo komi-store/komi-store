@@ -14,7 +14,7 @@ internal fun zed.rainxch.core.presentation.components.FallbackAppIcon(appName: k
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, modifier: androidx.compose.ui.Modifier, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+public fun zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, modifier: androidx.compose.ui.Modifier, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettingsClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -22,6 +22,7 @@ public fun zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner(no
     - modifier: STABLE (marked @Stable or @Immutable)
     - onSignInClick: STABLE (function type)
     - onRetryClick: STABLE (function type)
+    - onOpenRoutingSettingsClick: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.GatewayNoticeActionButton(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, remainingSeconds: kotlin.Int, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
@@ -55,6 +56,15 @@ public fun zed.rainxch.core.presentation.components.InstalledAppIcon(packageName
     - modifier: STABLE (marked @Stable or @Immutable)
     - apkFilePath: STABLE (class with no mutable properties)
     - avatarFallbackUrl: STABLE (class with no mutable properties)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.NoticeCopyColumn(title: kotlin.String, message: kotlin.String, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - title: STABLE (String is immutable)
+    - message: STABLE (String is immutable)
+    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.ScrollbarContainer(listState: androidx.compose.foundation.lazy.LazyListState, enabled: kotlin.Boolean, modifier: androidx.compose.ui.Modifier, content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit

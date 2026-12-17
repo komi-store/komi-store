@@ -1679,4 +1679,6 @@
     <string name="mirror_open_connectivity_settings">प्रॉक्सी और कनेक्शन सेटिंग्स</string>
     <string name="mirror_measure_active">सक्रिय मार्गों की गति जांचें</string>
     <string name="mirror_measure_active_sub">केवल वर्तमान मोड में अनुमत मार्गों की जांच करता है</string>
+
+    <string name="gateway_escape_connection_settings">मार्ग और कनेक्शन</string>
 </resources>

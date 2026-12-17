@@ -265,6 +265,9 @@ private fun MainDetailPane(
         onNavigateToAuthentication = {
             navController.navigate(GithubStoreGraph.AuthenticationScreen)
         },
+        onOpenRoutingSettings = {
+            navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+        },
         viewModel = viewModel,
     )
 }

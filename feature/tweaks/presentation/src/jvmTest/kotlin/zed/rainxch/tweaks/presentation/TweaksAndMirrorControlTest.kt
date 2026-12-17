@@ -50,6 +50,7 @@ import zed.rainxch.core.domain.system.UpdateScheduleManager
 import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerAction
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel
+import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -200,6 +201,42 @@ class TweaksAndMirrorControlTest {
                 awaitPersistedThreads(vm, persisted, expectedCount = 3, expectedValue = 20)
             } finally {
                 collector.cancel()
+                store.clear()
+            }
+        }
+    }
+
+    @Test
+    fun tweaks_vm_handles_connectivity_deep_link_by_selecting_section_and_emitting_scroll() {
+        runBlocking {
+            TweaksDeepLinkBus.consumeConnectivity()
+            val vm = createTweaksViewModel(HangingProxyTesterHarness().tester, RecordingUpdateTasks())
+            val store = attachToStore(vm)
+            val receivedEvents = CopyOnWriteArrayList<TweaksEvent>()
+            val stateJob = launch { vm.state.collect {} }
+            val eventJob = launch { vm.events.collect { receivedEvents += it } }
+            try {
+                vm.onAction(TweaksAction.OnDesktopSectionSelected(DesktopSection.PRIVACY))
+                withTimeout(2_000L) {
+                    while (vm.state.value.desktopSection != DesktopSection.PRIVACY) delay(10L)
+                }
+
+                TweaksDeepLinkBus.requestConnectivitySection()
+
+                withTimeout(2_000L) {
+                    while (
+                        vm.state.value.desktopSection != DesktopSection.CONNECTIVITY ||
+                        TweaksEvent.OnScrollToConnectivity !in receivedEvents
+                    ) {
+                        delay(10L)
+                    }
+                }
+                assertEquals(DesktopSection.CONNECTIVITY, vm.state.value.desktopSection)
+                assertTrue(TweaksEvent.OnScrollToConnectivity in receivedEvents)
+            } finally {
+                TweaksDeepLinkBus.consumeConnectivity()
+                eventJob.cancel()
+                stateJob.cancel()
                 store.clear()
             }
         }

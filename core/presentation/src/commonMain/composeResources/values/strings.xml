@@ -1729,4 +1729,6 @@
     <string name="mirror_open_connectivity_settings">Proxy &amp; connection settings</string>
     <string name="mirror_measure_active">Measure active routes</string>
     <string name="mirror_measure_active_sub">Probes only routes allowed by the current mode</string>
+
+    <string name="gateway_escape_connection_settings">Routes &amp; connection</string>
 </resources>

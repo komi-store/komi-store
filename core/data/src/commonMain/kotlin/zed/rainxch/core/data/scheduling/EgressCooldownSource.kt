@@ -24,12 +24,6 @@ internal interface EgressCooldownSource {
         nowMonotonicMs: Long,
     ): ActiveCooldown?
 
-    // Read-only variant for queue wake previews: must not consume one-shot clamp diagnostics.
-    fun previewCooldownFor(
-        egress: NetworkEgress,
-        nowMonotonicMs: Long,
-    ): ActiveCooldown? = activeCooldownFor(egress, nowMonotonicMs)
-
     fun isHostCoolingDown(
         host: String,
         nowMonotonicMs: Long,
@@ -47,6 +41,8 @@ internal interface EgressCooldownSource {
     val credentialChangeGeneration: StateFlow<Long>? get() = null
 
     fun activeCooldownExpiriesMs(nowMonotonicMs: Long): List<Long> = emptyList()
+
+    fun clearNonAccountCooldowns() {}
 }
 
 @Suppress("TooManyFunctions")
@@ -55,6 +51,7 @@ internal class DefaultEgressCooldownSource(
     private val credentialTracker: CredentialGenerationTracker,
     private val monotonicClock: MonotonicClock,
     private val backendSnapshotProvider: () -> BackendRateLimitTracker.Snapshot = { BackendRateLimitTracker.snapshot() },
+    private val onClearBackendTracker: () -> Unit = { BackendRateLimitTracker.clear() },
     scope: CoroutineScope? = null,
 ) : EgressCooldownSource {
     private val lock = Any()
@@ -83,13 +80,22 @@ internal class DefaultEgressCooldownSource(
             cooldownForLocked(egress, nowMonotonicMs, consumeClampReport = true)
         }
 
-    override fun previewCooldownFor(
-        egress: NetworkEgress,
-        nowMonotonicMs: Long,
-    ): ActiveCooldown? =
+    override fun clearNonAccountCooldowns() {
         synchronized(lock) {
-            cooldownForLocked(egress, nowMonotonicMs, consumeClampReport = false)
+            onClearBackendTracker()
+            lastBackendSnapshot = null
+            backendTrackerSlot.clear()
+            backendRepoSlot.clear()
+            val info = rateLimitRepository.getCurrentRateLimit()
+            val isAnonGithub = credentialTracker.githubCredentialGroup().endsWith(ANON_SUFFIX)
+            if (info != null && (info.resource == BACKEND_GROUP || isAnonGithub)) {
+                rateLimitRepository.clear()
+                githubRepoSlot.clear()
+            } else if (isAnonGithub) {
+                githubRepoSlot.clear()
+            }
         }
+    }
 
     private fun cooldownForLocked(
         egress: NetworkEgress,
@@ -351,6 +357,7 @@ internal class DefaultEgressCooldownSource(
         const val GITHUB_GROUP_PREFIX = "github-core:"
         const val BACKEND_GROUP = "backend"
         const val AUTH_MARKER = ":auth#"
+        const val ANON_SUFFIX = ":anon"
         val GITHUB_RESOURCES = setOf("core", "graphql", "search")
     }
 }

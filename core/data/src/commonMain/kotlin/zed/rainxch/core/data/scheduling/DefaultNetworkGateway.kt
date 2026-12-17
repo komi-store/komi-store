@@ -252,6 +252,9 @@ internal class DefaultNetworkGateway(
         mutex.withLock {
             val nowMs = syncClockAndFencesLocked().first
             advanceNetworkGenerationLocked()
+            if (reason != ProxyManager.REASON_MIRROR_CHANGED) {
+                cooldownSource.clearNonAccountCooldowns()
+            }
             waitQueue.clearDeferredReadinessLocked()
             NetworkGatewayDiagnostics.reportNetworkGenerationAdvanced(reporter, reason, networkGen, ProxyManager.proxyTypeSummary())
             pumpAndNotifyLocked(nowMs)
@@ -272,6 +275,7 @@ internal class DefaultNetworkGateway(
             connectivity.resetSoftState()
             anonymousDirectRestricted = false
             cooldownAndFreeze.clearNonAccountCooldowns()
+            cooldownSource.clearNonAccountCooldowns()
             val sev = DiagnosticSeverity.WARN
             NetworkGatewayDiagnostics.reportFallback(reporter, "SoftStateReset", sev, "reset", stage = "network-gateway")
             waitQueue.clearDeferredReadinessLocked()

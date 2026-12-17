@@ -87,6 +87,7 @@ import zed.rainxch.tweaks.presentation.hidden.HiddenRepositoriesRoot
 import zed.rainxch.tweaks.presentation.hosttokens.HostTokensRoot
 import zed.rainxch.tweaks.presentation.licenses.LicensesRoot
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerRoot
+import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 import zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesRoot
 import zed.rainxch.core.presentation.components.bars.KomiTabCardState
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
@@ -245,6 +246,12 @@ fun AppNavigation(
                                                 onNavigateToProfile = {
                                                     navController.navigate(GithubStoreGraph.ProfileGraph.ProfileScreen)
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                                },
+                                                onOpenRoutingSettings = {
+                                                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                                },
                                             )
                                         },
                                         detail = { args ->
@@ -297,6 +304,9 @@ fun AppNavigation(
                                                     navController.navigate(
                                                         GithubStoreGraph.AuthenticationScreen,
                                                     )
+                                                },
+                                                onOpenRoutingSettings = {
+                                                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
                                                 },
                                             )
                                         },
@@ -415,6 +425,9 @@ fun AppNavigation(
                                                         GithubStoreGraph.AuthenticationScreen,
                                                     )
                                                 },
+                                                onOpenRoutingSettings = {
+                                                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                                },
                                                 viewModel = searchViewModel,
                                             )
                                         },
@@ -521,6 +534,9 @@ fun AppNavigation(
                                             navController.navigate(
                                                 GithubStoreGraph.AuthenticationScreen,
                                             )
+                                        },
+                                        onOpenRoutingSettings = {
+                                            navController.navigate(GithubStoreGraph.MirrorPickerScreen)
                                         },
                                         viewModel =
                                             koinViewModel {
@@ -777,6 +793,12 @@ fun AppNavigation(
                                             GithubStoreGraph.DeveloperProfileScreen(username = username),
                                         )
                                     },
+                                    onNavigateToAuthentication = {
+                                        navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                    },
+                                    onOpenRoutingSettings = {
+                                        navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                    },
                                     viewModel =
                                         koinViewModel {
                                             parametersOf(args.username)
@@ -927,6 +949,10 @@ fun AppNavigation(
                             composable<GithubStoreGraph.MirrorPickerScreen> {
                                 MirrorPickerRoot(
                                     onNavigateBack = { navController.popBackStack() },
+                                    onOpenConnectivitySettings = {
+                                        TweaksDeepLinkBus.requestConnectivitySection()
+                                        navController.navigate(GithubStoreGraph.TweaksScreen)
+                                    },
                                 )
                             }
 

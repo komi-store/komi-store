@@ -43,6 +43,7 @@ import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.core.presentation.utils.toUi
@@ -102,6 +103,7 @@ class SearchViewModel(
 
     @Volatile
     private var currentUserLogin: String? = null
+    private var accessNoticeCreatedGen: Long = 0L
 
     private val exploreLog = logger.withTag("SearchExplore")
 
@@ -555,6 +557,7 @@ class SearchViewModel(
                     }
                 } catch (e: GatewayAccessDeniedException) {
                     logger.warn("Search blocked by gateway: ${e.failureCode.wireName}")
+                    accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
                     _state.update {
                         it.copy(
                             isLoading = false,
@@ -1006,6 +1009,7 @@ class SearchViewModel(
                     throw e
                 } catch (e: GatewayAccessDeniedException) {
                     exploreLog.warn("blocked by gateway: ${e.failureCode.wireName}")
+                    accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
                     _state.update {
                         it.copy(
                             exploreStatus = SearchState.ExploreStatus.IDLE,
@@ -1076,14 +1080,18 @@ class SearchViewModel(
         val observer = gatewayStatusObserver ?: return
         viewModelScope.launch {
             observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
                 _state.update { current ->
-                    val shouldClear =
-                        when (current.accessNotice) {
-                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
-                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
-                            null -> false
-                        }
-                    if (shouldClear) current.copy(accessNotice = null) else current
+                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
+                }
+                if (currentNotice is GatewayAccessNotice.CooldownActive &&
+                    _state.value.repositories.isEmpty() &&
+                    _state.value.query
+                        .trim()
+                        .length >= MIN_QUERY_LENGTH
+                ) {
+                    performSearch(isInitial = true)
                 }
             }
         }

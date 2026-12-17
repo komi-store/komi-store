@@ -127,7 +127,15 @@ val viewModelsModule =
                 translationRepository = get(),
             )
         }
-        viewModelOf(::DeveloperProfileViewModel)
+        viewModel { params ->
+            DeveloperProfileViewModel(
+                username = params[0],
+                repository = get(),
+                favouritesRepository = get(),
+                sceneRegistry = get(),
+                gatewayStatusObserver = get(),
+            )
+        }
         viewModelOf(::ModerationViewModel)
         viewModel { params ->
             ReviewsViewModel(

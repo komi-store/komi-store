@@ -33,6 +33,7 @@ import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_title
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_title
+import zed.rainxch.githubstore.core.presentation.res.gateway_escape_connection_settings
 import zed.rainxch.githubstore.core.presentation.res.gateway_notice_retry
 
 private const val NOTICE_MILLIS_PER_SECOND = 1_000L
@@ -44,8 +45,8 @@ fun GatewayAccessNoticeBanner(
     modifier: Modifier = Modifier,
     onSignInClick: (() -> Unit)? = null,
     onRetryClick: (() -> Unit)? = null,
+    onOpenRoutingSettingsClick: (() -> Unit)? = null,
 ) {
-    val colors = LocalPersonality.current.colors
     var remainingSeconds by remember(notice) {
         mutableIntStateOf(initialCooldownSeconds(notice))
     }
@@ -67,34 +68,80 @@ fun GatewayAccessNoticeBanner(
         paper = KomiSurfacePaper.Tinted,
         contentPadding = PaddingValues(Spacing.md),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
+        if (onOpenRoutingSettingsClick != null) {
+            // Stacked layout prevents narrow screens and long translations from crushing the body text.
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                KomiText(
-                    text = title,
-                    role = KomiTextRole.CardTitle,
-                    color = colors.onSurface,
+                NoticeCopyColumn(
+                    title = title,
+                    message = message,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                KomiText(
-                    text = message,
-                    role = KomiTextRole.Body,
-                    color = colors.onSurfaceVariant,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    KomiButton(
+                        onClick = onOpenRoutingSettingsClick,
+                        label = stringResource(Res.string.gateway_escape_connection_settings),
+                        variant = KomiButtonVariant.Outline,
+                        size = KomiButtonSize.Sm,
+                        enabled = true,
+                    )
+                    GatewayNoticeActionButton(
+                        notice = notice,
+                        remainingSeconds = remainingSeconds,
+                        onSignInClick = onSignInClick,
+                        onRetryClick = onRetryClick,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                NoticeCopyColumn(
+                    title = title,
+                    message = message,
+                    modifier = Modifier.weight(1f),
+                )
+                GatewayNoticeActionButton(
+                    notice = notice,
+                    remainingSeconds = remainingSeconds,
+                    onSignInClick = onSignInClick,
+                    onRetryClick = onRetryClick,
                 )
             }
-
-            GatewayNoticeActionButton(
-                notice = notice,
-                remainingSeconds = remainingSeconds,
-                onSignInClick = onSignInClick,
-                onRetryClick = onRetryClick,
-            )
         }
+    }
+}
+
+@Composable
+private fun NoticeCopyColumn(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalPersonality.current.colors
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        KomiText(
+            text = title,
+            role = KomiTextRole.CardTitle,
+            color = colors.onSurface,
+        )
+        KomiText(
+            text = message,
+            role = KomiTextRole.Body,
+            color = colors.onSurfaceVariant,
+        )
     }
 }
 

@@ -76,7 +76,7 @@ class HomeAndCategoryConcurrencyNoticeTest {
                     override val statusFlow: StateFlow<GatewayUiStatus> = statusFlow
                 }
 
-            var throwAuth = true
+            var responseMode = "auth"
             val homeRepo =
                 object : HomeRepository {
                     override fun getTrendingRepositories(
@@ -85,16 +85,30 @@ class HomeAndCategoryConcurrencyNoticeTest {
                         forceRefresh: Boolean,
                     ): Flow<PaginatedDiscoveryRepositories> =
                         flow {
-                            if (throwAuth) {
-                                throw GatewayAccessDeniedException(
-                                    notice = GatewayAccessNotice.AuthRequired,
-                                    failureCode = FailureCode.AuthRequired,
-                                )
-                            } else {
-                                throw GatewayAccessDeniedException(
-                                    notice = GatewayAccessNotice.CooldownActive(remainingMs = 8_000L),
-                                    failureCode = FailureCode.CooldownActive,
-                                )
+                            when (responseMode) {
+                                "auth" -> {
+                                    throw GatewayAccessDeniedException(
+                                        notice = GatewayAccessNotice.AuthRequired,
+                                        failureCode = FailureCode.AuthRequired,
+                                    )
+                                }
+
+                                "cooldown" -> {
+                                    throw GatewayAccessDeniedException(
+                                        notice = GatewayAccessNotice.CooldownActive(remainingMs = 8_000L),
+                                        failureCode = FailureCode.CooldownActive,
+                                    )
+                                }
+
+                                else -> {
+                                    emit(
+                                        PaginatedDiscoveryRepositories(
+                                            repos = listOf(sampleRepo(99L)),
+                                            hasMore = false,
+                                            nextPageIndex = 2,
+                                        ),
+                                    )
+                                }
                             }
                         }
 
@@ -154,7 +168,7 @@ class HomeAndCategoryConcurrencyNoticeTest {
                 }
                 assertNull(vm.state.value.accessNotice)
 
-                throwAuth = false
+                responseMode = "cooldown"
                 statusFlow.value = GatewayUiStatus(activeCooldowns = 1)
                 vm.onAction(HomeAction.OnRetry)
                 withTimeout(5_000L) {
@@ -163,11 +177,18 @@ class HomeAndCategoryConcurrencyNoticeTest {
                 val cooldown = assertIs<GatewayAccessNotice.CooldownActive>(vm.state.value.accessNotice)
                 assertEquals(8_000L, cooldown.remainingMs)
 
+                responseMode = "success"
                 statusFlow.value = GatewayUiStatus(activeCooldowns = 0)
                 withTimeout(5_000L) {
-                    while (vm.state.value.accessNotice != null) delay(10L)
+                    while (vm.state.value.accessNotice != null ||
+                        vm.state.value.repos
+                            .isEmpty()
+                    ) {
+                        delay(10L)
+                    }
                 }
                 assertNull(vm.state.value.accessNotice)
+                assertEquals(1, vm.state.value.repos.size)
             } finally {
                 collectJob.cancel()
                 store.clear()

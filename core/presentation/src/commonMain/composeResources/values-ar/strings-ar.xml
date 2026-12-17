@@ -1725,4 +1725,6 @@
     <string name="mirror_open_connectivity_settings">إعدادات الوكيل والاتصال</string>
     <string name="mirror_measure_active">قياس المسارات النشطة</string>
     <string name="mirror_measure_active_sub">يفحص فقط المسارات المسموح بها في الوضع الحالي</string>
+
+    <string name="gateway_escape_connection_settings">المسارات والاتصال</string>
 </resources>

@@ -52,6 +52,7 @@ fun HomeRoot(
     onNavigateToSearch: () -> Unit,
     onNavigateToDetails: (repoId: Long) -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -83,6 +84,7 @@ fun HomeRoot(
         toastState = toastState,
         listState = listState,
         onNavigateToAuthentication = onNavigateToAuthentication,
+        onOpenRoutingSettings = onOpenRoutingSettings,
         onAction = { action ->
             when (action) {
                 HomeAction.OnSearchClick -> onNavigateToSearch()
@@ -99,6 +101,7 @@ private fun HomeScreen(
     toastState: KomiToastState,
     listState: LazyStaggeredGridState,
     onNavigateToAuthentication: (() -> Unit)?,
+    onOpenRoutingSettings: (() -> Unit)?,
     onAction: (HomeAction) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -134,6 +137,7 @@ private fun HomeScreen(
                     notice = notice.toUi(),
                     onSignInClick = onNavigateToAuthentication,
                     onRetryClick = { onAction(HomeAction.OnRetry) },
+                    onOpenRoutingSettingsClick = onOpenRoutingSettings,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }

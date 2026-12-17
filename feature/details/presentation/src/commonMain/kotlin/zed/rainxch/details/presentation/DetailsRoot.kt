@@ -110,6 +110,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun DetailsRoot(
     onNavigateBack: () -> Unit,
@@ -130,6 +131,7 @@ fun DetailsRoot(
         appLabel: String?,
     ) -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: DetailsViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -188,6 +190,7 @@ fun DetailsRoot(
             state = state,
             toastState = toastState,
             onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
             onAction = { action ->
                 when (action) {
                     DetailsAction.OnNavigateBackClick -> {
@@ -556,6 +559,7 @@ fun DetailsRoot(
     }
 }
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun DetailsScreen(
     state: DetailsState,
@@ -567,6 +571,7 @@ fun DetailsScreen(
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
     onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -591,6 +596,7 @@ fun DetailsScreen(
                     notice = state.accessNotice.toUi(),
                     onSignInClick = onNavigateToAuthentication,
                     onRetryClick = { onAction(DetailsAction.Retry) },
+                    onOpenRoutingSettingsClick = onOpenRoutingSettings,
                     modifier = Modifier.widthIn(max = 480.dp),
                 )
             }
@@ -677,6 +683,7 @@ fun DetailsScreen(
                                         notice = notice.toUi(),
                                         onSignInClick = onNavigateToAuthentication,
                                         onRetryClick = { onAction(DetailsAction.Refresh) },
+                                        onOpenRoutingSettingsClick = onOpenRoutingSettings,
                                     )
                                 }
                             }

@@ -48,4 +48,6 @@ sealed interface TweaksEvent {
     ) : TweaksEvent
 
     data object OnArchiveExportFailed : TweaksEvent
+
+    data object OnScrollToConnectivity : TweaksEvent
 }

@@ -8,12 +8,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
 import zed.rainxch.core.domain.scheduling.SceneRegistry
@@ -28,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DeveloperProfileConcurrencyTest {
@@ -223,6 +230,98 @@ class DeveloperProfileConcurrencyTest {
                     while (vm.state.value.isLoading || vm.state.value.isLoadingRepos) delay(10L)
                 }
                 assertEquals(2, repoScanCalls.get())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun developerProfileShowsCooldownNoticeOnRateLimitAndAutoReloadsWhenCleared() =
+        runBlocking {
+            withContext(Dispatchers.Main) {}
+            val statusFlow = MutableStateFlow(GatewayUiStatus(activeCooldowns = 1, networkGeneration = 1L))
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow = statusFlow
+                }
+            val profileCalls = AtomicInteger(0)
+            val repo =
+                object : DeveloperProfileRepository {
+                    override suspend fun getDeveloperProfile(username: String): Result<DeveloperProfile> =
+                        if (profileCalls.incrementAndGet() == 1) {
+                            Result.failure(
+                                RateLimitException(
+                                    RateLimitInfo(
+                                        limit = 60,
+                                        remaining = 0,
+                                        resetTimestamp = 0L,
+                                        retryAfterSeconds = 45L,
+                                    ),
+                                ),
+                            )
+                        } else {
+                            Result.success(
+                                DeveloperProfile(
+                                    login = username,
+                                    name = "Alice",
+                                    avatarUrl = "https://example.invalid/a.png",
+                                    bio = null,
+                                    company = null,
+                                    location = null,
+                                    email = null,
+                                    blog = null,
+                                    twitterUsername = null,
+                                    publicRepos = 1,
+                                    publicGists = 0,
+                                    followers = 10,
+                                    following = 1,
+                                    createdAt = "2020-01-01T00:00:00Z",
+                                    updatedAt = "2026-01-01T00:00:00Z",
+                                    htmlUrl = "https://github.com/$username",
+                                    userType = "Organization",
+                                ),
+                            )
+                        }
+
+                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> =
+                        Result.success(emptyList())
+
+                    override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> =
+                        Result.failure(UnsupportedOperationException())
+                }
+            val favRepo =
+                Proxy.newProxyInstance(
+                    FavouritesRepository::class.java.classLoader,
+                    arrayOf(FavouritesRepository::class.java),
+                ) { _, method, _ ->
+                    when (method.name) {
+                        "getAllFavorites" -> flowOf(emptyList<Any>())
+                        else -> null
+                    }
+                } as FavouritesRepository
+
+            val vm = DeveloperProfileViewModel("acme", repo, favRepo, gatewayStatusObserver = observer)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice !is GatewayAccessNotice.CooldownActive) delay(10L)
+                }
+                val notice = vm.state.value.accessNotice as GatewayAccessNotice.CooldownActive
+                assertEquals(45_000L, notice.remainingMs)
+                assertEquals(1, profileCalls.get())
+
+                statusFlow.value = GatewayUiStatus(activeCooldowns = 0, networkGeneration = 2L)
+                withTimeout(5_000L) {
+                    while (vm.state.value.profile
+                            ?.login != "acme" || vm.state.value.accessNotice != null
+                    ) {
+                        delay(10L)
+                    }
+                }
+                assertNull(vm.state.value.accessNotice)
+                assertEquals(2, profileCalls.get())
             } finally {
                 collectJob.cancel()
                 store.clear()

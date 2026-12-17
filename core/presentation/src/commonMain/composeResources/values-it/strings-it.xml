@@ -1678,4 +1678,6 @@
     <string name="mirror_open_connectivity_settings">Proxy e impostazioni di connessione</string>
     <string name="mirror_measure_active">Misura rotte attive</string>
     <string name="mirror_measure_active_sub">Verifica solo le rotte consentite dalla modalita corrente</string>
+
+    <string name="gateway_escape_connection_settings">Rotte e connessione</string>
 </resources>

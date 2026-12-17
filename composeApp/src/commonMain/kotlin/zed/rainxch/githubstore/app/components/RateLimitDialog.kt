@@ -3,6 +3,7 @@ package zed.rainxch.githubstore.app.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
@@ -25,9 +26,9 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.testing.KomiTestTags
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.gateway_escape_connection_settings
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_close
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded
-import zed.rainxch.githubstore.core.presentation.res.rate_limit_ok
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_resets_in_minutes
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_sign_in
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_tip_sign_in
@@ -40,6 +41,7 @@ fun RateLimitDialog(
     isAuthenticated: Boolean,
     onDismiss: () -> Unit,
     onSignIn: () -> Unit,
+    onOpenConnectionSettings: () -> Unit = {},
 ) {
     val timeUntilReset =
         remember(rateLimitInfo) {
@@ -102,6 +104,15 @@ fun RateLimitDialog(
                         role = KomiTextRole.Body,
                         color = colors.primary,
                     )
+
+                    KomiButton(
+                        onClick = onOpenConnectionSettings,
+                        label = stringResource(Res.string.gateway_escape_connection_settings),
+                        variant = KomiButtonVariant.Outline,
+                        size = KomiButtonSize.Sm,
+                        enabled = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         },
@@ -115,10 +126,11 @@ fun RateLimitDialog(
                 )
             } else {
                 KomiButton(
-                    onClick = onDismiss,
-                    label = stringResource(Res.string.rate_limit_ok),
+                    onClick = onOpenConnectionSettings,
+                    label = stringResource(Res.string.gateway_escape_connection_settings),
                     variant = KomiButtonVariant.Primary,
                     size = KomiButtonSize.Sm,
+                    enabled = true,
                 )
             }
         },
@@ -146,10 +158,8 @@ fun RateLimitDialogPreview() {
                     resetTimestamp = 0L,
                 ),
             isAuthenticated = false,
-            onDismiss = {
-            },
-            onSignIn = {
-            },
+            onDismiss = {},
+            onSignIn = {},
         )
     }
 }

@@ -1675,4 +1675,6 @@
     <string name="mirror_open_connectivity_settings">Proxy ve baglanti ayarlari</string>
     <string name="mirror_measure_active">Etkin yollari olc</string>
     <string name="mirror_measure_active_sub">Yalnizca mevcut modun izin verdigi yollari test eder</string>
+
+    <string name="gateway_escape_connection_settings">Yollar ve baglanti</string>
 </resources>

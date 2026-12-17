@@ -63,6 +63,7 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_fail
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
+import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.connection.parseProxyUrl
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
@@ -145,6 +146,7 @@ class TweaksViewModel(
                     observeMasterProxyConfig()
                     observeUseMasterFlags()
                     observeFeedbackDeepLink()
+                    observeConnectivityDeepLink()
                     observeDownloadDirectory()
 
                     hasLoadedInitialData = true
@@ -166,6 +168,16 @@ class TweaksViewModel(
             TweaksDeepLinkBus.openFeedbackRequests.collect {
                 _state.update { it.copy(isFeedbackSheetVisible = true) }
                 TweaksDeepLinkBus.consume()
+            }
+        }
+    }
+
+    private fun observeConnectivityDeepLink() {
+        viewModelScope.launch {
+            TweaksDeepLinkBus.openConnectivityRequests.collect {
+                _state.update { it.copy(desktopSection = DesktopSection.CONNECTIVITY) }
+                _events.send(TweaksEvent.OnScrollToConnectivity)
+                TweaksDeepLinkBus.consumeConnectivity()
             }
         }
     }
