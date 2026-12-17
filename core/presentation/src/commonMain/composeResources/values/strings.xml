@@ -1712,4 +1712,21 @@
     <string name="details_sections_deferred_load">Load content</string>
     <string name="tweaks_connection_max_threads_title">Max concurrent request threads</string>
     <string name="tweaks_connection_max_threads_description">Total parallel network requests allowed across all sources (1-32). Per-site safety limits still apply.</string>
+
+    <string name="mirror_mode_direct_only">Direct only</string>
+    <string name="mirror_mode_auto_pool">Auto pool</string>
+    <string name="mirror_mode_pinned_single">Pinned</string>
+    <string name="mirror_mode_direct_only_desc">Connect directly to GitHub. Zero requests are sent to third-party mirrors.</string>
+    <string name="mirror_mode_auto_pool_desc">Pick allowed routes below. Active transfers stay on a working route and switch only on failure. Unchecked routes are never contacted.</string>
+    <string name="mirror_mode_pinned_single_desc">Lock transfers to one route with no automatic fallback.</string>
+    <string name="mirror_pool_min_release_hint">Keep at least one release-download route enabled.</string>
+    <string name="mirror_raw_only_badge">Files only (not for release assets)</string>
+    <string name="mirror_raw_only_pinned_hint">Files only - use Auto pool with a release route</string>
+    <string name="mirror_custom_configured">Configured: %1$s</string>
+    <string name="mirror_custom_not_configured">Configure a custom mirror URL template</string>
+    <string name="mirror_custom_validation_invalid">Use https:// with {url} once or {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Clear</string>
+    <string name="mirror_open_connectivity_settings">Proxy &amp; connection settings</string>
+    <string name="mirror_measure_active">Measure active routes</string>
+    <string name="mirror_measure_active_sub">Probes only routes allowed by the current mode</string>
 </resources>

@@ -327,33 +327,38 @@ internal object DownloadTransferSupport {
         code: Int,
         isMirrorHop: Boolean,
         files: TransferFiles,
-    ): HopClassifiedFailure {
-        if (PartialDisposal.shouldDiscardPartial(code, explicitDiscard = false)) {
-            deletePartialFiles(files)
-            val signal =
-                if (isMirrorHop) {
-                    AdapterSignal.SoftGlitch("mirrorAssetMiss")
-                } else {
-                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.AssetLinkExpired)
-                }
-            return HopClassifiedFailure(signal, AssetSourceGoneException(code))
-        }
-        return when (code) {
-            HTTP_UNAUTHORIZED -> {
+    ): HopClassifiedFailure =
+        when {
+            PartialDisposal.shouldDiscardPartial(code, explicitDiscard = false) && isMirrorHop -> {
+                HopClassifiedFailure(
+                    AdapterSignal.SoftGlitch("mirrorAssetMiss"),
+                    DownloadHttpStatusException(code, "Mirror HTTP $code"),
+                )
+            }
+
+            PartialDisposal.shouldDiscardPartial(code, explicitDiscard = false) -> {
+                deletePartialFiles(files)
+                HopClassifiedFailure(
+                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.AssetLinkExpired),
+                    AssetSourceGoneException(code),
+                )
+            }
+
+            code == HTTP_UNAUTHORIZED -> {
                 HopClassifiedFailure(
                     AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized),
                     DownloadFailureException(FailureCode.AuthRequired, message = "HTTP $code"),
                 )
             }
 
-            HTTP_FORBIDDEN -> {
+            code == HTTP_FORBIDDEN -> {
                 HopClassifiedFailure(
                     AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden),
                     DownloadFailureException(FailureCode.AuthRequired, message = "HTTP $code"),
                 )
             }
 
-            in HTTP_SERVER_MIN..HTTP_SERVER_MAX -> {
+            code in HTTP_SERVER_MIN..HTTP_SERVER_MAX -> {
                 HopClassifiedFailure(
                     AdapterSignal.HardFail("http$code", isConnectivityError = false),
                     DownloadHttpStatusException(code, "Unexpected code $code"),
@@ -367,7 +372,6 @@ internal object DownloadTransferSupport {
                 )
             }
         }
-    }
 
     @Suppress("LongParameterList", "LongMethod", "NestedBlockDepth", "InstanceOfCheckForException")
     suspend fun streamBodyToPart(
@@ -656,16 +660,5 @@ internal object DownloadHopPolicy {
             source = if (isBackground) NetworkSource.UpdateCheck else NetworkSource.Details,
             sourceKey = hop.host,
         )
-    }
-
-    fun isMirrorHost(
-        request: DownloadTransferRequest,
-        host: String,
-        redirectIndex: Int,
-    ): Boolean {
-        val eligible = !request.bypassMirror && redirectIndex == 0
-        val templateHost = ProxyManager.currentMirrorTemplate()?.let { GatewayNetworkRunner.extractHost(it, "") }
-        return eligible &&
-            (request.isMirrorAttempt || (!templateHost.isNullOrEmpty() && templateHost.equals(host, ignoreCase = true)))
     }
 }

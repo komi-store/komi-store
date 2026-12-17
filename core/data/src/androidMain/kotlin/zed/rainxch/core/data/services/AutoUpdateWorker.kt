@@ -398,9 +398,12 @@ class AutoUpdateWorker(
         initial: ResolvedAutoUpdateAsset,
     ): DownloadedAutoUpdateAsset {
         val multiSource = getKoin().getOrNull<MultiSourceDownloader>()
+        if (multiSource != null) {
+            ProxyManager.awaitRoutePlanReady()
+        }
         val mirrorActive =
             multiSource != null &&
-                ProxyManager.currentMirror()?.let { TrafficKind.RELEASE_ASSET in it.trafficKinds } == true
+                ProxyManager.hasActiveMirrorRoute(TrafficKind.RELEASE_ASSET)
         return try {
             fetchAssetBytes(multiSource, initial)
             DownloadedAutoUpdateAsset(asset = initial, usedMirror = mirrorActive)

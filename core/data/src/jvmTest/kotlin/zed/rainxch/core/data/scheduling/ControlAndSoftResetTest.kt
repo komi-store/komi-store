@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.repository.HostTokenRepositoryImpl
 import zed.rainxch.core.data.repository.ProxyRepositoryImpl
@@ -118,12 +119,11 @@ class ControlAndSoftResetTest {
             val dataStore = InMemoryPreferencesDataStore()
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
             val gateway = newGateway(clock)
-            val savedConfigs = ProxyScope.entries.associateWith { ProxyManager.currentConfig(it) }
-            val savedMirror = ProxyManager.currentMirror()
+            val savedSnapshot = ProxyManager.captureTestSnapshot()
             val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
                 ProxyScope.entries.forEach { ProxyManager.setConfig(it, ProxyConfig.System) }
-                ProxyManager.setMirror(null)
+                ProxyManager.setRoutePlan(RoutePlanSnapshot())
                 GatewayNetworkGenerationBridge(
                     gateway = gateway,
                     scope = bridgeScope,
@@ -171,8 +171,7 @@ class ControlAndSoftResetTest {
                 assertEquals(gen3, gateway.statusFlow.value.networkGeneration)
             } finally {
                 bridgeScope.cancel()
-                ProxyScope.entries.forEach { ProxyManager.setConfig(it, savedConfigs.getValue(it)) }
-                ProxyManager.setMirror(savedMirror)
+                ProxyManager.restoreTestSnapshot(savedSnapshot)
                 tempDir.toFile().deleteRecursively()
             }
         }
@@ -181,12 +180,11 @@ class ControlAndSoftResetTest {
     fun proxy_manager_bootstrap_advances_generation_zero_or_one_time() =
         runBlocking {
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
-            val savedConfigs = ProxyScope.entries.associateWith { ProxyManager.currentConfig(it) }
-            val savedMirror = ProxyManager.currentMirror()
+            val savedSnapshot = ProxyManager.captureTestSnapshot()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
                 ProxyScope.entries.forEach { ProxyManager.setConfig(it, ProxyConfig.System) }
-                ProxyManager.setMirror(null)
+                ProxyManager.setRoutePlan(RoutePlanSnapshot())
                 val gateway = newGateway(clock)
                 GatewayNetworkGenerationBridge(gateway = gateway, scope = scope, logger = NoOpLogger)
                 val gen0 = gateway.networkGeneration
@@ -220,8 +218,7 @@ class ControlAndSoftResetTest {
                 )
             } finally {
                 scope.cancel()
-                ProxyScope.entries.forEach { ProxyManager.setConfig(it, savedConfigs.getValue(it)) }
-                ProxyManager.setMirror(savedMirror)
+                ProxyManager.restoreTestSnapshot(savedSnapshot)
             }
         }
 

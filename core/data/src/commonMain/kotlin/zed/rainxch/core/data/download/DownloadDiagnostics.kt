@@ -212,15 +212,25 @@ internal object DownloadDiagnostics {
         initialUrl: String,
         isMirrorAttempt: Boolean,
     ): DownloadRouteContext {
+        val snapshot = ProxyManager.currentRoutePlanSnapshot()
         val activeHost = sanitizeHost(GatewayNetworkRunner.extractHost(initialUrl, "unknown"))
-        val mode = if (isMirrorAttempt) "pinned_single" else "direct_only"
-        val activeRoute = if (isMirrorAttempt) activeHost else "direct"
+        val activeRoute =
+            if (isMirrorAttempt) {
+                ProxyManager.stickyRouteId(zed.rainxch.core.domain.model.mirror.TrafficKind.RELEASE_ASSET) ?: activeHost
+            } else {
+                zed.rainxch.core.domain.model.mirror.MirrorConfig.DIRECT_ID
+            }
+        val routeCount =
+            ProxyManager
+                .allowedRoutes(zed.rainxch.core.domain.model.mirror.TrafficKind.RELEASE_ASSET)
+                .size
+                .coerceAtLeast(1)
         return DownloadRouteContext(
-            routingMode = mode,
-            enabledPool = activeRoute,
+            routingMode = snapshot.routingModeWireName(),
+            enabledPool = snapshot.enabledPoolWireLabel(),
             activeRoute = activeRoute,
             hopIndex = 0,
-            routeCount = 1,
+            routeCount = routeCount,
             proxyMode = currentProxyModeLabel(),
         )
     }

@@ -22,8 +22,15 @@ import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.DownloadAttemptSnapshot
+import zed.rainxch.core.data.download.DownloadDiagnostics
 import zed.rainxch.core.data.download.DownloadFailureException
+import zed.rainxch.core.data.download.DownloadFailureKind
 import zed.rainxch.core.data.network.GithubAssetAuth
+import zed.rainxch.core.data.network.MirrorRewriter
+import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
@@ -33,6 +40,7 @@ import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
+import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.DownloadTargetResolver
@@ -57,6 +65,7 @@ import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
 import zed.rainxch.core.domain.utils.VersionMath
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
@@ -83,6 +92,7 @@ class DefaultDownloadOrchestrator(
     private val tokenStore: TokenStore,
     private val targetResolver: DownloadTargetResolver? = null,
     private val packageMonitor: PackageMonitor? = null,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : DownloadOrchestrator,
     SystemInstallReconciler {
     private companion object {
@@ -308,8 +318,10 @@ class DefaultDownloadOrchestrator(
 
         val effectiveSpec = fetchAsset(spec, scopedName, id)
         val filePath =
-            downloadedPath(scopedName, effectiveSpec.targetDirSnapshot)
-                ?: error("Downloaded file missing: $scopedName")
+            (
+                effectiveSpec.targetDirSnapshot?.let { downloader.getDownloadedFilePath(scopedName, it) }
+                    ?: downloader.getDownloadedFilePath(scopedName)
+            ) ?: error("Downloaded file missing: $scopedName")
 
         updateEntry(spec.packageName, onlyId = id) {
             it.copy(filePath = filePath, progressPercent = 100)
@@ -350,6 +362,7 @@ class DefaultDownloadOrchestrator(
         identity: AssetIdentity,
         id: String,
     ) {
+        if (!ProxyManager.isDirectAllowed(TrafficKind.RELEASE_ASSET)) throw failure
         val apiUrl = authenticatedGithubAssetUrl(failedSpec) ?: throw failure
         Logger.w(failure) {
             "Orchestrator: primary download failed for ${failedSpec.asset.name}, " +
@@ -361,13 +374,8 @@ class DefaultDownloadOrchestrator(
         streamProgress(
             failedSpec.packageName,
             id,
-            downloadDirect(
-                url = apiUrl,
-                scopedName = scopedName,
-                bypassMirror = true,
-                identity = identity,
-                targetDirSnapshot = failedSpec.targetDirSnapshot,
-            ),
+            failedSpec.targetDirSnapshot?.let { downloader.download(apiUrl, scopedName, true, identity, it) }
+                ?: downloader.download(apiUrl, scopedName, bypassMirror = true, identity = identity),
         )
     }
 
@@ -383,11 +391,10 @@ class DefaultDownloadOrchestrator(
                 size = spec.asset.size,
             )
         return try {
-            streamProgress(
-                spec.packageName,
-                id,
-                downloadMultiSource(spec.asset.downloadUrl, scopedName, identity, spec.targetDirSnapshot),
-            )
+            val flow =
+                spec.targetDirSnapshot?.let { multiSourceDownloader.download(spec.asset.downloadUrl, scopedName, identity, it) }
+                    ?: multiSourceDownloader.download(spec.asset.downloadUrl, scopedName, identity = identity)
+            streamProgress(spec.packageName, id, flow)
             spec
         } catch (e: CancellationException) {
             throw e
@@ -441,16 +448,11 @@ class DefaultDownloadOrchestrator(
                 size = refetched.asset.size,
             )
         try {
-            streamProgress(
-                spec.packageName,
-                id,
-                downloadMultiSource(
-                    refetched.asset.downloadUrl,
-                    scopedName,
-                    refetchedIdentity,
-                    refetched.targetDirSnapshot,
-                ),
-            )
+            val flow =
+                refetched.targetDirSnapshot?.let {
+                    multiSourceDownloader.download(refetched.asset.downloadUrl, scopedName, refetchedIdentity, it)
+                } ?: multiSourceDownloader.download(refetched.asset.downloadUrl, scopedName, identity = refetchedIdentity)
+            streamProgress(spec.packageName, id, flow)
         } catch (retry: CancellationException) {
             throw retry
         } catch (retry: Exception) {
@@ -492,12 +494,40 @@ class DefaultDownloadOrchestrator(
     ) {
         runCatching { java.io.File(failedFilePath).delete() }
         try {
-            discardPartialFor(scopedName, targetDirSnapshot)
+            if (targetDirSnapshot == null) {
+                downloader.discardPartial(scopedName)
+            } else {
+                downloader.discardPartial(scopedName, targetDirSnapshot)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(e) { "Orchestrator: failed to discard partial for $scopedName before re-fetch" }
         }
+    }
+
+    private suspend fun failDisallowedDirectDigestMismatch(
+        spec: DownloadSpec,
+        effectiveSpec: DownloadSpec,
+        scopedName: String,
+        id: String,
+    ): String? {
+        val error = IOException("Checksum mismatch for ${spec.asset.name}; direct refetch disabled by routing policy")
+        DownloadDiagnostics.reportTransferFailed(
+            reporter = diagnosticReporter,
+            downloadId = scopedName,
+            routeContext = DownloadDiagnostics.defaultRouteContext(effectiveSpec.asset.downloadUrl, isMirrorAttempt = true),
+            snapshot =
+                DownloadAttemptSnapshot(
+                    lastHost = MirrorRewriter.extractHost(effectiveSpec.asset.downloadUrl),
+                    resumeFrom = 0L,
+                    bytesReceived = effectiveSpec.asset.size.coerceAtLeast(0L),
+                ),
+            error = error,
+            failureKindOverride = DownloadFailureKind.DigestMismatch,
+        )
+        markFailed(spec.packageName, "Checksum mismatch - file may have been tampered with", onlyId = id)
+        return null
     }
 
     private suspend fun refetchAfterDigestMismatch(
@@ -508,6 +538,9 @@ class DefaultDownloadOrchestrator(
         id: String,
     ): String? {
         discardCorruptDownload(failedFilePath, scopedName, effectiveSpec.targetDirSnapshot)
+        if (!ProxyManager.isDirectAllowed(TrafficKind.RELEASE_ASSET)) {
+            return failDisallowedDirectDigestMismatch(spec, effectiveSpec, scopedName, id)
+        }
         updateEntry(spec.packageName, onlyId = id) {
             it.copy(progressPercent = 0, bytesDownloaded = 0L)
         }
@@ -519,17 +552,10 @@ class DefaultDownloadOrchestrator(
                 size = effectiveSpec.asset.size,
             )
         try {
-            streamProgress(
-                spec.packageName,
-                id,
-                downloadDirect(
-                    url = sourceUrl,
-                    scopedName = scopedName,
-                    bypassMirror = true,
-                    identity = identity,
-                    targetDirSnapshot = effectiveSpec.targetDirSnapshot,
-                ),
-            )
+            val flow =
+                effectiveSpec.targetDirSnapshot?.let { downloader.download(sourceUrl, scopedName, true, identity, it) }
+                    ?: downloader.download(sourceUrl, scopedName, bypassMirror = true, identity = identity)
+            streamProgress(spec.packageName, id, flow)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -538,8 +564,10 @@ class DefaultDownloadOrchestrator(
             return null
         }
         val refetchedPath =
-            downloadedPath(scopedName, effectiveSpec.targetDirSnapshot)
-                ?: error("Downloaded file missing after re-fetch: $scopedName")
+            (
+                effectiveSpec.targetDirSnapshot?.let { downloader.getDownloadedFilePath(scopedName, it) }
+                    ?: downloader.getDownloadedFilePath(scopedName)
+            ) ?: error("Downloaded file missing after re-fetch: $scopedName")
         val stillMismatched =
             effectiveSpec.asset.digest?.let { digestVerifier.verify(refetchedPath, it) }
         return if (stillMismatched != null) {
@@ -980,51 +1008,6 @@ class DefaultDownloadOrchestrator(
         enqueue(spec)
     }
 
-    private fun downloadDirect(
-        url: String,
-        scopedName: String,
-        bypassMirror: Boolean,
-        identity: AssetIdentity,
-        targetDirSnapshot: String?,
-    ): Flow<DownloadProgress> =
-        if (targetDirSnapshot == null) {
-            downloader.download(url, scopedName, bypassMirror = bypassMirror, identity = identity)
-        } else {
-            downloader.download(url, scopedName, bypassMirror, identity, targetDirSnapshot)
-        }
-
-    private fun downloadMultiSource(
-        url: String,
-        scopedName: String,
-        identity: AssetIdentity,
-        targetDirSnapshot: String?,
-    ): Flow<DownloadProgress> =
-        if (targetDirSnapshot == null) {
-            multiSourceDownloader.download(url, scopedName, identity = identity)
-        } else {
-            multiSourceDownloader.download(url, scopedName, identity, targetDirSnapshot)
-        }
-
-    private suspend fun downloadedPath(
-        scopedName: String,
-        targetDirSnapshot: String?,
-    ): String? =
-        if (targetDirSnapshot == null) {
-            downloader.getDownloadedFilePath(scopedName)
-        } else {
-            downloader.getDownloadedFilePath(scopedName, targetDirSnapshot)
-        }
-
-    private suspend fun discardPartialFor(
-        scopedName: String,
-        targetDirSnapshot: String?,
-    ): Boolean =
-        if (targetDirSnapshot == null) {
-            downloader.discardPartial(scopedName)
-        } else {
-            downloader.discardPartial(scopedName, targetDirSnapshot)
-        }
-
     override suspend fun discard(packageName: String) {
         val entry = _downloads.value[packageName]
         cancel(packageName)
@@ -1035,7 +1018,11 @@ class DefaultDownloadOrchestrator(
             val scopedName =
                 AssetFileName.scoped(entry.repoOwner, entry.repoName, entry.assetName)
             try {
-                discardPartialFor(scopedName, entry.targetDirSnapshot)
+                if (entry.targetDirSnapshot == null) {
+                    downloader.discardPartial(scopedName)
+                } else {
+                    downloader.discardPartial(scopedName, entry.targetDirSnapshot)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

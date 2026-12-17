@@ -1644,4 +1644,21 @@
     <string name="details_sections_deferred_load">콘텐츠 불러오기</string>
     <string name="tweaks_connection_max_threads_title">최대 동시 요청 스레드</string>
     <string name="tweaks_connection_max_threads_description">모든 소스에서 허용되는 전체 병렬 네트워크 요청 수입니다 (1-32). 사이트별 안전 상한은 계속 적용됩니다.</string>
+
+    <string name="mirror_mode_direct_only">직접 연결</string>
+    <string name="mirror_mode_auto_pool">자동 풀</string>
+    <string name="mirror_mode_pinned_single">단일 고정</string>
+    <string name="mirror_mode_direct_only_desc">항상 GitHub에 직접 연결합니다. 서드파티 미러로 요청을 보내지 않습니다.</string>
+    <string name="mirror_mode_auto_pool_desc">허용할 경로를 선택하세요. 정상 작동 시 유지하며 실패할 때만 다음 후보로 전환합니다. 선택 해제한 경로에는 연결하지 않습니다.</string>
+    <string name="mirror_mode_pinned_single_desc">자동 폴백 없이 하나의 경로로 고정합니다.</string>
+    <string name="mirror_pool_min_release_hint">릴리스 다운로드 지원 경로를 최소 1개 이상 유지해야 합니다.</string>
+    <string name="mirror_raw_only_badge">파일 전용 (릴리스 다운로드 미지원)</string>
+    <string name="mirror_raw_only_pinned_hint">파일 전용 - 자동 풀에서 릴리스 경로와 함께 사용하세요</string>
+    <string name="mirror_custom_configured">설정됨: %1$s</string>
+    <string name="mirror_custom_not_configured">사용자 지정 미러 URL 템플릿 설정</string>
+    <string name="mirror_custom_validation_invalid">https://로 시작하고 {url} 1회 또는 {owner}/{repo}/{ref}/{path}를 포함해야 합니다</string>
+    <string name="mirror_custom_clear">지우기</string>
+    <string name="mirror_open_connectivity_settings">프록시 및 연결 설정</string>
+    <string name="mirror_measure_active">활성 경로 지연 측정</string>
+    <string name="mirror_measure_active_sub">현재 모드에서 허용된 경로만 측정합니다</string>
 </resources>

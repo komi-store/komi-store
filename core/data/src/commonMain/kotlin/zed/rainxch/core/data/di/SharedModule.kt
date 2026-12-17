@@ -308,6 +308,8 @@ val coreModule =
         single<MultiSourceDownloader> {
             MultiSourceDownloaderImpl(
                 downloader = get(),
+                gateway = get(),
+                diagnosticReporter = get(),
             )
         }
 
@@ -333,6 +335,7 @@ val coreModule =
                 tokenStore = get(),
                 targetResolver = getOrNull(),
                 packageMonitor = get<PackageMonitor>(),
+                diagnosticReporter = get(),
             )
         }
 

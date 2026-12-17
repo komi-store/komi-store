@@ -1661,4 +1661,21 @@
     <string name="details_sections_deferred_load">Carica contenuti</string>
     <string name="tweaks_connection_max_threads_title">Thread massimi di richieste simultanee</string>
     <string name="tweaks_connection_max_threads_description">Totale di richieste di rete parallele consentite tra tutte le sorgenti (1-32). I limiti di sicurezza per singolo sito restano attivi.</string>
+
+    <string name="mirror_mode_direct_only">Solo diretto</string>
+    <string name="mirror_mode_auto_pool">Pool auto</string>
+    <string name="mirror_mode_pinned_single">Fisso</string>
+    <string name="mirror_mode_direct_only_desc">Connessione diretta a GitHub. Nessuna richiesta viene inviata a mirror di terze parti.</string>
+    <string name="mirror_mode_auto_pool_desc">Scegli le rotte consentite. La rotta attiva resta invariata finche funziona e cambia solo in caso di errore. Le rotte deselezionate non vengono mai contattate.</string>
+    <string name="mirror_mode_pinned_single_desc">Blocca i trasferimenti su una sola rotta senza fallback automatico.</string>
+    <string name="mirror_pool_min_release_hint">Mantieni attiva almeno una rotta per i download dei rilasci.</string>
+    <string name="mirror_raw_only_badge">Solo file (non per pacchetti)</string>
+    <string name="mirror_raw_only_pinned_hint">Solo file - usa Pool auto insieme a una rotta per rilasci</string>
+    <string name="mirror_custom_configured">Configurato: %1$s</string>
+    <string name="mirror_custom_not_configured">Configura un modello URL di mirror personalizzato</string>
+    <string name="mirror_custom_validation_invalid">Usa https:// con {url} una volta oppure {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Cancella</string>
+    <string name="mirror_open_connectivity_settings">Proxy e impostazioni di connessione</string>
+    <string name="mirror_measure_active">Misura rotte attive</string>
+    <string name="mirror_measure_active_sub">Verifica solo le rotte consentite dalla modalita corrente</string>
 </resources>

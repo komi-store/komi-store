@@ -1662,4 +1662,21 @@
     <string name="details_sections_deferred_load">सामग्री लोड करें</string>
     <string name="tweaks_connection_max_threads_title">अधिकतम समवर्ती अनुरोध थ्रेड</string>
     <string name="tweaks_connection_max_threads_description">सभी स्रोतों में अनुमत कुल समानांतर नेटवर्क अनुरोध (1-32)। प्रति-साइट सुरक्षा सीमाएं अभी भी लागू रहेंगी।</string>
+
+    <string name="mirror_mode_direct_only">केवल सीधा</string>
+    <string name="mirror_mode_auto_pool">ऑटो पूल</string>
+    <string name="mirror_mode_pinned_single">पिन किया गया</string>
+    <string name="mirror_mode_direct_only_desc">हमेशा सीधे GitHub से जुड़ें। किसी भी थर्ड-पार्टी मिरर पर कोई अनुरोध नहीं भेजा जाएगा।</string>
+    <string name="mirror_mode_auto_pool_desc">अनुमत मार्ग चुनें। काम करने वाले मार्ग पर डाउनलोड जारी रहता है और केवल विफल होने पर बदलता है। अचयनित मार्गों से कभी संपर्क नहीं किया जाता।</string>
+    <string name="mirror_mode_pinned_single_desc">बिना ऑटो फॉलबैक के डाउनलोड को एक ही मार्ग पर लॉक करें।</string>
+    <string name="mirror_pool_min_release_hint">कम से कम एक रिलीज़ डाउनलोड मार्ग सक्षम रखें।</string>
+    <string name="mirror_raw_only_badge">केवल फ़ाइलें (रिलीज़ पैकेज नहीं)</string>
+    <string name="mirror_raw_only_pinned_hint">केवल फ़ाइलें - ऑटो पूल में रिलीज़ मार्ग के साथ उपयोग करें</string>
+    <string name="mirror_custom_configured">कॉन्फ़िगर किया गया: %1$s</string>
+    <string name="mirror_custom_not_configured">कस्टम मिरर URL टेम्प्लेट सेट करें</string>
+    <string name="mirror_custom_validation_invalid">https:// के साथ एक बार {url} या {owner}/{repo}/{ref}/{path} का उपयोग करें</string>
+    <string name="mirror_custom_clear">हटाएं</string>
+    <string name="mirror_open_connectivity_settings">प्रॉक्सी और कनेक्शन सेटिंग्स</string>
+    <string name="mirror_measure_active">सक्रिय मार्गों की गति जांचें</string>
+    <string name="mirror_measure_active_sub">केवल वर्तमान मोड में अनुमत मार्गों की जांच करता है</string>
 </resources>

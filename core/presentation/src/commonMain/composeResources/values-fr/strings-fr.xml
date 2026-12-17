@@ -1627,4 +1627,21 @@
     <string name="details_sections_deferred_load">Charger le contenu</string>
     <string name="tweaks_connection_max_threads_title">Nombre maximal de requêtes simultanées</string>
     <string name="tweaks_connection_max_threads_description">Nombre total de requêtes réseau en parallèle autorisées sur toutes les sources (1-32). Les limites de sécurité par site restent actives.</string>
+
+    <string name="mirror_mode_direct_only">Direct seul</string>
+    <string name="mirror_mode_auto_pool">Pool auto</string>
+    <string name="mirror_mode_pinned_single">Fixe</string>
+    <string name="mirror_mode_direct_only_desc">Connexion directe a GitHub uniquement. Aucune requete vers des miroirs tiers.</string>
+    <string name="mirror_mode_auto_pool_desc">Selectionnez les routes autorisees. La route active est conservee tant qu'elle fonctionne et bascule uniquement en cas d'echec. Les routes decochees ne sont jamais contactees.</string>
+    <string name="mirror_mode_pinned_single_desc">Verrouille les telechargements sur une seule route sans repli automatique.</string>
+    <string name="mirror_pool_min_release_hint">Conservez au moins une route de telechargement de paquets activee.</string>
+    <string name="mirror_raw_only_badge">Fichiers uniquement (pas de paquets)</string>
+    <string name="mirror_raw_only_pinned_hint">Fichiers uniquement - utilisez le pool auto avec une route de paquets</string>
+    <string name="mirror_custom_configured">Configure : %1$s</string>
+    <string name="mirror_custom_not_configured">Configurer un modele d'URL de miroir personnalise</string>
+    <string name="mirror_custom_validation_invalid">Utilisez https:// avec {url} une fois ou {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Effacer</string>
+    <string name="mirror_open_connectivity_settings">Proxy et parametres de connexion</string>
+    <string name="mirror_measure_active">Mesurer les routes actives</string>
+    <string name="mirror_measure_active_sub">Teste uniquement les routes autorisees par le mode actuel</string>
 </resources>

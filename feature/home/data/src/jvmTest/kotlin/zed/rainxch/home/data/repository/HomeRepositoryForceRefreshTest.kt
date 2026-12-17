@@ -459,7 +459,7 @@ class HomeRepositoryForceRefreshTest {
                 val result = dataSource.getCachedTrendingRepos(DiscoveryPlatform.Android, forceRefresh = true)
                 assertEquals(null, result)
 
-                val offlineSignals = gateway.signals.filter { it.first.credentialGroup == "offline" }
+                val offlineSignals = gateway.signals.filter { it.first.credentialGroup.startsWith("offline:") }
                 assertTrue(offlineSignals.isNotEmpty(), "Expected offline fallback signal")
                 assertTrue(offlineSignals.none { it.second == AdapterSignal.Ok })
                 assertTrue(

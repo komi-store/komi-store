@@ -4,11 +4,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import zed.rainxch.core.data.network.MirrorActive
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.FakeMonotonicClock
-import zed.rainxch.core.domain.model.mirror.TrafficKind
+import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.AssetIdentity
@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -30,10 +31,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DownloadStallWatchdogTest {
+    private lateinit var savedSnapshot: ProxyManager.TestSnapshot
+
+    @BeforeTest
+    fun captureProxyAndMirror() {
+        savedSnapshot = ProxyManager.captureTestSnapshot()
+    }
+
     @AfterTest
     fun resetProxyAndMirror() {
-        ProxyManager.setConfig(ProxyScope.DOWNLOAD, ProxyConfig.None)
-        ProxyManager.setMirror(null)
+        ProxyManager.restoreTestSnapshot(savedSnapshot)
     }
 
     @Test
@@ -217,10 +224,9 @@ class DownloadStallWatchdogTest {
             val mirrorCanceled = CompletableDeferred<Unit>()
             val mirrorSession = watchdog.startSession(watchMirror = true) { mirrorCanceled.complete(Unit) }
             try {
-                ProxyManager.setMirror(
-                    MirrorActive(
-                        template = "https://mirror2.example.test/{url}",
-                        trafficKinds = setOf(TrafficKind.RELEASE_ASSET),
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(
+                        preference = MirrorPreference.PinnedSingle("ghfast_top"),
                     ),
                 )
                 withTimeout(2_000L) { mirrorCanceled.await() }

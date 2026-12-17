@@ -1668,4 +1668,21 @@
     <string name="details_sections_deferred_load">Wczytaj zawartość</string>
     <string name="tweaks_connection_max_threads_title">Maksymalna liczba jednoczesnych wątków żądań</string>
     <string name="tweaks_connection_max_threads_description">Łączna liczba równoległych żądań sieciowych ze wszystkich źródeł (1-32). Limity bezpieczeństwa dla pojedynczych witryn nadal obowiązują.</string>
+
+    <string name="mirror_mode_direct_only">Tylko bezposrednio</string>
+    <string name="mirror_mode_auto_pool">Pula auto</string>
+    <string name="mirror_mode_pinned_single">Przypiety</string>
+    <string name="mirror_mode_direct_only_desc">Laczy sie bezposrednio z GitHub. Zadne zadania nie trafiaja do zewnetrznych mirrorow.</string>
+    <string name="mirror_mode_auto_pool_desc">Wybierz dozwolone trasy. Dzialajaca trasa nie zmienia sie i przelacza tylko po bledzie. Odznaczone trasy nigdy nie sa uzywane.</string>
+    <string name="mirror_mode_pinned_single_desc">Blokuje pobieranie na jednej trasie bez automatycznego przelaczania.</string>
+    <string name="mirror_pool_min_release_hint">Pozostaw wlaczona co najmniej jedna trase pobierania wydan.</string>
+    <string name="mirror_raw_only_badge">Tylko pliki (bez paczek wydan)</string>
+    <string name="mirror_raw_only_pinned_hint">Tylko pliki - uzyj w Puli auto razem z trasa wydan</string>
+    <string name="mirror_custom_configured">Skonfigurowano: %1$s</string>
+    <string name="mirror_custom_not_configured">Skonfiguruj wlasny szablon URL mirrora</string>
+    <string name="mirror_custom_validation_invalid">Uzyj https:// z jednym {url} lub {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Wyczysc</string>
+    <string name="mirror_open_connectivity_settings">Ustawienia proxy i polaczenia</string>
+    <string name="mirror_measure_active">Zmierz aktywne trasy</string>
+    <string name="mirror_measure_active_sub">Sprawdza tylko trasy dozwolone w biezacym trybie</string>
 </resources>

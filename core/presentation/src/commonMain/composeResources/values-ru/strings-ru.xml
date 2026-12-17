@@ -1668,4 +1668,21 @@
     <string name="details_sections_deferred_load">Загрузить содержимое</string>
     <string name="tweaks_connection_max_threads_title">Максимум одновременных потоков запросов</string>
     <string name="tweaks_connection_max_threads_description">Общее число параллельных сетевых запросов по всем источникам (1-32). Ограничения безопасности для отдельных сайтов сохраняются.</string>
+
+    <string name="mirror_mode_direct_only">Только напрямую</string>
+    <string name="mirror_mode_auto_pool">Авто-пул</string>
+    <string name="mirror_mode_pinned_single">Один канал</string>
+    <string name="mirror_mode_direct_only_desc">Подключение только напрямую к GitHub. Сторонние зеркала не используются.</string>
+    <string name="mirror_mode_auto_pool_desc">Выберите разрешенные маршруты. Рабочий маршрут не меняется и переключается только при сбое. Снятые маршруты не опрашиваются.</string>
+    <string name="mirror_mode_pinned_single_desc">Закрепляет загрузки за одним маршрутом без автоматического отката.</string>
+    <string name="mirror_pool_min_release_hint">Оставьте включенным хотя бы один маршрут для загрузки релизов.</string>
+    <string name="mirror_raw_only_badge">Только файлы (не для релизов)</string>
+    <string name="mirror_raw_only_pinned_hint">Только файлы - используйте в Авто-пуле с маршрутом релизов</string>
+    <string name="mirror_custom_configured">Настроено: %1$s</string>
+    <string name="mirror_custom_not_configured">Настроить шаблон URL своего зеркала</string>
+    <string name="mirror_custom_validation_invalid">Используйте https:// с одним {url} или {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Очистить</string>
+    <string name="mirror_open_connectivity_settings">Настройки прокси и подключения</string>
+    <string name="mirror_measure_active">Измерить активные маршруты</string>
+    <string name="mirror_measure_active_sub">Проверяются только маршруты, разрешенные текущим режимом</string>
 </resources>

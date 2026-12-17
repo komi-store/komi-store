@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import zed.rainxch.core.data.network.MirrorActive
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.ActiveCooldown
 import zed.rainxch.core.data.scheduling.AdapterSignal
@@ -48,6 +47,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -57,9 +57,16 @@ import kotlin.test.assertTrue
 
 @Suppress("LargeClass")
 class DownloadGatewayExecutorTest {
+    private lateinit var savedProxySnapshot: ProxyManager.TestSnapshot
+
+    @BeforeTest
+    fun captureProxy() {
+        savedProxySnapshot = ProxyManager.captureTestSnapshot()
+    }
+
     @AfterTest
     fun resetMirror() {
-        ProxyManager.setMirror(null)
+        ProxyManager.restoreTestSnapshot(savedProxySnapshot)
     }
 
     @Test
@@ -463,15 +470,16 @@ class DownloadGatewayExecutorTest {
         }
 
     @Test
-    fun mirror404ReportsSoftGlitchInsteadOfTargetTerminal() =
+    fun mirror404ReportsSoftGlitchAndPreservesPartialInsteadOfTargetTerminal() =
         runBlocking {
             val dir = Files.createTempDirectory("komi-dl-mirror-404").toFile()
+            val savedSnapshot = ProxyManager.captureTestSnapshot()
             try {
-                ProxyManager.setMirror(
-                    MirrorActive(
-                        template = "https://mirror.example.test/{url}",
-                        trafficKinds = setOf(TrafficKind.RELEASE_ASSET),
-                    ),
+                val partFile = File(dir, PartialNaming.part("app.apk")).apply { writeBytes(ByteArray(16) { 1 }) }
+                val metaFile = File(dir, PartialNaming.meta("app.apk"))
+                DownloadTransferSupport.writeIdentity(
+                    metaFile,
+                    PartialIdentity(assetId = 21L, digest = null, size = 100L, offset = 16L),
                 )
                 val gateway = RecordingGateway()
                 val executor =
@@ -481,30 +489,35 @@ class DownloadGatewayExecutorTest {
                         delayFn = {},
                     )
 
-                assertFailsWith<AssetSourceGoneException> {
-                    executor.executeDownload(
-                        request =
-                            DownloadTransferRequest(
-                                downloadId = "dl-m404",
-                                initialUrl = "https://mirror.example.test/https://github.com/acme/app/app.apk",
-                                safeName = "app.apk",
-                                targetDir = dir,
-                                bypassMirror = false,
-                                identity = AssetIdentity(assetId = 21L, size = 100L),
-                            ),
-                        isCancelled = { false },
-                        registerCall = {},
-                        callFactory = {
-                            FakeHttpCall(FakeHttpResponse(statusCode = 404, contentLength = 0L, bodyBytes = ByteArray(0)))
-                        },
-                        emit = {},
-                    )
-                }
+                val error =
+                    assertFailsWith<DownloadHttpStatusException> {
+                        executor.executeDownload(
+                            request =
+                                DownloadTransferRequest(
+                                    downloadId = "dl-m404",
+                                    initialUrl = "https://mirror.example.test/https://github.com/acme/app/app.apk",
+                                    safeName = "app.apk",
+                                    targetDir = dir,
+                                    bypassMirror = false,
+                                    isMirrorAttempt = true,
+                                    identity = AssetIdentity(assetId = 21L, size = 100L),
+                                ),
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = {
+                                FakeHttpCall(FakeHttpResponse(statusCode = 404, contentLength = 0L, bodyBytes = ByteArray(0)))
+                            },
+                            emit = {},
+                        )
+                    }
 
+                assertEquals(404, error.statusCode)
+                assertTrue(partFile.exists(), "Mirror 404 must preserve existing .part file for next AutoPool candidate")
                 val signal = gateway.signals.single().second
                 assertTrue(signal is AdapterSignal.SoftGlitch)
                 assertEquals("mirrorAssetMiss", signal.reason)
             } finally {
+                ProxyManager.restoreTestSnapshot(savedSnapshot)
                 dir.deleteRecursively()
             }
         }

@@ -61,6 +61,7 @@ import kotlin.test.assertTrue
 
 class TweaksAndMirrorControlTest {
     @Test
+    @Suppress("LongMethod")
     fun test_g_mirror_picker_pick_fastest_is_single_flight_and_cancels_on_clear() {
         runBlocking {
             val measureCalls = AtomicInteger(0)
@@ -102,12 +103,17 @@ class TweaksAndMirrorControlTest {
                     )
                 val store = attachToStore(vm)
 
-                // Init launches measureLatencies once; trigger OnAutoPickFastest twice while it is running.
+                // Init must NOT auto-probe any mirror (DirectOnly zero-byte guarantee).
+                delay(50L)
+                assertEquals(0, measureCalls.get(), "Opening MirrorPicker must not auto-probe mirrors")
+
+                // Manual OnMeasureLatencies must be single-flight while running.
+                vm.onAction(MirrorPickerAction.OnMeasureLatencies)
                 withTimeout(5_000L) { firstMeasureStarted.await() }
-                vm.onAction(MirrorPickerAction.OnAutoPickFastest)
-                vm.onAction(MirrorPickerAction.OnAutoPickFastest)
+                vm.onAction(MirrorPickerAction.OnMeasureLatencies)
+                vm.onAction(MirrorPickerAction.OnMeasureLatencies)
                 delay(30L)
-                assertEquals(1, measureCalls.get(), "Pick fastest must join active measureLatencies without duplicating")
+                assertEquals(1, measureCalls.get(), "Manual measureLatencies must be single-flight")
 
                 releaseMeasure.complete(Unit)
                 withTimeout(5_000L) {
@@ -430,7 +436,8 @@ class TweaksAndMirrorControlTest {
                     ),
                 ),
             )
-        private val pref = MutableStateFlow<MirrorPreference>(MirrorPreference.Direct)
+        private val pref = MutableStateFlow<MirrorPreference>(MirrorPreference.DirectOnly)
+        private val customTemplate = MutableStateFlow("")
         private val latencies = MutableStateFlow<Map<String, Int>>(emptyMap())
         private val removed = MutableSharedFlow<MirrorRemoved>()
 
@@ -442,6 +449,12 @@ class TweaksAndMirrorControlTest {
 
         override suspend fun setPreference(pref: MirrorPreference) {
             this.pref.value = pref
+        }
+
+        override fun observeCustomTemplate(): Flow<String> = customTemplate
+
+        override suspend fun setCustomTemplate(template: String) {
+            customTemplate.value = template
         }
 
         override fun observeMeasuredLatencies(): Flow<Map<String, Int>> = latencies

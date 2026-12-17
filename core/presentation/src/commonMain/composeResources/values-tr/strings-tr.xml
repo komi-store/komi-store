@@ -1658,4 +1658,21 @@
     <string name="details_sections_deferred_load">İçeriği yükle</string>
     <string name="tweaks_connection_max_threads_title">Maksimum eşzamanlı istek iş parçacığı</string>
     <string name="tweaks_connection_max_threads_description">Tüm kaynaklarda izin verilen toplam paralel ağ isteği sayısı (1-32). Site başına güvenlik sınırları geçerli kalır.</string>
+
+    <string name="mirror_mode_direct_only">Sadece dogrudan</string>
+    <string name="mirror_mode_auto_pool">Oto havuz</string>
+    <string name="mirror_mode_pinned_single">Sabit</string>
+    <string name="mirror_mode_direct_only_desc">Dogrudan GitHub'a baglanir. Ucuncu taraf yansilara hic istek gonderilmez.</string>
+    <string name="mirror_mode_auto_pool_desc">Izin verilen yollari secin. Calisan yol korunur ve yalnizca hata oldugunda degistirilir. Isaretlenmeyen yollara baglanilmaz.</string>
+    <string name="mirror_mode_pinned_single_desc">Otomatik yedekleme olmadan aktarimlari tek bir yola kilitler.</string>
+    <string name="mirror_pool_min_release_hint">En az bir surum indirme yolu etkin kalmalidir.</string>
+    <string name="mirror_raw_only_badge">Sadece dosyalar (surum indirme yok)</string>
+    <string name="mirror_raw_only_pinned_hint">Sadece dosyalar - Oto havuzda bir surum yoluyla birlikte kullanin</string>
+    <string name="mirror_custom_configured">Ayarlandi: %1$s</string>
+    <string name="mirror_custom_not_configured">Ozel yansi URL sablonu yapilandir</string>
+    <string name="mirror_custom_validation_invalid">https:// ile tek {url} veya {owner}/{repo}/{ref}/{path} kullanin</string>
+    <string name="mirror_custom_clear">Temizle</string>
+    <string name="mirror_open_connectivity_settings">Proxy ve baglanti ayarlari</string>
+    <string name="mirror_measure_active">Etkin yollari olc</string>
+    <string name="mirror_measure_active_sub">Yalnizca mevcut modun izin verdigi yollari test eder</string>
 </resources>

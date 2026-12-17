@@ -1708,4 +1708,21 @@
     <string name="details_sections_deferred_load">تحميل المحتوى</string>
     <string name="tweaks_connection_max_threads_title">الحد الأقصى لخيوط الطلبات المتزامنة</string>
     <string name="tweaks_connection_max_threads_description">إجمالي طلبات الشبكة المتوازية المسموح بها عبر جميع المصادر (1-32). تظل حدود الأمان لكل موقع سارية.</string>
+
+    <string name="mirror_mode_direct_only">مباشر فقط</string>
+    <string name="mirror_mode_auto_pool">مجموعة تلقائية</string>
+    <string name="mirror_mode_pinned_single">مسار ثابت</string>
+    <string name="mirror_mode_direct_only_desc">الاتصال المباشر بـ GitHub فقط دون إرسال أي طلبات إلى المرايا الخارجية.</string>
+    <string name="mirror_mode_auto_pool_desc">اختر المسارات المسموح بها. يستمر النقل على المسار العامل ويتحول فقط عند الفشل، ولا يتم الاتصال بالمسارات غير المحددة.</string>
+    <string name="mirror_mode_pinned_single_desc">تثبيت التنزيل على مسار واحد دون تبديل تلقائي.</string>
+    <string name="mirror_pool_min_release_hint">يجب إبقاء مسار واحد على الأقل لتنزيل الإصدارات مفعلاً.</string>
+    <string name="mirror_raw_only_badge">ملفات نصية فقط (ليس لحزم الإصدارات)</string>
+    <string name="mirror_raw_only_pinned_hint">ملفات نصية فقط - استخدمه ضمن المجموعة التلقائية مع مسار إصدارات</string>
+    <string name="mirror_custom_configured">مُعد: %1$s</string>
+    <string name="mirror_custom_not_configured">إعداد قالب رابط مرآة مخصصة</string>
+    <string name="mirror_custom_validation_invalid">استخدم https:// مع {url} مرة واحدة أو {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">مسح</string>
+    <string name="mirror_open_connectivity_settings">إعدادات الوكيل والاتصال</string>
+    <string name="mirror_measure_active">قياس المسارات النشطة</string>
+    <string name="mirror_measure_active_sub">يفحص فقط المسارات المسموح بها في الوضع الحالي</string>
 </resources>

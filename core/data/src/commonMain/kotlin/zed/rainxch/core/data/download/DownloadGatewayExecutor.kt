@@ -135,6 +135,10 @@ class DownloadGatewayExecutor(
                     error
                 }
 
+                is DownloadHttpStatusException if PartialDisposal.shouldDiscardPartial(error.statusCode, explicitDiscard = false) -> {
+                    error
+                }
+
                 is LocalIoFailure -> {
                     if (recoverFromLocalFailure(request, state, error)) {
                         return
@@ -285,7 +289,7 @@ class DownloadGatewayExecutor(
                     includeAuth = includeAuth,
                     resumeFrom = resumeFrom,
                     redirectIndex = redirectsFollowed,
-                    isMirrorHop = DownloadHopPolicy.isMirrorHost(request, currentHost, redirectsFollowed),
+                    isMirrorHop = !request.bypassMirror && redirectsFollowed == 0 && request.isMirrorAttempt,
                 )
             when (
                 val outcome =

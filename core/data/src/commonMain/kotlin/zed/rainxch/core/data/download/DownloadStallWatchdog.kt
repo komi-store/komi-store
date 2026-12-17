@@ -8,7 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import zed.rainxch.core.data.network.MirrorActive
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.domain.model.settings.ProxyConfig
@@ -28,7 +28,7 @@ class DownloadStallWatchdog(
     private val clock: MonotonicClock,
     private val networkGenerationProvider: () -> Long,
     private val proxyFlow: StateFlow<ProxyConfig> = ProxyManager.configFlow(ProxyScope.DOWNLOAD),
-    private val mirrorFlow: StateFlow<MirrorActive?> = ProxyManager.mirrorFlow,
+    private val routePlanFlow: StateFlow<RoutePlanSnapshot> = ProxyManager.routePlanFlow,
     val normalStallTimeoutMs: Long = DEFAULT_NORMAL_STALL_TIMEOUT_MS,
     val networkChangeStallTimeoutMs: Long = DEFAULT_NETWORK_CHANGE_STALL_TIMEOUT_MS,
     private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
@@ -42,7 +42,7 @@ class DownloadStallWatchdog(
             clock = clock,
             networkGenerationProvider = networkGenerationProvider,
             proxyFlow = proxyFlow,
-            mirrorFlow = mirrorFlow,
+            routePlanFlow = routePlanFlow,
             watchMirror = watchMirror,
             normalStallTimeoutMs = normalStallTimeoutMs,
             networkChangeStallTimeoutMs = networkChangeStallTimeoutMs,
@@ -56,7 +56,7 @@ class DownloadStallWatchdog(
         private val clock: MonotonicClock,
         private val networkGenerationProvider: () -> Long,
         private val proxyFlow: StateFlow<ProxyConfig>,
-        private val mirrorFlow: StateFlow<MirrorActive?>,
+        private val routePlanFlow: StateFlow<RoutePlanSnapshot>,
         private val watchMirror: Boolean,
         private val normalStallTimeoutMs: Long,
         private val networkChangeStallTimeoutMs: Long,
@@ -66,7 +66,7 @@ class DownloadStallWatchdog(
     ) {
         private val initialNetworkGen = networkGenerationProvider()
         private val initialProxy = proxyFlow.value
-        private val initialMirror = mirrorFlow.value
+        private val initialRoutingSignature = routePlanFlow.value.routingSignature()
         private val lastProgressMs = AtomicLong(clock.nowMs())
         private val reasonRef = AtomicReference<StallInterruptReason?>(null)
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -81,8 +81,8 @@ class DownloadStallWatchdog(
             }
             if (watchMirror) {
                 scope.launch {
-                    mirrorFlow.collect { updated ->
-                        if (updated != initialMirror) {
+                    routePlanFlow.collect { updated ->
+                        if (updated.routingSignature() != initialRoutingSignature) {
                             trigger(StallInterruptReason.ProxyOrMirrorChanged)
                         }
                     }
@@ -127,7 +127,9 @@ class DownloadStallWatchdog(
             }
         }
 
-        private fun hasConfigChanged(): Boolean = proxyFlow.value != initialProxy || (watchMirror && mirrorFlow.value != initialMirror)
+        private fun hasConfigChanged(): Boolean =
+            proxyFlow.value != initialProxy ||
+                (watchMirror && routePlanFlow.value.routingSignature() != initialRoutingSignature)
 
         private fun trigger(reason: StallInterruptReason) {
             if (reasonRef.compareAndSet(null, reason)) {

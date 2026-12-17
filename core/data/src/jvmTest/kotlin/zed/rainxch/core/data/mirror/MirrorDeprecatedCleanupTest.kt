@@ -90,14 +90,14 @@ class MirrorDeprecatedCleanupTest {
                 val notice = withTimeout(3_000L) { repository.observeRemovedNotices().first() }
                 val preference =
                     withTimeout(3_000L) {
-                        repository.observePreference().first { it == MirrorPreference.Direct }
+                        repository.observePreference().first { it == MirrorPreference.DirectOnly }
                     }
                 val catalog = withTimeout(3_000L) { repository.observeCatalog().first { it.isNotEmpty() } }
 
                 assertEquals("github.moeyy.xyz", notice.displayName)
-                assertEquals(MirrorPreference.Direct, preference)
+                assertEquals(MirrorPreference.DirectOnly, preference)
                 assertEquals("direct", ksafe.safeGet("mirror_preferred_id", ""))
-                assertEquals("", ksafe.safeGet("mirror_custom_template", ""))
+                assertEquals("https://old.custom/{owner}/{repo}", ksafe.safeGet("mirror_custom_template", ""))
                 assertFalse("moeyy_xyz" in catalog.map { it.id })
                 assertFalse(
                     ksafe.safeGet("mirror_preferred_id", "") in
@@ -140,6 +140,7 @@ class MirrorDeprecatedCleanupTest {
                         ksafe.safeGet("mirror_cached_list_json", ""),
                     )
                 assertTrue(cached.mirrors.none { it.id in deadIds }, "cached JSON must not persist dead mirrors")
+                repository.setPreference(MirrorPreference.AutoPool(setOf("direct", "ghfast_top")))
                 repository.measureLatencies().getOrThrow()
             }
         }

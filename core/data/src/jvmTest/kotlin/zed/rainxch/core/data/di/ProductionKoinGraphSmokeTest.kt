@@ -33,6 +33,7 @@ import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
 import zed.rainxch.core.data.local.db.compat.openJvmConnection
 import zed.rainxch.core.data.local.db.compat.openJvmReadOnlyConnection
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
@@ -48,6 +49,7 @@ import zed.rainxch.core.data.scheduling.GatewayNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.UpdateTasksImpl
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.scheduling.UpdateTasks
@@ -65,13 +67,13 @@ class ProductionKoinGraphSmokeTest {
         val resources = TestResources(tempDir.toFile())
         var app: KoinApplication? = null
         var koinScope: CoroutineScope? = null
-        val savedMirror = ProxyManager.currentMirror()
+        val savedProxySnapshot = ProxyManager.captureTestSnapshot()
         try {
             runBlocking {
                 resources.prefsKsafe.safePut("mirror_preferred_id", "__custom__")
-                resources.prefsKsafe.safePut("mirror_custom_template", "https://mirror.example/{owner}/{repo}")
+                resources.prefsKsafe.safePut("mirror_custom_template", "https://mirror.example/{url}")
             }
-            ProxyManager.setMirror(null)
+            ProxyManager.setRoutePlan(RoutePlanSnapshot())
             app =
                 koinApplication(createEagerInstances = false) {
                     modules(
@@ -85,14 +87,16 @@ class ProductionKoinGraphSmokeTest {
             koinScope = app.koin.get<CoroutineScope>()
             app.createEagerInstances()
 
-            val mirror =
+            val activeTemplate =
                 runBlocking {
                     withTimeout(3_000L) {
-                        while (ProxyManager.currentMirror() == null) delay(10L)
-                        ProxyManager.currentMirror()
+                        while (ProxyManager.allowedRoutes(TrafficKind.RELEASE_ASSET).firstOrNull()?.urlTemplate == null) {
+                            delay(10L)
+                        }
+                        ProxyManager.allowedRoutes(TrafficKind.RELEASE_ASSET).firstOrNull()?.urlTemplate
                     }
                 }
-            assertEquals("https://mirror.example/{owner}/{repo}", mirror?.template)
+            assertEquals("https://mirror.example/{url}", activeTemplate)
 
             val koin = app.koin
             assertIs<DefaultNetworkGateway>(koin.get<NetworkGateway>())
@@ -116,7 +120,7 @@ class ProductionKoinGraphSmokeTest {
             }
         } finally {
             resources.close(koinScope, app)
-            ProxyManager.setMirror(savedMirror)
+            ProxyManager.restoreTestSnapshot(savedProxySnapshot)
             tempDir.toFile().deleteRecursively()
         }
     }

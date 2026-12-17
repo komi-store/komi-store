@@ -1,5 +1,6 @@
 package zed.rainxch.details.data.repository
 
+import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -192,32 +193,20 @@ internal class DetailsGatewayHelper(
     suspend fun <T> raw(
         url: String,
         operationId: String,
-        isSignedIn: Boolean,
-        block: suspend () -> Result<T>,
-    ): Result<T> {
-        val host = GatewayNetworkRunner.extractHost(url, GatewayNetworkRunner.RAW_GITHUB_HOST)
-        val egress =
-            zed.rainxch.core.data.scheduling.NetworkEgress(
-                host = host,
-                credentialGroup = "raw:$host",
-                trafficClass = NetworkTrafficClass.InteractiveUi,
-                source = NetworkSource.Details,
-                sourceKey = "raw:$host",
-            )
-        val context =
-            zed.rainxch.core.data.scheduling.NetworkAttemptContext(
-                operationId = operationId,
-                owner = OWNER,
-                demand = TaskDemand.NormalProgress,
-                hasNextHop = isSignedIn,
-            )
-        return runner.execute(
-            egress = egress,
-            context = context,
-            classifyResult = GatewayNetworkRunner::classifyResultSignal,
-            block = block,
+        request: suspend (String) -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T =
+        runner.runRawGithubHttp(
+            rawUrl = url,
+            sourcePrefix = "raw",
+            owner = OWNER,
+            operationId = operationId,
+            source = NetworkSource.Details,
+            trafficClass = NetworkTrafficClass.InteractiveUi,
+            demand = TaskDemand.NormalProgress,
+            request = request,
+            decode = decode,
         )
-    }
 
     private companion object {
         const val OWNER = "DetailsRepository"

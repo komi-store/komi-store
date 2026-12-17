@@ -1612,4 +1612,21 @@
     <string name="details_sections_deferred_load">加载内容</string>
     <string name="tweaks_connection_max_threads_title">最高允许访问线程</string>
     <string name="tweaks_connection_max_threads_description">全部源合计允许同时发起的并发网络请求总数 (1-32)。单站点并发仍受安全上限保护。</string>
+
+    <string name="mirror_mode_direct_only">仅直连</string>
+    <string name="mirror_mode_auto_pool">自动池</string>
+    <string name="mirror_mode_pinned_single">单通道</string>
+    <string name="mirror_mode_direct_only_desc">始终直连 GitHub，不向任何第三方镜像发送请求。</string>
+    <string name="mirror_mode_auto_pool_desc">勾选允许使用的通道。当前通道正常时不切换，仅在断流或限流时切往下一候选，未勾选通道绝不探测或重试。</string>
+    <string name="mirror_mode_pinned_single_desc">强制锁定单一通道，失败时不自动回退到其他通道。</string>
+    <string name="mirror_pool_min_release_hint">至少保留一条支持安装包下载的通道。</string>
+    <string name="mirror_raw_only_badge">仅支持文本文件（不支持安装包下载）</string>
+    <string name="mirror_raw_only_pinned_hint">仅支持文本文件，请在自动池中搭配下载通道使用</string>
+    <string name="mirror_custom_configured">已配置：%1$s</string>
+    <string name="mirror_custom_not_configured">点击配置自定义镜像 URL 模板</string>
+    <string name="mirror_custom_validation_invalid">需使用 https:// 且包含唯一 {url}，或同时包含 {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">清除</string>
+    <string name="mirror_open_connectivity_settings">代理与连接设置</string>
+    <string name="mirror_measure_active">测速当前启用通道</string>
+    <string name="mirror_measure_active_sub">仅探测当前模式允许使用的通道</string>
 </resources>

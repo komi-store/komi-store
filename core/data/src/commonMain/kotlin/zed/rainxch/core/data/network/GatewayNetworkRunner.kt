@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.mirror.RouteSelector
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -333,6 +334,33 @@ class GatewayNetworkRunner(
                     demand = demand,
                     userInitiated = userInitiated,
                 ),
+            request = request,
+            decode = decode,
+        )
+
+    suspend fun <T> runRawGithubHttp(
+        rawUrl: String,
+        sourcePrefix: String,
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        request: suspend (String) -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T =
+        RouteSelector.executeRawGithubHttp(
+            runner = this,
+            gateway = gateway,
+            rawUrl = rawUrl,
+            sourcePrefix = sourcePrefix,
+            owner = owner,
+            operationId = operationId,
+            source = source,
+            trafficClass = trafficClass,
+            demand = demand,
+            userInitiated = userInitiated,
             request = request,
             decode = decode,
         )

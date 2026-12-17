@@ -17,6 +17,7 @@ import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.FakeTokenStore
 import zed.rainxch.core.data.secure.safePut
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
+import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
 import java.io.File
@@ -35,16 +36,16 @@ class MirrorColdStartTest {
             val apiClient = CountingMirrorApiClient(backend)
             val probe = CountingMirrorLatencyProbe()
             val ksafe = KSafe(fileName = "mirror_cold", baseDir = tempDir)
-            val savedMirror = ProxyManager.currentMirror()
+            val savedSnapshot = ProxyManager.captureTestSnapshot()
             try {
                 val dataStore =
                     PreferenceDataStoreFactory.create(
                         scope = dataStoreScope,
                         produceFile = { File(tempDir, "prefs.preferences_pb") },
                     )
-                ProxyManager.setMirror(null)
+                ProxyManager.setRoutePlan(RoutePlanSnapshot())
                 ksafe.safePut("mirror_preferred_id", "__custom__")
-                ksafe.safePut("mirror_custom_template", "https://mirror.example/{owner}/{repo}")
+                ksafe.safePut("mirror_custom_template", "https://mirror.example/{url}")
                 // Stale cache must no longer trigger an eager catalog refresh during construction.
                 ksafe.safePut("mirror_cached_list_at", 0L)
 
@@ -59,11 +60,13 @@ class MirrorColdStartTest {
                 ProxyManager.bootstrapMirror(repository, appScope)
 
                 withTimeout(3_000L) {
-                    while (ProxyManager.currentMirror() == null) delay(10L)
+                    while (ProxyManager.allowedRoutes(TrafficKind.RELEASE_ASSET).firstOrNull()?.urlTemplate == null) {
+                        delay(10L)
+                    }
                 }
                 assertEquals(
-                    "https://mirror.example/{owner}/{repo}",
-                    ProxyManager.currentMirror()?.template,
+                    "https://mirror.example/{url}",
+                    ProxyManager.allowedRoutes(TrafficKind.RELEASE_ASSET).firstOrNull()?.urlTemplate,
                 )
                 assertEquals(0, apiClient.fetchCalls, "cold start must not fetch the remote mirror catalog")
                 assertEquals(0, probe.calls, "cold start must not measure mirror latency")
@@ -71,7 +74,7 @@ class MirrorColdStartTest {
                 assertEquals(0, apiClient.fetchCalls)
                 assertEquals(0, probe.calls)
             } finally {
-                ProxyManager.setMirror(savedMirror)
+                ProxyManager.restoreTestSnapshot(savedSnapshot)
                 appScope.cancel()
                 dataStoreScope.cancel()
                 backend.close()

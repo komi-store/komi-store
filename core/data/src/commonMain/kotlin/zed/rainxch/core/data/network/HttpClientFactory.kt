@@ -25,6 +25,13 @@ import kotlin.coroutines.cancellation.CancellationException
 expect fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient
 
 internal const val DEFAULT_USER_AGENT = "GithubStore/1.0 (KMP)"
+internal const val GITHUB_API_VERSION_HEADER = "X-GitHub-Api-Version"
+internal val OFFICIAL_GITHUB_HOSTS: Set<String> =
+    setOf(
+        "api.github.com",
+        "github.com",
+        "raw.githubusercontent.com",
+    )
 
 // Shared with parseStarredPage, so a page decodes the same way in both places.
 internal val gitHubJson =
@@ -108,19 +115,23 @@ private fun HttpClientConfig<*>.configureGitHubClient(
     expectSuccess = false
 
     defaultRequest {
+        val requestHost = url.host.lowercase()
+        val isOfficialTarget = requestHost.isBlank() || requestHost in OFFICIAL_GITHUB_HOSTS
         url("https://api.github.com")
         header(HttpHeaders.Accept, "application/vnd.github+json")
-        header("X-GitHub-Api-Version", "2022-11-28")
         header(HttpHeaders.UserAgent, DEFAULT_USER_AGENT)
 
-        val token =
-            tokenStore
-                .blockingCurrentToken()
-                ?.accessToken
-                ?.trim()
-                .orEmpty()
-        if (token.isNotEmpty()) {
-            header(HttpHeaders.Authorization, "Bearer $token")
+        if (isOfficialTarget) {
+            header(GITHUB_API_VERSION_HEADER, "2022-11-28")
+            val token =
+                tokenStore
+                    .blockingCurrentToken()
+                    ?.accessToken
+                    ?.trim()
+                    .orEmpty()
+            if (token.isNotEmpty()) {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
         }
     }
 }

@@ -16,10 +16,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import zed.rainxch.core.data.network.MirrorActive
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.repository.NoopLogger
-import zed.rainxch.core.domain.model.mirror.TrafficKind
+import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.repository.DEFAULT_MAX_CONCURRENT_REQUESTS
@@ -37,14 +37,13 @@ class GatewayNetworkGenerationBridgeTest {
     @Test
     fun proxyAndMirrorChangesAdvanceGatewayGeneration() =
         runBlocking {
-            val savedConfigs = ProxyScope.entries.associateWith { ProxyManager.configFlow(it).value }
-            val savedMirror = ProxyManager.currentMirror()
+            val savedSnapshot = ProxyManager.captureTestSnapshot()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
                 ProxyManager.setConfig(ProxyScope.DISCOVERY, ProxyConfig.None)
                 ProxyManager.setConfig(ProxyScope.DOWNLOAD, ProxyConfig.None)
                 ProxyManager.setConfig(ProxyScope.TRANSLATION, ProxyConfig.None)
-                ProxyManager.setMirror(null)
+                ProxyManager.setRoutePlan(RoutePlanSnapshot())
                 val gateway = createInMemoryNetworkGateway(FakeMonotonicClock(initialMonotonicMs = 1_000L))
                 GatewayNetworkGenerationBridge(
                     gateway = gateway,
@@ -60,10 +59,9 @@ class GatewayNetworkGenerationBridgeTest {
                 val afterProxyChange = gateway.networkGeneration
                 assertTrue(afterProxyChange > beforeProxyChange)
 
-                ProxyManager.setMirror(
-                    MirrorActive(
-                        template = "https://mirror.example/{owner}/{repo}",
-                        trafficKinds = setOf(TrafficKind.RELEASE_ASSET),
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(
+                        preference = MirrorPreference.PinnedSingle("ghfast_top"),
                     ),
                 )
                 withTimeout(2_000L) {
@@ -72,20 +70,18 @@ class GatewayNetworkGenerationBridgeTest {
                 assertTrue(gateway.networkGeneration > afterProxyChange)
             } finally {
                 scope.cancel()
-                ProxyScope.entries.forEach { ProxyManager.setConfig(it, savedConfigs.getValue(it)) }
-                ProxyManager.setMirror(savedMirror)
+                ProxyManager.restoreTestSnapshot(savedSnapshot)
             }
         }
 
     @Test
     fun first_signal_is_not_lost_when_the_bridge_launch_has_not_run_yet() {
-        val savedConfigs = ProxyScope.entries.associateWith { ProxyManager.configFlow(it).value }
-        val savedMirror = ProxyManager.currentMirror()
+        val savedSnapshot = ProxyManager.captureTestSnapshot()
         val dispatcher = QueuedDispatcher()
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         try {
             ProxyScope.entries.forEach { ProxyManager.setConfig(it, ProxyConfig.None) }
-            ProxyManager.setMirror(null)
+            ProxyManager.setRoutePlan(RoutePlanSnapshot())
             val gateway = GenerationGateway()
             GatewayNetworkGenerationBridge(
                 gateway = gateway,
@@ -98,12 +94,18 @@ class GatewayNetworkGenerationBridgeTest {
             dispatcher.runAll()
 
             assertEquals(before + 1, gateway.generation)
-            assertEquals("proxyOrMirrorChanged", gateway.reasons.lastOrNull())
+            assertEquals(ProxyManager.REASON_PROXY_CHANGED, gateway.reasons.lastOrNull())
+
+            ProxyManager.setRoutePlan(
+                RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top")),
+            )
+            dispatcher.runAll()
+            assertEquals(before + 2, gateway.generation)
+            assertEquals(ProxyManager.REASON_MIRROR_CHANGED, gateway.reasons.lastOrNull())
         } finally {
             scope.cancel()
             dispatcher.runAll()
-            ProxyScope.entries.forEach { ProxyManager.setConfig(it, savedConfigs.getValue(it)) }
-            ProxyManager.setMirror(savedMirror)
+            ProxyManager.restoreTestSnapshot(savedSnapshot)
         }
     }
 

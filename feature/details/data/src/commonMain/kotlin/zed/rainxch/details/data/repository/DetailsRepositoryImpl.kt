@@ -6,6 +6,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
@@ -34,6 +35,7 @@ import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.GatewayRefusedException
 import zed.rainxch.core.data.network.GatewaySwitchHopException
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.NO_MIRROR_REWRITE
 import zed.rainxch.core.data.network.RateLimitedException
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.scheduling.NetworkGateway
@@ -876,12 +878,18 @@ class DetailsRepositoryImpl internal constructor(
 
         return try {
             val rawMarkdown =
-                gw
-                    .raw("$baseUrl$path", "details-readme-raw:$owner/$repo", isSignedIn = isSignedIn()) {
-                        httpClient.executeRequest<String> {
-                            get("$baseUrl$path")
+                gw.raw(
+                    url = "$baseUrl$path",
+                    operationId = "details-readme-raw:$owner/$repo",
+                    request = { targetUrl ->
+                        httpClient.get(targetUrl) {
+                            attributes.put(NO_MIRROR_REWRITE, true)
                         }
-                    }.getOrNull()
+                    },
+                    decode = { response ->
+                        if (response.status.isSuccess()) response.bodyAsText() else null
+                    },
+                )
 
             if (rawMarkdown != null) {
                 val linkBaseUrl = "https://github.com/$owner/$repo/blob/$defaultBranch/"
@@ -1347,12 +1355,18 @@ class DetailsRepositoryImpl internal constructor(
 
         return try {
             val rawMarkdown =
-                gw
-                    .raw(fetchUrl, "details-raw-md:$fetchUrl", isSignedIn = isSignedIn()) {
-                        httpClient.executeRequest<String> {
-                            get(fetchUrl)
+                gw.raw(
+                    url = fetchUrl,
+                    operationId = "details-raw-md:$fetchUrl",
+                    request = { targetUrl ->
+                        httpClient.get(targetUrl) {
+                            attributes.put(NO_MIRROR_REWRITE, true)
                         }
-                    }.getOrNull()
+                    },
+                    decode = { response ->
+                        if (response.status.isSuccess()) response.bodyAsText() else null
+                    },
+                )
 
             if (rawMarkdown != null) {
                 val match =

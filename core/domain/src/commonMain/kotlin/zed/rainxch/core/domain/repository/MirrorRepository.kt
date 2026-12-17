@@ -5,6 +5,7 @@ import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.mirror.MirrorRemoved
 
+@Suppress("TooManyFunctions")
 interface MirrorRepository {
     fun observeCatalog(): Flow<List<MirrorConfig>>
 
@@ -15,6 +16,10 @@ interface MirrorRepository {
     fun observePreference(): Flow<MirrorPreference>
 
     suspend fun setPreference(pref: MirrorPreference)
+
+    fun observeCustomTemplate(): Flow<String>
+
+    suspend fun setCustomTemplate(template: String)
 
     fun observeMeasuredLatencies(): Flow<Map<String, Int>>
 

@@ -698,7 +698,7 @@ public fun zed.rainxch.tweaks.presentation.components.shell.SettingsGroup(modifi
     - content: STABLE (composable function type)
 
 @Composable
-public fun zed.rainxch.tweaks.presentation.components.shell.SettingsRow(title: kotlin.String, modifier: androidx.compose.ui.Modifier, subtitle: kotlin.String?, strong: kotlin.Boolean, last: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?): kotlin.Unit
+public fun zed.rainxch.tweaks.presentation.components.shell.SettingsRow(title: kotlin.String, modifier: androidx.compose.ui.Modifier, subtitle: kotlin.String?, strong: kotlin.Boolean, enabled: kotlin.Boolean, last: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -706,6 +706,7 @@ public fun zed.rainxch.tweaks.presentation.components.shell.SettingsRow(title: k
     - modifier: STABLE (marked @Stable or @Immutable)
     - subtitle: STABLE (class with no mutable properties)
     - strong: STABLE (primitive type)
+    - enabled: STABLE (primitive type)
     - last: STABLE (primitive type)
     - onClick: STABLE (function type)
     - trailing: STABLE (composable function type)
@@ -957,27 +958,30 @@ public fun zed.rainxch.tweaks.presentation.licenses.LicensesRoot(onNavigateBack:
     - viewModel: UNSTABLE (has mutable properties or unstable members)
 
 @Composable
-public fun zed.rainxch.tweaks.presentation.mirror.MirrorPickerRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel): kotlin.Unit
+public fun zed.rainxch.tweaks.presentation.mirror.MirrorPickerRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onOpenConnectivitySettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onNavigateBack: STABLE (function type)
+    - onOpenConnectivitySettings: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
 
 @Composable
-private fun zed.rainxch.tweaks.presentation.mirror.MirrorSettingsRow(mirror: zed.rainxch.core.domain.model.mirror.MirrorConfig, measuredMs: kotlin.Int?, isFastest: kotlin.Boolean, selected: kotlin.Boolean, last: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.tweaks.presentation.mirror.RouteCandidateRow(mirror: zed.rainxch.core.domain.model.mirror.MirrorConfig, mode: zed.rainxch.tweaks.presentation.mirror.MirrorRoutingMode, preference: zed.rainxch.core.domain.model.mirror.MirrorPreference, measuredMs: kotlin.Int?, enabledReleaseCount: kotlin.Int, last: kotlin.Boolean, onTogglePool: kotlin.Function0<kotlin.Unit>, onPin: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - mirror: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - mode: STABLE (class with no mutable properties)
+    - preference: UNSTABLE (cross-module type without @Stable/@Immutable)
     - measuredMs: STABLE (class with no mutable properties)
-    - isFastest: STABLE (primitive type)
-    - selected: STABLE (primitive type)
+    - enabledReleaseCount: STABLE (primitive type)
     - last: STABLE (primitive type)
-    - onClick: STABLE (function type)
+    - onTogglePool: STABLE (function type)
+    - onPin: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.tweaks.presentation.mirror.components.CustomMirrorDialog(draft: kotlin.String, error: org.jetbrains.compose.resources.StringResource?, onDraftChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.tweaks.presentation.mirror.components.CustomMirrorDialog(draft: kotlin.String, error: org.jetbrains.compose.resources.StringResource?, onDraftChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>, showClear: kotlin.Boolean, onClear: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -986,6 +990,8 @@ public fun zed.rainxch.tweaks.presentation.mirror.components.CustomMirrorDialog(
     - onDraftChange: STABLE (function type)
     - onConfirm: STABLE (function type)
     - onDismiss: STABLE (function type)
+    - showClear: STABLE (primitive type)
+    - onClear: STABLE (function type)
 
 @Composable
 public fun zed.rainxch.tweaks.presentation.mirror.components.DeployYourOwnHint(onClick: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
@@ -1009,6 +1015,31 @@ private fun zed.rainxch.tweaks.presentation.mirror.formatTestResult(result: zed.
   restartable: false
   params:
     - result: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.mirror.mirrorStatusLabel(mirror: zed.rainxch.core.domain.model.mirror.MirrorConfig, measuredMs: kotlin.Int?): kotlin.String?
+  skippable: false
+  restartable: false
+  params:
+    - mirror: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - measuredMs: STABLE (class with no mutable properties)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.mirror.modeDescription(mode: zed.rainxch.tweaks.presentation.mirror.MirrorRoutingMode): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+    - mode: STABLE (class with no mutable properties)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.mirror.routeSubtitle(mirror: zed.rainxch.core.domain.model.mirror.MirrorConfig, mode: zed.rainxch.tweaks.presentation.mirror.MirrorRoutingMode, measuredMs: kotlin.Int?, supportsRelease: kotlin.Boolean): kotlin.String?
+  skippable: false
+  restartable: false
+  params:
+    - mirror: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - mode: STABLE (class with no mutable properties)
+    - measuredMs: STABLE (class with no mutable properties)
+    - supportsRelease: STABLE (primitive type)
 
 @Composable
 public fun zed.rainxch.tweaks.presentation.rememberDownloadDirectoryPicker(onResult: kotlin.Function1<zed.rainxch.tweaks.presentation.DownloadDirectoryPickResult, kotlin.Unit>): kotlin.Function1<zed.rainxch.tweaks.presentation.DownloadDirectoryPickTarget, kotlin.Unit>

@@ -17,6 +17,7 @@ import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.GatewayNetworkRunner
+import zed.rainxch.core.data.network.NO_MIRROR_REWRITE
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
@@ -169,19 +170,21 @@ class FeedRepositoryImpl(
     private suspend fun executeOfflineGet(
         url: String,
         forceRefresh: Boolean,
-    ): BackendFeedResponse? {
-        val host = GatewayNetworkRunner.extractHost(url, GatewayNetworkRunner.RAW_GITHUB_HOST)
-        return networkRunner.runHostHttp(
-            host = host,
-            credentialGroup = "offline:$host",
-            sourceKey = "offline:$host",
+    ): BackendFeedResponse? =
+        networkRunner.runRawGithubHttp(
+            rawUrl = url,
+            sourcePrefix = "offline",
             owner = OWNER,
             operationId = "feed-offline:$url",
             source = NetworkSource.Browse,
             trafficClass = NetworkTrafficClass.InteractiveUi,
             demand = TaskDemand.ForegroundNeeded,
             userInitiated = forceRefresh,
-            request = { auxClientProvider.client.get(url) },
+            request = { targetUrl ->
+                auxClientProvider.client.get(targetUrl) {
+                    attributes.put(NO_MIRROR_REWRITE, true)
+                }
+            },
             decode = { response ->
                 if (response.status.isSuccess()) {
                     json.decodeFromString<BackendFeedResponse>(response.bodyAsText())
@@ -191,7 +194,6 @@ class FeedRepositoryImpl(
                 }
             },
         )
-    }
 
     private fun BackendFeedResponse.toFeedPage(
         fromCache: Boolean,
