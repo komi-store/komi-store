@@ -2,6 +2,7 @@ package zed.rainxch.core.data.download
 
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
@@ -33,6 +34,7 @@ data class DownloadHttpRequest(
     val host: String,
     val rangeHeader: String?,
     val includeAuth: Boolean,
+    val forceCloseConnection: Boolean = false,
 )
 
 interface DownloadHttpResponse : AutoCloseable {
@@ -62,7 +64,23 @@ data class DownloadTransferRequest(
     val isMirrorAttempt: Boolean = false,
     val isDefaultTargetDir: Boolean = false,
     val directoryFallback: DownloadDirectoryFallback? = null,
+    val forceCloseConnection: Boolean = false,
+    val attemptSink: DownloadAttemptSink? = null,
 )
+
+internal interface RoutedAssetDownloader {
+    @Suppress("LongParameterList")
+    fun downloadRouted(
+        url: String,
+        suggestedFileName: String? = null,
+        bypassMirror: Boolean = false,
+        identity: AssetIdentity? = null,
+        targetDirSnapshot: String? = null,
+        isMirrorAttempt: Boolean = false,
+        forceCloseConnection: Boolean = false,
+        attemptSink: DownloadAttemptSink? = null,
+    ): Flow<DownloadProgress>
+}
 
 interface ActiveTransferTracker {
     fun onStreamOpened(
@@ -136,6 +154,10 @@ internal class RetryBudgetState {
     var exemptNetworkReconnects: Int = 0
     var configReconnects: Int = 0
     var localDirFallbacks: Int = 0
+    var lastHopHost: String = ""
+    var lastResumeFrom: Long = 0L
+    var bytesReceivedInAttempt: Long = 0L
+    var lastHttpStatus: Int? = null
 }
 
 internal class PartialRestart : Exception()
@@ -334,14 +356,14 @@ internal object DownloadTransferSupport {
             in HTTP_SERVER_MIN..HTTP_SERVER_MAX -> {
                 HopClassifiedFailure(
                     AdapterSignal.HardFail("http$code", isConnectivityError = false),
-                    IOException("Unexpected code $code"),
+                    DownloadHttpStatusException(code, "Unexpected code $code"),
                 )
             }
 
             else -> {
                 HopClassifiedFailure(
                     AdapterSignal.SoftGlitch("http$code"),
-                    IOException("Unexpected code $code"),
+                    DownloadHttpStatusException(code, "Unexpected code $code"),
                 )
             }
         }
@@ -361,6 +383,7 @@ internal object DownloadTransferSupport {
         emit: suspend (DownloadProgress) -> Unit,
         openOutput: (File, Boolean) -> OutputStream = ::openLocalFileOutput,
         onLocalOpenFailure: ((TransferFiles, LocalIoFailure) -> Boolean)? = null,
+        onChunkWritten: ((Int) -> Unit)? = null,
     ): Long {
         val flushLock = Any()
         var downloaded = base
@@ -418,6 +441,7 @@ internal object DownloadTransferSupport {
                             total = total,
                             watchdogSession = watchdogSession,
                             emit = emit,
+                            onChunkWritten = onChunkWritten,
                         )
                     synchronized(flushLock) { buffered.flush() }
                 } finally {
@@ -437,6 +461,7 @@ internal object DownloadTransferSupport {
         total: Long?,
         watchdogSession: DownloadStallWatchdog.Session?,
         emit: suspend (DownloadProgress) -> Unit,
+        onChunkWritten: ((Int) -> Unit)? = null,
     ): Long {
         val buffer = ByteArray(BUFFER_SIZE)
         val throttle = ProgressThrottle()
@@ -448,6 +473,7 @@ internal object DownloadTransferSupport {
                 output.write(buffer, 0, bytesRead)
                 downloaded += bytesRead
             }
+            onChunkWritten?.invoke(bytesRead)
             val percent = total?.takeIf { it > 0L }?.let { ((downloaded * PERCENT_SCALE) / it).toInt() }
             val progress = DownloadProgress(downloaded, total, percent)
             if (throttle.shouldEmit(progress)) emit(progress)

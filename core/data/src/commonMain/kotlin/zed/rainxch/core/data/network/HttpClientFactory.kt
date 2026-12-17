@@ -24,6 +24,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 expect fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient
 
+internal const val DEFAULT_USER_AGENT = "GithubStore/1.0 (KMP)"
+
 // Shared with parseStarredPage, so a page decodes the same way in both places.
 internal val gitHubJson =
     Json {
@@ -109,7 +111,7 @@ private fun HttpClientConfig<*>.configureGitHubClient(
         url("https://api.github.com")
         header(HttpHeaders.Accept, "application/vnd.github+json")
         header("X-GitHub-Api-Version", "2022-11-28")
-        header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")
+        header(HttpHeaders.UserAgent, DEFAULT_USER_AGENT)
 
         val token =
             tokenStore
