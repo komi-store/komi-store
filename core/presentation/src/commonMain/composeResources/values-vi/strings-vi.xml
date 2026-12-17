@@ -1,1 +1,1493 @@
+<resources>
 
+    <string name="app_name">Komi Store</string>
+
+    <string name="navigate_back">Quay lại</string>
+    <string name="check_for_updates">Kiểm tra cập nhật</string>
+
+    <string name="cannot_launch">Không thể mở %1$s</string>
+    <string name="failed_to_open">Không mở được %1$s</string>
+    <string name="failed_to_update">Không cập nhật được %1$s: %2$s</string>
+    <string name="update_all_failed">Cập nhật tất cả thất bại: %1$s</string>
+    <string name="all_apps_updated_successfully">Đã cập nhật thành công tất cả ứng dụng</string>
+    <string name="no_updates_available">Không có bản cập nhật nào</string>
+
+    <string name="search_your_apps">Tìm trong ứng dụng của bạn</string>
+    <string name="no_apps_found">Không tìm thấy ứng dụng nào</string>
+    <string name="sort_apps">Sắp xếp ứng dụng</string>
+    <string name="sort_updates_first">Có cập nhật trước</string>
+
+    <string name="update_all">Cập nhật tất cả</string>
+    <string name="update">Cập nhật</string>
+    <string name="open">Mở</string>
+    <string name="cancel">Hủy</string>
+
+    <string name="checking">Đang kiểm tra…</string>
+    <string name="error_with_message">Lỗi: %1$s</string>
+
+    <string name="updating_x_of_y">Đang cập nhật %1$d/%2$d</string>
+    <string name="currently_updating">Hiện tại: %1$s</string>
+
+    <string name="waiting_for_authorization">Đang chờ cấp quyền…</string>
+    <string name="signed_in">Đã đăng nhập!</string>
+    <string name="redirecting_message">Bạn có thể dùng ứng dụng ngay bây giờ. Đang chuyển hướng…</string>
+    <string name="try_again">Thử lại</string>
+
+    <string name="enter_code_on_github">Nhập mã này trên GitHub:</string>
+    <string name="copy_code">Sao chép mã</string>
+    <string name="open_github">Mở GitHub</string>
+
+    <string name="unlock_full_experience">Mở khóa\ntrải nghiệm đầy đủ</string>
+
+    <string name="more_requests">Thêm lượt yêu cầu</string>
+    <string name="more_requests_description">
+        Đăng nhập để có giới hạn API cao hơn và không bị gián đoạn.
+    </string>
+
+    <string name="sign_in_with_github">Đăng nhập bằng GitHub</string>
+
+    <string name="error_unknown">Lỗi không xác định</string>
+
+    <string name="search_repositories_hint">Tìm kho lưu trữ, mô tả…</string>
+
+    <string name="filter_by_language">Lọc theo ngôn ngữ</string>
+
+    <string name="results_found">Tìm thấy %1$d kết quả</string>
+    <string name="search_results_hidden_by_seen_filter">Tất cả kết quả đang bị ẩn bởi bộ lọc “Ẩn mục đã xem”</string>
+    <string name="show_all_results">Tắt bộ lọc “Ẩn mục đã xem”</string>
+    <string name="searching_for_unseen_repos">Đang tìm các kho lưu trữ chưa xem…</string>
+
+    <string name="sort_by">Sắp xếp theo</string>
+    <string name="close">Đóng</string>
+
+    <string name="sort_most_stars">Nhiều sao nhất</string>
+    <string name="sort_most_forks">Nhiều fork nhất</string>
+    <string name="sort_best_match">Khớp nhất</string>
+    <string name="sort_recently_released">Mới phát hành</string>
+
+    <string name="sort_order_descending">Giảm dần</string>
+    <string name="sort_order_ascending">Tăng dần</string>
+    <string name="sort_label">Sắp xếp</string>
+
+    <string name="language_all">Tất cả ngôn ngữ</string>
+
+    <string name="search_failed">Tìm kiếm thất bại</string>
+    <string name="no_repositories_found">Không tìm thấy kho lưu trữ nào</string>
+
+    <string name="profile_title">Hồ sơ</string>
+
+    <string name="language_follow_system">Theo hệ thống</string>
+    <string name="language_restart_required">Khởi động lại để áp dụng ngôn ngữ mới.</string>
+    <string name="language_restart_action">Khởi động lại</string>
+
+    <string name="theme_color">Bảng màu</string>
+    <string name="amoled_black_theme">Đen tuyền (AMOLED)</string>
+    <string name="amoled_black_description">Nền đen hoàn toàn, tiết kiệm pin trên màn hình OLED.</string>
+
+    <string name="logout">Đăng xuất</string>
+
+    <string name="proxy_host">Máy chủ</string>
+    <string name="proxy_port">Cổng</string>
+    <string name="proxy_username">Tên người dùng (tùy chọn)</string>
+    <string name="proxy_password">Mật khẩu (tùy chọn)</string>
+    <string name="proxy_save">Lưu</string>
+    <string name="proxy_saved">Đã lưu cài đặt proxy</string>
+    <string name="failed_to_save_proxy_settings">Không lưu được cài đặt proxy</string>
+    <string name="proxy_host_required">Cần nhập máy chủ proxy</string>
+    <string name="proxy_host_invalid">Nhập tên máy chủ hoặc địa chỉ IP hợp lệ</string>
+    <string name="invalid_proxy_port">Cổng proxy không hợp lệ</string>
+    <string name="proxy_test_success">Kết nối thành công (%1$d ms)</string>
+    <string name="proxy_test_error_dns">Không phân giải được máy chủ. Hãy kiểm tra địa chỉ proxy.</string>
+    <string name="proxy_test_error_unreachable">Không thể kết nối tới máy chủ proxy.</string>
+    <string name="proxy_test_error_timeout">Kết nối đã hết thời gian chờ.</string>
+    <string name="proxy_test_error_auth_required">Proxy yêu cầu xác thực.</string>
+    <string name="proxy_test_error_status">Phản hồi không mong đợi: HTTP %1$d</string>
+    <string name="proxy_test_error_unknown">Kiểm tra kết nối thất bại</string>
+    <string name="proxy_test_master_result">Tìm kiếm: %1$s, Tải xuống: %2$s, Dịch: %3$s</string>
+    <string name="proxy_test_probe_ok">%1$d ms</string>
+    <string name="proxy_test_probe_failed">thất bại</string>
+
+    <string name="logout_success">Đã đăng xuất thành công</string>
+
+    <string name="warning">Cảnh báo!</string>
+    <string name="logout_confirmation">Bạn có chắc muốn đăng xuất không?</string>
+
+    <string name="theme_forest">Rừng</string>
+    <string name="theme_dynamic">Động</string>
+    <string name="theme_nord">Nord</string>
+    <string name="theme_cream">Kem</string>
+    <string name="theme_plum">Mận</string>
+
+    <string name="open_repository">Mở kho lưu trữ</string>
+    <string name="open_in_browser">Mở trong trình duyệt</string>
+    <string name="cancel_download">Hủy tải xuống</string>
+    <string name="pause">Tạm dừng</string>
+    <string name="resume">Tiếp tục</string>
+    <string name="paused">Đã tạm dừng</string>
+    <string name="show_install_options">Hiện tùy chọn cài đặt</string>
+
+    <string name="error_state_title_generic">Đã xảy ra sự cố</string>
+    <string name="error_state_title_offline">Bạn đang ngoại tuyến</string>
+    <string name="error_state_title_rate_limit">Đã chạm giới hạn lượt yêu cầu</string>
+    <string name="error_state_title_not_found">Không tìm thấy kho lưu trữ</string>
+    <string name="error_state_subtitle_offline">Hãy kiểm tra kết nối rồi thử lại.</string>
+    <string name="error_state_subtitle_rate_limit">GitHub hoặc máy chủ của chúng tôi đã hết hạn mức. Hãy thử lại sau giây lát.</string>
+    <string name="error_state_subtitle_not_found">Kho lưu trữ có thể là riêng tư, đã đổi tên hoặc đã bị xóa.</string>
+    <string name="error_state_subtitle_generic">Không tải được kho lưu trữ này. Hãy dùng nút Thử lại bên dưới.</string>
+    <string name="retry">Thử lại</string>
+    <string name="error_state_go_back">Quay lại</string>
+    <string name="no_description">Chưa có mô tả.</string>
+    <string name="no_release_notes">Chưa có ghi chú phát hành.</string>
+
+    <string name="about_this_app">Giới thiệu ứng dụng</string>
+    <string name="install_logs">Nhật ký cài đặt</string>
+    <string name="whats_new">Có gì mới</string>
+
+    <string name="installed">Đã cài đặt</string>
+    <string name="update_available">Có bản cập nhật</string>
+    <string name="not_available">Không khả dụng</string>
+    <string name="pat_use_token_instead">Gặp sự cố? Dùng Personal Access Token</string>
+    <string name="auth_use_device_code_instead">Dùng mã thiết bị thay thế</string>
+    <string name="installer_category_side_store">F-Droid / Obtainium</string>
+    <string name="installer_category_sideloaded">Cài ngoài (sideload)</string>
+    <string name="installer_category_vendor_store">Cửa hàng của nhà sản xuất</string>
+    <string name="installer_category_play_store">Play Store</string>
+    <string name="installer_category_system_update">Cập nhật hệ thống</string>
+    <string name="link_smart_search_title">Tìm kho lưu trữ phù hợp</string>
+    <string name="link_smart_search_searching">Đang tìm kho lưu trữ phù hợp trên GitHub…</string>
+    <string name="link_smart_search_no_matches">Không tìm thấy kết quả khớp tự động.</string>
+    <string name="link_smart_search_failed">Không thể tìm kết quả khớp.</string>
+    <string name="link_smart_search_enter_manually">Nhập URL thủ công</string>
+    <string name="match_source_manifest">Manifest</string>
+    <string name="match_source_fingerprint">Chữ ký</string>
+    <string name="match_source_search">Tìm kiếm</string>
+    <string name="match_source_manual">Thủ công</string>
+    <string name="match_source_starred">Đã gắn sao</string>
+    <string name="pat_sheet_title">Đăng nhập bằng Personal Access Token</string>
+    <string name="pat_sheet_description">Tạo một Personal Access Token (classic hoặc fine-grained) trên bất kỳ thiết bị nào truy cập được GitHub, rồi dán vào bên dưới. Token cần quyền đọc kho lưu trữ và hồ sơ của bạn.</string>
+    <string name="pat_open_settings">Mở cài đặt token của GitHub</string>
+    <string name="pat_input_label">Personal Access Token</string>
+    <string name="pat_input_placeholder">ghp_… hoặc github_pat_…</string>
+    <string name="pat_submit">Đăng nhập</string>
+    <string name="pat_cancel">Hủy</string>
+    <string name="pat_error_empty">Vui lòng dán token.</string>
+    <string name="pat_error_invalid_format">Đây không giống token của GitHub. Token bắt đầu bằng ghp_ hoặc github_pat_.</string>
+    <string name="pat_error_bad_credentials">Token này không hợp lệ hoặc đã bị thu hồi.</string>
+    <string name="pat_error_insufficient_scope">Token này không có đủ quyền cần thiết.</string>
+    <string name="pat_error_generic">Không lưu được token. Vui lòng thử lại.</string>
+    <string name="releases_load_failed">Không tải được các bản phát hành</string>
+    <string name="releases_load_failed_description">Hãy kiểm tra kết nối rồi thử lại.</string>
+    <string name="no_releases_published">Chưa có bản phát hành nào</string>
+    <string name="loading_releases">Đang tải các bản phát hành…</string>
+    <string name="install_latest">Cài bản mới nhất</string>
+    <string name="report_issue">Báo cáo vấn đề</string>
+
+    <string name="downloading">Đang tải xuống</string>
+    <string name="updating">Đang cập nhật</string>
+    <string name="verifying">Đang xác minh</string>
+    <string name="installing">Đang cài đặt</string>
+    <string name="pending_install">Chờ cài đặt</string>
+
+    <string name="uninstall">Gỡ cài đặt</string>
+    <string name="open_app">Mở</string>
+    <string name="downgrade_warning_title">Đã chọn phiên bản cũ hơn</string>
+    <string name="downgrade_warning_message">%1$s thấp hơn phiên bản %2$s đã cài.\nAndroid có thể từ chối cài phiên bản thấp hơn.\nNếu bị từ chối, bản %2$s đã cài vẫn được giữ nguyên.</string>
+    <string name="downgrade_warning_uninstall_note">Gỡ cài đặt %1$s sẽ xóa dữ liệu ứng dụng.</string>
+    <string name="uninstall_first">Gỡ cài đặt trước</string>
+    <string name="signing_key_changed_title">Khóa ký đã thay đổi</string>
+    <string name="signing_key_changed_message">Chứng chỉ ký của ứng dụng này đã thay đổi so với lần cài đầu tiên.\n\nĐiều này có thể do nhà phát triển đã đổi khóa ký, hoặc tệp đã bị can thiệp.\n\nMong đợi: %1$s\nNhận được: %2$s</string>
+    <string name="install_anyway">Vẫn cài đặt</string>
+    <string name="verified_build">Bản dựng đã xác minh</string>
+    <string name="checking_attestation">Đang kiểm tra\u2026</string>
+    <string name="unable_to_verify_attestation">Không thể xác minh</string>
+    <string name="details_attestation_verified_explainer">SHA-256 của tệp này khớp với chứng thực bản dựng mà kho lưu trữ đã công bố trên GitHub, nên tệp được tạo ra từ chính quy trình dựng của kho lưu trữ.</string>
+    <string name="details_attestation_unverified_explainer">Komi Store không thể đối chiếu tệp này với các chứng thực bản dựng của kho lưu trữ. Điều đó không có nghĩa là tệp không an toàn.</string>
+    <string name="install_version">Cài đặt %1$s</string>
+    <string name="failed_to_open_app">Không mở được %1$s</string>
+    <string name="failed_to_uninstall">Không gỡ cài đặt được %1$s</string>
+    <string name="failed_to_discard_pending">Không hủy được bản cài đặt đang chờ của %1$s</string>
+
+    <string name="open_in_obtainium">Mở trong Obtainium</string>
+    <string name="obtainium_description">Quản lý cập nhật tự động</string>
+    <string name="inspect_with_appmanager">Kiểm tra bằng AppManager</string>
+    <string name="appmanager_description">Xem quyền, trình theo dõi và bảo mật</string>
+
+    <string name="profile">Hồ sơ</string>
+
+    <string name="forks">Fork</string>
+    <string name="stars">Sao</string>
+    <string name="issues">Issue</string>
+    <string name="downloads">Lượt tải</string>
+    <string name="license">Giấy phép</string>
+
+    <string name="fetch_more_from_github">Tải thêm từ GitHub</string>
+    <string name="fetching_from_github">Đang tải từ GitHub…</string>
+    <string name="no_more_github_results">Không còn kết quả nào trên GitHub</string>
+    <string name="explore_error">Không tải được từ GitHub. Hãy thử lại.</string>
+
+    <string name="architecture_compatible">Tương thích kiến trúc</string>
+    <string name="update_to_version">Cập nhật lên %1$s</string>
+
+    <string name="installer_saved_downloads">Tệp cài đặt đã được lưu vào thư mục Tải xuống</string>
+
+    <string name="log_download_started">Bắt đầu tải xuống</string>
+    <string name="log_downloaded">Đã tải xuống</string>
+    <string name="log_update_started">Bắt đầu cập nhật</string>
+    <string name="log_installed">Đã cài đặt</string>
+    <string name="log_updated">Đã cập nhật</string>
+    <string name="log_cancelled">Đã hủy</string>
+    <string name="log_install_started">Bắt đầu cài đặt</string>
+    <string name="log_error">Lỗi</string>
+    <string name="log_error_with_message">Lỗi: %1$s</string>
+
+    <string name="log_prepare_appmanager">Đang chuẩn bị cho AppManager</string>
+    <string name="log_opened_appmanager">Đã mở trong AppManager</string>
+    <string name="log_permission_blocked">Quyền cài đặt bị chặn bởi chính sách thiết bị</string>
+    <string name="log_opened_external_installer">Đã mở trong trình cài đặt bên ngoài</string>
+
+    <string name="install_permission_unavailable">Không có quyền cài đặt</string>
+    <string name="install_permission_blocked_message">Đã tải APK thành công nhưng thiết bị này không cho phép cài đặt trực tiếp. Bạn có muốn mở bằng trình cài đặt bên ngoài không?</string>
+    <string name="open_with_external_installer">Mở bằng trình cài đặt bên ngoài</string>
+    <string name="external_installer_description">Dùng ứng dụng bên thứ ba để cài đặt APK</string>
+
+    <string name="error_generic">Lỗi: %1$s</string>
+
+    <string name="home_retry">Thử lại</string>
+    <string name="home_failed_to_load_repositories">Không tải được các kho lưu trữ</string>
+
+    <string name="home_topbar_discover">Khám phá</string>
+    <string name="home_masthead_title">Bảng xếp hạng</string>
+    <string name="home_chart_trending">Xu hướng</string>
+    <string name="home_chart_releases">Phát hành</string>
+    <string name="home_chart_popular">Phổ biến</string>
+    <string name="sidebar_browse">Duyệt</string>
+    <string name="sidebar_platform">Nền tảng</string>
+    <string name="sidebar_categories">Danh mục</string>
+    <string name="home_section_hot_releases">Bản phát hành nổi bật</string>
+    <string name="home_section_trending_now">Đang thịnh hành</string>
+    <string name="home_section_most_popular">Phổ biến nhất</string>
+    <string name="home_section_from_your_stars">Từ các sao của bạn</string>
+    <string name="home_action_get">Tải</string>
+    <string name="cd_back">Quay lại</string>
+    <string name="cd_image">Hình ảnh</string>
+    <string name="common_see_all">Xem tất cả ›</string>
+    <string name="home_view_all">Xem tất cả</string>
+    <string name="home_view_more">Xem thêm</string>
+
+    <string name="details_view_developer_profile">Xem hồ sơ</string>
+    <string name="details_developer_section">Nhà phát triển</string>
+    <string name="details_stats_section">Thống kê</string>
+    <string name="details_about_screen_title">Giới thiệu</string>
+    <string name="details_whats_new_screen_title">Có gì mới</string>
+
+    <string name="updated_on_date">cập nhật ngày %1$s</string>
+
+    <string name="rate_limit_exceeded">Vượt giới hạn lượt yêu cầu</string>
+    <string name="rate_limit_exceeded_retry_in">Đã chạm giới hạn lượt yêu cầu — thử lại sau %1$d giây.</string>
+    <string name="rate_limit_exceeded_signin_hint">Đăng nhập GitHub để có hạn mức cao hơn.</string>
+    <string name="rate_limit_used_all">Bạn đã dùng hết %1$d lượt yêu cầu API.</string>
+    <string name="rate_limit_used_all_free">Bạn đã dùng hết %1$d lượt yêu cầu API miễn phí.</string>
+    <string name="rate_limit_resets_in_minutes">Làm mới sau %1$d phút</string>
+    <string name="rate_limit_tip_sign_in">💡 Đăng nhập để có 5.000 lượt yêu cầu mỗi giờ thay vì 60!</string>
+    <string name="releases_unavailable_temporarily">Các bản phát hành tạm thời không khả dụng. Vui lòng thử lại sau ít phút.</string>
+    <string name="rate_limit_sign_in">Đăng nhập</string>
+    <string name="rate_limit_ok">OK</string>
+    <string name="rate_limit_close">Đóng</string>
+
+    <string name="system_font">Phông chữ hệ thống</string>
+    <string name="system_font_description">Dùng phông chữ của thiết bị để dễ đọc hơn</string>
+
+    <string name="theme_light">Sáng</string>
+    <string name="theme_dark">Tối</string>
+    <string name="theme_system">Hệ thống</string>
+
+    <string name="added_to_favourites">Đã thêm kho lưu trữ vào mục yêu thích</string>
+    <string name="removed_from_favourites">Đã xóa kho lưu trữ khỏi mục yêu thích</string>
+    <string name="add_to_favourites">Thêm vào yêu thích</string>
+    <string name="remove_from_favourites">Xóa khỏi yêu thích</string>
+    <string name="favourites">Yêu thích</string>
+    <string name="recently_viewed">Đã xem gần đây</string>
+    <string name="recently_viewed_remove_cd">Xóa khỏi lịch sử</string>
+    <string name="profile_recently_viewed_description">Các kho lưu trữ bạn đã truy cập</string>
+
+    <string name="added_just_now">vừa mới thêm</string>
+    <string name="added_hours_ago">đã thêm %1$d giờ trước</string>
+    <string name="added_yesterday">đã thêm hôm qua</string>
+    <string name="added_days_ago">đã thêm %1$d ngày trước</string>
+    <string name="added_on_date">đã thêm ngày %1$s</string>
+
+    <string name="starred_repositories">Kho lưu trữ đã gắn sao</string>
+    <string name="repository_starred">Kho lưu trữ đã được gắn sao</string>
+    <string name="repository_not_starred">Kho lưu trữ chưa được gắn sao</string>
+    <string name="star_from_github">Bạn có thể gắn sao kho lưu trữ từ GitHub</string>
+    <string name="unstar_from_github">Bạn có thể bỏ sao kho lưu trữ từ GitHub</string>
+
+    <string name="sign_in_required">Cần đăng nhập</string>
+    <string name="sign_in_with_github_for_stars">Đăng nhập GitHub để xem các kho lưu trữ đã gắn sao</string>
+    <string name="no_starred_repos">Chưa có kho lưu trữ nào được gắn sao</string>
+    <plurals name="starred_hidden_not_installable">
+        <item quantity="other">Còn %1$d kho lưu trữ đã gắn sao không có bản phát hành cài đặt được</item>
+    </plurals>
+    <plurals name="starred_including_not_installable">
+        <item quantity="other">Bao gồm %1$d kho lưu trữ đã gắn sao không có bản phát hành cài đặt được</item>
+    </plurals>
+    <string name="starred_show_all">Hiện tất cả</string>
+    <string name="starred_installable_only">Chỉ mục cài đặt được</string>
+    <string name="star_repos_hint">Hãy gắn sao các kho lưu trữ có bản phát hành cài đặt được trên GitHub để thấy chúng ở đây</string>
+    <string name="last_synced">Đồng bộ lần cuối</string>
+    <string name="just_now">Vừa xong</string>
+    <string name="minutes_ago">%1$d phút trước</string>
+    <string name="hours_ago">%1$d giờ trước</string>
+    <string name="days_ago">%1$d ngày trước</string>
+    <string name="dismiss">Bỏ qua</string>
+    <string name="sync_starred_failed">Không đồng bộ được các kho lưu trữ đã gắn sao</string>
+
+    <string name="failed_to_load_repositories">Không tải được các kho lưu trữ</string>
+    <string name="failed_to_load_profile">Không tải được hồ sơ</string>
+
+    <string name="repositories">Kho lưu trữ</string>
+    <string name="followers">Người theo dõi</string>
+    <string name="following">Đang theo dõi</string>
+
+    <string name="search_repositories">Tìm kho lưu trữ…</string>
+    <string name="clear_search">Xóa tìm kiếm</string>
+    <string name="filter_with_releases">Có bản phát hành</string>
+    <string name="filter_with_installable">Cài đặt được ở đây</string>
+    <string name="filter_installed">Đã cài đặt</string>
+    <string name="filter_favorites">Yêu thích</string>
+    <string name="sort">Sắp xếp</string>
+    <string name="sort_recently_updated">Mới cập nhật</string>
+    <string name="sort_name">Tên</string>
+    <string name="sort_recently_added">Mới thêm</string>
+    <string name="sort_selected">Đã chọn</string>
+
+    <string name="repository_singular">kho lưu trữ</string>
+    <string name="showing_x_of_y_repositories">Hiển thị %1$d trên %2$d kho lưu trữ</string>
+
+    <string name="no_repos_with_releases">Không có kho lưu trữ nào có bản phát hành</string>
+    <string name="no_repos_with_installable">Không có kho lưu trữ nào có tệp cài đặt cho nền tảng này</string>
+    <string name="no_installed_repos">Chưa cài đặt kho lưu trữ nào</string>
+    <string name="no_favorite_repos">Chưa có kho lưu trữ yêu thích</string>
+
+    <string name="has_release">Có bản phát hành</string>
+
+    <string name="time_years_ago">%1$d năm trước</string>
+    <string name="time_months_ago">%1$d tháng trước</string>
+    <string name="time_days_ago">%1$d ngày trước</string>
+    <string name="time_weeks_ago">%1$d tuần trước</string>
+    <string name="time_hours_ago">%1$d giờ trước</string>
+    <string name="time_minutes_ago">%1$d phút trước</string>
+
+    <string name="released_just_now">Vừa phát hành</string>
+    <string name="released_hours_ago">Phát hành %1$d giờ trước</string>
+    <string name="released_yesterday">Phát hành hôm qua</string>
+    <string name="released_days_ago">Phát hành %1$d ngày trước</string>
+    <string name="released_on_date">Phát hành ngày %1$s</string>
+    <string name="details_last_push">Lần push cuối %1$s</string>
+
+    <string name="bottom_nav_explore_title">Khám phá</string>
+    <string name="bottom_nav_search_title">Tìm kiếm</string>
+    <string name="bottom_nav_apps_title">Thư viện</string>
+    <string name="bottom_nav_profile_title">Hồ sơ</string>
+
+    <string name="forked_repository">Fork</string>
+
+    <string name="category_stable">Ổn định</string>
+    <string name="category_pre_release">Bản thử</string>
+    <string name="category_all">Tất cả</string>
+    <string name="select_version">Chọn phiên bản</string>
+    <string name="pre_release_badge">Bản thử</string>
+    <string name="latest_badge">Mới nhất</string>
+
+    <string name="channel_chip_include_betas">Gồm bản beta</string>
+    <string name="channel_chip_stable_only">Chỉ bản ổn định</string>
+    <string name="channel_chip_coachmark_title">Chọn kênh phát hành của bạn</string>
+    <string name="channel_chip_coachmark_body">Chạm để chuyển giữa bản ổn định và bản beta của ứng dụng này.</string>
+    <string name="channel_chip_coachmark_dismiss">Đã hiểu</string>
+    <string name="action_switch_to_stable">Chuyển sang bản ổn định %1$s</string>
+    <string name="stalled_project_warning_months">Không có bản ổn định trong %1$d tháng</string>
+    <string name="stalled_project_warning_days">Không có bản ổn định trong %1$d ngày</string>
+    <string name="stalled_project_warning_description">Có các bản thử đang hoạt động nhưng dự án đã lâu chưa phát hành bản ổn định. Các bản beta có thể không dẫn đến bản ổn định.</string>
+    <string name="merged_whats_changed_title">Thay đổi kể từ %1$s</string>
+    <string name="no_version_selected">Chưa chọn phiên bản</string>
+    <string name="versions_title">Phiên bản</string>
+    <string name="assets_title">Tệp đính kèm</string>
+    <string name="no_assets_selected">Chưa chọn tệp</string>
+    <string name="no_assets_in_list">Bản phát hành này không có tệp đính kèm</string>
+    <string name="assets_selection_label">Chọn tệp cài đặt</string>
+    <string name="multiple_assets_info_dialog_title">Có nhiều tệp khả dụng</string>
+    <string name="multiple_assets_info_dialog_text">Bản phát hành này có nhiều tệp cài đặt và trình tải ứng dụng. Hãy xem danh sách và chọn tệp phù hợp với thiết bị của bạn.</string>
+    <string name="icon_content_description_info">Thông tin</string>
+
+    <string name="last_checked">Kiểm tra lần cuối: %1$s</string>
+    <string name="last_checked_just_now">vừa xong</string>
+    <string name="last_checked_minutes_ago">%1$d phút trước</string>
+    <string name="last_checked_hours_ago">%1$d giờ trước</string>
+    <string name="checking_for_updates">Đang kiểm tra cập nhật…</string>
+
+    <string name="profile_sign_in_title">Đăng nhập GitHub</string>
+    <string name="profile_sign_in_description">Mở khóa trải nghiệm đầy đủ. Quản lý ứng dụng, đồng bộ tùy chọn và duyệt nhanh hơn.</string>
+    <string name="profile_repos">Kho</string>
+    <string name="profile_login">Đăng nhập</string>
+    <string name="profile_stars_description">Các kho lưu trữ bạn đã gắn sao trên GitHub</string>
+    <string name="profile_favourites_description">Các kho lưu trữ yêu thích được lưu trên thiết bị</string>
+
+    <string name="session_expired_title">Phiên đăng nhập đã hết hạn</string>
+    <string name="session_expired_message">Phiên GitHub của bạn đã hết hạn hoặc token đã bị thu hồi. Vui lòng đăng nhập lại để tiếp tục dùng các tính năng cần xác thực.</string>
+    <string name="session_expired_hint">Bạn vẫn có thể duyệt với tư cách khách, với số lượt yêu cầu API giới hạn.</string>
+    <string name="sign_in_again">Đăng nhập lại</string>
+    <string name="continue_as_guest">Tiếp tục với tư cách khách</string>
+
+    <string name="logout_revocation_note">Thao tác này sẽ xóa phiên cục bộ và dữ liệu đã lưu đệm. Để thu hồi hoàn toàn quyền truy cập, hãy vào GitHub Settings > Applications.</string>
+
+    <string name="auth_error_code_expired">Mã thiết bị đã hết hạn.</string>
+    <string name="auth_hint_try_again">Vui lòng đăng nhập lại để lấy mã mới.</string>
+    <string name="auth_hint_check_connection">Vui lòng kiểm tra kết nối internet rồi thử lại.</string>
+    <string name="auth_hint_denied">Bạn đã từ chối yêu cầu cấp quyền. Hãy thử lại nếu đó là do nhầm lẫn.</string>
+    <string name="auth_check_status">Tôi đã cấp quyền rồi</string>
+    <string name="auth_polling_status">Đang kiểm tra…</string>
+    <string name="auth_rate_limited">Bị giới hạn lượt yêu cầu — thử lại sau %1$d giây</string>
+    <string name="auth_error_unreachable">Không thể kết nối tới GitHub</string>
+    <string name="auth_error_rate_limited">Quá nhiều lần đăng nhập</string>
+    <string name="auth_hint_wait">Hãy đợi vài phút rồi thử lại.</string>
+    <string name="auth_error_denied">Yêu cầu cấp quyền đã bị từ chối</string>
+    <string name="auth_error_browser">Không mở được trình duyệt</string>
+    <string name="auth_hint_other_method">Hãy dùng mã thiết bị hoặc personal access token thay thế.</string>
+
+    <string name="read_more">Xem thêm</string>
+    <string name="show_less">Thu gọn</string>
+
+    <string name="share_repository">Chia sẻ kho lưu trữ</string>
+    <string name="failed_to_share_link">Không chia sẻ được liên kết</string>
+    <string name="link_copied_to_clipboard">Đã sao chép liên kết vào bộ nhớ tạm</string>
+
+    <string name="translate_to">Dịch sang…</string>
+    <string name="search_language">Tìm ngôn ngữ</string>
+    <string name="translation_failed">Dịch thất bại. Vui lòng thử lại.</string>
+    <string name="select_language">Chọn ngôn ngữ</string>
+
+    <string name="open_github_link">Mở liên kết GitHub</string>
+    <string name="clipboard_link_detected">Phát hiện liên kết GitHub trong bộ nhớ tạm</string>
+    <string name="detected_links">Liên kết đã phát hiện</string>
+    <string name="open_in_app">Mở trong ứng dụng</string>
+    <string name="no_github_link_in_clipboard">Không có liên kết GitHub trong bộ nhớ tạm</string>
+
+    <string name="delete_all">Xóa tất cả</string>
+    <string name="delete_downloads_confirmation_title">Xóa tất cả tệp đã tải?</string>
+    <string name="delete_downloads_confirmation_message">Thao tác này sẽ xóa vĩnh viễn mọi APK và tệp cài đặt đã tải (%1$s). Bạn có thể tải lại bất cứ lúc nào.</string>
+    <string name="downloads_cleared">Đã xóa tất cả gói đã tải.</string>
+    <string name="clear">Xóa</string>
+    <string name="show_password">Hiện mật khẩu</string>
+    <string name="hide_password">Ẩn mật khẩu</string>
+    <string name="show_tabs">Hiện thẻ</string>
+
+    <string name="installer_type_default">Trình cài đặt hệ thống</string>
+    <string name="installer_type_default_description">Hỏi mỗi lần cài. Hoạt động trên mọi thiết bị.</string>
+    <string name="installer_type_shizuku">Shizuku</string>
+    <string name="installer_type_shizuku_description">Cài đặt im lặng, không hiện hộp thoại</string>
+    <string name="shizuku_status_not_installed">Chưa cài Shizuku</string>
+    <string name="shizuku_status_not_running">Shizuku chưa chạy</string>
+    <string name="shizuku_status_permission_needed">Cần cấp quyền</string>
+    <string name="shizuku_status_ready">Sẵn sàng</string>
+    <string name="shizuku_grant_permission">Cấp quyền</string>
+    <string name="shizuku_install_hint">Cài Shizuku để bật cài đặt im lặng</string>
+    <string name="shizuku_start_hint">Khởi động Shizuku để bật cài đặt im lặng</string>
+    <string name="shizuku_install_failed_fallback">Cài đặt bằng Shizuku thất bại, đang dùng trình cài đặt tiêu chuẩn</string>
+    <string name="installer_type_dhizuku">Dhizuku</string>
+    <string name="installer_type_dhizuku_description">Cài đặt im lặng qua Device Owner — bỏ qua hộp thoại cài đặt của nhà sản xuất</string>
+    <string name="dhizuku_status_not_installed">Chưa cài Dhizuku</string>
+    <string name="dhizuku_status_not_running">Dhizuku chưa được kích hoạt</string>
+    <string name="dhizuku_status_permission_needed">Cần cấp quyền</string>
+    <string name="dhizuku_status_ready">Sẵn sàng</string>
+    <string name="dhizuku_grant_permission">Cấp quyền</string>
+    <string name="dhizuku_install_hint">Cài Dhizuku và kích hoạt làm Device Owner để bật cài đặt im lặng</string>
+    <string name="dhizuku_start_hint">Kích hoạt Dhizuku làm Device Owner để bật cài đặt im lặng</string>
+    <string name="installer_type_root">Root</string>
+    <string name="installer_type_root_description">Cài đặt im lặng qua quyền root của Magisk, KernelSU hoặc APatch</string>
+    <string name="installer_type_third_party">Trình cài đặt bên thứ ba</string>
+    <string name="installer_type_third_party_description">Chuyển APK cho một ứng dụng cài đặt do bạn chọn, thay vì mặc định của hệ thống.</string>
+    <string name="external_installer_pick">Ứng dụng cài đặt</string>
+    <string name="external_installer_none">Chưa chọn</string>
+    <string name="external_installer_sheet_title">Các ứng dụng có thể cài APK</string>
+    <string name="external_installer_empty">Không tìm thấy ứng dụng cài đặt nào trên thiết bị này.</string>
+    <string name="root_status_ready">Đã cấp</string>
+    <string name="root_status_permission_needed">Cho phép root</string>
+    <string name="root_status_unavailable">Không có root</string>
+    <string name="root_grant_permission">Cho phép quyền root</string>
+    <string name="root_unavailable_hint">Thiết bị này không có root. Hãy cài Magisk, KernelSU hoặc APatch trước.</string>
+    <string name="auto_update_title">Cài cập nhật ở chế độ nền</string>
+    <string name="auto_update_description">Áp dụng các bản cập nhật đã tải mà không thông báo mỗi lần.</string>
+
+    <string name="installer_attribution_title">Nguồn cài đặt hiển thị</string>
+    <string name="installer_attribution_description">Các ứng dụng có thể biết ứng dụng nào đã cài chúng lên thiết bị. Mặc định là shell hệ thống.</string>
+    <string name="installer_attribution_preset_system">Mặc định hệ thống</string>
+    <string name="installer_attribution_preset_playstore">Play Store</string>
+    <string name="installer_attribution_preset_fdroid">F-Droid</string>
+    <string name="installer_attribution_preset_obtainium">Obtainium</string>
+    <string name="installer_attribution_preset_custom">Tùy chỉnh…</string>
+    <string name="installer_attribution_custom_label">Tên gói của trình cài đặt</string>
+    <string name="installer_attribution_custom_apply">Áp dụng</string>
+    <string name="installer_attribution_custom_error">Hãy dùng tên gói Android hợp lệ (ví dụ: com.example.installer)</string>
+    <string name="installer_attribution_disclosure">Một số ứng dụng phát hiện khi trình cài đặt thay đổi và có thể từ chối chạy hoặc không qua được kiểm tra bảo mật (ví dụ: Play Integrity, ứng dụng ngân hàng).</string>
+
+    <string name="update_check_interval_title">Kiểm tra mỗi</string>
+    <string name="update_check_interval_description">Tần suất tìm bản phát hành mới.</string>
+    <string name="update_check_enabled_title">Kiểm tra tự động</string>
+    <string name="update_check_enabled_description">Tìm bản phát hành mới theo lịch. Tắt để tiết kiệm pin — bạn vẫn có thể kiểm tra thủ công từ màn hình chi tiết của từng ứng dụng.</string>
+    <string name="interval_every_hours">Mỗi %1$d giờ</string>
+    <string name="interval_daily">Hằng ngày</string>
+    <string name="interval_every_days">Mỗi %1$d ngày</string>
+    <string name="interval_weekly">Hằng tuần</string>
+    <string name="interval_biweekly">Mỗi 2 tuần</string>
+    <string name="interval_monthly">Mỗi 30 ngày</string>
+
+    <string name="battery_optimization_card_title">Cho phép cập nhật ở chế độ nền</string>
+    <string name="battery_optimization_card_description">Thiết bị của bạn tắt các tác vụ nền rất mạnh tay. Hãy loại Komi Store khỏi tối ưu hóa pin để việc kiểm tra cập nhật theo lịch và cài đặt im lặng chạy ổn định.</string>
+    <string name="battery_optimization_card_open">Mở cài đặt</string>
+    <string name="battery_optimization_card_dismiss">Để sau</string>
+
+    <string name="add_by_link">Theo dõi một ứng dụng</string>
+    <string name="link_app_title">Liên kết ứng dụng với kho lưu trữ</string>
+    <string name="pick_installed_app">Chọn một ứng dụng đã cài để liên kết với kho lưu trữ GitHub</string>
+    <string name="search_apps_hint">Tìm ứng dụng…</string>
+    <string name="enter_repo_url">URL kho lưu trữ GitHub</string>
+    <string name="repo_url_hint">github.com/owner/repo</string>
+    <string name="validating_repo">Đang xác thực…</string>
+    <string name="link_and_track">Liên kết &amp; theo dõi</string>
+    <string name="checking_release">Đang kiểm tra bản phát hành mới nhất…</string>
+    <string name="verifying_signing_key">Đang xác minh khóa ký…</string>
+    <string name="package_name_mismatch">Tên gói không khớp: APK là %1$s nhưng ứng dụng đã chọn là %2$s</string>
+    <string name="signing_key_mismatch_link">Khóa ký không khớp: APK trong kho lưu trữ này được ký bởi nhà phát triển khác với ứng dụng đã cài</string>
+    <string name="select_asset_title">Chọn tệp cài đặt</string>
+    <string name="select_asset_description">Chọn APK để đối chiếu với ứng dụng đã cài của bạn</string>
+    <string name="export_apps">Xuất thư viện</string>
+    <string name="export_apps_obtainium">Xuất cho Obtainium</string>
+    <string name="import_apps">Nhập từ tệp</string>
+
+    <string name="import_summary_title">Kết quả nhập — %1$s</string>
+    <string name="import_summary_format_native">Komi Store</string>
+    <string name="import_summary_format_obtainium">Obtainium</string>
+    <string name="import_summary_imported">Đã nhập %1$d</string>
+    <string name="import_summary_already_tracked">%1$d đã được theo dõi</string>
+    <string name="import_summary_failed">%1$d thất bại</string>
+    <string name="import_summary_non_github">%1$d không phải GitHub</string>
+    <string name="import_summary_non_github_caption">Chúng tôi chưa theo dõi nguồn GitLab, F-Droid hay HTML.</string>
+    <string name="import_summary_not_installed">%1$d không có trên điện thoại này</string>
+    <string name="import_summary_not_installed_caption">Chỉ nhập các ứng dụng đã có trên điện thoại này. Hãy cài các ứng dụng còn lại rồi nhập lại tệp này.</string>
+    <string name="import_summary_close">Xong</string>
+    <string name="import_summary_expand">Hiện chi tiết</string>
+    <string name="import_summary_collapse">Ẩn chi tiết</string>
+    <string name="import_summary_unknown_format">Không đọc được tệp này</string>
+    <string name="import_summary_unknown_caption">Tệp này không giống bản xuất của Komi Store hay Obtainium. Đây là phần đầu của tệp:</string>
+
+    <string name="add_from_starred_title">Thêm từ danh sách đã gắn sao</string>
+    <string name="starred_picker_title">Thêm từ danh sách đã gắn sao</string>
+    <string name="starred_picker_header_counts">%1$d đã gắn sao · %2$d có APK · %3$d đã theo dõi</string>
+    <string name="starred_picker_progress">Đang kiểm tra %1$d / %2$d…</string>
+    <string name="starred_picker_search_hint">Tìm chủ sở hữu / kho / mô tả</string>
+    <string name="starred_picker_sort_recent">Gắn sao gần đây</string>
+    <string name="starred_picker_sort_alphabetical">A → Z</string>
+    <string name="starred_picker_sort_stars">Nhiều sao nhất</string>
+    <string name="starred_picker_filter_show_all">Hiện kho không có bản phát hành APK</string>
+    <string name="starred_picker_apk_badge">APK</string>
+    <string name="starred_picker_already_tracked">Đã theo dõi</string>
+    <string name="starred_picker_empty">Chưa gắn sao kho nào. Hãy gắn sao trên GitHub để thấy chúng ở đây.</string>
+    <string name="starred_picker_no_match">Không có kết quả khớp.</string>
+    <string name="starred_picker_sign_in_required">Đăng nhập GitHub để xem các kho đã gắn sao.</string>
+    <string name="starred_picker_rate_limited">Đã chạm giới hạn lượt yêu cầu của GitHub. Nhấn tiếp tục để kiểm tra tiếp.</string>
+    <string name="starred_picker_resume">Tiếp tục</string>
+    <string name="starred_picker_star_dedup_tooltip">Bỏ sao trên GitHub sẽ không ngừng theo dõi ứng dụng.</string>
+    <string name="starred_picker_cd_ships_apk">có APK</string>
+    <string name="starred_picker_cd_already_tracked">đã theo dõi</string>
+    <string name="starred_picker_cd_latest">mới nhất %1$s</string>
+
+    <string name="import_stars_title">Nhập kho đã gắn sao theo tên người dùng</string>
+    <string name="import_stars_subtitle">Nhập bất kỳ tên người dùng GitHub nào để xem các kho công khai họ đã gắn sao và thêm vào mục yêu thích của bạn. Không cần đăng nhập.</string>
+    <string name="import_stars_hint">Tên người dùng GitHub</string>
+    <string name="import_stars_button">Xem kho đã gắn sao</string>
+    <string name="import_stars_header_count">@%1$s · %2$d kho đã gắn sao</string>
+    <string name="import_stars_search_hint">Tìm chủ sở hữu / kho / mô tả</string>
+    <string name="import_stars_add_all">Thêm %1$d vào yêu thích</string>
+    <string name="import_stars_empty">@%1$s chưa gắn sao kho lưu trữ nào.</string>
+    <string name="import_stars_no_match">Không có kết quả khớp.</string>
+    <string name="import_stars_add">Thêm vào yêu thích</string>
+    <string name="import_stars_added">Đã có trong yêu thích</string>
+    <string name="import_stars_try_another">Thử tên khác</string>
+    <string name="import_stars_entry">Nhập kho đã gắn sao theo tên người dùng</string>
+
+    <string name="include_pre_releases_title">Kênh beta mặc định</string>
+    <string name="include_pre_releases_description">Các ứng dụng mới theo dõi sẽ gồm cả bản beta theo mặc định. Ứng dụng đã theo dõi giữ nguyên cài đặt kênh riêng (bật/tắt ở màn hình Chi tiết của ứng dụng).</string>
+    <string name="confirm_uninstall_title">Gỡ cài đặt ứng dụng?</string>
+    <string name="confirm_uninstall_message">Bạn có chắc muốn gỡ cài đặt %1$s? Thao tác này không thể hoàn tác và dữ liệu ứng dụng có thể bị mất.</string>
+    <string name="confirm_discard_pending_title">Hủy bản cài đặt đang chờ?</string>
+    <string name="confirm_discard_pending_message">Bỏ tệp cài đặt đang giữ của %1$s và xóa nó khỏi danh sách ứng dụng? APK đã tải sẽ bị xóa.</string>
+
+    <string name="invalid_github_url">URL GitHub không hợp lệ. Dùng định dạng: github.com/owner/repo</string>
+    <string name="repo_not_found">Không tìm thấy kho lưu trữ: %1$s/%2$s</string>
+    <string name="rate_limit_try_again">Đã vượt giới hạn lượt yêu cầu API của GitHub. Hãy thử lại sau.</string>
+    <string name="failed_to_link">Liên kết thất bại: %1$s</string>
+    <string name="failed_to_load_apps">Không tải được danh sách ứng dụng đã cài</string>
+    <string name="app_linked_success">Đã liên kết %1$s với %2$s/%3$s</string>
+    <string name="export_failed">Xuất thất bại: %1$s</string>
+    <string name="import_failed">Nhập thất bại: %1$s</string>
+    <string name="update_package_mismatch">Tên gói không khớp: APK là %1$s nhưng ứng dụng đã cài là %2$s. Đã chặn cập nhật.</string>
+    <string name="update_signing_key_mismatch">Khóa ký không khớp: bản cập nhật được ký bởi nhà phát triển khác. Đã chặn cập nhật.</string>
+
+    <string name="scrollbar_option_title">Thanh cuộn</string>
+    <string name="scrollbar_option_description">Hiện thanh cuộn trên các danh sách cuộn được (máy tính)</string>
+
+    <string name="content_width_title">Độ rộng nội dung</string>
+    <string name="repo_layout_title">Bố cục kho lưu trữ</string>
+    <string name="repo_layout_list">Danh sách</string>
+    <string name="repo_layout_grid">Lưới</string>
+    <string name="content_width_description">Điều chỉnh độ rộng tối đa của cột trên màn hình chi tiết (máy tính)</string>
+    <string name="content_width_compact">Gọn</string>
+    <string name="content_width_wide">Rộng</string>
+    <string name="content_width_extra_wide">Rất rộng</string>
+
+    <string name="seen_history_cleared">Đã xóa lịch sử đã xem</string>
+    <string name="seen_badge">Đã xem</string>
+    <string name="repo_card_details">Chi tiết</string>
+    <string name="self_owned_badge">Kho của bạn</string>
+    <string name="hide_repository">Ẩn kho lưu trữ</string>
+    <string name="open_on_github">Mở trên GitHub</string>
+    <string name="mark_as_viewed">Đánh dấu đã xem</string>
+    <string name="mark_as_unviewed">Đánh dấu chưa xem</string>
+    <string name="show_all_platforms_label">Hiện tất cả nền tảng</string>
+    <string name="platform_section_macos">macOS</string>
+    <string name="section_chip_your_device">Thiết bị của bạn</string>
+    <string name="section_chip_for_transfer">Để chuyển sang thiết bị khác</string>
+    <string name="hidden_repositories_title">Kho lưu trữ đã ẩn</string>
+    <string name="hidden_repositories_entry_description">Quản lý các kho bạn đã ẩn khỏi Trang chủ và Tìm kiếm.</string>
+    <string name="hidden_repositories_empty_title">Chưa ẩn kho lưu trữ nào</string>
+    <string name="hidden_repositories_empty_description">Nhấn giữ thẻ kho lưu trữ trên Trang chủ hoặc Tìm kiếm để ẩn nó khỏi phần khám phá.</string>
+    <string name="hidden_repositories_unhide_action">Bỏ ẩn</string>
+    <string name="hidden_repositories_unhide_all">Bỏ ẩn tất cả</string>
+    <string name="hidden_repositories_unhidden_snackbar">Đã bỏ ẩn %1$s</string>
+    <string name="hidden_repositories_unhidden_all_snackbar">Đã bỏ ẩn tất cả kho lưu trữ</string>
+    <string name="hidden_repositories_unhide_failure">Không bỏ ẩn được. Hãy thử lại.</string>
+
+    <string name="recent_searches">Tìm kiếm gần đây</string>
+    <string name="clear_all_history">Xóa tất cả</string>
+    <string name="remove_search_history_item">Xóa</string>
+
+    <string name="tweaks_title">Tinh chỉnh</string>
+
+    <string name="asset_filter_label">Bộ lọc tệp</string>
+    <string name="asset_filter_placeholder">ví dụ: ente-auth</string>
+    <string name="asset_filter_help">Chỉ các tệp khớp với mẫu này (regex) mới được cài đặt. Hữu ích cho monorepo chứa nhiều ứng dụng.</string>
+    <string name="asset_filter_invalid">Regex không hợp lệ</string>
+    <string name="asset_filter_no_match">Không có tệp nào khớp bộ lọc này</string>
+    <string name="asset_none_available">Bản phát hành này không có tệp cài đặt được</string>
+    <plurals name="asset_filter_visible_count">
+        <item quantity="other">Hiển thị %1$d trên %2$d tệp</item>
+    </plurals>
+    <plurals name="custom_forges_count">
+        <item quantity="other">%1$d máy chủ</item>
+    </plurals>
+    <plurals name="host_tokens_count">
+        <item quantity="other">%1$d token</item>
+    </plurals>
+    <plurals name="skipped_updates_count">
+        <item quantity="other">%1$d ứng dụng</item>
+    </plurals>
+    <plurals name="hidden_repositories_count">
+        <item quantity="other">%1$d kho</item>
+    </plurals>
+    <string name="fallback_older_releases_title">Quay về các bản phát hành cũ hơn</string>
+    <string name="fallback_older_releases_description">Duyệt ngược qua các bản phát hành trước cho đến khi có bản khớp bộ lọc. Cần thiết cho monorepo nơi bản phát hành mới nhất thuộc về ứng dụng khác.</string>
+    <string name="advanced_settings_title">Bộ lọc nâng cao</string>
+    <string name="advanced_settings_description">Cấu hình cách ứng dụng này được khớp trong kho lưu trữ. Dùng khi kho chứa nhiều ứng dụng.</string>
+    <string name="advanced_settings_open">Mở bộ lọc nâng cao</string>
+    <string name="advanced_save">Lưu</string>
+    <string name="advanced_preview_title">Xem trước</string>
+    <string name="advanced_preview_refresh">Làm mới bản xem trước</string>
+    <string name="advanced_preview_pending">Nhập bộ lọc để xem trước các tệp khớp.</string>
+    <string name="advanced_preview_no_match">Không có bản phát hành gần đây nào chứa tệp khớp. Hãy thử bật quay về bản cũ hơn hoặc chỉnh lại regex.</string>
+    <string name="advanced_preview_failed">Không tải được bản xem trước. Hãy kiểm tra kết nối rồi thử lại.</string>
+    <plurals name="advanced_preview_release">
+        <item quantity="other">Khớp trong %1$s · %2$d tệp</item>
+    </plurals>
+
+    <string name="variant_picker_title">Biến thể ưu tiên</string>
+    <string name="variant_picker_description">Chọn biến thể APK sẽ được cài cho các bản cập nhật. Lựa chọn được ghi nhớ qua các bản phát hành.</string>
+    <string name="variant_picker_no_assets">Bản phát hành mới nhất không có tệp cài đặt được.</string>
+    <string name="variant_picker_no_pinnable">Bản phát hành này không có biến thể gắn phiên bản để ghim. Bộ chọn tự động sẽ tiếp tục chọn tệp tốt nhất cho thiết bị của bạn.</string>
+    <string name="variant_picker_load_failed">Không tải được các biến thể. Hãy kiểm tra kết nối rồi thử lại.</string>
+    <string name="variant_picker_save_failed">Không lưu được lựa chọn của bạn. Hãy thử lại.</string>
+    <string name="variant_picker_stale_title">Biến thể đã thay đổi — hãy chọn lại</string>
+    <string name="variant_picker_stale_was">Trước đây: %1$s</string>
+    <string name="variant_picker_auto_title">Tự động</string>
+    <string name="variant_picker_auto_subtitle">Để Komi Store chọn biến thể tốt nhất cho thiết bị của bạn</string>
+    <string name="markdown_alert_note">Ghi chú</string>
+    <string name="markdown_alert_tip">Mẹo</string>
+    <string name="markdown_alert_important">Quan trọng</string>
+    <string name="markdown_alert_warning">Cảnh báo</string>
+    <string name="markdown_alert_caution">Thận trọng</string>
+    <string name="variant_picker_pinned">Đã ghim: %1$s</string>
+    <string name="variant_stale_hint">Biến thể đã thay đổi — chạm Cập nhật để chọn lại</string>
+    <string name="variant_label_inline">Biến thể: %1$s</string>
+    <string name="variant_picker_unpin">Bỏ ghim</string>
+    <string name="variant_picker_pinned_badge">Đã ghim</string>
+    <string name="assets_section_available">Khả dụng</string>
+    <string name="assets_section_your_app">Ứng dụng của bạn</string>
+    <string name="variant_picker_open">Chọn biến thể</string>
+    <string name="variant_picker_open_filter">Chỉnh bộ lọc</string>
+    <string name="variant_first_pin_toast">Các bản cập nhật sau sẽ ưu tiên biến thể %1$s. Bạn có thể đổi bất cứ lúc nào trong cài đặt ứng dụng.</string>
+    <string name="variant_first_pin_toast_generic">Các bản cập nhật sau sẽ ưu tiên biến thể này. Bạn có thể đổi bất cứ lúc nào trong cài đặt ứng dụng.</string>
+    <string name="variant_unpinned_toast">Đã bỏ ghim biến thể. Cập nhật sẽ dùng bộ chọn tự động.</string>
+    <string name="advanced_filter_variant_relation">Bộ lọc quyết định những tệp nào được xem xét. Biến thể đã ghim quyết định tệp nào trong số đó được cài.</string>
+    <string name="install">Cài đặt</string>
+    <string name="ready_to_install">Sẵn sàng cài đặt</string>
+    <string name="install_ready">Cài đặt (sẵn sàng)</string>
+
+    <string name="translation_intro">Chọn dịch vụ dùng để dịch nội dung README.</string>
+    <string name="translation_provider_title">Dịch vụ dịch</string>
+    <string name="translation_provider_description">Google hoạt động toàn cầu mà không cần cấu hình. Youdao dùng được ở Trung Quốc đại lục nhưng cần thông tin API từ cổng nhà phát triển của Youdao.</string>
+    <string name="translation_provider_google">Google</string>
+    <string name="translation_provider_youdao">Youdao</string>
+    <string name="translation_provider_saved">Đã cập nhật dịch vụ dịch</string>
+    <string name="translation_youdao_help">Đăng ký tại ai.youdao.com để lấy App Key và App Secret. Gói miễn phí đủ cho nhu cầu thông thường.</string>
+    <string name="translation_youdao_app_key">App Key</string>
+    <string name="translation_youdao_app_secret">App Secret</string>
+    <string name="translation_youdao_save">Lưu thông tin xác thực</string>
+    <string name="translation_youdao_saved">Đã lưu thông tin xác thực Youdao</string>
+    <string name="translation_provider_libre">LibreTranslate</string>
+    <string name="translation_provider_deepl">DeepL</string>
+    <string name="translation_libre_help">Dùng được ngay qua bản mirror công cộng của Disroot — để trống các trường để dùng. Để riêng tư hơn, hãy dán URL máy chủ tự host của bạn. Khóa API chỉ cần nếu máy chủ yêu cầu.</string>
+    <string name="translation_libre_base_url">URL máy chủ</string>
+    <string name="translation_libre_api_key">Khóa API (tùy chọn)</string>
+    <string name="translation_libre_save">Lưu cài đặt</string>
+    <string name="translation_libre_saved">Đã lưu cài đặt LibreTranslate</string>
+    <string name="translation_deepl_help">Đăng ký tại deepl.com/pro-api. Khóa gói miễn phí kết thúc bằng :fx và tự dùng endpoint miễn phí. Gói Pro giữ văn bản của bạn riêng tư; gói Free có thể dùng văn bản gửi lên để cải thiện mô hình.</string>
+    <string name="translation_deepl_auth_key">Khóa xác thực</string>
+    <string name="translation_deepl_save">Lưu khóa</string>
+    <string name="translation_deepl_saved">Đã lưu khóa DeepL</string>
+    <string name="translation_deepl_get_free_key">Lấy khóa DeepL miễn phí →</string>
+    <string name="translation_provider_microsoft">Microsoft</string>
+    <string name="translation_microsoft_help">Azure Translator tôn trọng quyền riêng tư (mặc định No-Trace — văn bản của bạn không bao giờ được lưu hay dùng để huấn luyện). Gói miễn phí có 2 triệu ký tự mỗi tháng. Chỉ cần nhập khu vực với tài nguyên không phải global.</string>
+    <string name="translation_microsoft_key">Khóa đăng ký</string>
+    <string name="translation_microsoft_region">Khu vực (ví dụ: westeurope, để trống cho Global)</string>
+    <string name="translation_microsoft_save">Lưu thông tin xác thực</string>
+    <string name="translation_microsoft_saved">Đã lưu thông tin xác thực Microsoft Translator</string>
+    <string name="translation_microsoft_get_free_key">Lấy khóa Azure miễn phí →</string>
+
+    <string name="external_import_top_bar_title">Nhập ứng dụng đã cài</string>
+    <string name="external_import_top_bar_back">Quay lại</string>
+    <string name="external_import_overflow_more">Thêm tùy chọn</string>
+    <string name="external_import_overflow_skip_remaining">Bỏ qua phần còn lại</string>
+    <string name="external_import_progress_scanning">Đang quét ứng dụng của bạn…</string>
+    <string name="external_import_progress_auto_importing">Đang nhập các kết quả khớp…</string>
+    <string name="external_import_progress_working">Đang xử lý…</string>
+    <string name="external_import_progress_skip">Bỏ qua và xem lại sau</string>
+    <plurals name="external_import_progress_subtitle_count">
+        <item quantity="other">Đã xem %1$d ứng dụng</item>
+    </plurals>
+    <string name="external_import_card_action_skip">Bỏ qua</string>
+    <string name="external_import_card_action_link">Liên kết</string>
+    <string name="external_import_card_installer_chip">Cài qua %1$s</string>
+    <string name="external_import_card_preselect_known_prefix">Chúng tôi đoán đây là</string>
+    <string name="external_import_card_preselect_unknown">Chạm để tìm kho lưu trữ</string>
+    <string name="external_import_card_owner_byline">bởi %1$s</string>
+    <string name="external_import_card_expand_label">Mở rộng để xem các kết quả khớp khác</string>
+    <string name="external_import_card_collapse_label">Thu gọn thẻ</string>
+    <string name="external_import_search_icon_label">Tìm trên GitHub</string>
+    <string name="external_import_search_empty">Không có kết quả khớp</string>
+    <string name="external_import_search_error_default">Tìm kiếm thất bại</string>
+    <plurals name="external_import_completion_headline">
+        <item quantity="other">Đang theo dõi %1$d ứng dụng.</item>
+    </plurals>
+    <string name="external_import_completion_skipped_subline">Đã bỏ qua %1$d — bạn có thể quét lại từ Cài đặt.</string>
+    <string name="external_import_completion_action_view_all">Xem tất cả</string>
+    <string name="external_import_empty_all_matched">Đã khớp tất cả.\nKhông còn gì để liên kết.</string>
+    <string name="external_import_empty_done">Xong</string>
+    <string name="external_import_empty_no_apps_title">Không tìm thấy ứng dụng GitHub nào trên thiết bị này.</string>
+    <string name="external_import_empty_no_apps_body">Điều này nghĩa là mọi ứng dụng được cài từ cửa hàng khác, hoặc chúng tôi không thấy được những gì đã cài.</string>
+    <string name="external_import_empty_grant_permission">Cấp quyền</string>
+    <string name="external_import_empty_ok">OK</string>
+    <string name="external_import_permission_title">Tìm các ứng dụng GitHub của bạn</string>
+    <string name="external_import_permission_body">Chúng tôi có thể quét các ứng dụng đã cài và khớp chúng với bản phát hành trên GitHub — để cập nhật và nhận diện hoạt động trơn tru.\n\nĐể làm vậy, chúng tôi cần biết bạn có những ứng dụng nào. Khi chưa cấp quyền, chúng tôi chỉ thấy khoảng 5 ứng dụng; khi cấp quyền, chúng tôi thấy tất cả.\n\nChúng tôi không bao giờ gửi danh sách ứng dụng của bạn đi đâu khi chưa có sự cho phép. Việc khớp chạy ngay trên thiết bị. Tra cứu tùy chọn ở máy chủ chỉ gửi tên gói và nhãn ứng dụng, cùng với dấu vân tay chữ ký, nguồn cài đặt và gợi ý kho GitHub khai báo trong manifest của ứng dụng nếu có — không bao giờ gửi toàn bộ danh sách ứng dụng đã cài.</string>
+    <string name="external_import_permission_continue">Tiếp tục</string>
+    <string name="external_import_permission_not_now">Để sau</string>
+    <plurals name="external_import_proposal_banner_headline">
+        <item quantity="other">Tìm thấy %1$d ứng dụng từ GitHub</item>
+    </plurals>
+    <string name="external_import_proposal_banner_body">Xem lại để theo dõi cập nhật tại đây.</string>
+    <string name="external_import_proposal_banner_review">Xem lại</string>
+    <string name="external_import_proposal_banner_dismiss">Bỏ qua</string>
+    <string name="external_import_match_confidence_a11y">Độ tin cậy của kết quả khớp: %1$d phần trăm</string>
+    <string name="external_import_error_link_failed">Không liên kết được ứng dụng này — hãy thử lại.</string>
+    <string name="external_import_error_link_network">Không kết nối được GitHub. Hãy thử lại sau.</string>
+    <string name="external_import_error_scan_failed_default">Quét thất bại</string>
+    <string name="external_import_installer_browser">Trình duyệt</string>
+    <string name="external_import_installer_sideload">Sideload</string>
+    <string name="external_import_installer_unknown">Nguồn không rõ</string>
+    <string name="external_import_search_placeholder_url">Dán URL github.com hoặc tìm kiếm…</string>
+    <string name="external_import_undo_linked">Đã liên kết %1$s.</string>
+    <string name="external_import_undo_skipped">Đã bỏ qua %1$s.</string>
+    <string name="external_import_undo_action">Hoàn tác</string>
+    <string name="external_import_undo_failed">Không hoàn tác được — hãy thử lại.</string>
+    <string name="external_import_card_action_more">Thêm kết quả khớp</string>
+    <string name="external_import_card_action_less">Ẩn kết quả khớp</string>
+    <plurals name="external_import_list_remaining">
+        <item quantity="other">%1$d ứng dụng cần xem lại</item>
+    </plurals>
+    <plurals name="external_import_auto_summary_headline">
+        <item quantity="other">Đã tự động liên kết %1$d ứng dụng</item>
+    </plurals>
+    <string name="external_import_auto_summary_body">Chúng tôi nhận diện chúng với độ tin cậy cao. Bạn có thể hoàn tác từng kết quả trong chi tiết của mỗi ứng dụng, hoặc hoàn tác tất cả ngay bây giờ.</string>
+    <plurals name="external_import_auto_summary_review_hint">
+        <item quantity="other">Còn %1$d ứng dụng cần bạn xác nhận.</item>
+    </plurals>
+    <string name="external_import_auto_summary_continue">Tiếp tục</string>
+    <string name="external_import_auto_summary_undo_all">Hoàn tác tất cả</string>
+    <string name="external_import_auto_summary_more_count">+%1$d nữa</string>
+    <string name="external_import_list_add_manually">Không thấy ứng dụng của bạn? Thêm thủ công</string>
+    <string name="external_import_empty_add_manually">Thêm ứng dụng từ cửa hàng khác</string>
+    <string name="external_import_rescan_menu">Quét ứng dụng GitHub</string>
+
+    <string name="details_unlink_external_app_menu">Hủy liên kết với kho này</string>
+    <string name="details_unlink_external_app_dialog_title">Hủy liên kết ứng dụng này?</string>
+    <string name="details_unlink_external_app_dialog_body">Chúng tôi sẽ ngừng theo dõi %1$s như một ứng dụng được cài từ kho này. Ứng dụng vẫn ở trên thiết bị của bạn — chỉ liên kết bị gỡ bỏ.</string>
+    <string name="details_unlink_external_app_dialog_confirm">Hủy liên kết</string>
+    <string name="details_unlink_external_app_success">Đã hủy liên kết. Chúng tôi sẽ gợi ý lại kết quả khớp ở lần quét sau.</string>
+    <string name="details_unlink_external_app_failure">Không hủy liên kết được — hãy thử lại.</string>
+    <string name="details_linked_repo_banner_title">Đã liên kết với %1$s/%2$s</string>
+    <string name="details_linked_repo_banner_body">Liên kết thủ công — do bạn xác minh. Hủy liên kết để quét lại.</string>
+
+    <string name="details_refresh">Làm mới</string>
+    <string name="details_refresh_cooldown">Làm mới (%1$ds)</string>
+    <string name="details_refresh_more_options">Thêm thao tác</string>
+    <string name="details_refresh_snackbar_cooldown">Bạn vừa làm mới xong — hãy thử lại sau %1$d giây.</string>
+    <string name="details_refresh_snackbar_budget_exhausted">Dịch vụ làm mới đang bận — hãy thử lại sau %1$d giây.</string>
+    <string name="details_refresh_snackbar_archived">Kho lưu trữ này đã được lưu trữ (archived) trên GitHub.</string>
+    <string name="details_refresh_snackbar_not_found">Kho lưu trữ này không còn tồn tại trên GitHub.</string>
+    <string name="details_refresh_snackbar_upstream">Không làm mới được. Hãy thử lại sau ít phút.</string>
+    <string name="details_refresh_snackbar_generic">Làm mới thất bại. Hãy thử lại.</string>
+
+    <string name="feedback_title">Gửi phản hồi</string>
+    <string name="feedback_close">Đóng</string>
+
+    <string name="feedback_category_label">Phân loại</string>
+    <string name="feedback_category_bug">Lỗi</string>
+    <string name="feedback_category_feature">Đề xuất tính năng</string>
+    <string name="feedback_category_change">Đề xuất thay đổi</string>
+    <string name="feedback_category_other">Khác</string>
+
+    <string name="feedback_topic_label">Chủ đề</string>
+    <string name="feedback_topic_install_update">Cài đặt / Cập nhật</string>
+    <string name="feedback_topic_search">Tìm kiếm &amp; Khám phá</string>
+    <string name="feedback_topic_details">Chi tiết kho lưu trữ</string>
+    <string name="feedback_topic_auth">Xác thực &amp; Tài khoản</string>
+    <string name="feedback_topic_ui">Giao diện / Trải nghiệm</string>
+    <string name="feedback_topic_translation">Dịch / Ngôn ngữ</string>
+    <string name="feedback_topic_performance">Hiệu năng</string>
+    <string name="feedback_topic_other">Khác</string>
+
+    <string name="feedback_field_title">Tiêu đề</string>
+    <string name="feedback_field_description">Mô tả</string>
+    <string name="feedback_field_steps">Các bước tái hiện</string>
+    <string name="feedback_field_expected_actual">Mong đợi so với thực tế</string>
+    <string name="feedback_field_use_case">Trường hợp sử dụng</string>
+    <string name="feedback_field_proposed_solution">Giải pháp đề xuất</string>
+    <string name="feedback_field_current_behaviour">Hành vi hiện tại</string>
+    <string name="feedback_field_desired_behaviour">Hành vi mong muốn</string>
+
+    <string name="feedback_diagnostics_header">Chẩn đoán</string>
+    <string name="feedback_diagnostics_include">Đính kèm thông tin chẩn đoán</string>
+
+    <string name="feedback_send_via_email">Gửi email</string>
+    <string name="feedback_send_via_github">Mở dưới dạng GitHub Issue</string>
+    <string name="feedback_send_success_email">Cảm ơn bạn — đang mở ứng dụng email.</string>
+    <string name="feedback_send_success_github">Cảm ơn bạn — đang mở trình duyệt.</string>
+    <string name="feedback_send_failed">Không mở được kênh phản hồi</string>
+
+    <string name="custom_forges_entry_label">Forge tùy chỉnh</string>
+    <string name="custom_forges_dialog_title">Forge tùy chỉnh</string>
+    <string name="custom_forges_dialog_help">Nhập tên máy chủ của một instance Forgejo hoặc Gitea (ví dụ: git.example.com). GHS sẽ chấp nhận URL từ các máy chủ này trong bảng liên kết thủ công.</string>
+    <string name="custom_forges_dialog_builtin_note">Codeberg, gitea.com và git.disroot.org đã được tìm kiếm mặc định — bạn không cần thêm vào đây. Chỉ dùng danh sách này cho Forgejo hoặc Gitea tự host của riêng bạn.</string>
+    <string name="custom_forges_add_button">Thêm</string>
+    <string name="custom_forges_empty">Chưa có forge tùy chỉnh nào.</string>
+    <string name="done">Xong</string>
+
+    <string name="mirror_picker_title">Máy chủ mirror tải xuống</string>
+    <string name="mirror_picker_description">Dùng để tải các tệp của bản phát hành. Các lệnh gọi GitHub API luôn đi trực tiếp. Hầu hết người dùng nên để ở Direct GitHub.</string>
+
+    <string name="mirror_section_official">Chính thức</string>
+    <string name="mirror_section_community">Cộng đồng</string>
+
+    <string name="mirror_pick_fastest">Chọn nhanh nhất</string>
+    <string name="mirror_pick_fastest_sub">Đo thời gian mọi mirror, chọn cái nhanh nhất</string>
+    <string name="mirror_measuring">Đang đo từ thiết bị này…</string>
+    <string name="mirror_measure_latency">Đo độ trễ</string>
+    <string name="mirror_latency_local">%1$d ms từ bạn</string>
+    <string name="mirror_fastest_badge">%1$s · nhanh nhất</string>
+    <string name="mirror_fastest_chosen">Đã chuyển sang %1$s (%2$d ms).</string>
+    <string name="mirror_no_mirror_responded">Không mirror nào phản hồi. Hãy kiểm tra kết nối rồi thử lại.</string>
+
+    <string name="mirror_status_down">(ngừng hoạt động)</string>
+
+    <string name="mirror_custom_label">Mirror tùy chỉnh…</string>
+    <string name="mirror_custom_dialog_title">Mirror tùy chỉnh</string>
+    <string name="mirror_custom_validation_https">Mẫu phải bắt đầu bằng https://</string>
+    <string name="mirror_custom_validation_template">Mẫu phải chứa {url} đúng một lần</string>
+    <string name="mirror_custom_save">Lưu</string>
+
+    <string name="mirror_test_button">Kiểm tra mục đã chọn</string>
+    <string name="mirror_test_success">Kết nối được sau %1$dms</string>
+    <string name="mirror_test_http_error">Mirror trả về %1$d</string>
+    <string name="mirror_test_timeout">Hết thời gian chờ sau 5 giây</string>
+    <string name="mirror_test_dns_fail">Không phân giải được máy chủ</string>
+    <string name="mirror_test_failed">Kết nối thất bại</string>
+
+    <string name="mirror_deploy_your_own_hint">Mọi mirror đều hỏng? Bạn có thể tự host trong 5 phút — xem tài liệu.</string>
+
+    <string name="mirror_removed_toast">%1$s không còn khả dụng, đã chuyển về Direct GitHub.</string>
+
+    <string name="apps_section_up_to_date">Đã cập nhật mới nhất</string>
+    <string name="apps_section_expand">Mở rộng mục</string>
+    <string name="apps_section_collapse">Thu gọn mục</string>
+    <string name="apps_section_state_expanded">Đã mở rộng</string>
+    <string name="apps_section_state_collapsed">Đã thu gọn</string>
+    <string name="apps_compact_more_actions">Thêm thao tác cho %1$s</string>
+    <string name="apps_ignore_updates">Bỏ qua cập nhật</string>
+    <string name="apps_tag_updates_ignored">Đã bỏ qua cập nhật</string>
+    <string name="apps_tag_skipped">Đã bỏ qua %1$s</string>
+    <string name="apps_tag_asset_filter">Bộ lọc tệp</string>
+    <string name="apps_variant_stale_pick">Biến thể đã thay đổi. Hãy chọn lại.</string>
+    <string name="apps_no_release_found">Không tìm thấy bản phát hành để cài.</string>
+    <string name="discard_pending_install">Hủy bỏ</string>
+    <string name="delete_task">Xóa tác vụ</string>
+    <string name="apps_updates_banner_title_one">Có 1 bản cập nhật</string>
+    <string name="apps_updates_banner_title_other">Có %1$d bản cập nhật</string>
+    <string name="apps_updates_banner_subtitle">Xem lại hoặc cập nhật tất cả cùng lúc.</string>
+    <string name="apps_updates_banner_show">Xem danh sách</string>
+    <string name="apps_updates_banner_hide">Ẩn danh sách</string>
+    <string name="apps_section_pending_installs">Sẵn sàng cài đặt</string>
+    <string name="apps_section_in_progress">Đang thực hiện</string>
+    <string name="download_failed">Tải xuống thất bại</string>
+    <string name="adaptive_pick_repo_title">Chọn một kho lưu trữ</string>
+    <string name="adaptive_pick_repo_subtitle">Chạm vào bất kỳ thẻ nào bên trái để xem chi tiết tại đây.</string>
+    <string name="translation_card_title">Dịch</string>
+    <string name="translation_card_subtitle_idle">Hiển thị trang này bằng ngôn ngữ khác.</string>
+    <string name="translation_card_subtitle_translating">Đang dịch…</string>
+    <string name="translation_card_subtitle_translated">Đã dịch sang %1$s</string>
+    <string name="translation_card_subtitle_original">Đang hiện bản gốc</string>
+    <string name="translation_card_target_label">Ngôn ngữ đích</string>
+    <string name="translation_card_translate_to">Dịch sang %1$s</string>
+    <string name="translation_card_show_original">Hiện bản gốc</string>
+    <string name="translation_card_show_translation">Hiện bản dịch</string>
+    <string name="translation_card_cancel">Hủy</string>
+    <string name="translation_card_retry">Thử lại</string>
+    <string name="translation_card_detected_source">Ngôn ngữ nguồn đã phát hiện: %1$s</string>
+    <string name="translation_card_change_language">Đổi ngôn ngữ</string>
+    <string name="search_filters_button">Bộ lọc</string>
+    <string name="search_filters_title">Lọc kết quả</string>
+    <string name="search_filters_section_source">Nguồn</string>
+    <string name="search_filters_section_platform">Nền tảng</string>
+    <string name="search_filters_section_language">Ngôn ngữ</string>
+    <string name="search_filters_section_sort">Sắp xếp theo</string>
+    <string name="search_filters_reset">Đặt lại tất cả</string>
+    <string name="search_filters_apply">Xong</string>
+    <string name="search_clear_filter_cd">Xóa bộ lọc</string>
+    <string name="profile_tweaks_description">Cài đặt ứng dụng, giao diện, mạng, dịch thuật, tùy chọn nâng cao.</string>
+
+    <string name="section_connectivity">Kết nối</string>
+    <string name="section_privacy_and_data">Quyền riêng tư &amp; dữ liệu</string>
+    <string name="section_app_block">Ứng dụng</string>
+    <string name="section_installs_and_updates">Cài đặt &amp; cập nhật</string>
+    <string name="section_look_and_feel">Giao diện</string>
+    <string name="profile_section_library">Thư viện</string>
+    <string name="profile_section_updates">Cập nhật</string>
+    <string name="profile_section_account">Tài khoản</string>
+    <string name="appearance_section_mode">Chế độ</string>
+    <string name="appearance_section_paper">Nền giấy</string>
+    <string name="paper_day">Ngày</string>
+    <string name="paper_night">Đêm</string>
+    <string name="appearance_section_display">Hiển thị</string>
+    <string name="tweaks_accent_crimson">Đỏ thẫm</string>
+    <string name="tweaks_accent_cobalt">Xanh cô-ban</string>
+    <string name="tweaks_accent_sun">Vàng nắng</string>
+    <string name="tweaks_accent_frost">Xanh băng</string>
+    <string name="tweaks_accent_mono">Đơn sắc</string>
+    <string name="tweaks_accent_wallpaper">Màu theo hình nền</string>
+    <string name="auth_more_signin_options">Thêm cách đăng nhập</string>
+    <string name="auth_hide_signin_options">Ẩn tùy chọn</string>
+    <string name="tweaks_sources_platforms_title">Nền tảng khám phá</string>
+    <string name="tweaks_sources_platforms_body">Lọc nguồn cấp ở Trang chủ theo các nền tảng cụ thể. Để tắt hết để xem tất cả.</string>
+    <string name="profile_entry_about_title">Giới thiệu</string>
+    <string name="profile_entry_about_subtitle">Phiên bản, cộng đồng, pháp lý</string>
+    <string name="tweaks_entry_appearance">Giao diện</string>
+    <string name="tweaks_entry_language">Ngôn ngữ</string>
+    <string name="tweaks_entry_connection">Kết nối</string>
+    <string name="tweaks_entry_sources">Nguồn</string>
+    <string name="tweaks_entry_translation">Dịch thuật</string>
+    <string name="tweaks_entry_install_method">Cách cài đặt</string>
+    <string name="tweaks_entry_updates">Hành vi cập nhật</string>
+    <string name="tweaks_entry_storage">Lưu trữ</string>
+    <string name="tweaks_entry_privacy">Quyền riêng tư</string>
+    <string name="tweaks_entry_access_tokens">Token truy cập</string>
+    <string name="tweaks_entry_app_info">Thông tin ứng dụng</string>
+    <string name="tweaks_entry_feedback">Gửi phản hồi</string>
+    <string name="tweaks_entry_subtitle_tap">Chạm để quản lý</string>
+    <string name="tweaks_search_placeholder">Tìm trong cài đặt</string>
+    <string name="tweaks_search_empty">Không có cài đặt nào khớp “%1$s”.</string>
+    <string name="feedback_hub_subtitle">Chúng tôi đọc mọi báo cáo.</string>
+    <string name="restart_banner_body">Một số thay đổi cần khởi động lại để áp dụng.</string>
+    <string name="restart_banner_reasons_prefix">Ảnh hưởng: %1$s</string>
+    <string name="restart_banner_reason_language">ngôn ngữ</string>
+    <string name="restart_banner_reason_theme">giao diện</string>
+    <string name="restart_banner_restart_now">Khởi động lại ngay</string>
+    <string name="restart_banner_later">Để sau</string>
+    <string name="tweaks_install_method_desktop_empty_title">Cách cài đặt chỉ dành cho Android</string>
+    <string name="tweaks_install_method_desktop_empty_body">Trình cài đặt im lặng và nguồn cài đặt hiển thị là tính năng của Android. Trên máy tính, việc cài đặt đi qua trình quản lý gói của hệ điều hành.</string>
+    <string name="tweaks_stub_coming_soon_title">Sắp có ở bản cập nhật sau</string>
+    <string name="tweaks_stub_coming_soon_body">Màn hình này nằm trong đợt thiết kế lại đang thực hiện. Các cài đặt vẫn hoạt động — chỉ là đang được chuyển về đây từ bố cục cũ.</string>
+    <string name="menubar_file_menu">Tệp</string>
+    <string name="menubar_go_menu">Đi tới</string>
+    <string name="menubar_file_quit">Thoát</string>
+    <string name="menubar_help_menu">Trợ giúp</string>
+    <string name="menubar_help_about">Giới thiệu Komi Store</string>
+    <string name="menubar_help_feedback">Gửi phản hồi…</string>
+    <string name="menubar_help_licenses">Giấy phép mã nguồn mở</string>
+    <string name="menubar_help_privacy">Chính sách quyền riêng tư</string>
+
+    <string name="apk_inspect_title">Kiểm tra APK</string>
+    <string name="apk_inspect_button_label">Kiểm tra APK</string>
+    <string name="apk_inspect_coachmark_title">Xem bên trong trước khi cài</string>
+    <string name="apk_inspect_coachmark_body">Quyền, chữ ký, thành phần — xem chính xác những gì một APK khai báo.</string>
+    <string name="apk_inspect_coachmark_dismiss">Đã hiểu</string>
+    <string name="apk_inspect_empty">Chưa có gì để kiểm tra cho ứng dụng này.</string>
+    <string name="apk_inspect_source_file">Tệp đang giữ</string>
+    <string name="apk_inspect_source_installed">Gói đã cài đặt</string>
+    <string name="apk_inspect_identity">Định danh</string>
+    <string name="apk_inspect_compatibility">Tương thích</string>
+    <string name="apk_inspect_permissions">Quyền (%1$d)</string>
+    <string name="apk_inspect_permissions_title">Quyền</string>
+    <string name="apk_inspect_permissions_empty">Không khai báo quyền nào.</string>
+    <string name="apk_inspect_components">Thành phần</string>
+    <string name="apk_inspect_file_info">Tệp</string>
+    <string name="apk_inspect_version_code">Phiên bản</string>
+    <string name="apk_inspect_signing">Dấu vân tay chữ ký</string>
+    <string name="apk_inspect_min_sdk">SDK tối thiểu</string>
+    <string name="apk_inspect_target_sdk">SDK mục tiêu</string>
+    <string name="apk_inspect_size">Kích thước</string>
+    <string name="apk_inspect_section_activities">Activity</string>
+    <string name="apk_inspect_section_services">Service</string>
+    <string name="apk_inspect_section_receivers">Receiver</string>
+    <string name="apk_inspect_section_main_activity">Activity chính</string>
+    <string name="apk_inspect_debuggable">Bản dựng có thể gỡ lỗi — đáng ngờ nếu đây là bản phát hành chính thức.</string>
+    <string name="apk_inspect_protection_dangerous">Nhạy cảm</string>
+    <string name="apk_inspect_protection_signature">Chữ ký</string>
+    <string name="apk_inspect_protection_privileged">Đặc quyền</string>
+    <string name="apk_inspect_protection_normal">Thông thường</string>
+    <string name="apk_inspect_protection_unknown">Không rõ</string>
+    <string name="whats_new_title">Có gì mới</string>
+    <string name="whats_new_sheet_heading">Có gì mới trong %1$s</string>
+    <string name="whats_new_version_label">Phiên bản %1$s · %2$s</string>
+    <string name="whats_new_section_new">Mới</string>
+    <string name="whats_new_section_improved">Cải thiện</string>
+    <string name="whats_new_section_fixed">Đã sửa</string>
+    <string name="whats_new_section_heads_up">Lưu ý</string>
+    <string name="whats_new_cta_dismiss">Đã hiểu</string>
+    <string name="whats_new_cta_history">Xem các phiên bản trước</string>
+    <string name="whats_new_history_empty">Chưa có mục nhật ký thay đổi nào.</string>
+    <string name="whats_new_profile_description">Điểm nổi bật từ các bản phát hành gần đây.</string>
+    <string name="announcements_title">Thông báo</string>
+    <string name="announcements_profile_description">Tin tức, khảo sát và các thông báo quan trọng.</string>
+    <string name="announcements_empty">Hiện chưa có gì để chia sẻ.</string>
+    <string name="announcements_refresh_failed">Không làm mới được — đang hiện các mục đã lưu đệm.</string>
+    <string name="announcements_acknowledge">Tôi đã đọc</string>
+    <string name="announcements_acknowledged">Đã xác nhận</string>
+    <string name="announcements_read_more">Xem thêm</string>
+    <string name="announcements_view_details">Xem chi tiết</string>
+    <string name="announcements_mute_settings_title">Hiện các mục từ</string>
+    <string name="announcements_mute_locked">Không thể tắt</string>
+    <string name="announcements_category_news">Tin tức</string>
+    <string name="announcements_category_privacy">Quyền riêng tư</string>
+    <string name="announcements_category_survey">Khảo sát</string>
+    <string name="announcements_category_security">Bảo mật</string>
+    <string name="announcements_category_status">Trạng thái</string>
+    <string name="announcements_severity_info">Thông tin</string>
+    <string name="announcements_severity_important">Quan trọng</string>
+    <string name="announcements_severity_critical">Nghiêm trọng</string>
+    <string name="announcements_open_mute_settings">Mở cài đặt tắt thông báo</string>
+
+    <string name="apps_skip_version">Bỏ qua phiên bản này</string>
+    <string name="apps_skip_version_unskip">Không bỏ qua</string>
+    <string name="apps_skip_version_snackbar">Đã bỏ qua %1$s — bạn sẽ được thông báo khi có phiên bản mới hơn</string>
+    <string name="apps_unskip_version_snackbar">Đã bật lại lời nhắc cập nhật</string>
+    <string name="apps_skip_version_error">Không cập nhật được tùy chọn bỏ qua</string>
+    <string name="apps_unskip_version_error">Không khôi phục được thông báo cập nhật</string>
+    <string name="skipped_updates_entry_title">Cập nhật đã bỏ qua</string>
+    <string name="skipped_updates_entry_description">Các phiên bản bạn đã chọn bỏ qua</string>
+    <string name="skipped_updates_title">Cập nhật đã bỏ qua</string>
+    <string name="skipped_updates_empty_title">Chưa bỏ qua phiên bản nào</string>
+    <string name="skipped_updates_empty_description">Khi bạn bỏ qua một bản cập nhật trên màn hình ứng dụng, mục đó sẽ hiện ở đây để bạn có thể hoàn nguyên.</string>
+    <string name="skipped_updates_skipped_label">Đã bỏ qua %1$s</string>
+    <string name="skipped_updates_installed_label">Đã cài: %1$s</string>
+    <string name="skipped_updates_unskip_action">Không bỏ qua</string>
+    <string name="skipped_updates_unskipped_snackbar">Đã bật lại lời nhắc cập nhật cho %1$s</string>
+    <string name="skipped_updates_unskip_failure">Không cập nhật được tùy chọn bỏ qua</string>
+
+    <string name="translation_auto_title">Tự động dịch kho lưu trữ</string>
+    <string name="translation_auto_subtitle">Tự động dịch README và ghi chú phát hành khi mở một kho lưu trữ. Dùng ngôn ngữ ứng dụng của bạn làm ngôn ngữ đích.</string>
+    <string name="translation_auto_target_label">Dịch sang</string>
+    <string name="translation_auto_target_followup">Theo ngôn ngữ ứng dụng (%1$s)</string>
+
+    <string name="host_tokens_title">Token xác thực</string>
+    <string name="host_tokens_entry_subtitle">Personal access token cho từng máy chủ forge (GitHub, Codeberg, Forgejo)</string>
+    <string name="host_tokens_empty_title">Chưa lưu token nào</string>
+    <string name="host_tokens_empty_subtitle">Chạm + để thêm personal access token</string>
+    <string name="host_tokens_field_token">Personal access token</string>
+    <string name="host_tokens_field_display_name">Tên hiển thị (tùy chọn)</string>
+    <string name="host_tokens_validation_host_required">Cần nhập máy chủ</string>
+    <string name="host_tokens_validation_host_invalid">Máy chủ không hợp lệ</string>
+    <string name="host_tokens_validation_token_required">Cần nhập token</string>
+    <string name="host_tokens_validation_token_short">Token quá ngắn</string>
+    <string name="host_tokens_action_save">Lưu</string>
+    <string name="host_tokens_action_cancel">Hủy</string>
+    <string name="host_tokens_action_back">Quay lại</string>
+    <string name="host_tokens_action_add">Thêm token</string>
+    <string name="host_tokens_action_delete">Xóa</string>
+    <string name="host_tokens_saved">Đã lưu token cho %1$s</string>
+    <string name="host_tokens_load_failed">Không tải được các token đã lưu</string>
+    <string name="host_tokens_save_failed">Không lưu được token cho %1$s</string>
+    <string name="host_tokens_delete_failed">Không xóa được token của %1$s</string>
+
+    <string name="host_tokens_picker_title">Thêm token cho…</string>
+    <string name="host_tokens_picker_other">Forge khác</string>
+    <string name="host_tokens_picker_other_subtitle">Forgejo, Gitea, tự host</string>
+    <string name="host_tokens_picker_open_page">Mở trang token</string>
+    <string name="host_tokens_picker_paste">Dán token</string>
+    <string name="host_tokens_compose_field_forge_address">Địa chỉ forge</string>
+    <string name="host_tokens_compose_will_connect">Sẽ kết nối tới %1$s</string>
+    <string name="host_tokens_compose_detected">Đã phát hiện: %1$s</string>
+    <string name="host_tokens_compose_replace_hint">Để trống để giữ token hiện có. Nhập giá trị mới để thay thế.</string>
+    <string name="host_tokens_oauth_coexistence">Bạn đã đăng nhập GitHub qua ứng dụng — đó là cách được khuyên dùng. Chỉ thêm token ở đây nếu đăng nhập bằng trình duyệt không hoạt động (mạng hạn chế, không có trình duyệt) hoặc với các forge không phải GitHub.</string>
+    <string name="host_tokens_row_validate">Kiểm tra</string>
+    <string name="host_tokens_row_menu">Thêm</string>
+    <string name="host_tokens_row_edit_label">Sửa nhãn</string>
+    <string name="host_tokens_row_replace_token">Thay token</string>
+    <string name="host_tokens_row_open_token_page">Quản lý trên %1$s</string>
+    <string name="host_tokens_row_valid_short">Hợp lệ · %1$s</string>
+    <string name="host_tokens_row_valid_rate">còn %1$s</string>
+    <string name="host_tokens_row_invalid_short">Không hợp lệ · %1$s</string>
+    <string name="host_tokens_undo_snackbar">Đã xóa token của %1$s</string>
+    <string name="host_tokens_undo_action">Hoàn tác</string>
+    <string name="host_tokens_compose_replace_title">Thay token cho %1$s</string>
+    <string name="host_tokens_compose_add_title">Thêm token</string>
+    <string name="host_tokens_validation_failed_fallback">lỗi không xác định</string>
+    <string name="host_tokens_validation_http">HTTP %1$d</string>
+    <string name="host_tokens_validation_unreachable">không kết nối được tới máy chủ</string>
+    <string name="host_tokens_undo_failed">Không khôi phục được token của %1$s</string>
+
+    <string name="tweaks_connection_intro_title">Cách ứng dụng kết nối internet</string>
+    <string name="tweaks_connection_intro_body">Chọn chế độ kết nối bên dưới. Hầu hết mọi người để ở Không dùng proxy.</string>
+    <string name="tweaks_connection_main_section">Kết nối chính</string>
+    <string name="tweaks_connection_overrides_section">Ghi đè theo phạm vi</string>
+    <string name="tweaks_connection_overrides_body">Mỗi phạm vi mặc định dùng kết nối chính. Chọn “Tùy chỉnh” để giữ cài đặt riêng.</string>
+    <string name="tweaks_connection_applies_to_all">Áp dụng cho mọi lưu lượng trừ khi bị ghi đè bên dưới.</string>
+    <string name="tweaks_connection_paste_url">Dán URL đầy đủ</string>
+    <string name="tweaks_connection_paste_url_title">Dán URL proxy</string>
+    <string name="tweaks_connection_paste_url_body">Dán URL proxy đầy đủ và chúng tôi sẽ điền biểu mẫu giúp bạn.</string>
+    <string name="tweaks_connection_paste_url_placeholder">scheme://user:pass@host:port</string>
+    <string name="tweaks_connection_paste_url_error">Không đọc được URL đó.</string>
+    <string name="tweaks_connection_paste_url_cta">Dùng URL này</string>
+    <string name="tweaks_connection_scope_discovery_title">Tìm kiếm &amp; siêu dữ liệu</string>
+    <string name="tweaks_connection_scope_discovery_body">GitHub API, tìm kiếm, chi tiết kho lưu trữ.</string>
+    <string name="tweaks_connection_scope_download_title">Tải xuống</string>
+    <string name="tweaks_connection_scope_download_body">Tải APK và các tệp đính kèm.</string>
+    <string name="tweaks_connection_scope_translation_title">Dịch thuật</string>
+    <string name="tweaks_connection_scope_translation_body">Các lệnh gọi DeepL, Microsoft, LibreTranslate.</string>
+    <string name="tweaks_connection_use_main">Dùng kết nối chính</string>
+    <string name="tweaks_connection_custom">Tùy chỉnh</string>
+    <string name="tweaks_connection_test">Kiểm tra</string>
+    <string name="tweaks_connection_mode_no_proxy">Không dùng proxy</string>
+    <string name="tweaks_connection_mode_system">Hệ thống</string>
+    <string name="tweaks_connection_mode_http_caption">Hầu hết proxy doanh nghiệp.</string>
+    <string name="tweaks_connection_mode_socks_caption">Tor, đường hầm SSH.</string>
+
+    <string name="tweaks_sources_intro_title">Nơi ứng dụng tìm kiếm kho lưu trữ</string>
+    <string name="tweaks_sources_intro_body">Ứng dụng tìm trên GitHub theo mặc định. Hãy định tuyến qua mirror khu vực hoặc thêm máy chủ Forgejo / Gitea tùy chỉnh.</string>
+    <string name="tweaks_sources_added_hosts_section">Máy chủ đã thêm</string>
+    <string name="tweaks_sources_mirror_default">Mặc định (github.com)</string>
+    <string name="tweaks_sources_add_a_host">Thêm máy chủ Forgejo hoặc Gitea</string>
+    <string name="tweaks_sources_github_mirror_title">Mirror GitHub</string>
+
+    <string name="tweaks_privacy_browsing_history_section">Lịch sử duyệt</string>
+    <string name="tweaks_privacy_usage_data_section">Dữ liệu sử dụng</string>
+    <string name="tweaks_privacy_clipboard_title">Phát hiện liên kết kho lưu trữ trong bộ nhớ tạm</string>
+    <string name="tweaks_privacy_clipboard_body">Khi bạn sao chép liên kết github.com hoặc codeberg.org, chúng tôi sẽ hỏi có muốn mở không.</string>
+    <string name="tweaks_privacy_hide_seen_title">Ẩn các kho tôi đã xem</string>
+    <string name="tweaks_privacy_hide_seen_body">Bỏ qua các kho đã xem trong nguồn cấp và tìm kiếm.</string>
+    <string name="tweaks_privacy_clear_viewed_title">Xóa lịch sử đã xem</string>
+    <string name="tweaks_privacy_clear_viewed_body">Quên những kho bạn đã mở.</string>
+    <string name="tweaks_privacy_clear_viewed_dialog_title">Xóa lịch sử đã xem?</string>
+    <string name="tweaks_privacy_clear_viewed_dialog_body">Việc này sẽ không bỏ sao hay bỏ yêu thích mục nào.</string>
+    <string name="tweaks_privacy_clear_viewed_dialog_confirm">Xóa</string>
+    <string name="tweaks_privacy_hidden_repos_title">Kho lưu trữ đã ẩn</string>
+    <string name="tweaks_privacy_hidden_repos_body">Các kho bạn đã tắt khỏi nguồn cấp và tìm kiếm.</string>
+
+    <string name="tweaks_storage_downloaded_apks_title">APK đã tải</string>
+    <string name="tweaks_storage_downloaded_apks_body">Chúng tôi giữ lại tệp cài đặt để việc cập nhật tiếp tục nhanh hơn.</string>
+    <string name="tweaks_storage_using_label">Đang dùng: %1$s</string>
+    <string name="tweaks_storage_downloaded_apks_clear">Xóa</string>
+
+    <string name="tweaks_app_info_tagline">Cửa hàng ứng dụng đa nền tảng cho các bản phát hành trên GitHub, Codeberg và Forgejo.</string>
+    <string name="tweaks_app_info_community_section">Kết nối</string>
+    <string name="tweaks_app_info_community_title">Tham gia cộng đồng</string>
+    <string name="tweaks_app_info_community_subtitle">6 nơi</string>
+    <string name="tweaks_app_info_community_business_title">Liên hệ hợp tác</string>
+    <string name="tweaks_app_info_community_business_subtitle">Hợp tác, báo chí, tích hợp.</string>
+    <string name="tweaks_app_info_community_business_cta">Liên hệ</string>
+    <string name="tweaks_app_info_whats_new_title">Có gì mới</string>
+    <string name="tweaks_app_info_whats_new_subtitle">Ghi chú các bản phát hành trước.</string>
+    <string name="tweaks_app_info_licenses_title">Giấy phép mã nguồn mở</string>
+    <string name="tweaks_app_info_licenses_subtitle">Các thư viện được dùng trong ứng dụng.</string>
+    <string name="tweaks_app_info_privacy_policy_title">Chính sách quyền riêng tư</string>
+    <string name="tweaks_app_info_privacy_policy_subtitle">Xem trên github-store.org.</string>
+    <string name="tweaks_app_info_source_code_title">Mã nguồn trên GitHub</string>
+    <string name="tweaks_app_info_source_code_subtitle">Xem mã nguồn của ứng dụng này.</string>
+
+    <string name="tweaks_language_intro_body">Ứng dụng sẽ khởi động lại khi bạn đổi ngôn ngữ.</string>
+
+    <string name="tweaks_licenses_title">Giấy phép mã nguồn mở</string>
+    <string name="tweaks_licenses_intro_title">Komi Store được xây dựng trên các thư viện này.</string>
+    <string name="tweaks_licenses_intro_body">Chạm vào bất kỳ mục nào để mở trang dự án của nó.</string>
+
+    <string name="onboarding_palette_title">Chọn bảng màu của bạn</string>
+    <string name="onboarding_palette_subtitle">Bốn bảng màu × Sáng, Tối, AMOLED, Hệ thống.</string>
+    <string name="onboarding_signin_subtitle">Sao, hồ sơ và thêm hạn mức yêu cầu. Tùy chọn — bỏ qua để duyệt ẩn danh.</string>
+    <string name="onboarding_signin_button">Đăng nhập</string>
+    <string name="onboarding_permissions_title">Hai lời nhắc nhanh</string>
+    <string name="onboarding_permissions_subtitle">Cả hai đều tùy chọn. Bạn có thể đổi sau trong Tinh chỉnh.</string>
+    <string name="onboarding_permission_notifications">Thông báo</string>
+    <string name="onboarding_permission_notifications_desc">Cảnh báo cập nhật và tiến trình cài đặt</string>
+    <string name="onboarding_permission_install">Cài đặt ứng dụng không rõ nguồn gốc</string>
+    <string name="onboarding_permission_install_desc">Cần thiết để cài APK ngoài Play</string>
+    <string name="onboarding_permission_granted">Đã cấp</string>
+    <string name="onboarding_permission_allow">Cho phép</string>
+    <string name="onboarding_skip">Bỏ qua</string>
+    <string name="onboarding_get_started">Bắt đầu</string>
+    <string name="onboarding_next">Tiếp</string>
+
+    <string name="dev_profile_contribution_activity">Hoạt động đóng góp</string>
+    <string name="dev_profile_contributions_this_year">%1$d trong năm nay</string>
+    <string name="dev_profile_contributions_load_failed">Không tải được dữ liệu đóng góp.</string>
+    <string name="dev_profile_contributions_less">Ít hơn</string>
+    <string name="dev_profile_contributions_more">Nhiều hơn</string>
+    <string name="dev_profile_org_badge">Tổ chức</string>
+
+    <string name="loading">Đang tải…</string>
+    <string name="failed_to_load">Tải thất bại</string>
+    <string name="failed_to_load_details">Không tải được chi tiết</string>
+
+    <string name="tweaks_licenses_load_failed">Không tải được giấy phép.</string>
+    <string name="tweaks_app_info_website">Trang web</string>
+    <string name="tweaks_clear_downloads_failed">Không xóa được các tệp đã tải</string>
+    <string name="tweaks_custom_forge_invalid_hostname">Nhập tên máy chủ hợp lệ (ví dụ: forgejo.example.com).</string>
+    <string name="tweaks_custom_forge_save_failed">Không lưu được máy chủ. Hãy thử lại.</string>
+    <string name="tweaks_custom_forge_remove_failed">Không xóa được máy chủ. Hãy thử lại.</string>
+
+    <string name="repo_pages_issues_title">Issue</string>
+    <string name="repo_pages_issues_filter_open">Đang mở</string>
+    <string name="repo_pages_issues_filter_closed">Đã đóng</string>
+    <string name="repo_pages_issues_empty_open">Không có issue nào đang mở.</string>
+    <string name="repo_pages_issues_empty_closed">Không có issue nào đã đóng.</string>
+    <string name="repo_pages_issue_comments_section">Bình luận</string>
+    <string name="repo_pages_issue_no_body">Chưa có mô tả.</string>
+    <string name="repo_pages_issue_opened_by">mở bởi %1$s</string>
+
+    <string name="repo_pages_security_title">Bảo mật</string>
+    <string name="repo_pages_security_advisories_header">Cảnh báo bảo mật</string>
+    <string name="repo_pages_security_no_advisories">Chưa có cảnh báo nào được công bố.</string>
+    <string name="repo_pages_security_policy_header">Chính sách bảo mật</string>
+    <string name="repo_pages_security_no_policy">Chưa công bố chính sách bảo mật.</string>
+    <string name="repo_pages_severity_critical">Nghiêm trọng</string>
+    <string name="repo_pages_severity_high">Cao</string>
+    <string name="repo_pages_severity_medium">Trung bình</string>
+    <string name="repo_pages_severity_low">Thấp</string>
+    <string name="repo_pages_severity_unknown">Không rõ</string>
+
+    <string name="repo_pages_details_security_button">Bảo mật</string>
+    <string name="repo_pages_details_security_value">Cảnh báo</string>
+    <string name="repo_pages_details_pulls_button">Pull request</string>
+
+    <string name="star_added">Đã gắn sao</string>
+    <string name="star_removed">Đã bỏ sao</string>
+    <string name="star_sign_in_required">Đăng nhập để gắn sao kho lưu trữ.</string>
+
+    <string name="repo_pages_comment_hint">Thêm bình luận…</string>
+    <string name="repo_pages_comment_send">Gửi</string>
+    <string name="repo_pages_comment_sign_in">Đăng nhập để bình luận.</string>
+    <string name="repo_pages_comment_failed">Không đăng được bình luận.</string>
+    <string name="repo_pages_comment_posted">Đã đăng bình luận</string>
+
+    <string name="repo_pages_new_issue">Issue mới</string>
+    <string name="repo_pages_new_issue_title_hint">Tiêu đề</string>
+    <string name="repo_pages_new_issue_body_hint">Mô tả vấn đề…</string>
+    <string name="repo_pages_new_issue_submit">Tạo</string>
+    <string name="repo_pages_new_issue_sign_in">Đăng nhập để tạo issue.</string>
+    <string name="repo_pages_new_issue_failed">Không tạo được issue.</string>
+    <string name="repo_pages_new_issue_created">Đã tạo issue</string>
+
+    <string name="repo_pages_react_sign_in">Đăng nhập để thả cảm xúc.</string>
+    <string name="repo_pages_react_failed">Không thả được cảm xúc.</string>
+    <string name="cd_thumbs_up">Thích</string>
+
+    <string name="repo_pages_pulls_title">Pull request</string>
+    <string name="repo_pages_pulls_empty_open">Không có pull request nào đang mở.</string>
+    <string name="repo_pages_pulls_empty_closed">Không có pull request nào đã đóng.</string>
+    <string name="repo_pages_pr_state_merged">Đã gộp</string>
+    <string name="repo_pages_pr_draft">Bản nháp</string>
+
+    <string name="bottom_nav_top_charts_title">Bảng xếp hạng</string>
+    <string name="feed_masthead_title">Komi Store</string>
+    <string name="feed_masthead_title_accent">Store</string>
+    <string name="feed_browsing">Đang duyệt</string>
+    <string name="feed_cd_search">Tìm kiếm</string>
+    <string name="feed_cd_profile">Hồ sơ</string>
+    <string name="feed_platform_picker_title">Chọn hệ điều hành</string>
+    <string name="feed_platform_all">Tất cả nền tảng</string>
+    <string name="feed_loading">Đang tải nội dung mới nhất…</string>
+    <string name="feed_empty_title">Chưa có gì ở đây</string>
+    <string name="feed_empty_subtitle">Chưa có ứng dụng %1$s nào cho %2$s.</string>
+    <string name="feed_empty_reset">Đặt lại bộ lọc</string>
+    <string name="feed_offline">Ngoại tuyến — đang hiện nguồn cấp đã lưu</string>
+    <string name="feed_failed_to_load">Không tải được nguồn cấp</string>
+    <string name="feed_category_ai">AI</string>
+    <string name="feed_category_privacy">Quyền riêng tư</string>
+    <string name="feed_category_networking">Mạng</string>
+    <string name="feed_category_media">Đa phương tiện</string>
+    <string name="feed_category_social">Mạng xã hội</string>
+    <string name="feed_category_reading">Đọc</string>
+    <string name="feed_category_tools">Công cụ</string>
+    <string name="cd_more_actions">Thêm thao tác</string>
+    <string name="no_build_for_this_device">Không có bản dựng cho thiết bị này</string>
+    <string name="newer_releases_no_build_for_device">Các bản phát hành mới hơn không có bản dựng cho thiết bị này</string>
+    <string name="latest_for_platform">Mới nhất cho %1$s</string>
+    <string name="go_to_version">Đi tới %1$s</string>
+    <string name="get_it_on_platform">Tải cho %1$s</string>
+    <string name="share_link">Chia sẻ liên kết</string>
+    <string name="display_mode_title">Tần số quét</string>
+    <string name="display_mode_description">Yêu cầu màn hình dùng một tần số cụ thể. Tự động sẽ để hệ thống quyết định.</string>
+    <string name="display_mode_auto">Tự động</string>
+
+    <string name="tweaks_diagnostics_section_title">Nhà phát triển &amp; chẩn đoán</string>
+    <string name="tweaks_diagnostics_share_title">Chia sẻ nhật ký chẩn đoán</string>
+    <string name="tweaks_diagnostics_share_body">Gộp nhật ký phiên, báo cáo sự cố mới nhất và thông tin thiết bị vào một tệp văn bản.</string>
+    <string name="tweaks_diagnostics_share_action">Chia sẻ</string>
+    <string name="tweaks_diagnostics_warning">Nhật ký nằm trên thiết bị này và có thể chứa dữ liệu ứng dụng. Không có gì được tải lên tự động.</string>
+    <string name="tweaks_diagnostics_share_error">Không chuẩn bị được nhật ký chẩn đoán</string>
+
+    <string name="reviews_section_title">Đánh giá &amp; nhận xét</string>
+    <string name="reviews_screen_title">Nhận xét</string>
+    <string name="reviews_rated">Được đánh giá %1$s trên 5</string>
+    <plurals name="reviews_stars">
+        <item quantity="other">%1$d sao</item>
+    </plurals>
+    <plurals name="reviews_count">
+        <item quantity="other">%1$s nhận xét</item>
+    </plurals>
+    <plurals name="reviews_star_bar">
+        <item quantity="other">%1$d sao: %2$d nhận xét</item>
+    </plurals>
+    <string name="reviews_edited">Đã chỉnh sửa</string>
+    <string name="reviews_upvote">Bình chọn lên</string>
+    <string name="reviews_downvote">Bình chọn xuống</string>
+    <string name="reviews_score">Điểm %1$d</string>
+    <string name="reviews_more_actions">Thêm thao tác</string>
+    <string name="reviews_reply_from">Phản hồi từ %1$s</string>
+    <string name="reviews_show_more">Xem thêm</string>
+    <string name="reviews_show_less">Thu gọn</string>
+    <string name="reviews_action_edit">Sửa</string>
+    <string name="reviews_action_reply">Trả lời</string>
+    <string name="reviews_action_delete_reply">Xóa phản hồi</string>
+    <string name="reviews_action_report">Báo cáo</string>
+    <string name="reviews_action_delete">Xóa</string>
+    <string name="reviews_empty">Chưa có nhận xét nào. Hãy là người đầu tiên đánh giá ứng dụng này.</string>
+    <string name="reviews_empty_filtered">Chưa có nhận xét nào với mức đánh giá này.</string>
+    <string name="reviews_unavailable">Hiện chưa dùng được phần nhận xét.</string>
+    <string name="reviews_load_failed">Không tải được nhận xét.</string>
+    <string name="reviews_retry">Thử lại</string>
+    <string name="reviews_write">Viết nhận xét</string>
+    <string name="reviews_edit_yours">Sửa nhận xét của bạn</string>
+    <string name="reviews_see_all">Xem tất cả nhận xét</string>
+    <string name="reviews_sign_in">Đăng nhập GitHub để nhận xét</string>
+    <string name="reviews_cannot_account_too_new">Tài khoản GitHub của bạn phải tồn tại ít nhất 30 ngày mới được đăng nhận xét.</string>
+    <string name="reviews_cannot_own_repo">Bạn là người bảo trì kho lưu trữ này nên không thể tự đánh giá.</string>
+    <string name="reviews_cannot_banned">Bạn không thể đăng nhận xét.</string>
+    <string name="reviews_sort_top">Nổi bật</string>
+    <string name="reviews_sort_newest">Mới nhất</string>
+    <string name="reviews_sort_highest">Điểm cao nhất</string>
+    <string name="reviews_sort_lowest">Điểm thấp nhất</string>
+    <string name="reviews_hidden_notice">Một người điều hành đã ẩn nhận xét này. Chỉ bạn nhìn thấy nó và nó không được tính vào điểm đánh giá.</string>
+    <string name="reviews_composer_title_new">Đánh giá ứng dụng này</string>
+    <string name="reviews_composer_title_edit">Sửa nhận xét của bạn</string>
+    <string name="reviews_composer_hint">Bạn thích hay không thích điều gì? (tùy chọn)</string>
+    <string name="reviews_composer_version">Đang nhận xét %1$s</string>
+    <string name="reviews_composer_public">Nhận xét là công khai và hiển thị tên cùng ảnh đại diện GitHub của bạn.</string>
+    <string name="reviews_composer_pick_rating">Chạm vào một ngôi sao để đánh giá</string>
+    <string name="reviews_rate_this_app">Đánh giá ứng dụng này</string>
+    <string name="reviews_your_review">Nhận xét của bạn</string>
+    <string name="reviews_developer">Nhà phát triển</string>
+    <string name="reviews_level_1">Rất tệ</string>
+    <string name="reviews_level_2">Không thích</string>
+    <string name="reviews_level_3">Tạm được</string>
+    <string name="reviews_level_4">Thích</string>
+    <string name="reviews_level_5">Rất thích</string>
+    <string name="reviews_composer_post">Đăng</string>
+    <string name="reviews_composer_save">Lưu</string>
+    <string name="reviews_report_title">Báo cáo nhận xét này</string>
+    <string name="reviews_report_spam">Spam hoặc quảng cáo</string>
+    <string name="reviews_report_offensive">Xúc phạm hoặc lăng mạ</string>
+    <string name="reviews_report_off_topic">Không liên quan đến ứng dụng này</string>
+    <string name="reviews_report_other">Lý do khác</string>
+    <string name="reviews_report_note">Chi tiết (tùy chọn)</string>
+    <string name="reviews_report_send">Gửi báo cáo</string>
+    <string name="reviews_report_sent">Cảm ơn bạn. Người điều hành sẽ xem xét.</string>
+    <string name="reviews_reply_title">Trả lời nhận xét này</string>
+    <string name="reviews_reply_hint">Phản hồi của bạn là công khai</string>
+    <string name="reviews_reply_send">Trả lời</string>
+    <string name="reviews_delete_title">Xóa nhận xét của bạn?</string>
+    <string name="reviews_delete_body">Điểm đánh giá và nội dung của bạn sẽ bị xóa.</string>
+    <string name="reviews_cancel">Hủy</string>
+    <string name="reviews_posted">Đã đăng nhận xét</string>
+    <string name="reviews_saved">Đã cập nhật nhận xét</string>
+    <string name="reviews_deleted">Đã xóa nhận xét</string>
+    <string name="reviews_reply_posted">Đã đăng phản hồi</string>
+    <string name="reviews_report_done">Đã gửi báo cáo</string>
+    <string name="reviews_error_generic">Đã xảy ra sự cố. Hãy thử lại.</string>
+    <string name="reviews_error_rate_limited">Bạn thay đổi quá nhiều cùng lúc. Hãy thử lại sau một phút.</string>
+    <string name="reviews_error_sign_in">Hãy đăng nhập GitHub lại để tiếp tục.</string>
+    <string name="reviews_error_network">Không có kết nối. Hãy kiểm tra mạng rồi thử lại.</string>
+    <string name="reviews_error_too_long">Nội dung quá dài.</string>
+    <string name="reviews_error_own_review">Bạn không thể bình chọn hoặc báo cáo nhận xét của chính mình.</string>
+    <string name="reviews_error_not_maintainer">Chỉ những người bảo trì kho lưu trữ này mới có thể trả lời.</string>
+    <string name="reviews_error_not_moderator">Chỉ người điều hành mới làm được việc đó.</string>
+    <string name="reviews_moderation_open">Hàng đợi kiểm duyệt</string>
+    <string name="reviews_moderation_title">Kiểm duyệt</string>
+    <string name="reviews_moderation_reported">Bị báo cáo</string>
+    <string name="reviews_moderation_hidden">Đã ẩn</string>
+    <string name="reviews_moderation_hide">Ẩn</string>
+    <string name="reviews_moderation_unhide">Bỏ ẩn</string>
+    <string name="reviews_moderation_dismiss">Bỏ qua báo cáo</string>
+    <string name="reviews_moderation_ban">Cấm tác giả</string>
+    <plurals name="reviews_moderation_report_count">
+        <item quantity="other">%1$d báo cáo</item>
+    </plurals>
+    <string name="reviews_moderation_hidden_reason">Đã ẩn: %1$s</string>
+    <string name="reviews_moderation_empty_reported">Không có gì cần xem xét. Hàng đợi đã trống.</string>
+    <string name="reviews_moderation_empty_hidden">Không có nhận xét nào bị ẩn.</string>
+    <string name="reviews_moderation_delete_title">Xóa vĩnh viễn nhận xét này?</string>
+    <string name="reviews_moderation_delete_body">Không thể khôi phục. Các lượt bình chọn, phản hồi và báo cáo của nó cũng bị xóa theo.</string>
+    <string name="reviews_moderation_ban_title">Cấm %1$s nhận xét?</string>
+    <string name="reviews_moderation_ban_body">Họ sẽ không thể đăng nhận xét, phản hồi, bình chọn hay báo cáo. Các nhận xét họ đã viết vẫn còn cho đến khi bạn ẩn chúng.</string>
+    <string name="reviews_moderation_hidden_done">Đã ẩn nhận xét</string>
+    <string name="reviews_moderation_unhidden_done">Đã khôi phục nhận xét</string>
+    <string name="reviews_moderation_dismissed_done">Đã bỏ qua báo cáo</string>
+    <string name="reviews_moderation_deleted_done">Đã xóa nhận xét</string>
+    <string name="reviews_moderation_banned_done">Đã cấm tác giả nhận xét</string>
+
+</resources>
