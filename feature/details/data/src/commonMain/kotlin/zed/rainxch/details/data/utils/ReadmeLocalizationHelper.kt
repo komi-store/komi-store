@@ -15,7 +15,8 @@ class ReadmeLocalizationHelper(
 
     fun generateReadmeAttempts(): List<ReadmeAttempt> {
         val attempts = mutableListOf<ReadmeAttempt>()
-        val currentLang = localizationManager.getCurrentLanguageCode().lowercase()
+        val currentLangRaw = localizationManager.getCurrentLanguageCode()
+        val currentLang = currentLangRaw.lowercase()
         val primaryLang = localizationManager.getPrimaryLanguageCode().lowercase()
 
         var globalPriority = 0
@@ -40,6 +41,29 @@ class ReadmeLocalizationHelper(
                         priority = globalPriority + localPriority++,
                     ),
                 )
+
+                val rawParts = currentLangRaw.split("-", "_")
+                if (rawParts.size >= 2) {
+                    val language = rawParts[0].lowercase()
+                    val region = rawParts[1].uppercase()
+                    val casedLang = "$language-$region"
+                    if (casedLang != currentLang) {
+                        attempts.add(
+                            ReadmeAttempt(
+                                path = "${pathPrefix}README.$casedLang.md",
+                                filename = "README.$casedLang.md",
+                                priority = globalPriority + localPriority++,
+                            ),
+                        )
+                        attempts.add(
+                            ReadmeAttempt(
+                                path = "${pathPrefix}README.${language}_$region.md",
+                                filename = "README.${language}_$region.md",
+                                priority = globalPriority + localPriority++,
+                            ),
+                        )
+                    }
+                }
             }
 
             attempts.add(
