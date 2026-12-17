@@ -430,6 +430,7 @@ class DetailsViewModel(
             }
 
             DetailsAction.OnDismissSigningKeyWarning -> {
+                val warning = _state.value.signingKeyWarning
                 _state.update {
                     it.copy(
                         signingKeyWarning = null,
@@ -437,6 +438,10 @@ class DetailsViewModel(
                     )
                 }
                 currentAssetName = null
+                downloadOrchestrator.dismiss(orchestratorKey())
+                if (warning != null) {
+                    downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
+                }
             }
 
             DetailsAction.OnOverrideSigningKeyWarning -> {
@@ -1987,7 +1992,6 @@ class DetailsViewModel(
         currentAssetName = null
         _state.value =
             _state.value.copy(
-                isDownloading = false,
                 downloadProgressPercent = null,
                 downloadStage = DownloadStage.IDLE,
             )
@@ -2064,61 +2068,53 @@ class DetailsViewModel(
 
     private fun overrideSigningKeyWarning() {
         val warning = _state.value.signingKeyWarning ?: return
-        _state.update { it.copy(signingKeyWarning = null) }
         dismissDowngradeWarning()
-        viewModelScope.launch {
-            try {
-                val ext = warning.pendingAssetName.substringAfterLast('.', "").lowercase()
-
-                val gatePackageName =
-                    if (platform == Platform.ANDROID) warning.pendingApkInfo.packageName else null
-                if (gatePackageName != null) {
-                    systemInstallSerializer.awaitFreeAndMarkPending(gatePackageName, timeoutMs = 0L)
-                }
-                val installOutcome =
-                    try {
-                        installer.install(warning.pendingFilePath, ext)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        if (gatePackageName != null) {
-                            systemInstallSerializer.markCompleted(gatePackageName)
+        currentDownloadJob?.cancel()
+        currentDownloadJob =
+            viewModelScope.launch {
+                _state.update { it.copy(signingKeyWarning = null, downloadStage = DownloadStage.INSTALLING) }
+                try {
+                    val ext = warning.pendingAssetName.substringAfterLast('.', "").lowercase()
+                    val gatePkg = if (platform == Platform.ANDROID) warning.pendingApkInfo.packageName else null
+                    if (gatePkg != null) systemInstallSerializer.awaitFreeAndMarkPending(gatePkg, timeoutMs = 0L)
+                    val installOutcome =
+                        try {
+                            installer.install(warning.pendingFilePath, ext)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            if (gatePkg != null) systemInstallSerializer.markCompleted(gatePkg)
+                            throw e
                         }
-                        throw e
+                    if (platform == Platform.ANDROID) {
+                        saveInstalledAppToDatabase(
+                            apkInfo = warning.pendingApkInfo,
+                            assetName = warning.pendingAssetName,
+                            assetUrl = warning.pendingDownloadUrl,
+                            assetSize = warning.pendingSizeBytes,
+                            releaseTag = warning.pendingReleaseTag,
+                            isUpdate = warning.pendingIsUpdate,
+                            installOutcome = installOutcome,
+                        )
                     }
-
-                if (platform == Platform.ANDROID) {
-                    saveInstalledAppToDatabase(
-                        apkInfo = warning.pendingApkInfo,
+                    downloadOrchestrator.dismiss(orchestratorKey())
+                    downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
+                    _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
+                    currentAssetName = null
+                    appendLog(
                         assetName = warning.pendingAssetName,
-                        assetUrl = warning.pendingDownloadUrl,
-                        assetSize = warning.pendingSizeBytes,
-                        releaseTag = warning.pendingReleaseTag,
-                        isUpdate = warning.pendingIsUpdate,
-                        installOutcome = installOutcome,
+                        size = warning.pendingSizeBytes,
+                        tag = warning.pendingReleaseTag,
+                        result = if (warning.pendingIsUpdate) LogResult.Updated else LogResult.Installed,
                     )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.error("Install after override failed: ${t.message}")
+                    _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE, installError = t.message)
+                    currentAssetName = null
                 }
-
-                _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
-                currentAssetName = null
-                appendLog(
-                    assetName = warning.pendingAssetName,
-                    size = warning.pendingSizeBytes,
-                    tag = warning.pendingReleaseTag,
-                    result = if (warning.pendingIsUpdate) LogResult.Updated else LogResult.Installed,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.error("Install after override failed: ${t.message}")
-                _state.value =
-                    _state.value.copy(
-                        downloadStage = DownloadStage.IDLE,
-                        installError = t.message,
-                    )
-                currentAssetName = null
             }
-        }
     }
 
     private fun dismissDowngradeWarning() {
@@ -2443,7 +2439,9 @@ class DetailsViewModel(
                                 releaseTag = entry.releaseTag,
                             )
 
-                            downloadOrchestrator.dismiss(packageKey)
+                            if (_state.value.signingKeyWarning == null) {
+                                downloadOrchestrator.dismiss(packageKey)
+                            }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (t: Throwable) {
@@ -2483,7 +2481,7 @@ class DetailsViewModel(
                         if (platform == Platform.ANDROID) {
                             val filePath = entry.filePath
                             if (filePath != null) {
-                                runCatching {
+                                try {
                                     val validation =
                                         installationManager.validateApk(
                                             filePath = filePath,
@@ -2507,7 +2505,9 @@ class DetailsViewModel(
                                                 "but APK validation failed: $validation",
                                         )
                                     }
-                                }.onFailure { t ->
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (t: Throwable) {
                                     logger.error("Failed to persist orchestrator install: ${t.message}")
                                 }
                             } else {
@@ -2519,7 +2519,9 @@ class DetailsViewModel(
                         }
 
                         if (isCompleted) {
-                            downloadOrchestrator.dismiss(packageKey)
+                            if (_state.value.signingKeyWarning == null) {
+                                downloadOrchestrator.dismiss(packageKey)
+                            }
                         }
                         return@collect
                     }
@@ -2629,6 +2631,7 @@ class DetailsViewModel(
                     if (fpResult is FingerprintCheckResult.Mismatch) {
                         _state.update { state ->
                             state.copy(
+                                downloadStage = DownloadStage.IDLE,
                                 signingKeyWarning =
                                     SigningKeyWarning(
                                         packageName = validationResult.apkInfo.packageName,
@@ -2767,14 +2770,16 @@ class DetailsViewModel(
             )
 
             if (pendingPath != null) {
-                runCatching {
+                try {
                     installedAppsRepository.setPendingInstallFilePath(
                         packageName = apkInfo.packageName,
                         path = pendingPath,
                         version = releaseTag,
                         assetName = assetName,
                     )
-                }.onFailure { t ->
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
                     logger.warn("Failed to park pending install path on update: ${t.message}")
                 }
             }
@@ -2806,6 +2811,10 @@ class DetailsViewModel(
                     ),
                 )
             _state.value = _state.value.copy(installedApp = reloaded)
+            if (!isPending) {
+                downloadOrchestrator.dismiss("${repo.owner.login}/${repo.name}")
+                downloadOrchestrator.dismiss(apkInfo.packageName)
+            }
         }
     }
 
@@ -2835,7 +2844,7 @@ class DetailsViewModel(
         )
         _state.value =
             _state.value.copy(
-                isDownloading = true,
+                downloadStage = DownloadStage.DOWNLOADING,
                 downloadError = null,
                 installError = null,
                 downloadProgressPercent = null,
@@ -2871,7 +2880,7 @@ class DetailsViewModel(
                 } catch (t: Throwable) {
                     _state.value =
                         _state.value.copy(
-                            isDownloading = false,
+                            downloadStage = DownloadStage.IDLE,
                             downloadError = t.message,
                         )
                     currentAssetName = null

@@ -124,6 +124,7 @@ class AppsViewModel(
     companion object {
         private const val BANNER_THRESHOLD = 1
         private const val RATINGS_RETRY_MS = 5 * 60 * 1000L
+        private const val DEFAULT_DOWNLOAD_FAILED_MESSAGE = "Download failed"
     }
 
     private var hasLoadedInitialData = false
@@ -131,7 +132,6 @@ class AppsViewModel(
     private val storedMatchFailures = mutableSetOf<String>()
     private var updateAllJob: Job? = null
     private var updateCheckCooldownState = AppsUpdateCheckPolicy.CooldownState()
-    private var isLeavingScreen = false
 
     @Volatile
     private var localBannerDismissedAtCount: Int = 0
@@ -142,8 +142,6 @@ class AppsViewModel(
     private var ratedTargets: Set<ReviewTarget> = emptySet()
     private var ratingsFailedAt: Long? = null
     private var ratingsJob: Job? = null
-
-    private val orchestratedStages = mutableMapOf<String, OrchestratorStage>()
 
     private var orchestratorSnapshot: Map<String, OrchestratedDownload> = emptyMap()
 
@@ -333,7 +331,7 @@ class AppsViewModel(
                                 add(
                                     app.toAppItem(
                                         updateState = existing?.updateState ?: UpdateState.Idle,
-                                        downloadProgress = null,
+                                        downloadProgress = existing?.downloadProgress,
                                         error = existing?.error,
                                     ),
                                 )
@@ -352,7 +350,7 @@ class AppsViewModel(
                         )
                     }
 
-                    reapplyOrchestratorStages()
+                    syncAppsWithOrchestratorSnapshot(orchestratorSnapshot, resolveDownloadFailedFallback())
                     refreshRatings(apps)
                 }
             } catch (e: CancellationException) {
@@ -376,30 +374,15 @@ class AppsViewModel(
         appScope.launch {
             try {
                 val result = reconciler.reconcilePendingSystemInstalls()
+                orchestratorSnapshot = downloadOrchestrator.downloads.value
+                syncAppsWithOrchestratorSnapshot(orchestratorSnapshot)
                 result.items
                     .filter { it.outcome != SystemInstallReconcileOutcome.STILL_PENDING }
                     .forEach { item ->
-                        val current =
-                            _state.value.apps.firstOrNull {
-                                it.installedApp.packageName == item.packageName
-                            }
-                        if (current == null || current.updateState is UpdateState.Installing) {
+                        val row = _state.value.apps.firstOrNull { it.installedApp.packageName == item.packageName }
+                        if (row?.updateState is UpdateState.Installing || row?.updateState is UpdateState.Downloading) {
                             updateAppState(item.packageName, UpdateState.Idle)
                         }
-                    }
-                val activePackages = activeUpdates.keys
-                val orchestratorInstalling =
-                    downloadOrchestrator.downloads.value
-                        .filterValues { entry -> entry.stage.phase == DownloadStagePhase.Installing }
-                        .keys
-                _state.value.apps
-                    .filter { item -> item.updateState is UpdateState.Installing }
-                    .map { item -> item.installedApp.packageName }
-                    .filter { packageName ->
-                        packageName !in activePackages &&
-                            packageName !in orchestratorInstalling
-                    }.forEach { packageName ->
-                        updateAppState(packageName, UpdateState.Idle)
                     }
             } catch (e: CancellationException) {
                 throw e
@@ -1555,6 +1538,7 @@ class AppsViewModel(
                             }
 
                             is OrchestratorResult.AlreadyInstalled -> {
+                                downloadOrchestrator.dismiss(app.packageName)
                                 updateAppState(app.packageName, UpdateState.Idle)
                                 return@launch
                             }
@@ -1626,9 +1610,7 @@ class AppsViewModel(
                     logger.debug("Launched installer for ${app.appName} $latestVersion, waiting for system confirmation")
                 } catch (e: CancellationException) {
                     logger.debug("Update cancelled for ${app.packageName}")
-                    if (!isLeavingScreen) {
-                        updateAppState(app.packageName, UpdateState.Idle)
-                    }
+                    updateAppState(app.packageName, UpdateState.Idle)
                     throw e
                 } catch (_: RateLimitException) {
                     logger.debug("Rate limited during update for ${app.packageName}")
@@ -1672,6 +1654,7 @@ class AppsViewModel(
                     )
                 } finally {
                     activeUpdates.remove(app.packageName)
+                    syncAppsWithOrchestratorSnapshot()
                 }
             }
 
@@ -1860,7 +1843,7 @@ class AppsViewModel(
             downloadOrchestrator.downloads.collect { snapshot ->
                 orchestratorSnapshot = snapshot
                 try {
-                    mirrorOrchestratorSnapshot(snapshot, getString(Res.string.download_failed))
+                    syncAppsWithOrchestratorSnapshot(snapshot, resolveDownloadFailedFallback())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -1870,64 +1853,58 @@ class AppsViewModel(
         }
     }
 
-    private suspend fun reapplyOrchestratorStages() {
-        orchestratedStages.clear()
-        mirrorOrchestratorSnapshot(orchestratorSnapshot, getString(Res.string.download_failed))
-    }
-
-    private fun mirrorOrchestratorSnapshot(
-        snapshot: Map<String, OrchestratedDownload>,
-        failedFallback: String,
-    ) {
-        val knownPackages = _state.value.apps.mapTo(mutableSetOf<String>()) { it.installedApp.packageName }
-
-        (orchestratedStages.keys - snapshot.keys).toList().forEach { packageName ->
-            orchestratedStages.remove(packageName)
-            if (!activeUpdates.containsKey(packageName)) {
-                updateAppState(packageName, UpdateState.Idle)
-            }
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun resolveDownloadFailedFallback(): String =
+        try {
+            getString(Res.string.download_failed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            DEFAULT_DOWNLOAD_FAILED_MESSAGE
         }
 
-        snapshot.forEach { (packageName, entry) ->
-            if (packageName in knownPackages && !activeUpdates.containsKey(packageName)) {
-                applyOrchestratorEntry(packageName, entry, failedFallback)
-            }
-        }
-
-        updateInProgressState(snapshot, knownPackages)
-    }
-
-    private fun updateInProgressState(
-        snapshot: Map<String, OrchestratedDownload>,
-        knownPackages: Set<String>,
+    private fun syncAppsWithOrchestratorSnapshot(
+        snapshot: Map<String, OrchestratedDownload> = orchestratorSnapshot,
+        failedFallback: String = DEFAULT_DOWNLOAD_FAILED_MESSAGE,
     ) {
-        val transient = transientDownloads(snapshot, knownPackages).toImmutableList()
-        val hidden = hiddenRowPackages(snapshot, knownPackages).toImmutableSet()
+        val clearedProgress = mutableListOf<String>()
+        val liveProgress = mutableListOf<Pair<String, Int?>>()
+        var installedApps: List<InstalledAppUi> = emptyList()
+
         _state.update { current ->
-            if (current.inProgressDownloads == transient && current.hiddenRowPackages == hidden) {
+            clearedProgress.clear()
+            liveProgress.clear()
+            installedApps = current.apps.map { it.installedApp }
+            val knownPackages = installedApps.mapTo(mutableSetOf()) { it.packageName }
+            val projected =
+                current.apps
+                    .map { item ->
+                        val pkg = item.installedApp.packageName
+                        projectAppItemWithProgress(
+                            item,
+                            snapshot[pkg],
+                            activeUpdates[pkg]?.isActive == true,
+                            failedFallback,
+                            clearedProgress,
+                            liveProgress,
+                        )
+                    }.toImmutableList()
+            val appsChanged = projected.indices.any { idx -> projected[idx] !== current.apps[idx] }
+            val transient = transientDownloads(snapshot, knownPackages, installedApps).toImmutableList()
+            val hidden = hiddenRowPackages(snapshot, knownPackages).toImmutableSet()
+            if (!appsChanged && current.inProgressDownloads == transient && current.hiddenRowPackages == hidden) {
                 current
             } else {
-                current.copy(inProgressDownloads = transient, hiddenRowPackages = hidden)
+                current.copy(
+                    apps = if (appsChanged) projected else current.apps,
+                    inProgressDownloads = transient,
+                    hiddenRowPackages = hidden,
+                )
             }
         }
-    }
-
-    private fun applyOrchestratorEntry(
-        packageName: String,
-        entry: OrchestratedDownload,
-        failedFallback: String,
-    ) {
-        val stageChanged = orchestratedStages.put(packageName, entry.stage) != entry.stage
-        if (stageChanged) {
-            updateAppState(
-                packageName,
-                mirroredUpdateState(entry.stage, entry.errorMessage, failedFallback),
-            )
-        }
-
-        if (entry.stage.phase == DownloadStagePhase.Live) {
-            updateAppProgress(packageName, entry.progressPercent)
-        }
+        clearedProgress.forEach { progressDispatcher.submitTerminal(it, null) }
+        liveProgress.forEach { (pkg, pct) -> updateAppProgress(pkg, pct) }
+        settledCompletedAliasKeys(snapshot, installedApps).forEach(downloadOrchestrator::dismiss)
     }
 
     private suspend fun markPendingUpdate(app: InstalledApp) {
@@ -2002,19 +1979,24 @@ class AppsViewModel(
             redownloadPendingApp(app)
             return
         }
-        viewModelScope.launch {
-            try {
-                installParked(app)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.error("Failed to install pending app ${app.packageName}: ${t.message}")
-                updateAppState(
-                    app.packageName,
-                    UpdateState.Error(t.message ?: "Install failed"),
-                )
+        val job =
+            viewModelScope.launch {
+                try {
+                    installParked(app)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.error("Failed to install pending app ${app.packageName}: ${t.message}")
+                    updateAppState(
+                        app.packageName,
+                        UpdateState.Error(t.message ?: "Install failed"),
+                    )
+                } finally {
+                    activeUpdates.remove(app.packageName)
+                    syncAppsWithOrchestratorSnapshot()
+                }
             }
-        }
+        activeUpdates[app.packageName] = job
     }
 
     private suspend fun installParked(app: InstalledAppUi) {
@@ -2076,6 +2058,11 @@ class AppsViewModel(
                             )
                         }
 
+                        is OrchestratorResult.AlreadyInstalled -> {
+                            downloadOrchestrator.dismiss(app.packageName)
+                            updateAppState(app.packageName, UpdateState.Idle)
+                        }
+
                         else -> {
                             updateAppState(app.packageName, UpdateState.Idle)
                         }
@@ -2093,6 +2080,7 @@ class AppsViewModel(
                     updateAppState(app.packageName, UpdateState.Error(e.message ?: "Download failed"))
                 } finally {
                     activeUpdates.remove(app.packageName)
+                    syncAppsWithOrchestratorSnapshot()
                 }
             }
         activeUpdates[app.packageName] = job
@@ -2751,7 +2739,6 @@ class AppsViewModel(
         super.onCleared()
 
         progressDispatcher.clear()
-        isLeavingScreen = true
         updateAllJob?.cancel()
         smartMatchJob?.cancel()
         loadDeviceAppsJob?.cancel()
@@ -2760,11 +2747,11 @@ class AppsViewModel(
         val packageNames =
             (
                 activeUpdates.keys +
-                    _state.value.apps
-                        .filter { app ->
-                            app.updateState is UpdateState.Installing ||
-                                app.updateState is UpdateState.Downloading
-                        }.map { app -> app.installedApp.packageName }
+                    downloadOrchestrator.downloads.value
+                        .filterValues { entry ->
+                            entry.stage.phase == DownloadStagePhase.Live ||
+                                entry.stage.phase == DownloadStagePhase.Installing
+                        }.keys
             ).toSet()
                 .toList()
         activeUpdates.values.forEach { it.cancel() }

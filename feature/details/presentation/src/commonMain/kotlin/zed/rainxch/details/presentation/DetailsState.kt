@@ -54,11 +54,9 @@ data class DetailsState(
     val readmeLanguage: String? = null,
     val sectionsLoad: SectionsLoad = SectionsLoad(),
     val installLogs: ImmutableList<InstallLogItem> = persistentListOf(),
-    val isDownloading: Boolean = false,
     val downloadProgressPercent: Int? = null,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
-    val isInstalling: Boolean = false,
     val downloadError: String? = null,
     val installError: String? = null,
     val downloadStage: DownloadStage = DownloadStage.IDLE,
@@ -115,4 +113,10 @@ data class DetailsState(
     val selectedAppLabel: String? = null,
     val reviewSummary: RatingSummaryUi? = null,
     val topReviews: ImmutableList<ReviewUi> = persistentListOf(),
-)
+) {
+    val isDownloading: Boolean
+        get() = downloadStage == DownloadStage.DOWNLOADING
+
+    val isInstalling: Boolean
+        get() = downloadStage == DownloadStage.VERIFYING || downloadStage == DownloadStage.INSTALLING
+}

@@ -37,6 +37,7 @@ import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
+import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
@@ -676,32 +677,8 @@ class DefaultDownloadOrchestrator(
             systemInstallSerializer.awaitFreeAndMarkPending(spec.packageName)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
-            when (outcome) {
-                InstallOutcome.COMPLETED -> {
-                    systemInstallSerializer.markCompleted(spec.packageName)
-                    try {
-                        installedAppsRepository.setPendingInstallFilePath(spec.packageName, null)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(e) { "Orchestrator: failed to clear pending install path" }
-                    }
-                    pendingInstallNotifier.clearPending(spec.packageName)
-                    updateEntry(spec.packageName, onlyId = id) {
-                        it.copy(stage = DownloadStage.Completed, installOutcome = outcome)
-                    }
-                }
-
-                InstallOutcome.DELEGATED_TO_SYSTEM -> {
-                    Logger.i {
-                        "Orchestrator: AlwaysInstall path returned DELEGATED_TO_SYSTEM " +
-                            "for ${spec.packageName}; Completed-with-pending so DB row stays pending"
-                    }
-                    updateEntry(spec.packageName, onlyId = id) {
-                        it.copy(stage = DownloadStage.Completed, installOutcome = outcome)
-                    }
-                }
-            }
+            adoptUntrackedDownload(_downloads.value[spec.packageName], filePath, outcome)
+            settleCompletedInstall(spec.packageName, id, outcome)
         } catch (e: CancellationException) {
             if (!delegated) systemInstallSerializer.markCompleted(spec.packageName)
             throw e
@@ -1051,7 +1028,16 @@ class DefaultDownloadOrchestrator(
     private suspend fun clearPendingRecordOnDiscard(packageName: String) {
         clearPendingIdentityOnDiscard(packageName)
         clearPendingPathOnDiscard(packageName)
-        clearPendingNotificationOnDiscard(packageName)
+        clearPendingNotification(packageName)
+    }
+
+    private fun deleteParkedFile(path: String?) {
+        if (path == null) return
+        try {
+            File(path).takeIf { it.exists() }?.delete()
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: could not delete parked file $path" }
+        }
     }
 
     private suspend fun clearPendingIdentityOnDiscard(packageName: String) {
@@ -1074,33 +1060,17 @@ class DefaultDownloadOrchestrator(
         }
     }
 
-    private suspend fun clearPendingNotificationOnDiscard(packageName: String) {
-        try {
-            pendingInstallNotifier.clearPending(packageName)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e) { "Orchestrator: failed to clear notification on discard" }
-        }
-    }
-
     @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     override suspend fun reconcilePendingSystemInstalls(): SystemInstallReconcileResult =
         reconcileMutex.withLock {
-            val pendingApps =
-                try {
+            val allApps =
+                tryNonCancel {
                     installedAppsRepository
                         .getAllInstalledApps()
                         .firstOrNull()
                         .orEmpty()
-                        .filter { it.isPendingInstall }
-                        .associateBy { it.packageName }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: system install reconciliation could not read pending rows" }
-                    emptyMap()
-                }
+                }.orEmpty()
+            val pendingApps = allApps.filter { it.isPendingInstall }.associateBy { it.packageName }
 
             val memoryEntries =
                 _downloads.value.values
@@ -1109,204 +1079,199 @@ class DefaultDownloadOrchestrator(
                             it.stage == DownloadStage.Installing
                     }.associateBy { it.packageName }
 
-            val items = mutableListOf<SystemInstallReconcileItem>()
-            val candidates = (pendingApps.keys + memoryEntries.keys).toSortedSet()
-            for (packageName in candidates) {
-                val entry = _downloads.value[packageName]
-                val pendingApp =
-                    pendingApps[packageName] ?: run {
-                        try {
-                            installedAppsRepository.getAppByPackage(packageName)?.takeIf { it.isPendingInstall }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Logger.w(e) { "Orchestrator: could not load pending row for $packageName" }
-                            null
-                        }
-                    }
-                items +=
+            val directEntries = mutableMapOf<String, OrchestratedDownload>()
+            val aliasesByRealPkg = mutableMapOf<String, OrchestratedDownload>()
+            memoryEntries.forEach { (key, entry) ->
+                val realPkg = if (key.contains('/')) resolveAliasRealPackage(entry, allApps) else null
+                if (realPkg != null) aliasesByRealPkg[realPkg] = entry else directEntries[key] = entry
+            }
+
+            val candidates = (pendingApps.keys + directEntries.keys + aliasesByRealPkg.keys).toSortedSet()
+            val items =
+                candidates.map { packageName ->
+                    val aliasEntry = aliasesByRealPkg[packageName]
+                    val pendingApp =
+                        pendingApps[packageName]
+                            ?: tryNonCancel { installedAppsRepository.getAppByPackage(packageName)?.takeIf { it.isPendingInstall } }
                     reconcilePackage(
                         packageName = packageName,
-                        entry = entry,
+                        entry = _downloads.value[packageName],
+                        aliasEntry = aliasEntry,
                         pendingApp = pendingApp,
-                        memoryCandidate = memoryEntries[packageName] != null,
-                        installInFlight = inFlightInstalls.contains(packageName),
+                        directMemoryCandidate = directEntries.containsKey(packageName),
+                        installInFlight =
+                            inFlightInstalls.contains(packageName) ||
+                                (aliasEntry != null && inFlightInstalls.contains(aliasEntry.packageName)),
                         monitor = packageMonitor,
                     )
-            }
+                }
             SystemInstallReconcileResult(items)
         }
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    private suspend inline fun <T> tryNonCancel(block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Orchestrator: non-fatal lookup failed" }
+            null
+        }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount", "LongParameterList")
     private suspend fun reconcilePackage(
         packageName: String,
         entry: OrchestratedDownload?,
+        aliasEntry: OrchestratedDownload?,
         pendingApp: InstalledApp?,
-        memoryCandidate: Boolean,
+        directMemoryCandidate: Boolean,
         installInFlight: Boolean,
         monitor: PackageMonitor?,
     ): SystemInstallReconcileItem {
+        val effectiveEntry = entry ?: aliasEntry
+        val memoryCandidate = directMemoryCandidate || aliasEntry != null
         val targetVersionName =
-            pendingApp?.pendingInstallVersion ?: pendingApp?.latestVersion ?: entry?.releaseTag
+            pendingApp?.pendingInstallVersion ?: pendingApp?.latestVersion ?: effectiveEntry?.releaseTag
         val targetVersionCode = pendingApp?.pendingInstallVersionCode ?: pendingApp?.latestVersionCode
 
-        if (installInFlight) {
-            return SystemInstallReconcileItem(
+        fun reconcileItem(
+            outcome: SystemInstallReconcileOutcome,
+            installed: SystemPackageInfo? = null,
+            reason: String? = null,
+        ): SystemInstallReconcileItem =
+            SystemInstallReconcileItem(
                 packageName = packageName,
-                outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                targetVersionName = targetVersionName,
-                targetVersionCode = targetVersionCode,
-                reason = "install command is still in flight",
-            )
-        }
-        if (monitor == null) {
-            return SystemInstallReconcileItem(
-                packageName = packageName,
-                outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                targetVersionName = targetVersionName,
-                targetVersionCode = targetVersionCode,
-                reason = "package monitor is unavailable",
-            )
-        }
-
-        val systemInfo =
-            try {
-                monitor.getInstalledPackageInfo(packageName)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e) { "Orchestrator: could not query installed package $packageName" }
-                return SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    reason = "installed package query failed",
-                )
-            }
-        val installed = systemInfo?.takeIf { it.isInstalled }
-
-        if (pendingApp != null) {
-            val resolution = pendingApp.pendingInstallResolution(installed)
-            if (resolution is PendingInstallResolution.Reached) {
-                if (!settlePendingRow(pendingApp, resolution, entry)) {
-                    return SystemInstallReconcileItem(
-                        packageName = packageName,
-                        outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                        targetVersionName = targetVersionName,
-                        targetVersionCode = targetVersionCode,
-                        installedVersionName = installed?.versionName,
-                        installedVersionCode = installed?.versionCode,
-                        reason = "pending row settlement failed",
-                    )
-                }
-                return SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.SETTLED,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                )
-            }
-
-            val handedOff = pendingApp.pendingInstallStartedAt != null || memoryCandidate
-            if (!handedOff) {
-                return SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                    reason = "parked install has not been handed to the system installer",
-                )
-            }
-            if (!isDefinitelyUnreached(pendingApp, installed)) {
-                return SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                    reason = "system version does not prove the install was cancelled",
-                )
-            }
-            if (!rollbackPendingRow(pendingApp, entry)) {
-                return SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                    reason = "pending row rollback failed",
-                )
-            }
-            finishMemoryRollback(packageName, entry, memoryCandidate)
-            return SystemInstallReconcileItem(
-                packageName = packageName,
-                outcome = SystemInstallReconcileOutcome.RETURNED_TO_PARKED,
+                outcome = outcome,
                 targetVersionName = targetVersionName,
                 targetVersionCode = targetVersionCode,
                 installedVersionName = installed?.versionName,
                 installedVersionCode = installed?.versionCode,
+                reason = reason,
+            )
+
+        if (installInFlight) {
+            return reconcileItem(
+                SystemInstallReconcileOutcome.STILL_PENDING,
+                reason = "install command is still in flight",
             )
         }
+        if (monitor == null) return reconcileItem(SystemInstallReconcileOutcome.STILL_PENDING, reason = "package monitor is unavailable")
 
-        // No pending row: the in-memory delegated/Installing entry is the only source.
+        val installed =
+            try {
+                monitor.getInstalledPackageInfo(packageName)?.takeIf { it.isInstalled }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Orchestrator: could not query installed package $packageName" }
+                return reconcileItem(SystemInstallReconcileOutcome.STILL_PENDING, reason = "installed package query failed")
+            }
+
+        if (pendingApp != null) {
+            val resolution = pendingApp.pendingInstallResolution(installed)
+            if (resolution is PendingInstallResolution.Reached) {
+                if (!settlePendingRow(pendingApp, resolution, entry, aliasEntry)) {
+                    return reconcileItem(SystemInstallReconcileOutcome.STILL_PENDING, installed, "pending row settlement failed")
+                }
+                return reconcileItem(SystemInstallReconcileOutcome.SETTLED, installed)
+            }
+
+            val handedOff = pendingApp.pendingInstallStartedAt != null || memoryCandidate
+            if (!handedOff) {
+                return reconcileItem(
+                    SystemInstallReconcileOutcome.STILL_PENDING,
+                    installed,
+                    "parked install has not been handed to the system installer",
+                )
+            }
+            if (!isDefinitelyUnreached(pendingApp, installed)) {
+                return reconcileItem(
+                    SystemInstallReconcileOutcome.STILL_PENDING,
+                    installed,
+                    "system version does not prove the install was cancelled",
+                )
+            }
+            if (!rollbackPendingRow(pendingApp, effectiveEntry)) {
+                return reconcileItem(SystemInstallReconcileOutcome.STILL_PENDING, installed, "pending row rollback failed")
+            }
+            finishMemoryRollback(packageName, entry, directMemoryCandidate)
+            if (aliasEntry != null) finishMemoryRollback(aliasEntry.packageName, aliasEntry, memoryCandidate = true)
+            return reconcileItem(SystemInstallReconcileOutcome.RETURNED_TO_PARKED, installed)
+        }
+
         val memoryEntry =
-            entry
+            effectiveEntry
                 ?: return SystemInstallReconcileItem(
                     packageName = packageName,
                     outcome = SystemInstallReconcileOutcome.STILL_PENDING,
                     reason = "no pending install state available",
                 )
-        val memoryVerdict = memoryEntryTargetVerdict(memoryEntry, installed)
-        return when (memoryVerdict) {
+        return when (memoryEntryTargetVerdict(memoryEntry, installed)) {
             true -> {
-                finishMemorySettlementOnly(packageName, memoryEntry)
-                SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.SETTLED,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                )
+                if (entry != null) finishMemorySettlementOnly(packageName, entry)
+                if (aliasEntry != null) finishAliasSettlement(aliasEntry)
+                reconcileItem(SystemInstallReconcileOutcome.SETTLED, installed)
             }
 
             false -> {
-                finishMemoryRollback(packageName, memoryEntry, memoryCandidate = true)
-                SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.RETURNED_TO_PARKED,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                )
+                if (entry != null) finishMemoryRollback(packageName, entry, memoryCandidate = true)
+                if (aliasEntry != null) finishMemoryRollback(aliasEntry.packageName, aliasEntry, memoryCandidate = true)
+                reconcileItem(SystemInstallReconcileOutcome.RETURNED_TO_PARKED, installed)
             }
 
             null -> {
-                SystemInstallReconcileItem(
-                    packageName = packageName,
-                    outcome = SystemInstallReconcileOutcome.STILL_PENDING,
-                    targetVersionName = targetVersionName,
-                    targetVersionCode = targetVersionCode,
-                    installedVersionName = installed?.versionName,
-                    installedVersionCode = installed?.versionCode,
-                    reason = "system version does not prove the install was cancelled",
+                reconcileItem(
+                    SystemInstallReconcileOutcome.STILL_PENDING,
+                    installed,
+                    "system version does not prove the install was cancelled",
                 )
             }
         }
+    }
+
+    private suspend fun resolveAliasRealPackage(
+        aliasEntry: OrchestratedDownload,
+        allApps: List<InstalledApp>,
+    ): String? {
+        val byPath =
+            aliasEntry.filePath?.let { path ->
+                allApps.firstOrNull { it.isPendingInstall && it.pendingInstallFilePath == path }
+                    ?: allApps.firstOrNull { it.pendingInstallFilePath == path }
+            }
+        if (byPath != null) return byPath.packageName
+        val byAdoption =
+            allApps.firstOrNull { it.isPendingInstall && matchesAdoptedApp(aliasEntry, it) }
+                ?: allApps.firstOrNull { matchesAdoptedApp(aliasEntry, it) }
+        if (byAdoption != null) return byAdoption.packageName
+        val filePath = aliasEntry.filePath ?: return null
+        if (!File(filePath).exists()) return null
+        return extractApkInfoOrNull(filePath, aliasEntry.packageName)?.packageName
+    }
+
+    private fun matchesAdoptedApp(
+        entry: OrchestratedDownload,
+        app: InstalledApp,
+    ): Boolean {
+        val sameRepo =
+            (entry.repoId != null && entry.repoId == app.repoId) ||
+                (entry.repoOwner.equals(app.repoOwner, ignoreCase = true) && entry.repoName.equals(app.repoName, ignoreCase = true))
+        if (!sameRepo) return false
+        val settled =
+            !app.isPendingInstall &&
+                app.installedVersion == entry.releaseTag &&
+                (app.installedAssetName == null || app.installedAssetName == entry.assetName)
+        val pending =
+            app.isPendingInstall &&
+                app.pendingInstallVersion == entry.releaseTag &&
+                app.pendingInstallAssetName == entry.assetName
+        return settled || pending
     }
 
     private suspend fun settlePendingRow(
         app: InstalledApp,
         resolution: PendingInstallResolution.Reached,
         entry: OrchestratedDownload?,
+        aliasEntry: OrchestratedDownload? = null,
     ): Boolean {
         try {
             installedAppsRepository.settleInstallFromEvent(
@@ -1331,16 +1296,15 @@ class DefaultDownloadOrchestrator(
         } catch (e: Exception) {
             Logger.w(e) { "Orchestrator: failed to discard parked file for ${app.packageName}" }
         }
-        entry?.filePath?.let { path ->
-            try {
-                File(path).takeIf { it.exists() }?.delete()
-            } catch (e: Exception) {
-                Logger.w(e) { "Orchestrator: could not delete parked file $path after settlement" }
-            }
-        }
+        deleteParkedFile((entry ?: aliasEntry)?.filePath)
         clearPendingNotification(app.packageName)
         systemInstallSerializer.releasePending(app.packageName)
         finishMemorySettlement(app.packageName, entry)
+        if (aliasEntry != null) {
+            clearPendingNotification(aliasEntry.packageName)
+            systemInstallSerializer.releasePending(aliasEntry.packageName)
+            dismiss(aliasEntry.packageName)
+        }
         return true
     }
 
@@ -1433,14 +1397,15 @@ class DefaultDownloadOrchestrator(
     ) {
         clearPendingNotification(packageName)
         systemInstallSerializer.releasePending(packageName)
-        entry.filePath?.let { path ->
-            try {
-                File(path).takeIf { it.exists() }?.delete()
-            } catch (e: Exception) {
-                Logger.w(e) { "Orchestrator: could not delete parked file $path after settlement" }
-            }
-        }
+        deleteParkedFile(entry.filePath)
         finishMemorySettlement(packageName, entry)
+    }
+
+    private suspend fun finishAliasSettlement(aliasEntry: OrchestratedDownload) {
+        clearPendingNotification(aliasEntry.packageName)
+        systemInstallSerializer.releasePending(aliasEntry.packageName)
+        deleteParkedFile(aliasEntry.filePath)
+        dismiss(aliasEntry.packageName)
     }
 
     private suspend fun finishMemoryRollback(
@@ -1524,30 +1489,7 @@ class DefaultDownloadOrchestrator(
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
             adoptUntrackedDownload(entry, filePath, outcome)
-            when (outcome) {
-                InstallOutcome.COMPLETED -> {
-                    systemInstallSerializer.markCompleted(packageName)
-                    try {
-                        installedAppsRepository.setPendingInstallFilePath(packageName, null)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.w(e) { "Orchestrator: failed to clear pending install path post-install" }
-                    }
-                    pendingInstallNotifier.clearPending(packageName)
-                    if (entryId != null) {
-                        updateEntry(packageName, onlyId = entryId) { it.copy(stage = DownloadStage.Completed) }
-                    }
-                }
-
-                InstallOutcome.DELEGATED_TO_SYSTEM -> {
-                    if (entryId != null) {
-                        updateEntry(packageName, onlyId = entryId) {
-                            it.copy(stage = DownloadStage.Completed, installOutcome = outcome)
-                        }
-                    }
-                }
-            }
+            settleCompletedInstall(packageName, entryId, outcome)
             outcome
         } catch (e: CancellationException) {
             if (!delegated) systemInstallSerializer.markCompleted(packageName)
@@ -1562,6 +1504,21 @@ class DefaultDownloadOrchestrator(
         }
     }
 
+    private suspend fun settleCompletedInstall(
+        packageName: String,
+        entryId: String?,
+        outcome: InstallOutcome,
+    ) {
+        if (outcome == InstallOutcome.COMPLETED) {
+            systemInstallSerializer.markCompleted(packageName)
+            clearPendingPathOnDiscard(packageName)
+            clearPendingNotification(packageName)
+        }
+        if (entryId != null) {
+            updateEntry(packageName, onlyId = entryId) { it.copy(stage = DownloadStage.Completed, installOutcome = outcome) }
+        }
+    }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun adoptUntrackedDownload(
         entry: OrchestratedDownload?,
@@ -1571,19 +1528,17 @@ class DefaultDownloadOrchestrator(
         if (entry == null) return
         try {
             val repoId = entry.repoId ?: return
-            val apkInfo =
-                try {
-                    installer.getApkInfoExtractor().extractPackageInfo(filePath)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: could not read ${entry.assetName} for adoption" }
-                    null
-                } ?: return
+            val apkInfo = extractApkInfoOrNull(filePath, entry.assetName) ?: return
             val packageName = apkInfo.packageName
-            if (installedAppsRepository.getAppByPackage(packageName) != null) return
             val isPending = outcome != InstallOutcome.COMPLETED
             val now = Clock.System.now().toEpochMilliseconds()
+            val existing = installedAppsRepository.getAppByPackage(packageName)
+            if (existing != null) {
+                if (entry.packageName != packageName) {
+                    installedAppsRepository.updateApp(buildAdoptedUpdate(existing, entry, apkInfo, filePath, isPending, now))
+                }
+                return
+            }
             installedAppsRepository.saveInstalledApp(
                 InstalledApp(
                     packageName = packageName,
@@ -1637,6 +1592,47 @@ class DefaultDownloadOrchestrator(
             throw e
         } catch (t: Throwable) {
             Logger.w(t) { "Orchestrator: failed to adopt ${entry.packageName}" }
+        }
+    }
+
+    private suspend fun extractApkInfoOrNull(
+        filePath: String,
+        label: String,
+    ) = tryNonCancel { installer.getApkInfoExtractor().extractPackageInfo(filePath) }
+        .also { if (it == null) Logger.w { "Orchestrator: could not extract package info for $label" } }
+
+    @Suppress("LongParameterList")
+    private fun buildAdoptedUpdate(
+        existing: InstalledApp,
+        entry: OrchestratedDownload,
+        apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo,
+        filePath: String,
+        isPending: Boolean,
+        now: Long,
+    ): InstalledApp {
+        val assetId = entry.assetId.takeIf { it > 0L }
+        return if (isPending) {
+            existing
+                .stageInstall(entry.releaseId, assetId, entry.assetDigest, startedAt = now, pendingInstallVersionCode = apkInfo.versionCode)
+                .copy(
+                    pendingInstallFilePath = filePath,
+                    pendingInstallVersion = entry.releaseTag,
+                    pendingInstallAssetName = entry.assetName,
+                )
+        } else {
+            existing.confirmInstall(
+                tag = entry.releaseTag,
+                releaseId = entry.releaseId,
+                assetId = assetId,
+                assetDigest = entry.assetDigest,
+                assetName = entry.assetName,
+                assetUrl = entry.downloadUrl,
+                versionName = apkInfo.versionName,
+                versionCode = apkInfo.versionCode,
+                signingFingerprint = apkInfo.signingFingerprint,
+                at = now,
+                isPending = false,
+            )
         }
     }
 

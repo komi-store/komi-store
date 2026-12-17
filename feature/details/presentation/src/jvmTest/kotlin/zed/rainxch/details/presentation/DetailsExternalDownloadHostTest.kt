@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.account.github.GithubUserProfile
 import zed.rainxch.core.domain.model.apk.ApkInspection
+import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
@@ -60,9 +61,13 @@ import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.details.domain.model.ApkValidationResult
 import zed.rainxch.details.domain.model.CachedReleases
+import zed.rainxch.details.domain.model.FingerprintCheckResult
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.domain.model.SaveInstalledAppParams
 import zed.rainxch.details.domain.model.TranslationResult
+import zed.rainxch.details.domain.model.UpdateInstalledAppParams
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.LanguageCode
 import zed.rainxch.details.domain.repository.ReadmeContent
@@ -75,7 +80,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import zed.rainxch.details.presentation.model.DownloadStage as DetailsDownloadStage
 
 class DetailsExternalDownloadHostTest {
     @Test
@@ -136,9 +145,116 @@ class DetailsExternalDownloadHostTest {
             }
         }
 
+    @Test
+    @Suppress("LongMethod")
+    fun signingKeyWarningResetsStageToIdleAndDismissOrOverrideClearsOrchestrator() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val installEntered = CompletableDeferred<Unit>()
+            val releaseInstall = CompletableDeferred<Unit>()
+            val apkInfo =
+                ApkPackageInfo(
+                    packageName = "com.acme.app",
+                    versionName = "1.0.0",
+                    versionCode = 100L,
+                    appName = "Acme App",
+                    signingFingerprint = "new-fp",
+                )
+            val installManager =
+                object : InstallationManager {
+                    override suspend fun validateApk(
+                        filePath: String,
+                        isUpdate: Boolean,
+                        trackedPackageName: String?,
+                    ): ApkValidationResult = ApkValidationResult.Valid(apkInfo)
+
+                    override suspend fun checkSigningFingerprint(apkInfo: ApkPackageInfo): FingerprintCheckResult =
+                        FingerprintCheckResult.Mismatch("old-fp", "new-fp")
+
+                    override suspend fun saveNewInstalledApp(params: SaveInstalledAppParams): InstalledApp? = null
+
+                    override suspend fun updateInstalledAppVersion(params: UpdateInstalledAppParams) = Unit
+                }
+            val gatedInstaller =
+                object : Installer by stubInstaller() {
+                    override suspend fun isSupported(extOrMime: String): Boolean = true
+
+                    override suspend fun ensurePermissionsOrThrow(extOrMime: String) = Unit
+
+                    override suspend fun install(
+                        filePath: String,
+                        extOrMime: String,
+                    ): InstallOutcome {
+                        installEntered.complete(Unit)
+                        releaseInstall.await()
+                        return InstallOutcome.COMPLETED
+                    }
+                }
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    installer = gatedInstaller,
+                    installationManager = installManager,
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    vm.state.first { it.primaryAsset != null && it.selectedRelease != null && it.repository != null }
+                }
+
+                // Trigger install -> orchestrator reaches AwaitingInstall -> signing key mismatch pops dialog.
+                vm.onAction(DetailsAction.InstallPrimary)
+                val enqueued = withTimeout(5_000L) { orchestrator.enqueuedSignal.await() }
+                orchestrator.emitAwaitingInstall(enqueued.packageName, "/tmp/app-arm64.apk")
+
+                withTimeout(5_000L) {
+                    vm.state.first { it.signingKeyWarning != null }
+                }
+                assertNotNull(vm.state.value.signingKeyWarning)
+                assertEquals(DetailsDownloadStage.IDLE, vm.state.value.downloadStage)
+                assertFalse(vm.state.value.isDownloading)
+                assertFalse(vm.state.value.isInstalling)
+                assertTrue(
+                    orchestrator.dismissedPackages.isEmpty(),
+                    "Orchestrator entry must stay parked while signing key warning is displayed",
+                )
+
+                // User confirms override -> enters INSTALLING, then returns to IDLE and dismisses orchestrator.
+                vm.onAction(DetailsAction.OnOverrideSigningKeyWarning)
+                withTimeout(5_000L) { installEntered.await() }
+                withTimeout(5_000L) {
+                    vm.state.first { it.downloadStage == DetailsDownloadStage.INSTALLING }
+                }
+                assertTrue(vm.state.value.isInstalling)
+                assertFalse(vm.state.value.isDownloading)
+
+                releaseInstall.complete(Unit)
+                withTimeout(5_000L) {
+                    vm.state.first { it.downloadStage == DetailsDownloadStage.IDLE && it.signingKeyWarning == null }
+                }
+                assertNull(vm.state.value.signingKeyWarning)
+                assertFalse(vm.state.value.isInstalling)
+                assertFalse(vm.state.value.isDownloading)
+                assertTrue(
+                    enqueued.packageName in orchestrator.dismissedPackages ||
+                        "com.acme.app" in orchestrator.dismissedPackages,
+                    "Override install completion must dismiss parked orchestrator entry",
+                )
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
     private fun createDetailsViewModel(
         orchestrator: DownloadOrchestrator,
         appScope: CoroutineScope,
+        installer: Installer = stubInstaller(),
+        installationManager: InstallationManager = proxyStub(InstallationManager::class.java),
     ): DetailsViewModel {
         val installedRepo = stubInstalledAppsRepo()
         val packageMonitor = stubPackageMonitor()
@@ -149,7 +265,7 @@ class DetailsExternalDownloadHostTest {
             repoParam = "app",
             sourceHostParam = null,
             detailsRepository = stubDetailsRepo(sampleRepo(), sampleRelease()),
-            installer = stubInstaller(),
+            installer = installer,
             platform = Platform.ANDROID,
             helper = proxyStub(BrowserHelper::class.java),
             shareManager = proxyStub(ShareManager::class.java),
@@ -169,7 +285,7 @@ class DetailsExternalDownloadHostTest {
             isComingFromUpdate = false,
             tweaksRepository = stubTweaksRepo(),
             seenReposRepository = proxyStub(SeenReposRepository::class.java),
-            installationManager = proxyStub(InstallationManager::class.java),
+            installationManager = installationManager,
             attestationVerifier = proxyStub(AttestationVerifier::class.java),
             downloadOrchestrator = orchestrator,
             externalImportRepository = proxyStub(ExternalImportRepository::class.java),
@@ -436,6 +552,23 @@ private class RecordingExternalOrchestrator : DownloadOrchestrator {
     val enqueuedSignal = CompletableDeferred<DownloadSpec>()
     val cancelSignal = CompletableDeferred<String>()
     val cancelledPackages = CopyOnWriteArrayList<String>()
+    val dismissedPackages = CopyOnWriteArrayList<String>()
+
+    fun emitAwaitingInstall(
+        packageName: String,
+        filePath: String,
+    ) {
+        val current = _downloads.value[packageName] ?: return
+        _downloads.value =
+            _downloads.value + (
+                packageName to
+                    current.copy(
+                        stage = DownloadStage.AwaitingInstall,
+                        filePath = filePath,
+                        progressPercent = 100,
+                    )
+            )
+    }
 
     override fun observe(packageName: String): Flow<OrchestratedDownload?> = _downloads.map { it[packageName] }
 
@@ -478,7 +611,10 @@ private class RecordingExternalOrchestrator : DownloadOrchestrator {
 
     override suspend fun installPending(packageName: String): InstallOutcome? = null
 
-    override fun dismiss(packageName: String) = Unit
+    override fun dismiss(packageName: String) {
+        dismissedPackages.add(packageName)
+        _downloads.value = _downloads.value - packageName
+    }
 }
 
 private fun <T : Any> proxyStub(clazz: Class<T>): T =

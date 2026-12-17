@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.tagForObservedBuild
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalLinkState
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
@@ -299,6 +300,26 @@ class PackageEventReceiver() :
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "Parked install not discarded for $packageName; the next sync will retry" }
+        }
+        val orchestrator =
+            try {
+                getKoin().getOrNull<DownloadOrchestrator>()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        if (orchestrator != null) {
+            orchestrator.dismiss(packageName)
+            val aliasKey = "${app.repoOwner}/${app.repoName}"
+            val aliasEntry = orchestrator.downloads.value[aliasKey]
+            val matchesAlias =
+                aliasEntry != null &&
+                    (aliasEntry.releaseTag == tag || aliasEntry.releaseTag == app.pendingInstallVersion) &&
+                    (app.pendingInstallAssetName == null || aliasEntry.assetName == app.pendingInstallAssetName)
+            if (matchesAlias) {
+                orchestrator.dismiss(aliasKey)
+            }
         }
         Logger.i {
             "Update settled via broadcast: $packageName (v${systemInfo.versionName}, tag=$tag)"

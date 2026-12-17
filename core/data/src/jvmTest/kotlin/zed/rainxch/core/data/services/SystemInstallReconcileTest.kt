@@ -271,6 +271,119 @@ class SystemInstallReconcileTest {
             }
         }
 
+    @Test
+    fun always_install_alias_key_background_run_install_adopts_new_and_updates_existing_app() =
+        runBlocking {
+            val completedInstaller =
+                object : BaseTestInstaller() {
+                    override suspend fun install(
+                        filePath: String,
+                        extOrMime: String,
+                    ): InstallOutcome = InstallOutcome.COMPLETED
+
+                    override fun getApkInfoExtractor(): InstallerInfoExtractor =
+                        object : InstallerInfoExtractor {
+                            override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+                                ApkPackageInfo(
+                                    packageName = "com.zed.app",
+                                    versionName = "2.0.0",
+                                    versionCode = 200L,
+                                    appName = "Zed App",
+                                    signingFingerprint = "fp-1",
+                                )
+                        }
+                }
+            withFixture(installer = completedInstaller, prepareOldApp = false) { _, repo, _, _, _, orchestrator ->
+                val aliasSpec =
+                    spec(InstallPolicy.AlwaysInstall).copy(
+                        packageName = "zed/app",
+                        repoOwner = "zed",
+                        repoName = "app",
+                        releaseTag = "v2.0.0",
+                    )
+                orchestrator.enqueue(aliasSpec)
+                withTimeout(5_000L) {
+                    orchestrator.downloads.first {
+                        it["zed/app"]?.stage == DownloadStage.Completed &&
+                            it["zed/app"]?.installOutcome == InstallOutcome.COMPLETED
+                    }
+                }
+
+                val adopted = repo.apps["com.zed.app"]
+                assertTrue(adopted != null, "runInstall AlwaysInstall must adopt untracked alias install into DB")
+                assertFalse(adopted.isPendingInstall)
+                assertFalse(adopted.isUpdateAvailable)
+                assertEquals("v2.0.0", adopted.installedVersion)
+
+                // Subsequent reinstall/update via alias key must also update the existing DB row.
+                orchestrator.dismiss("zed/app")
+                repo.apps["com.zed.app"] = adopted.copy(installedVersion = "v1.0.0", isUpdateAvailable = true)
+                orchestrator.enqueue(aliasSpec.copy(releaseTag = "v2.1.0"))
+                withTimeout(5_000L) {
+                    orchestrator.downloads.first {
+                        it["zed/app"]?.stage == DownloadStage.Completed &&
+                            it["zed/app"]?.releaseTag == "v2.1.0"
+                    }
+                }
+                val updated = repo.apps["com.zed.app"]!!
+                assertEquals("v2.1.0", updated.installedVersion)
+                assertFalse(updated.isPendingInstall)
+                assertFalse(updated.isUpdateAvailable)
+            }
+        }
+
+    @Test
+    fun reconcile_merges_alias_key_into_real_package_single_pass_when_real_package_sorts_first() =
+        runBlocking {
+            val zedInstaller =
+                object : BaseTestInstaller() {
+                    override suspend fun install(
+                        filePath: String,
+                        extOrMime: String,
+                    ): InstallOutcome = InstallOutcome.DELEGATED_TO_SYSTEM
+
+                    override fun getApkInfoExtractor(): InstallerInfoExtractor =
+                        object : InstallerInfoExtractor {
+                            override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+                                ApkPackageInfo(
+                                    packageName = "com.zed.app",
+                                    versionName = "3.4.1",
+                                    versionCode = 3041L,
+                                    appName = "Zed App",
+                                    signingFingerprint = null,
+                                )
+                        }
+                }
+            withFixture(installer = zedInstaller, prepareOldApp = false) { file, repo, monitor, serializer, _, orchestrator ->
+                // "com.zed.app" sorts lexicographically BEFORE "zed/app".
+                monitor.info = SystemPackageInfo("com.zed.app", "3.4.1", 3041L, isInstalled = true, signingFingerprint = null)
+                val aliasSpec =
+                    spec(InstallPolicy.AlwaysInstall).copy(
+                        packageName = "zed/app",
+                        repoOwner = "zed",
+                        repoName = "app",
+                    )
+                orchestrator.enqueue(aliasSpec)
+                withTimeout(5_000L) {
+                    orchestrator.downloads.first {
+                        it["zed/app"]?.stage == DownloadStage.Completed &&
+                            it["zed/app"]?.installOutcome == InstallOutcome.DELEGATED_TO_SYSTEM
+                    }
+                }
+                assertTrue(repo.apps["com.zed.app"]?.isPendingInstall == true)
+
+                val result = orchestrator.reconcilePendingSystemInstalls()
+
+                assertEquals(listOf("com.zed.app"), result.settledPackages)
+                assertEquals(1, result.items.size, "Alias key must be merged into realPkg for single-pass reconcile")
+                assertFalse(repo.apps["com.zed.app"]!!.isPendingInstall)
+                assertNull(orchestrator.downloads.value["zed/app"], "Settled alias entry must be dismissed from memory")
+                assertFalse(file.exists(), "Parked APK must be deleted once on settlement")
+                assertTrue("com.zed.app" in serializer.releaseCalls)
+                assertTrue("zed/app" in serializer.releaseCalls)
+            }
+        }
+
     private suspend fun withFixture(
         installer: Installer? = null,
         prepareOldApp: Boolean = false,
