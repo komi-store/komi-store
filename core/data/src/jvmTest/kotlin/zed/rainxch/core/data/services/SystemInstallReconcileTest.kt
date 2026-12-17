@@ -384,6 +384,151 @@ class SystemInstallReconcileTest {
             }
         }
 
+    @Test
+    fun sameVersionCodeCancelReturnsToParkedInsteadOfSettling() =
+        runBlocking {
+            withFixture { file, repo, monitor, _, _, orchestrator ->
+                val parked =
+                    baseApp().copy(
+                        installedVersion = "testbuild-all-prs-20261211",
+                        installedVersionName = "1.9.4",
+                        installedVersionCode = 23L,
+                        installedAssetDigest = "sha256:old",
+                        latestVersion = "testbuild-all-prs-20261218",
+                        latestVersionCode = 23L,
+                        isPendingInstall = true,
+                        pendingInstallFilePath = file.absolutePath,
+                        pendingInstallVersion = "testbuild-all-prs-20261218",
+                        pendingInstallAssetName = "androidApp-debug.apk",
+                        pendingInstallAssetDigest = "sha256:new",
+                        pendingInstallVersionCode = 23L,
+                        pendingInstallStartedAt = 5_000L,
+                    )
+                repo.apps[PKG] = parked
+                monitor.info =
+                    SystemPackageInfo(
+                        packageName = PKG,
+                        versionName = "1.9.4",
+                        versionCode = 23L,
+                        isInstalled = true,
+                        signingFingerprint = null,
+                        lastUpdateTime = 1_000L,
+                    )
+
+                val result = orchestrator.reconcilePendingSystemInstalls()
+
+                assertEquals(listOf(PKG), result.returnedToParkedPackages)
+                assertTrue(result.settledPackages.isEmpty())
+                val updated = repo.apps[PKG]!!
+                assertTrue(updated.isPendingInstall)
+                assertNull(updated.pendingInstallStartedAt)
+                assertEquals("testbuild-all-prs-20261211", updated.installedVersion)
+                assertTrue(file.exists(), "Cancelled same-versionCode install must keep parked APK")
+            }
+        }
+
+    @Test
+    fun downgradeCancelReturnsToParkedInsteadOfSettling() =
+        runBlocking {
+            withFixture { file, repo, monitor, _, _, orchestrator ->
+                val parked =
+                    baseApp().copy(
+                        installedVersion = "v2.5.0",
+                        installedVersionName = "2.5.0",
+                        installedVersionCode = 25L,
+                        latestVersion = "v2.5.0",
+                        latestVersionCode = 25L,
+                        isPendingInstall = true,
+                        pendingInstallFilePath = file.absolutePath,
+                        pendingInstallVersion = "v2.3.0",
+                        pendingInstallAssetName = "app-2.3.0.apk",
+                        pendingInstallVersionCode = 23L,
+                        pendingInstallStartedAt = 5_000L,
+                    )
+                repo.apps[PKG] = parked
+                monitor.info =
+                    SystemPackageInfo(
+                        packageName = PKG,
+                        versionName = "2.5.0",
+                        versionCode = 25L,
+                        isInstalled = true,
+                        signingFingerprint = null,
+                        lastUpdateTime = 1_000L,
+                    )
+
+                val result = orchestrator.reconcilePendingSystemInstalls()
+
+                assertEquals(listOf(PKG), result.returnedToParkedPackages)
+                assertTrue(result.settledPackages.isEmpty())
+                val updated = repo.apps[PKG]!!
+                assertTrue(updated.isPendingInstall)
+                assertNull(updated.pendingInstallStartedAt)
+                assertEquals("v2.5.0", updated.installedVersion)
+                assertTrue(file.exists(), "Cancelled downgrade install must keep parked APK")
+            }
+        }
+
+    @Test
+    fun completedSilentInstallPromotesIdentityAndDiscardsParkedApk() =
+        runBlocking {
+            val completedInstaller =
+                object : BaseTestInstaller() {
+                    override suspend fun install(
+                        filePath: String,
+                        extOrMime: String,
+                    ): InstallOutcome = InstallOutcome.COMPLETED
+
+                    override fun getApkInfoExtractor(): InstallerInfoExtractor =
+                        object : InstallerInfoExtractor {
+                            override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+                                ApkPackageInfo(
+                                    packageName = PKG,
+                                    versionName = "1.9.4",
+                                    versionCode = 23L,
+                                    appName = "App",
+                                    signingFingerprint = null,
+                                )
+                        }
+                }
+            withFixture(installer = completedInstaller) { file, repo, _, _, notifier, orchestrator ->
+                repo.apps[PKG] =
+                    baseApp().copy(
+                        installedVersion = "testbuild-all-prs-20261211",
+                        installedVersionName = "1.9.4",
+                        installedVersionCode = 23L,
+                        installedAssetDigest = "sha256:old",
+                        latestVersion = "testbuild-all-prs-20261218",
+                        latestVersionCode = 23L,
+                        latestAssetDigest = "sha256:new",
+                        isPendingInstall = true,
+                        pendingInstallFilePath = file.absolutePath,
+                        pendingInstallVersion = "testbuild-all-prs-20261218",
+                        pendingInstallAssetName = "androidApp-debug.apk",
+                        pendingInstallReleaseId = 99L,
+                        pendingInstallAssetId = 7L,
+                        pendingInstallAssetDigest = "sha256:new",
+                        pendingInstallVersionCode = 23L,
+                        pendingInstallStartedAt = null,
+                    )
+
+                val outcome = orchestrator.installPending(PKG)
+
+                assertEquals(InstallOutcome.COMPLETED, outcome)
+                val settled = repo.apps[PKG]!!
+                assertFalse(settled.isPendingInstall)
+                assertEquals("testbuild-all-prs-20261218", settled.installedVersion)
+                assertEquals("sha256:new", settled.installedAssetDigest)
+                assertNull(settled.pendingInstallReleaseId)
+                assertNull(settled.pendingInstallAssetDigest)
+                assertNull(settled.pendingInstallStartedAt)
+                assertNull(settled.pendingInstallVersionCode)
+                assertNull(settled.pendingInstallFilePath)
+                assertTrue(PKG in repo.discardWrites, "COMPLETED install must discard parked APK")
+                assertFalse(file.exists(), "Parked APK must be deleted from disk after COMPLETED install")
+                assertTrue(PKG in notifier.cleared)
+            }
+        }
+
     private suspend fun withFixture(
         installer: Installer? = null,
         prepareOldApp: Boolean = false,

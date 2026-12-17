@@ -158,9 +158,180 @@ class PendingInstallResolutionTest {
         )
     }
 
+    @Test
+    fun sameVersionCodeUnhandedParkWithNewDigestStaysKeep() {
+        val app =
+            parked(
+                installedVersion = "testbuild-all-prs-20261211",
+                installedVersionName = "1.9.4",
+                latestVersion = "testbuild-all-prs-20261218",
+                latestVersionCode = 23L,
+                pendingInstallVersion = "testbuild-all-prs-20261218",
+            ).copy(
+                installedVersionCode = 23L,
+                installedAssetDigest = "sha256:old",
+                pendingInstallVersionCode = 23L,
+                pendingInstallAssetDigest = "sha256:new",
+                pendingInstallStartedAt = null,
+            )
+        assertEquals(
+            PendingInstallResolution.Keep,
+            app.pendingInstallResolution(system("1.9.4", 23L, lastUpdateTime = 1_000L)),
+        )
+    }
+
+    @Test
+    fun sameVersionCodeHandedOffCancelStaysKeepAndCompletedInstallConverges() {
+        val app =
+            parked(
+                installedVersion = "testbuild-all-prs-20261211",
+                installedVersionName = "1.9.4",
+                latestVersion = "testbuild-all-prs-20261218",
+                latestVersionCode = 23L,
+                pendingInstallVersion = "testbuild-all-prs-20261218",
+            ).copy(
+                installedVersionCode = 23L,
+                installedAssetDigest = "sha256:old",
+                pendingInstallVersionCode = 23L,
+                pendingInstallAssetDigest = "sha256:new",
+                pendingInstallStartedAt = 5_000L,
+            )
+        assertEquals(
+            PendingInstallResolution.Keep,
+            app.pendingInstallResolution(system("1.9.4", 23L, lastUpdateTime = 1_000L)),
+        )
+        val reached =
+            app.pendingInstallResolution(system("1.9.4", 23L, lastUpdateTime = 6_000L))
+                as? PendingInstallResolution.Reached
+        assertNotNull(reached)
+        assertEquals("testbuild-all-prs-20261218", reached.resolvedTag)
+        assertEquals(23L, reached.versionCode)
+    }
+
+    @Test
+    fun downgradeTargetKeepsParkWhileNewerBuildRunsAndConvergesOnceDowngraded() {
+        val app =
+            parked(
+                installedVersion = "2.5.0",
+                installedVersionName = "2.5.0",
+                latestVersion = "2.5.0",
+                latestVersionCode = 25L,
+                pendingInstallVersion = "2.3.0",
+            ).copy(
+                installedVersionCode = 25L,
+                pendingInstallVersionCode = 23L,
+                pendingInstallStartedAt = null,
+            )
+        assertEquals(
+            PendingInstallResolution.Keep,
+            app.pendingInstallResolution(system("2.5.0", 25L, lastUpdateTime = 1_000L)),
+        )
+        val reached =
+            app.pendingInstallResolution(system("2.3.0", 23L, lastUpdateTime = 2_000L))
+                as? PendingInstallResolution.Reached
+        assertNotNull(reached)
+        assertEquals("2.3.0", reached.resolvedTag)
+        assertEquals(23L, reached.versionCode)
+    }
+
+    @Test
+    fun sameReleaseRebuildWithDifferentDigestStaysKeepUntilInstalled() {
+        val app =
+            parked(
+                installedVersion = "1.0.0",
+                installedVersionName = "1.0.0",
+                latestVersion = "1.0.0",
+                latestVersionCode = 100L,
+                pendingInstallVersion = "1.0.0",
+            ).copy(
+                installedVersionCode = 100L,
+                installedReleaseId = 77L,
+                installedAssetDigest = "sha256:orig",
+                pendingInstallReleaseId = 77L,
+                pendingInstallAssetDigest = "sha256:hotfix",
+                pendingInstallVersionCode = 100L,
+                pendingInstallStartedAt = null,
+            )
+        assertEquals(
+            PendingInstallResolution.Keep,
+            app.pendingInstallResolution(system("1.0.0", 100L, lastUpdateTime = 1_000L)),
+        )
+    }
+
+    @Test
+    fun settledRetainedParkedFileSelfProvesForCleanup() {
+        val retained =
+            testInstalledApp(
+                installedVersion = "testbuild-all-prs-20261218",
+                installedVersionName = "1.9.4",
+                installedVersionCode = 23L,
+                latestVersion = "testbuild-all-prs-20261218",
+                latestVersionCode = 23L,
+                isPendingInstall = false,
+                pendingInstallVersion = "testbuild-all-prs-20261218",
+            ).copy(
+                boundAt = 6_000L,
+                pendingInstallFilePath = "/data/retained.apk",
+                pendingInstallVersionCode = null,
+                pendingInstallStartedAt = null,
+            )
+        assertTrue(
+            retained.pendingInstallResolution(system("1.9.4", 23L, lastUpdateTime = 6_000L))
+                is PendingInstallResolution.Reached,
+        )
+    }
+
+    @Test
+    fun systemAheadOfTargetUsesObservedVersionInsteadOfStaleParkedTag() {
+        val app =
+            parked(
+                installedVersion = "1.0.0",
+                latestVersion = "2.0.0",
+                latestVersionCode = 200L,
+                pendingInstallVersion = "2.0.0",
+            ).copy(
+                pendingInstallVersionCode = 200L,
+                pendingInstallReleaseId = 20L,
+                pendingInstallAssetDigest = "sha256:v2",
+            )
+        val reached =
+            app.pendingInstallResolution(system("3.0.0", 300L)) as? PendingInstallResolution.Reached
+        assertNotNull(reached)
+        assertEquals("3.0.0", reached.resolvedTag)
+        val settled = app.settleInstallFromSystem(reached, at = 9_000L)
+        assertEquals("3.0.0", settled.installedVersion)
+        assertEquals(null, settled.installedReleaseId)
+        assertEquals(null, settled.installedAssetDigest)
+        assertEquals(null, settled.installedAssetUrl)
+    }
+
+    @Test
+    fun codeLessTargetPreservesParkedIdentityOnSettlement() {
+        val app =
+            parked(
+                installedVersion = "1.0.0",
+                latestVersion = "2.0.0",
+                latestVersionCode = null,
+                pendingInstallVersion = "2.0.0",
+            ).copy(
+                pendingInstallVersionCode = null,
+                pendingInstallReleaseId = 55L,
+                pendingInstallAssetId = 66L,
+                pendingInstallAssetDigest = "sha256:codeless",
+            )
+        val reached =
+            app.pendingInstallResolution(system("2.0.0", 100L)) as? PendingInstallResolution.Reached
+        assertNotNull(reached)
+        val settled = app.settleInstallFromSystem(reached, at = 8_000L)
+        assertEquals(55L, settled.installedReleaseId)
+        assertEquals(66L, settled.installedAssetId)
+        assertEquals("sha256:codeless", settled.installedAssetDigest)
+    }
+
     private fun system(
         versionName: String,
         versionCode: Long,
+        lastUpdateTime: Long? = null,
     ): SystemPackageInfo =
         SystemPackageInfo(
             packageName = "com.example.app",
@@ -168,6 +339,7 @@ class PendingInstallResolutionTest {
             versionCode = versionCode,
             isInstalled = true,
             signingFingerprint = "SHA",
+            lastUpdateTime = lastUpdateTime,
         )
 
     private fun parked(

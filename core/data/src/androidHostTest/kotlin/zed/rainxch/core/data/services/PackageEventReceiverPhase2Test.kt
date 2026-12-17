@@ -29,12 +29,16 @@ import org.robolectric.Shadows.shadowOf
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.lang.reflect.Proxy
 import kotlin.test.assertEquals
@@ -201,6 +205,140 @@ class PackageEventReceiverPhase2Test {
             assertEquals(1, scans)
             assertTrue(reporter.flushCalls >= 1)
         }
+
+    @Test
+    fun unhandedUpgradeParkIsSettledAndNotificationClearedOnBroadcast() =
+        runBlocking {
+            val pkg = "com.example.parked.upgrade"
+            val parkedApp = parkedUpgradeApp(pkg)
+            var settledAt: Long? = null
+            var settledTag: String? = null
+            var discardedPath: String? = null
+            val clearedNotifications = mutableListOf<String>()
+            val releasedPackages = mutableListOf<String>()
+            val repo =
+                object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? = if (packageName == pkg) parkedApp else null
+
+                    override suspend fun settleInstallFromEvent(
+                        packageName: String,
+                        tag: String,
+                        versionName: String,
+                        versionCode: Long,
+                        at: Long,
+                    ) {
+                        settledTag = tag
+                        settledAt = at
+                    }
+
+                    override suspend fun discardParkedInstall(
+                        packageName: String,
+                        expectedPath: String?,
+                    ): ParkedInstallDisposal {
+                        discardedPath = expectedPath
+                        return ParkedInstallDisposal.Discarded
+                    }
+                }
+            val monitor =
+                object : PackageMonitor by unsupported(PackageMonitor::class.java) {
+                    override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? =
+                        if (packageName == pkg) {
+                            SystemPackageInfo(
+                                packageName = pkg,
+                                versionName = "2.0.0",
+                                versionCode = 200L,
+                                isInstalled = true,
+                                signingFingerprint = "SHA",
+                                lastUpdateTime = 9_876_543L,
+                            )
+                        } else {
+                            null
+                        }
+                }
+            val serializer =
+                object : SystemInstallSerializer by unsupported(SystemInstallSerializer::class.java) {
+                    override fun markCompleted(packageName: String) = Unit
+
+                    override fun releasePending(packageName: String) {
+                        releasedPackages += packageName
+                    }
+                }
+            val receiver =
+                PackageEventReceiver(
+                    installedAppsRepository = repo,
+                    packageMonitor = monitor,
+                    externalImportRepository = FakeExternalImport(onDeltaScan = {}),
+                    externalLinkDao =
+                        object : ExternalLinkDao by unsupported(ExternalLinkDao::class.java) {
+                            override suspend fun get(packageName: String) = null
+                        },
+                    appScope = scope,
+                    systemInstallSerializer = serializer,
+                ).apply {
+                    explicitPendingInstallNotifier =
+                        object : PendingInstallNotifier {
+                            override fun notifyPending(
+                                packageName: String,
+                                repoOwner: String,
+                                repoName: String,
+                                appName: String,
+                                versionTag: String,
+                            ) = Unit
+
+                            override fun clearPending(packageName: String) {
+                                clearedNotifications += packageName
+                            }
+                        }
+                }
+
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_REPLACED, pkg)
+
+            assertEquals("2.0.0", settledTag)
+            assertEquals(9_876_543L, settledAt)
+            assertEquals("/data/parked-2.0.0.apk", discardedPath)
+            assertEquals(listOf(pkg), clearedNotifications)
+            assertEquals(listOf(pkg), releasedPackages)
+        }
+
+    private fun parkedUpgradeApp(pkg: String): InstalledApp =
+        InstalledApp(
+            packageName = pkg,
+            repoId = 10L,
+            repoName = "app",
+            repoOwner = "acme",
+            repoOwnerAvatarUrl = "",
+            repoDescription = null,
+            primaryLanguage = null,
+            repoUrl = "https://github.com/acme/app",
+            installedVersion = "1.0.0",
+            installedAssetName = "app-1.0.0.apk",
+            installedAssetUrl = "https://dl/1.0.0.apk",
+            latestVersion = "2.0.0",
+            latestAssetName = "app-2.0.0.apk",
+            latestAssetUrl = "https://dl/2.0.0.apk",
+            latestAssetSize = 1_000L,
+            latestVersionCode = 200L,
+            appName = "App",
+            installSource = InstallSource.THIS_APP,
+            installedAt = 100L,
+            lastCheckedAt = 100L,
+            lastUpdatedAt = 100L,
+            isUpdateAvailable = true,
+            signingFingerprint = "SHA",
+            systemArchitecture = "ARM64",
+            fileExtension = "apk",
+            isPendingInstall = true,
+            installedVersionName = "1.0.0",
+            installedVersionCode = 100L,
+            pendingInstallFilePath = "/data/parked-2.0.0.apk",
+            pendingInstallVersion = "2.0.0",
+            pendingInstallAssetName = "app-2.0.0.apk",
+            pendingInstallReleaseId = 20L,
+            pendingInstallAssetId = 21L,
+            pendingInstallAssetDigest = "sha256:v2",
+            pendingInstallStartedAt = null,
+            pendingInstallVersionCode = 200L,
+        )
 
     private fun receiver(
         external: ExternalImportRepository,

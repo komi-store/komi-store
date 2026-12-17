@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
+import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
@@ -47,6 +48,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -673,12 +675,13 @@ class DefaultDownloadOrchestrator(
         var parkedTarget = false
         try {
             installer.ensurePermissionsOrThrow(ext)
-            parkedTarget = parkTargetIdentity(spec, filePath)
+            val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
+            parkedTarget = parkTargetIdentity(spec, filePath, handoffStartedAt)
             systemInstallSerializer.awaitFreeAndMarkPending(spec.packageName)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
-            adoptUntrackedDownload(_downloads.value[spec.packageName], filePath, outcome)
-            settleCompletedInstall(spec.packageName, id, outcome)
+            adoptUntrackedDownload(_downloads.value[spec.packageName], filePath, outcome, handoffStartedAt)
+            settleCompletedInstall(spec.packageName, filePath, id, outcome)
         } catch (e: CancellationException) {
             if (!delegated) systemInstallSerializer.markCompleted(spec.packageName)
             throw e
@@ -699,38 +702,50 @@ class DefaultDownloadOrchestrator(
     private suspend fun parkTargetIdentity(
         spec: DownloadSpec,
         filePath: String,
-    ): Boolean {
-        val releaseId = spec.releaseId ?: return false
-        return try {
-            val app = installedAppsRepository.getAppByPackage(spec.packageName) ?: return false
-            val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath) ?: return false
-            if (apkInfo.packageName != spec.packageName) return false
-            installedAppsRepository.updateApp(
-                app
-                    .stageInstall(
-                        releaseId = releaseId,
-                        assetId = spec.asset.id,
-                        assetDigest = spec.asset.digest,
-                        releasePublishedAt =
-                            app.latestReleasePublishedAt.takeIf { app.latestReleaseId == spec.releaseId },
-                        startedAt = System.currentTimeMillis(),
-                        pendingInstallVersionCode = apkInfo.versionCode,
-                    ).withLatestSnapshot(
-                        version = spec.releaseTag,
-                        assetName = spec.asset.name,
-                        assetUrl = spec.asset.downloadUrl,
-                        versionName = apkInfo.versionName,
-                        versionCode = apkInfo.versionCode,
-                    ),
-            )
-            true
+        startedAt: Long,
+    ): Boolean =
+        try {
+            val app = installedAppsRepository.getAppByPackage(spec.packageName)
+            val apkInfo =
+                if (app != null) {
+                    installer.getApkInfoExtractor().extractPackageInfo(filePath)
+                } else {
+                    null
+                }
+            if (app == null || apkInfo == null || apkInfo.packageName != spec.packageName) {
+                false
+            } else {
+                val releaseId = spec.releaseId
+                installedAppsRepository.updateApp(
+                    app
+                        .stageInstall(
+                            releaseId = releaseId,
+                            assetId = spec.asset.id.takeIf { it > 0L },
+                            assetDigest = spec.asset.digest,
+                            releasePublishedAt =
+                                app.latestReleasePublishedAt.takeIf { releaseId != null && app.latestReleaseId == releaseId },
+                            startedAt = startedAt,
+                            pendingInstallVersionCode = apkInfo.versionCode.takeIf { it > 0L },
+                        ).copy(
+                            pendingInstallFilePath = filePath,
+                            pendingInstallVersion = spec.releaseTag,
+                            pendingInstallAssetName = spec.asset.name,
+                        ).withLatestSnapshot(
+                            version = spec.releaseTag,
+                            assetName = spec.asset.name,
+                            assetUrl = spec.asset.downloadUrl,
+                            versionName = apkInfo.versionName,
+                            versionCode = apkInfo.versionCode,
+                        ),
+                )
+                true
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(e) { "Orchestrator: could not park install target for ${spec.packageName}" }
             false
         }
-    }
 
     private suspend fun parkForUser(
         spec: DownloadSpec,
@@ -1274,11 +1289,10 @@ class DefaultDownloadOrchestrator(
         aliasEntry: OrchestratedDownload? = null,
     ): Boolean {
         try {
-            installedAppsRepository.settleInstallFromEvent(
+            installedAppsRepository.settlePendingInstall(
                 packageName = app.packageName,
-                tag = resolution.resolvedTag,
-                versionName = resolution.versionName,
-                versionCode = resolution.versionCode,
+                reached = resolution,
+                at = resolution.installedAt ?: Clock.System.now().toEpochMilliseconds(),
             )
         } catch (e: CancellationException) {
             throw e
@@ -1335,43 +1349,70 @@ class DefaultDownloadOrchestrator(
         installed: SystemPackageInfo?,
     ): Boolean {
         if (installed == null || !installed.isInstalled) return true
-        val targetCode = app.pendingInstallVersionCode ?: app.latestVersionCode ?: 0L
-        if (targetCode > 0L) return installed.versionCode < targetCode
-        val parkedTag = app.pendingInstallVersion ?: app.latestVersion ?: return false
-        if (
-            VersionMath.isTimestampTrackedTag(parkedTag) ||
-            VersionMath.detectScheme(parkedTag) == VersionMath.Scheme.Unknown
-        ) {
-            return false
+        val startedAt = app.pendingInstallStartedAt
+        val updatedAt = installed.lastUpdateTime
+        return if (startedAt != null && updatedAt != null) {
+            updatedAt < startedAt
+        } else {
+            isUnreachedWithoutTimestamp(app, installed)
         }
-        if (installed.versionName.isBlank() || installed.versionName == SystemPackageInfo.UNKNOWN_VERSION_NAME) {
-            return false
-        }
-        return true
     }
 
-    private fun memoryEntryTargetVerdict(
+    private fun isUnreachedWithoutTimestamp(
+        app: InstalledApp,
+        installed: SystemPackageInfo,
+    ): Boolean {
+        val targetCode = app.pendingInstallVersionCode ?: app.latestVersionCode ?: 0L
+        val parkedTag = app.pendingInstallVersion ?: app.latestVersion
+        val hasValidName =
+            installed.versionName.isNotBlank() &&
+                installed.versionName != SystemPackageInfo.UNKNOWN_VERSION_NAME
+        return when {
+            targetCode > app.installedVersionCode -> installed.versionCode < targetCode
+            targetCode in 1L until app.installedVersionCode -> installed.versionCode != targetCode
+            targetCode > 0L -> false
+            parkedTag == null -> false
+            VersionMath.isTimestampTrackedTag(parkedTag) -> false
+            VersionMath.detectScheme(parkedTag) == VersionMath.Scheme.Unknown -> false
+            else -> hasValidName
+        }
+    }
+
+    private suspend fun memoryEntryTargetVerdict(
         entry: OrchestratedDownload,
         installed: SystemPackageInfo?,
     ): Boolean? {
         if (installed == null || !installed.isInstalled) return false
+        val apkInfo = entry.filePath?.let { extractApkInfoOrNull(it, entry.assetName) }
+        return if (apkInfo != null && apkInfo.versionCode > 0L) {
+            when {
+                installed.versionCode < apkInfo.versionCode -> false
+                installed.versionCode > apkInfo.versionCode -> true
+                else -> null
+            }
+        } else {
+            memoryTagTargetVerdict(entry, installed)
+        }
+    }
+
+    private fun memoryTagTargetVerdict(
+        entry: OrchestratedDownload,
+        installed: SystemPackageInfo,
+    ): Boolean? {
         val targetTag = entry.releaseTag.trim()
-        if (targetTag.isEmpty()) return null
-        if (
-            VersionMath.isSameVersion(targetTag, installed.versionName) ||
-            VersionMath.isExactSameVersion(targetTag, installed.versionName)
-        ) {
-            return true
-        }
-        if (
-            VersionMath.isTimestampTrackedTag(targetTag) ||
-            VersionMath.detectScheme(targetTag) == VersionMath.Scheme.Unknown ||
-            installed.versionName.isBlank() ||
-            installed.versionName == SystemPackageInfo.UNKNOWN_VERSION_NAME
-        ) {
-            return null
-        }
-        return false
+        val tagUnusable =
+            targetTag.isEmpty() ||
+                VersionMath.isTimestampTrackedTag(targetTag) ||
+                VersionMath.detectScheme(targetTag) == VersionMath.Scheme.Unknown ||
+                installed.versionName.isBlank() ||
+                installed.versionName == SystemPackageInfo.UNKNOWN_VERSION_NAME
+        val sameName =
+            !tagUnusable &&
+                (
+                    VersionMath.isSameVersion(targetTag, installed.versionName) ||
+                        VersionMath.isExactSameVersion(targetTag, installed.versionName)
+                )
+        return if (tagUnusable || sameName) null else false
     }
 
     private suspend fun finishMemorySettlement(
@@ -1462,9 +1503,12 @@ class DefaultDownloadOrchestrator(
 
     // The APK is about to be handed to the installer: start the settle window from here,
     // not from a download that may have been deferred for days.
-    private suspend fun markInstallHandoff(packageName: String) {
+    private suspend fun markInstallHandoff(
+        packageName: String,
+        startedAt: Long,
+    ) {
         try {
-            installedAppsRepository.recordInstallHandoff(packageName)
+            installedAppsRepository.recordInstallHandoff(packageName, startedAt = startedAt)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1485,11 +1529,12 @@ class DefaultDownloadOrchestrator(
         return try {
             installer.ensurePermissionsOrThrow(ext)
             systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
-            markInstallHandoff(packageName)
+            val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
+            markInstallHandoff(packageName, handoffStartedAt)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
-            adoptUntrackedDownload(entry, filePath, outcome)
-            settleCompletedInstall(packageName, entryId, outcome)
+            adoptUntrackedDownload(entry, filePath, outcome, handoffStartedAt)
+            settleCompletedInstall(packageName, filePath, entryId, outcome)
             outcome
         } catch (e: CancellationException) {
             if (!delegated) systemInstallSerializer.markCompleted(packageName)
@@ -1504,14 +1549,57 @@ class DefaultDownloadOrchestrator(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun settleCompletedInstall(
         packageName: String,
+        filePath: String,
         entryId: String?,
         outcome: InstallOutcome,
     ) {
         if (outcome == InstallOutcome.COMPLETED) {
             systemInstallSerializer.markCompleted(packageName)
-            clearPendingPathOnDiscard(packageName)
+            val row = tryNonCancel { installedAppsRepository.getAppByPackage(packageName) }
+            if (row != null && (row.isPendingInstall || row.hasPendingIdentity)) {
+                val apkInfo = extractApkInfoOrNull(filePath, packageName)
+                val needsSystemFallback =
+                    apkInfo == null || (apkInfo.versionCode <= 0L && row.pendingInstallVersionCode == null)
+                val sysInfo =
+                    if (needsSystemFallback) {
+                        tryNonCancel { packageMonitor?.getInstalledPackageInfo(packageName) }
+                    } else {
+                        null
+                    }
+                val versionCode =
+                    apkInfo?.versionCode?.takeIf { it > 0L }
+                        ?: row.pendingInstallVersionCode?.takeIf { it > 0L }
+                        ?: sysInfo?.versionCode
+                        ?: row.installedVersionCode
+                val versionName =
+                    apkInfo?.versionName?.takeIf { it.isNotBlank() }
+                        ?: sysInfo?.versionName?.takeIf { it.isNotBlank() }
+                        ?: row.pendingInstallVersion
+                        ?: row.latestVersion
+                        ?: row.installedVersion
+                val resolvedTag =
+                    row.pendingInstallVersion
+                        ?: row.latestVersion
+                        ?: versionName
+                val settledAt = sysInfo?.lastUpdateTime ?: Clock.System.now().toEpochMilliseconds()
+                tryNonCancel {
+                    installedAppsRepository.settlePendingInstall(
+                        packageName = packageName,
+                        reached =
+                            PendingInstallResolution.Reached(
+                                resolvedTag = resolvedTag,
+                                versionName = versionName,
+                                versionCode = versionCode,
+                                installedAt = settledAt,
+                            ),
+                        at = settledAt,
+                    )
+                }
+            }
+            tryNonCancel { installedAppsRepository.discardParkedInstall(packageName, filePath) }
             clearPendingNotification(packageName)
         }
         if (entryId != null) {
@@ -1524,6 +1612,7 @@ class DefaultDownloadOrchestrator(
         entry: OrchestratedDownload?,
         filePath: String,
         outcome: InstallOutcome,
+        handoffStartedAt: Long,
     ) {
         if (entry == null) return
         try {
@@ -1535,7 +1624,9 @@ class DefaultDownloadOrchestrator(
             val existing = installedAppsRepository.getAppByPackage(packageName)
             if (existing != null) {
                 if (entry.packageName != packageName) {
-                    installedAppsRepository.updateApp(buildAdoptedUpdate(existing, entry, apkInfo, filePath, isPending, now))
+                    installedAppsRepository.updateApp(
+                        buildAdoptedUpdate(existing, entry, apkInfo, filePath, isPending, handoffStartedAt, now),
+                    )
                 }
                 return
             }
@@ -1582,11 +1673,14 @@ class DefaultDownloadOrchestrator(
                     pendingInstallReleaseId = entry.releaseId.takeIf { isPending },
                     pendingInstallAssetId = entry.assetId.takeIf { isPending && it > 0L },
                     pendingInstallAssetDigest = entry.assetDigest.takeIf { isPending },
-                    pendingInstallStartedAt = now.takeIf { isPending },
+                    pendingInstallStartedAt = handoffStartedAt.takeIf { isPending },
                     pendingInstallVersionCode = apkInfo.versionCode.takeIf { isPending },
                     sourceHost = entry.sourceHost,
                 ),
             )
+            if (!isPending) {
+                deleteParkedFile(filePath)
+            }
             Logger.i { "Orchestrator: adopted $packageName into the library (pending=$isPending)" }
         } catch (e: CancellationException) {
             throw e
@@ -1608,13 +1702,19 @@ class DefaultDownloadOrchestrator(
         apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo,
         filePath: String,
         isPending: Boolean,
+        handoffStartedAt: Long,
         now: Long,
     ): InstalledApp {
         val assetId = entry.assetId.takeIf { it > 0L }
         return if (isPending) {
             existing
-                .stageInstall(entry.releaseId, assetId, entry.assetDigest, startedAt = now, pendingInstallVersionCode = apkInfo.versionCode)
-                .copy(
+                .stageInstall(
+                    entry.releaseId,
+                    assetId,
+                    entry.assetDigest,
+                    startedAt = handoffStartedAt,
+                    pendingInstallVersionCode = apkInfo.versionCode,
+                ).copy(
                     pendingInstallFilePath = filePath,
                     pendingInstallVersion = entry.releaseTag,
                     pendingInstallAssetName = entry.assetName,
@@ -1631,7 +1731,6 @@ class DefaultDownloadOrchestrator(
                 versionCode = apkInfo.versionCode,
                 signingFingerprint = apkInfo.signingFingerprint,
                 at = now,
-                isPending = false,
             )
         }
     }

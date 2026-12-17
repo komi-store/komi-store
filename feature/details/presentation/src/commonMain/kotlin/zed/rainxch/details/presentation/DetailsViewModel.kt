@@ -45,7 +45,9 @@ import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.error.RefreshException
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
+import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
@@ -58,6 +60,7 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
@@ -2075,30 +2078,22 @@ class DetailsViewModel(
                 _state.update { it.copy(signingKeyWarning = null, downloadStage = DownloadStage.INSTALLING) }
                 try {
                     val ext = warning.pendingAssetName.substringAfterLast('.', "").lowercase()
-                    val gatePkg = if (platform == Platform.ANDROID) warning.pendingApkInfo.packageName else null
-                    if (gatePkg != null) systemInstallSerializer.awaitFreeAndMarkPending(gatePkg, timeoutMs = 0L)
-                    val installOutcome =
-                        try {
-                            installer.install(warning.pendingFilePath, ext)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            if (gatePkg != null) systemInstallSerializer.markCompleted(gatePkg)
-                            throw e
-                        }
                     if (platform == Platform.ANDROID) {
-                        saveInstalledAppToDatabase(
+                        executeAndroidInstallWithPreStaging(
                             apkInfo = warning.pendingApkInfo,
+                            filePath = warning.pendingFilePath,
+                            ext = ext,
                             assetName = warning.pendingAssetName,
-                            assetUrl = warning.pendingDownloadUrl,
-                            assetSize = warning.pendingSizeBytes,
+                            downloadUrl = warning.pendingDownloadUrl,
+                            sizeBytes = warning.pendingSizeBytes,
                             releaseTag = warning.pendingReleaseTag,
                             isUpdate = warning.pendingIsUpdate,
-                            installOutcome = installOutcome,
                         )
+                    } else {
+                        installer.install(warning.pendingFilePath, ext)
+                        downloadOrchestrator.dismiss(orchestratorKey())
+                        downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
                     }
-                    downloadOrchestrator.dismiss(orchestratorKey())
-                    downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
                     _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
                     currentAssetName = null
                     appendLog(
@@ -2227,6 +2222,7 @@ class DetailsViewModel(
                             displayAppName = repository.name,
                             installPolicy = policy,
                             releaseTag = releaseTag,
+                            releaseId = findReleaseForTag(releaseTag)?.id,
                         ),
                     )
 
@@ -2274,6 +2270,7 @@ class DetailsViewModel(
         assetName: String,
     ): String? {
         val installedApp = _state.value.installedApp ?: return null
+        if (!installedApp.isPendingInstall) return null
         val parkedPath = installedApp.pendingInstallFilePath ?: return null
         val parkedVersion = installedApp.pendingInstallVersion ?: return null
         val parkedAsset = installedApp.pendingInstallAssetName ?: return null
@@ -2479,43 +2476,13 @@ class DetailsViewModel(
                         )
 
                         if (platform == Platform.ANDROID) {
-                            val filePath = entry.filePath
-                            if (filePath != null) {
-                                try {
-                                    val validation =
-                                        installationManager.validateApk(
-                                            filePath = filePath,
-                                            isUpdate = isUpdate,
-                                            trackedPackageName = _state.value.installedApp?.packageName,
-                                        )
-                                    if (validation is ApkValidationResult.Valid) {
-                                        saveInstalledAppToDatabase(
-                                            apkInfo = validation.apkInfo,
-                                            assetName = assetName,
-                                            assetUrl = entry.downloadUrl,
-                                            assetSize = sizeBytes,
-                                            releaseTag = entry.releaseTag,
-                                            isUpdate = isUpdate,
-                                            installOutcome = resolvedOutcome,
-                                            parkedFilePath = filePath,
-                                        )
-                                    } else {
-                                        logger.warn(
-                                            "Orchestrator install settled (outcome=$resolvedOutcome) " +
-                                                "but APK validation failed: $validation",
-                                        )
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (t: Throwable) {
-                                    logger.error("Failed to persist orchestrator install: ${t.message}")
-                                }
-                            } else {
-                                logger.warn(
-                                    "Orchestrator install settled (outcome=$resolvedOutcome) " +
-                                        "but filePath is null; DB not updated",
-                                )
-                            }
+                            syncCompletedOrchestratorInstall(
+                                entry = entry,
+                                assetName = assetName,
+                                sizeBytes = sizeBytes,
+                                isUpdate = isUpdate,
+                                isCompleted = isCompleted,
+                            )
                         }
 
                         if (isCompleted) {
@@ -2659,39 +2626,25 @@ class DetailsViewModel(
             }
         }
 
-        val gatePackageName =
-            if (platform == Platform.ANDROID) validatedApkInfo?.packageName else null
-        if (gatePackageName != null) {
-            systemInstallSerializer.awaitFreeAndMarkPending(gatePackageName, timeoutMs = 0L)
-        }
-        val installOutcome =
-            try {
-                installer.install(filePath, ext)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (gatePackageName != null) {
-                    systemInstallSerializer.markCompleted(gatePackageName)
-                }
-                throw e
-            }
-
-        launchAttestationCheck(filePath)
-
         if (platform == Platform.ANDROID && validatedApkInfo != null) {
-            saveInstalledAppToDatabase(
+            executeAndroidInstallWithPreStaging(
                 apkInfo = validatedApkInfo,
+                filePath = filePath,
+                ext = ext,
                 assetName = assetName,
-                assetUrl = downloadUrl,
-                assetSize = sizeBytes,
+                downloadUrl = downloadUrl,
+                sizeBytes = sizeBytes,
                 releaseTag = releaseTag,
                 isUpdate = isUpdate,
-                installOutcome = installOutcome,
-                parkedFilePath = filePath,
+                onAfterInstallHandoff = { launchAttestationCheck(filePath) },
             )
-        } else if (platform != Platform.ANDROID) {
-            viewModelScope.launch {
-                _events.send(DetailsEvent.OnMessage(getString(Res.string.installer_saved_downloads)))
+        } else {
+            installer.install(filePath, ext)
+            launchAttestationCheck(filePath)
+            if (platform != Platform.ANDROID) {
+                viewModelScope.launch {
+                    _events.send(DetailsEvent.OnMessage(getString(Res.string.installer_saved_downloads)))
+                }
             }
         }
 
@@ -2732,6 +2685,251 @@ class DetailsViewModel(
         }
     }
 
+    @OptIn(ExperimentalTime::class)
+    private fun nowEpochMs(): Long = System.now().toEpochMilliseconds()
+
+    private fun findReleaseForTag(releaseTag: String): GithubRelease? =
+        _state.value.selectedRelease?.takeIf { it.tagName == releaseTag }
+            ?: _state.value.allReleases.firstOrNull { it.tagName == releaseTag }
+
+    @Suppress("LongParameterList")
+    private suspend fun executeAndroidInstallWithPreStaging(
+        apkInfo: ApkPackageInfo,
+        filePath: String,
+        ext: String,
+        assetName: String,
+        downloadUrl: String,
+        sizeBytes: Long,
+        releaseTag: String,
+        isUpdate: Boolean,
+        onAfterInstallHandoff: () -> Unit = {},
+    ) {
+        val gatePkg = apkInfo.packageName
+        val existingBeforeInstall = installedAppsRepository.getAppByPackage(gatePkg)
+        val hadSameParkedFile =
+            existingBeforeInstall?.isPendingInstall == true &&
+                existingBeforeInstall.pendingInstallFilePath == filePath
+        val handoffStartedAt = nowEpochMs()
+        systemInstallSerializer.awaitFreeAndMarkPending(gatePkg, timeoutMs = 0L)
+        saveInstalledAppToDatabase(
+            apkInfo = apkInfo,
+            assetName = assetName,
+            assetUrl = downloadUrl,
+            assetSize = sizeBytes,
+            releaseTag = releaseTag,
+            isUpdate = isUpdate,
+            isPending = true,
+            startedAt = handoffStartedAt,
+            parkedFilePath = filePath,
+        )
+        val installOutcome =
+            try {
+                installer.install(filePath, ext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                systemInstallSerializer.markCompleted(gatePkg)
+                rollbackStagedInstall(gatePkg, existingBeforeInstall, hadSameParkedFile)
+                throw e
+            }
+        onAfterInstallHandoff()
+        if (installOutcome == InstallOutcome.COMPLETED) {
+            settleCompletedDetailsInstall(
+                apkInfo = apkInfo,
+                releaseTag = releaseTag,
+                filePath = filePath,
+                isFirstInstall = existingBeforeInstall == null,
+            )
+        } else {
+            refreshInstalledAppSnapshot(gatePkg)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun syncCompletedOrchestratorInstall(
+        entry: OrchestratedDownload,
+        assetName: String,
+        sizeBytes: Long,
+        isUpdate: Boolean,
+        isCompleted: Boolean,
+    ) {
+        try {
+            val dbApp =
+                _state.value.installedApp
+                    ?.packageName
+                    ?.let { installedAppsRepository.getAppByPackage(it) }
+                    ?: _state.value.repository
+                        ?.id
+                        ?.let { installedAppsRepository.getAppsByRepoId(it).firstOrNull() }
+            if (dbApp != null) {
+                if (!isUpdate) {
+                    applyPickedAssetVariantPreference(dbApp, assetName, entry.releaseTag)
+                }
+                if (!isUpdate && isCompleted && _state.value.isFavourite) {
+                    favouritesRepository.updateFavoriteInstallStatus(
+                        repoId = dbApp.repoId,
+                        installed = true,
+                        packageName = dbApp.packageName,
+                    )
+                }
+                refreshInstalledAppSnapshot(dbApp.packageName)
+            } else {
+                fallbackPersistUntrackedOrchestratorApk(entry, assetName, sizeBytes, isUpdate, isCompleted)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.error("Failed to sync completed orchestrator install: ${t.message}")
+        }
+    }
+
+    private suspend fun applyPickedAssetVariantPreference(
+        dbApp: InstalledApp,
+        assetName: String,
+        releaseTag: String,
+    ) {
+        val installable = _state.value.installableAssets
+        val pickedIndex = installable.indexOfFirst { it.name == assetName }.takeIf { it >= 0 }
+        val siblingCount = installable.size.takeIf { it > 0 }
+        val fingerprint =
+            AssetVariant.fingerprintFromPickedAsset(
+                pickedAssetName = assetName,
+                siblingAssetCount = installable.size,
+                releaseTag = releaseTag,
+            )
+        if (fingerprint != null || pickedIndex != null || siblingCount != null) {
+            installedAppsRepository.setPreferredVariant(
+                packageName = dbApp.packageName,
+                variant = fingerprint?.variant ?: dbApp.preferredAssetVariant,
+                tokens = fingerprint?.tokens?.let(AssetVariant::serializeTokens) ?: dbApp.preferredAssetTokens,
+                glob = fingerprint?.glob ?: dbApp.assetGlobPattern,
+                pickedIndex = pickedIndex ?: dbApp.pickedAssetIndex,
+                siblingCount = siblingCount ?: dbApp.pickedAssetSiblingCount,
+            )
+        }
+    }
+
+    private suspend fun fallbackPersistUntrackedOrchestratorApk(
+        entry: OrchestratedDownload,
+        assetName: String,
+        sizeBytes: Long,
+        isUpdate: Boolean,
+        isCompleted: Boolean,
+    ) {
+        val filePath = entry.filePath
+        if (filePath != null && File(filePath).exists()) {
+            val validation =
+                installationManager.validateApk(
+                    filePath = filePath,
+                    isUpdate = isUpdate,
+                    trackedPackageName = _state.value.installedApp?.packageName,
+                )
+            if (validation is ApkValidationResult.Valid) {
+                saveInstalledAppToDatabase(
+                    apkInfo = validation.apkInfo,
+                    assetName = assetName,
+                    assetUrl = entry.downloadUrl,
+                    assetSize = sizeBytes,
+                    releaseTag = entry.releaseTag,
+                    isUpdate = isUpdate,
+                    isPending = !isCompleted,
+                    startedAt = nowEpochMs(),
+                    parkedFilePath = filePath.takeIf { !isCompleted },
+                )
+            } else {
+                logger.warn("Orchestrator install settled but APK validation failed: $validation")
+            }
+        } else {
+            logger.warn("Orchestrator install settled with no DB row and no local APK at $filePath")
+        }
+    }
+
+    private suspend fun rollbackStagedInstall(
+        packageName: String,
+        existingBeforeInstall: InstalledApp?,
+        hadSameParkedFile: Boolean,
+    ) {
+        try {
+            when {
+                existingBeforeInstall == null -> {
+                    installedAppsRepository.deleteInstalledApp(packageName)
+                }
+
+                hadSameParkedFile -> {
+                    installedAppsRepository.updateApp(existingBeforeInstall.copy(pendingInstallStartedAt = null))
+                }
+
+                else -> {
+                    installedAppsRepository.updateApp(existingBeforeInstall)
+                }
+            }
+            refreshInstalledAppSnapshot(packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.warn("Failed to roll back staged install for $packageName: ${t.message}")
+        }
+    }
+
+    private suspend fun settleCompletedDetailsInstall(
+        apkInfo: ApkPackageInfo,
+        releaseTag: String,
+        filePath: String,
+        isFirstInstall: Boolean,
+    ) {
+        systemInstallSerializer.markCompleted(apkInfo.packageName)
+        val sysInfo =
+            if (apkInfo.versionCode <= 0L) {
+                try {
+                    packageMonitor.getInstalledPackageInfo(apkInfo.packageName)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+            } else {
+                null
+            }
+        val settledCode = apkInfo.versionCode.takeIf { it > 0L } ?: sysInfo?.versionCode ?: 0L
+        val settledName = apkInfo.versionName.takeIf { it.isNotBlank() } ?: sysInfo?.versionName ?: releaseTag
+        val settledAt = sysInfo?.lastUpdateTime ?: nowEpochMs()
+        installedAppsRepository.settlePendingInstall(
+            packageName = apkInfo.packageName,
+            reached =
+                PendingInstallResolution.Reached(
+                    resolvedTag = releaseTag,
+                    versionName = settledName,
+                    versionCode = settledCode,
+                    installedAt = settledAt,
+                ),
+            at = settledAt,
+        )
+        val repo = _state.value.repository
+        if (isFirstInstall && _state.value.isFavourite && repo != null) {
+            favouritesRepository.updateFavoriteInstallStatus(
+                repoId = repo.id,
+                installed = true,
+                packageName = apkInfo.packageName,
+            )
+        }
+        try {
+            installedAppsRepository.discardParkedInstall(apkInfo.packageName, filePath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.warn("Failed to discard parked install file after completion: ${t.message}")
+        }
+        downloadOrchestrator.dismiss(orchestratorKey())
+        downloadOrchestrator.dismiss(apkInfo.packageName)
+        refreshInstalledAppSnapshot(apkInfo.packageName)
+    }
+
+    private suspend fun refreshInstalledAppSnapshot(packageName: String) {
+        val refreshed = installedAppsRepository.getAppByPackage(packageName)
+        _state.update { it.copy(installedApp = refreshed) }
+    }
+
+    @Suppress("LongParameterList")
     private suspend fun saveInstalledAppToDatabase(
         apkInfo: ApkPackageInfo,
         assetName: String,
@@ -2739,15 +2937,14 @@ class DetailsViewModel(
         assetSize: Long,
         releaseTag: String,
         isUpdate: Boolean,
-        installOutcome: InstallOutcome,
+        isPending: Boolean,
+        startedAt: Long,
         parkedFilePath: String? = null,
     ) {
         val repo = _state.value.repository ?: return
-        val isPending = installOutcome != InstallOutcome.COMPLETED && platform == Platform.ANDROID
-
         val pendingPath = parkedFilePath?.takeIf { isPending }
 
-        // The asset of that same release — installableAssets follows the current selection.
+        // The asset of that same release: installableAssets follows the current selection.
         val sourceRelease =
             _state.value.selectedRelease?.takeIf { it.tagName == releaseTag }
                 ?: _state.value.allReleases.firstOrNull { it.tagName == releaseTag }
@@ -2766,23 +2963,10 @@ class DetailsViewModel(
                     assetDigest = sourceAsset?.digest.takeIf { identityKnown },
                     releasePublishedAt = sourceRelease?.publishedAt,
                     isPendingInstall = isPending,
+                    pendingInstallFilePath = pendingPath,
+                    startedAt = startedAt,
                 ),
             )
-
-            if (pendingPath != null) {
-                try {
-                    installedAppsRepository.setPendingInstallFilePath(
-                        packageName = apkInfo.packageName,
-                        path = pendingPath,
-                        version = releaseTag,
-                        assetName = assetName,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    logger.warn("Failed to park pending install path on update: ${t.message}")
-                }
-            }
         } else {
             val installable = _state.value.installableAssets
             val pickedIndex =
@@ -2807,6 +2991,7 @@ class DetailsViewModel(
                         siblingAssetCount = installable.size,
                         pickedAssetIndex = pickedIndex,
                         pendingInstallFilePath = pendingPath,
+                        startedAt = startedAt,
                         sourceHost = sourceHostParam,
                     ),
                 )
@@ -2866,6 +3051,7 @@ class DetailsViewModel(
                             displayAppName = repository.name,
                             installPolicy = InstallPolicy.DeferUntilUserAction,
                             releaseTag = releaseTag,
+                            releaseId = findReleaseForTag(releaseTag)?.id,
                         ),
                     )
                     observeOrchestratorEntry(
@@ -3089,11 +3275,25 @@ class DetailsViewModel(
         try {
             val dbApps = installedAppsRepository.getAppsByRepoId(repoId)
             dbApps.map { dbApp ->
-                if (dbApp.isPendingInstall && packageMonitor.isPackageInstalled(dbApp.packageName)) {
-                    installedAppsRepository.updatePendingStatus(dbApp.packageName, false)
-                    installedAppsRepository.getAppByPackage(dbApp.packageName) ?: dbApp
-                } else {
+                if (!dbApp.isPendingInstall) {
                     dbApp
+                } else {
+                    val systemInfo = packageMonitor.getInstalledPackageInfo(dbApp.packageName)
+                    val resolution = dbApp.pendingInstallResolution(systemInfo)
+                    if (resolution is PendingInstallResolution.Reached) {
+                        installedAppsRepository.settlePendingInstall(
+                            packageName = dbApp.packageName,
+                            reached = resolution,
+                            at = systemInfo?.lastUpdateTime ?: nowEpochMs(),
+                        )
+                        installedAppsRepository.discardParkedInstall(
+                            dbApp.packageName,
+                            dbApp.pendingInstallFilePath,
+                        )
+                        installedAppsRepository.getAppByPackage(dbApp.packageName) ?: dbApp
+                    } else {
+                        dbApp
+                    }
                 }
             }
         } catch (_: RateLimitException) {

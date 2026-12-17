@@ -18,7 +18,6 @@ fun InstalledApp.confirmInstall(
     versionCode: Long,
     signingFingerprint: String?,
     at: Long,
-    isPending: Boolean = false,
 ): InstalledApp {
     val timestampTrackedTag = VersionMath.isTimestampTrackedTag(tag)
     val previousSnapshotCode = latestVersionCode
@@ -35,10 +34,6 @@ fun InstalledApp.confirmInstall(
     val isUpdateStillAvailable = targetVersionStillNewer || landedCodeBelowTarget
     val latestIsSkipped = VersionMath.isExactSameVersion(latestVersion, skippedReleaseTag)
 
-    val parkedFile = if (isPending) pendingInstallFilePath else null
-    val parkedVersion = if (isPending) pendingInstallVersion else null
-    val parkedAsset = if (isPending) pendingInstallAssetName else null
-
     return copy(
         installedVersion = tag,
         installedAssetName = assetName,
@@ -49,7 +44,7 @@ fun InstalledApp.confirmInstall(
         installedAssetId = assetId,
         installedAssetDigest = assetDigest,
         installedReleasePublishedAt = releasePublishedAt,
-        boundAt = if (isPending) null else at,
+        boundAt = at,
         isUpdateAvailable =
             when {
                 latestIsSkipped -> false
@@ -59,19 +54,19 @@ fun InstalledApp.confirmInstall(
             },
         latestVersionCode =
             if (timestampTrackedTag || isUpdateStillAvailable) previousSnapshotCode else versionCode,
-        isPendingInstall = isPending,
+        isPendingInstall = false,
         lastUpdatedAt = at,
         lastCheckedAt = at,
         signingFingerprint = signingFingerprint ?: this.signingFingerprint,
-        pendingInstallFilePath = parkedFile,
-        pendingInstallVersion = parkedVersion,
-        pendingInstallAssetName = parkedAsset,
+        pendingInstallFilePath = null,
+        pendingInstallVersion = null,
+        pendingInstallAssetName = null,
         pendingInstallReleaseId = null,
         pendingInstallAssetId = null,
         pendingInstallAssetDigest = null,
         pendingInstallReleasePublishedAt = null,
-        pendingInstallStartedAt = if (isPending) at else null,
-        pendingInstallVersionCode = if (isPending) versionCode else null,
+        pendingInstallStartedAt = null,
+        pendingInstallVersionCode = null,
     )
 }
 
@@ -79,7 +74,7 @@ fun InstalledApp.settleInstallFromSystem(
     reached: PendingInstallResolution.Reached,
     at: Long = reached.installedAt ?: System.currentTimeMillis(),
 ): InstalledApp {
-    val settled = withSettledInstallIdentity(reached.versionCode)
+    val settled = withSettledInstallIdentity(reached.versionCode, reached.resolvedTag)
     val snapshotCodeIsKnown = latestVersionCode != null && latestVersionCode > 0L
     val settledTheStoredTag =
         !snapshotCodeIsKnown &&
@@ -131,49 +126,53 @@ fun InstalledApp.settlePendingFromSystem(
         pendingInstallAssetName = null,
     )
 
-fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
-    val hasParkedIdentity =
-        pendingInstallReleaseId != null || pendingInstallAssetId != null || pendingInstallAssetDigest != null
+fun InstalledApp.withSettledInstallIdentity(
+    versionCode: Long,
+    resolvedTag: String = pendingInstallVersion ?: latestVersion ?: installedVersion,
+): InstalledApp {
     val targetCode = pendingInstallVersionCode ?: latestVersionCode ?: 0L
-    val parkedBuildLanded = hasParkedIdentity && targetCode > 0L && versionCode == targetCode
+    val targetTag = pendingInstallVersion ?: latestVersion
+    val targetVersionLanded =
+        if (targetCode > 0L) {
+            versionCode == targetCode
+        } else {
+            targetTag != null && VersionMath.isExactSameVersion(resolvedTag, targetTag)
+        }
+    val parkedBuildLanded = hasPendingIdentity && targetVersionLanded
     val recordedBuildStands = !parkedBuildLanded && versionCode == installedVersionCode
+    val matchesLatestTag =
+        latestVersion != null && VersionMath.isExactSameVersion(resolvedTag, latestVersion)
     return copy(
         installedReleaseId =
-            when {
-                parkedBuildLanded -> pendingInstallReleaseId
-                recordedBuildStands -> installedReleaseId
-                else -> null
-            },
+            resolveSettledField(
+                parkedBuildLanded = parkedBuildLanded,
+                recordedBuildStands = recordedBuildStands,
+                pendingValue = pendingInstallReleaseId,
+                installedValue = installedReleaseId,
+            ),
         installedAssetId =
-            when {
-                parkedBuildLanded -> pendingInstallAssetId
-                recordedBuildStands -> installedAssetId
-                else -> null
-            },
+            resolveSettledField(
+                parkedBuildLanded = parkedBuildLanded,
+                recordedBuildStands = recordedBuildStands,
+                pendingValue = pendingInstallAssetId,
+                installedValue = installedAssetId,
+            ),
         installedAssetDigest =
-            when {
-                parkedBuildLanded -> pendingInstallAssetDigest
-                recordedBuildStands -> installedAssetDigest
-                else -> null
-            },
-        installedAssetName =
-            if (parkedBuildLanded) {
-                pendingInstallAssetName ?: latestAssetName ?: installedAssetName
-            } else {
-                installedAssetName
-            },
-        installedAssetUrl =
-            if (parkedBuildLanded && latestAssetUrl != null) {
-                latestAssetUrl
-            } else {
-                installedAssetUrl
-            },
+            resolveSettledField(
+                parkedBuildLanded = parkedBuildLanded,
+                recordedBuildStands = recordedBuildStands,
+                pendingValue = pendingInstallAssetDigest,
+                installedValue = installedAssetDigest,
+            ),
+        installedAssetName = resolveSettledAssetName(targetVersionLanded, recordedBuildStands, matchesLatestTag),
+        installedAssetUrl = resolveSettledAssetUrl(targetVersionLanded, recordedBuildStands, matchesLatestTag),
         installedReleasePublishedAt =
-            when {
-                parkedBuildLanded -> pendingInstallReleasePublishedAt
-                recordedBuildStands -> installedReleasePublishedAt
-                else -> null
-            },
+            resolveSettledField(
+                parkedBuildLanded = parkedBuildLanded,
+                recordedBuildStands = recordedBuildStands,
+                pendingValue = pendingInstallReleasePublishedAt,
+                installedValue = installedReleasePublishedAt,
+            ),
         pendingInstallReleaseId = null,
         pendingInstallAssetId = null,
         pendingInstallAssetDigest = null,
@@ -182,6 +181,50 @@ fun InstalledApp.withSettledInstallIdentity(versionCode: Long): InstalledApp {
         pendingInstallVersionCode = null,
     )
 }
+
+private fun <T> resolveSettledField(
+    parkedBuildLanded: Boolean,
+    recordedBuildStands: Boolean,
+    pendingValue: T?,
+    installedValue: T?,
+): T? =
+    when {
+        parkedBuildLanded -> pendingValue
+        recordedBuildStands -> installedValue
+        else -> null
+    }
+
+private fun InstalledApp.resolveSettledAssetName(
+    targetVersionLanded: Boolean,
+    recordedBuildStands: Boolean,
+    matchesLatestTag: Boolean,
+): String? =
+    when {
+        targetVersionLanded -> {
+            pendingInstallAssetName
+                ?: latestAssetName.takeIf { matchesLatestTag }
+                ?: installedAssetName
+        }
+
+        recordedBuildStands -> {
+            installedAssetName
+        }
+
+        else -> {
+            null
+        }
+    }
+
+private fun InstalledApp.resolveSettledAssetUrl(
+    targetVersionLanded: Boolean,
+    recordedBuildStands: Boolean,
+    matchesLatestTag: Boolean,
+): String? =
+    when {
+        targetVersionLanded && latestAssetUrl != null && matchesLatestTag -> latestAssetUrl
+        recordedBuildStands -> installedAssetUrl
+        else -> null
+    }
 
 fun InstalledApp.isInstalledAfterPark(info: SystemPackageInfo?): Boolean {
     val startedAt = pendingInstallStartedAt
@@ -209,47 +252,27 @@ fun InstalledApp.isInstalledAfterBinding(info: SystemPackageInfo?): Boolean {
 }
 
 // Used only when an install event (broadcast, or lastUpdateTime past the park) proves the
-// parked file landed. The version fields may not have moved, so the parked identity wins.
+// parked file landed. Delegates directly to settleInstallFromSystem to keep a single settlement path.
 fun InstalledApp.settleInstallFromEvent(
     tag: String,
     versionName: String,
     versionCode: Long,
     at: Long = System.currentTimeMillis(),
-): InstalledApp {
-    val parkedIdentity = hasPendingIdentity
-    return copy(
-        isPendingInstall = false,
-        installedVersion = tag,
-        installedVersionName = versionName,
-        installedVersionCode = versionCode,
-        installedReleaseId = if (parkedIdentity) pendingInstallReleaseId else installedReleaseId,
-        installedAssetId = if (parkedIdentity) pendingInstallAssetId else installedAssetId,
-        installedAssetDigest = if (parkedIdentity) pendingInstallAssetDigest else installedAssetDigest,
-        installedAssetName =
-            if (parkedIdentity) {
-                pendingInstallAssetName ?: latestAssetName ?: installedAssetName
-            } else {
-                installedAssetName
-            },
-        installedAssetUrl = if (parkedIdentity && latestAssetUrl != null) latestAssetUrl else installedAssetUrl,
-        installedReleasePublishedAt =
-            if (parkedIdentity) pendingInstallReleasePublishedAt else installedReleasePublishedAt,
-        isUpdateAvailable = updateFlagAgainstSnapshot(versionCode, versionName),
-        lastUpdatedAt = at,
-        boundAt = at,
-        pendingInstallReleaseId = null,
-        pendingInstallAssetId = null,
-        pendingInstallAssetDigest = null,
-        pendingInstallReleasePublishedAt = null,
-        pendingInstallStartedAt = null,
-        pendingInstallVersionCode = null,
+): InstalledApp =
+    settleInstallFromSystem(
+        PendingInstallResolution.Reached(
+            resolvedTag = tag,
+            versionName = versionName,
+            versionCode = versionCode,
+            installedAt = at,
+        ),
+        at = at,
     )
-}
 
 sealed interface PendingInstallResolution {
     data object Keep : PendingInstallResolution
 
-    class Reached internal constructor(
+    class Reached(
         val resolvedTag: String,
         val versionName: String,
         val versionCode: Long,
@@ -258,48 +281,88 @@ sealed interface PendingInstallResolution {
 }
 
 fun InstalledApp.pendingInstallResolution(systemInfo: SystemPackageInfo?): PendingInstallResolution {
-    if (systemInfo == null) return PendingInstallResolution.Keep
-    if (!isInstallTargetReached(systemInfo.versionName, systemInfo.versionCode)) {
+    if (systemInfo == null || !systemInfo.isInstalled) return PendingInstallResolution.Keep
+    if (!isInstallTargetReached(systemInfo)) {
         return PendingInstallResolution.Keep
     }
+    val targetCode = pendingInstallVersionCode ?: latestVersionCode ?: 0L
+    val resolvedTag =
+        if (targetCode > 0L && systemInfo.versionCode > targetCode) {
+            tagForObservedBuild(systemInfo.versionName, systemInfo.versionCode)
+                .takeIf { it != installedVersion }
+                ?: systemInfo.versionName
+        } else {
+            pendingInstallVersion ?: latestVersion ?: systemInfo.versionName
+        }
     return PendingInstallResolution.Reached(
-        resolvedTag = pendingInstallVersion ?: latestVersion ?: systemInfo.versionName,
+        resolvedTag = resolvedTag,
         versionName = systemInfo.versionName,
         versionCode = systemInfo.versionCode,
         installedAt = systemInfo.lastUpdateTime,
     )
 }
 
-private fun InstalledApp.isInstallTargetReached(
-    versionName: String,
-    versionCode: Long,
-): Boolean {
+private fun InstalledApp.isInstallTargetReached(systemInfo: SystemPackageInfo): Boolean {
     val targetCode = pendingInstallVersionCode ?: latestVersionCode ?: 0L
+    val handedOff = pendingInstallStartedAt != null
+    val installedSinceHandoff = isInstalledAfterPark(systemInfo)
+    val versionCode = systemInfo.versionCode
     return when {
-        parkedBuildAlreadyOnDevice(versionCode) -> {
-            true
-        }
+        parkedBuildAlreadyOnDevice(versionCode) -> true
+        targetCode > 0L -> isCodeTargetReached(targetCode, versionCode, handedOff, installedSinceHandoff)
+        else -> isCodeLessTargetReached(systemInfo, handedOff, installedSinceHandoff)
+    }
+}
 
-        targetCode > 0L -> {
+private fun InstalledApp.isCodeTargetReached(
+    targetCode: Long,
+    versionCode: Long,
+    handedOff: Boolean,
+    installedSinceHandoff: Boolean,
+): Boolean {
+    val baseCode = installedVersionCode
+    return when {
+        targetCode > baseCode -> {
             versionCode >= targetCode
         }
 
-        // A rolling build reuses one tag across builds, so a matching name proves nothing.
-        // Only a version code or the parked release identity can settle those.
-        parkedTagIsAmbiguous() -> {
-            false
+        targetCode == baseCode -> {
+            (handedOff && versionCode == targetCode && installedSinceHandoff) ||
+                versionCode > targetCode
         }
 
         else -> {
-            versionName.isNotBlank() &&
-                versionName != SystemPackageInfo.UNKNOWN_VERSION_NAME &&
-                (
-                    installedVersionName == null ||
-                        versionName != installedVersionName ||
-                        matchesParkedTargetName(versionName)
-                )
+            versionCode == targetCode && (!handedOff || installedSinceHandoff)
         }
     }
+}
+
+private fun InstalledApp.isCodeLessTargetReached(
+    systemInfo: SystemPackageInfo,
+    handedOff: Boolean,
+    installedSinceHandoff: Boolean,
+): Boolean =
+    when {
+        parkedTagIsAmbiguous() -> handedOff && installedSinceHandoff
+        handedOff && installedSinceHandoff -> true
+        else -> matchesObservedVersionName(systemInfo.versionName)
+    }
+
+private fun InstalledApp.matchesObservedVersionName(versionName: String): Boolean {
+    val validSysName =
+        versionName.isNotBlank() && versionName != SystemPackageInfo.UNKNOWN_VERSION_NAME
+    val matchedExact = matchesParkedTargetName(versionName) && !hasParkedAssetConflict()
+    val targetTag = pendingInstallVersion ?: latestVersion
+    val nameChangedFromBaseline =
+        installedVersionName == null || versionName != installedVersionName
+    val changedUnreconcilable =
+        nameChangedFromBaseline &&
+            (
+                targetTag == null ||
+                    !VersionMath.versionsReconcilable(targetTag, versionName) ||
+                    matchesParkedTargetName(versionName)
+            )
+    return validSysName && (matchedExact || changedUnreconcilable)
 }
 
 private fun InstalledApp.parkedTagIsAmbiguous(): Boolean {
@@ -308,22 +371,50 @@ private fun InstalledApp.parkedTagIsAmbiguous(): Boolean {
         VersionMath.detectScheme(parkedTag) == VersionMath.Scheme.Unknown
 }
 
+private fun InstalledApp.hasParkedAssetConflict(): Boolean {
+    val pendingDigest = pendingInstallAssetDigest?.let(::normalizeDigest)
+    val installedDigest = installedAssetDigest?.let(::normalizeDigest)
+    val digestConflict =
+        pendingDigest != null && installedDigest != null && pendingDigest != installedDigest
+    val assetIdConflict =
+        pendingInstallAssetId != null &&
+            installedAssetId != null &&
+            pendingInstallAssetId != installedAssetId
+    return digestConflict || assetIdConflict
+}
+
 // #998 records both what the park points at and what the device runs. When the two name the
-// same release, or the device already runs the parked version tag, there is nothing left to
-// install: a duplicate install has to clear the park instead of leaving it on screen forever.
+// same release without an asset identity conflict, or a settled retained row matches the running
+// build, clear the park instead of leaving stale files on disk.
 private fun InstalledApp.parkedBuildAlreadyOnDevice(versionCode: Long): Boolean {
-    // The installed fields count only while the device runs the recorded build: a park from
-    // Details writes the downloaded build into them before the system installs it.
-    if (installedVersionCode <= 0L || versionCode != installedVersionCode) return false
+    val sameRunningCode = installedVersionCode > 0L && versionCode == installedVersionCode
+    return sameRunningCode &&
+        !hasParkedAssetConflict() &&
+        (isSettledRetainedMatch() || hasSameParkedIdentity() || isSameUnambiguousParkedTag())
+}
+
+private fun InstalledApp.isSettledRetainedMatch(): Boolean =
+    !isPendingInstall &&
+        !hasPendingIdentity &&
+        boundAt != null &&
+        pendingInstallVersion != null &&
+        VersionMath.isExactSameVersion(pendingInstallVersion, installedVersion)
+
+private fun InstalledApp.hasSameParkedIdentity(): Boolean {
+    val pendingDigest = pendingInstallAssetDigest?.let(::normalizeDigest)
+    val installedDigest = installedAssetDigest?.let(::normalizeDigest)
+    val sameDigest = pendingDigest != null && pendingDigest == installedDigest
     val sameRelease =
         pendingInstallReleaseId != null && pendingInstallReleaseId == installedReleaseId
-    val parkedTag = pendingInstallVersion ?: latestVersion
-    return sameRelease ||
-        (
-            parkedTag != null &&
-                !parkedTagIsAmbiguous() &&
-                VersionMath.isSameVersion(parkedTag, installedVersion)
-        )
+    return sameDigest || sameRelease
+}
+
+private fun InstalledApp.isSameUnambiguousParkedTag(): Boolean {
+    val targetTag = pendingInstallVersion ?: latestVersion
+    return pendingInstallReleaseId == null &&
+        targetTag != null &&
+        !parkedTagIsAmbiguous() &&
+        VersionMath.isSameVersion(targetTag, installedVersion)
 }
 
 private fun InstalledApp.matchesParkedTargetName(systemName: String): Boolean {

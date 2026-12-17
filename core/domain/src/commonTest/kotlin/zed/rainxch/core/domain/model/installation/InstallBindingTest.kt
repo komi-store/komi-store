@@ -408,7 +408,6 @@ class InstallBindingTest {
                     versionCode = 200L,
                     signingFingerprint = "AAAA",
                     at = 3000L,
-                    isPending = true,
                 )
         assertEquals(8001L, after.installedReleaseId)
         assertEquals(null, after.pendingInstallReleaseId)

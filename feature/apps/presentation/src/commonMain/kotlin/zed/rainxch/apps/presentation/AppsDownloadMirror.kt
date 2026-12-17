@@ -156,11 +156,19 @@ internal fun InstalledApp.markDownloadedUpdate(
     download: OrchestratedDownload,
     versionName: String?,
     versionCode: Long?,
+    startedAt: Long? = null,
+    filePath: String? = pendingInstallFilePath,
 ): InstalledApp =
     stageInstall(
         releaseId = download.releaseId,
         assetId = download.assetId,
         assetDigest = download.assetDigest,
+        startedAt = startedAt,
+        pendingInstallVersionCode = versionCode?.takeIf { it > 0L } ?: pendingInstallVersionCode,
+    ).copy(
+        pendingInstallFilePath = filePath,
+        pendingInstallVersion = download.releaseTag,
+        pendingInstallAssetName = download.assetName,
     ).withLatestSnapshot(
         version = download.releaseTag,
         assetName = download.assetName,

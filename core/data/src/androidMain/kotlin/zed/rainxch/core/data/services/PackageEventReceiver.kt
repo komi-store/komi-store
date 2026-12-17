@@ -32,9 +32,11 @@ import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.tagForObservedBuild
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalLinkState
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.VersionVerdict
 import zed.rainxch.core.domain.utils.resolveExternalInstallVerdict
@@ -57,6 +59,7 @@ class PackageEventReceiver() :
     private var explicitAppScope: CoroutineScope? = null
     private var explicitSystemInstallSerializer: SystemInstallSerializer? = null
     private var explicitDiagnosticReporter: DiagnosticReporter? = null
+    internal var explicitPendingInstallNotifier: PendingInstallNotifier? = null
     private var backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -251,30 +254,21 @@ class PackageEventReceiver() :
             handleExternalInstall(packageName, app, repo, monitor)
             return
         }
-        if (app.pendingInstallStartedAt == null) {
-            // A park that was never handed to an installer cannot be settled by an
-            // unrelated install event: treat that event as an external install instead.
-            handleExternalInstall(packageName, app, repo, monitor)
-            return
-        }
         val systemInfo = monitor.getInstalledPackageInfo(packageName)
         val resolution = app.pendingInstallResolution(systemInfo)
-        val tag =
-            when (resolution) {
-                is PendingInstallResolution.Reached -> {
-                    resolution.resolvedTag
-                }
-
-                // Keep means the parked target is not proven on the device. Never settle a
-                // park from an unrelated install; leave it for a real proof.
-                PendingInstallResolution.Keep -> {
-                    null
-                }
+        when {
+            resolution is PendingInstallResolution.Reached && systemInfo != null -> {
+                settlePendingFromEvent(packageName, app, repo, resolution, systemInfo)
             }
-        if (tag == null || systemInfo == null) {
-            Logger.i { "Kept parked install via broadcast (target not proven): $packageName" }
-        } else {
-            settlePendingFromEvent(packageName, app, repo, tag, systemInfo)
+
+            app.pendingInstallStartedAt == null -> {
+                // Unhanded park whose target is not proven on the device: treat as external install.
+                handleExternalInstall(packageName, app, repo, monitor)
+            }
+
+            else -> {
+                Logger.i { "Kept parked install via broadcast (target not proven): $packageName" }
+            }
         }
     }
 
@@ -282,15 +276,29 @@ class PackageEventReceiver() :
         packageName: String,
         app: InstalledApp,
         repo: InstalledAppsRepository,
-        tag: String,
+        resolution: PendingInstallResolution.Reached,
         systemInfo: SystemPackageInfo,
     ) {
-        repo.settleInstallFromEvent(
+        val tag = resolution.resolvedTag
+        repo.settlePendingInstall(
             packageName = packageName,
-            tag = tag,
-            versionName = systemInfo.versionName,
-            versionCode = systemInfo.versionCode,
+            reached = resolution,
+            at = systemInfo.lastUpdateTime ?: System.currentTimeMillis(),
         )
+        discardParkedBestEffort(packageName, app, repo)
+        clearPendingNotificationBestEffort(packageName)
+        getSystemInstallSerializer().releasePending(packageName)
+        dismissOrchestratorEntriesBestEffort(packageName, app, tag)
+        Logger.i {
+            "Update settled via broadcast: $packageName (v${systemInfo.versionName}, tag=$tag)"
+        }
+    }
+
+    private suspend fun discardParkedBestEffort(
+        packageName: String,
+        app: InstalledApp,
+        repo: InstalledAppsRepository,
+    ) {
         try {
             val disposal = repo.discardParkedInstall(packageName, app.pendingInstallFilePath)
             if (disposal == ParkedInstallDisposal.Retained) {
@@ -301,28 +309,44 @@ class PackageEventReceiver() :
         } catch (e: Exception) {
             Logger.e(e) { "Parked install not discarded for $packageName; the next sync will retry" }
         }
-        val orchestrator =
-            try {
-                getKoin().getOrNull<DownloadOrchestrator>()
-            } catch (e: CancellationException) {
-                throw e
+    }
+
+    private fun clearPendingNotificationBestEffort(packageName: String) {
+        val notifier =
+            explicitPendingInstallNotifier ?: try {
+                getKoin().getOrNull<PendingInstallNotifier>()
             } catch (_: Exception) {
                 null
             }
-        if (orchestrator != null) {
-            orchestrator.dismiss(packageName)
-            val aliasKey = "${app.repoOwner}/${app.repoName}"
-            val aliasEntry = orchestrator.downloads.value[aliasKey]
-            val matchesAlias =
-                aliasEntry != null &&
-                    (aliasEntry.releaseTag == tag || aliasEntry.releaseTag == app.pendingInstallVersion) &&
-                    (app.pendingInstallAssetName == null || aliasEntry.assetName == app.pendingInstallAssetName)
-            if (matchesAlias) {
-                orchestrator.dismiss(aliasKey)
+        if (notifier != null) {
+            try {
+                notifier.clearPending(packageName)
+            } catch (e: Exception) {
+                Logger.w(e) { "Failed to clear pending notification for $packageName" }
             }
         }
-        Logger.i {
-            "Update settled via broadcast: $packageName (v${systemInfo.versionName}, tag=$tag)"
+    }
+
+    private fun dismissOrchestratorEntriesBestEffort(
+        packageName: String,
+        app: InstalledApp,
+        tag: String,
+    ) {
+        val orchestrator =
+            try {
+                getKoin().getOrNull<DownloadOrchestrator>()
+            } catch (_: Exception) {
+                null
+            } ?: return
+        orchestrator.dismiss(packageName)
+        val aliasKey = "${app.repoOwner}/${app.repoName}"
+        val aliasEntry = orchestrator.downloads.value[aliasKey]
+        val matchesAlias =
+            aliasEntry != null &&
+                (aliasEntry.releaseTag == tag || aliasEntry.releaseTag == app.pendingInstallVersion) &&
+                (app.pendingInstallAssetName == null || aliasEntry.assetName == app.pendingInstallAssetName)
+        if (matchesAlias) {
+            orchestrator.dismiss(aliasKey)
         }
     }
 

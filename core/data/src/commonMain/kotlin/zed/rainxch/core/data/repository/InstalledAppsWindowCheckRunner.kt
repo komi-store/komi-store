@@ -5,6 +5,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
+import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.mappers.toUpdateCheckWindow
@@ -69,6 +70,7 @@ internal class InstalledAppsWindowCheckRunner(
     gateway: NetworkGateway? = null,
     tokenStore: TokenStore? = null,
     private val httpClientOverride: HttpClient? = null,
+    private val historyDao: UpdateHistoryDao? = null,
 ) : UpdateWindowChecker {
     private val httpClient: HttpClient get() = httpClientOverride ?: clientProvider.client
     private val networkRunner = GatewayNetworkRunner(gateway, tokenStore)
@@ -89,6 +91,7 @@ internal class InstalledAppsWindowCheckRunner(
                 )
             },
             rewriteRow = updateStore::rewriteRow,
+            historyDao = historyDao,
         )
 
     private val updateGateway =

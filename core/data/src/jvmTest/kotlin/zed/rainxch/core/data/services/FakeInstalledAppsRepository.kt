@@ -178,6 +178,8 @@ internal class FakeInstalledAppsRepository(
         newVersionCode: Long,
         signingFingerprint: String?,
         isPendingInstall: Boolean,
+        pendingInstallFilePath: String?,
+        startedAt: Long,
     ) = Unit
 
     override suspend fun clearInstallBinding(packageName: String) = Unit

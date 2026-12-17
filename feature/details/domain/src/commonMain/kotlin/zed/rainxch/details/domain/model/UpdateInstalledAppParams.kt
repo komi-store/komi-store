@@ -12,4 +12,6 @@ data class UpdateInstalledAppParams(
     val assetDigest: String?,
     val releasePublishedAt: String? = null,
     val isPendingInstall: Boolean,
+    val pendingInstallFilePath: String? = null,
+    val startedAt: Long = System.currentTimeMillis(),
 )

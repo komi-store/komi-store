@@ -5,6 +5,9 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.hasPendingIdentity
+import zed.rainxch.core.domain.model.installation.settleInstallFromEvent
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
@@ -91,6 +94,8 @@ interface InstalledAppsRepository {
         newVersionCode: Long,
         signingFingerprint: String?,
         isPendingInstall: Boolean = true,
+        pendingInstallFilePath: String? = null,
+        startedAt: Long = System.currentTimeMillis(),
     )
 
     suspend fun clearInstallBinding(packageName: String)
@@ -110,7 +115,11 @@ interface InstalledAppsRepository {
         versionName: String,
         versionCode: Long,
         at: Long = System.currentTimeMillis(),
-    ) {}
+    ) {
+        val current = getAppByPackage(packageName) ?: return
+        if (!current.isPendingInstall && !current.hasPendingIdentity) return
+        updateApp(current.settleInstallFromEvent(tag, versionName, versionCode, at))
+    }
 
     suspend fun updateInstalledVersion(
         packageName: String,
@@ -205,3 +214,15 @@ interface InstalledAppsRepository {
 
     suspend fun <R> executeInTransaction(block: suspend () -> R): R
 }
+
+suspend fun InstalledAppsRepository.settlePendingInstall(
+    packageName: String,
+    reached: PendingInstallResolution.Reached,
+    at: Long = reached.installedAt ?: System.currentTimeMillis(),
+) = settleInstallFromEvent(
+    packageName = packageName,
+    tag = reached.resolvedTag,
+    versionName = reached.versionName,
+    versionCode = reached.versionCode,
+    at = at,
+)

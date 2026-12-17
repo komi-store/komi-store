@@ -19,5 +19,6 @@ data class SaveInstalledAppParams(
     val siblingAssetCount: Int,
     val pickedAssetIndex: Int?,
     val pendingInstallFilePath: String? = null,
+    val startedAt: Long = System.currentTimeMillis(),
     val sourceHost: String? = null,
 )

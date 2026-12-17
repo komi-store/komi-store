@@ -15,15 +15,13 @@ import zed.rainxch.core.domain.model.installation.bindingStatusAgainst
 import zed.rainxch.core.domain.model.installation.deviceChangeAgainst
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
-import zed.rainxch.core.domain.model.installation.isInstalledAfterPark
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallExpired
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.settleInstallFromEvent
-import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
 import zed.rainxch.core.domain.model.installation.withMigratedVersionInfo
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.system.PackageMonitor
 
 class SyncInstalledAppsUseCase(
@@ -257,11 +255,10 @@ class SyncInstalledAppsUseCase(
         try {
             val resolution = app.pendingInstallResolution(systemInfo)
             if (resolution is PendingInstallResolution.Reached) {
-                installedAppsRepository.updateApp(
-                    app.settleInstallFromSystem(
-                        resolution,
-                        at = systemInfo?.lastUpdateTime ?: System.currentTimeMillis(),
-                    ),
+                installedAppsRepository.settlePendingInstall(
+                    packageName = app.packageName,
+                    reached = resolution,
+                    at = systemInfo?.lastUpdateTime ?: System.currentTimeMillis(),
                 )
                 logger.info(
                     "Resolved pending install: ${app.packageName} " +
@@ -274,7 +271,7 @@ class SyncInstalledAppsUseCase(
                     reason = "resolved pending install",
                 )
             } else {
-                resolveUnreachedPending(app, systemInfo, parkedCleanups)
+                resolveUnreachedPending(app, parkedCleanups)
             }
         } catch (e: CancellationException) {
             throw e
@@ -283,43 +280,14 @@ class SyncInstalledAppsUseCase(
         }
     }
 
-    @Suppress("CyclomaticComplexMethod")
     private suspend fun resolveUnreachedPending(
         app: InstalledApp,
-        systemInfo: SystemPackageInfo?,
         parkedCleanups: MutableList<ParkedCleanup>,
     ) {
-        val parkedCode = app.pendingInstallVersionCode
-        val provedBySystemInstall =
-            app.hasPendingIdentity &&
-                systemInfo != null &&
-                parkedCode != null &&
-                systemInfo.versionCode == parkedCode &&
-                app.isInstalledAfterPark(systemInfo)
         val startedAt = app.pendingInstallStartedAt
         val abandoned =
             startedAt != null && System.currentTimeMillis() - startedAt > PENDING_INSTALL_TIMEOUT_MS
         when {
-            provedBySystemInstall -> {
-                val proven = requireNotNull(systemInfo)
-                val tag = app.pendingInstallVersion ?: app.latestVersion ?: proven.versionName
-                installedAppsRepository.updateApp(
-                    app.settleInstallFromEvent(
-                        tag = tag,
-                        versionName = proven.versionName,
-                        versionCode = proven.versionCode,
-                        at = proven.lastUpdateTime ?: System.currentTimeMillis(),
-                    ),
-                )
-                parkedCleanups += ParkedCleanup(
-                    packageName = app.packageName,
-                    expectedPath = app.pendingInstallFilePath,
-                    deleteRow = false,
-                    reason = "same-version install proved by lastUpdateTime",
-                )
-                logger.info("Resolved same-version install via lastUpdateTime: ${app.packageName}")
-            }
-
             abandoned -> {
                 installedAppsRepository.updatePendingStatus(app.packageName, false)
                 installedAppsRepository.setPendingInstallFilePath(app.packageName, null)

@@ -158,6 +158,7 @@ internal fun testRepository(
             gateway = gateway,
             tokenStore = tokenStore,
             httpClientOverride = httpClientOverride,
+            historyDao = db.updateHistoryDao,
         )
     val updateTasks =
         UpdateTasksImpl(

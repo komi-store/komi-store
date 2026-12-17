@@ -171,6 +171,7 @@ private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease
 
 private fun RawDetailsState.computeIsPendingInstallReady(): Boolean {
     val app = installedApp ?: return false
+    if (!app.isPendingInstall) return false
     val parkedVersion = app.pendingInstallVersion ?: return false
     val parkedAsset = app.pendingInstallAssetName ?: return false
     if (app.pendingInstallFilePath.isNullOrBlank()) return false

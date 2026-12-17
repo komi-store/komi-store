@@ -1,4 +1,4 @@
-package zed.rainxch.core.data.repository
+package zed.rainxch.core.domain.model.installation
 
 import kotlin.test.Test
 import kotlin.test.assertFalse

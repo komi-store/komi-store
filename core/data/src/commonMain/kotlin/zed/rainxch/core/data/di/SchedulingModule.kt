@@ -177,6 +177,7 @@ internal fun Module.registerScheduling() {
             diagnosticReporter = get(),
             gateway = get(),
             tokenStore = get(),
+            historyDao = get(),
         )
     }
 

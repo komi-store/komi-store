@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.map
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
+import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
@@ -25,9 +26,11 @@ import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.confirmInstall
-import zed.rainxch.core.domain.model.installation.settleInstallFromEvent
+import zed.rainxch.core.domain.model.installation.hasPendingIdentity
+import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
 import zed.rainxch.core.domain.model.installation.stageInstall
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
@@ -199,11 +202,34 @@ class InstalledAppsRepositoryImpl internal constructor(
         newVersionCode: Long,
         signingFingerprint: String?,
         isPendingInstall: Boolean,
+        pendingInstallFilePath: String?,
+        startedAt: Long,
     ) {
         val app = installedAppsDao.getAppByPackage(packageName) ?: return
 
-        logger.debug("Updating app version: $packageName from ${app.installedVersion} to $newTag")
+        logger.debug("Updating app version: $packageName from ${app.installedVersion} to $newTag (pending=$isPendingInstall)")
 
+        if (isPendingInstall) {
+            updateStore.rewriteRow(packageName) { current ->
+                val domain = current.toDomain()
+                domain
+                    .stageInstall(
+                        releaseId = newReleaseId,
+                        assetId = newAssetId,
+                        assetDigest = newAssetDigest,
+                        releasePublishedAt = newReleasePublishedAt,
+                        startedAt = startedAt,
+                        pendingInstallVersionCode = newVersionCode.takeIf { it > 0L },
+                    ).copy(
+                        pendingInstallFilePath = pendingInstallFilePath ?: domain.pendingInstallFilePath,
+                        pendingInstallVersion = newTag,
+                        pendingInstallAssetName = newAssetName,
+                    ).toEntity()
+            }
+            return
+        }
+
+        val now = System.currentTimeMillis()
         historyDao.insertHistory(
             UpdateHistoryEntity(
                 packageName = packageName,
@@ -212,7 +238,7 @@ class InstalledAppsRepositoryImpl internal constructor(
                 repoName = app.repoName,
                 fromVersion = app.installedVersion,
                 toVersion = newTag,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = now,
                 updateSource = InstallSource.THIS_APP,
                 success = true,
             ),
@@ -232,8 +258,7 @@ class InstalledAppsRepositoryImpl internal constructor(
                     versionName = newVersionName,
                     versionCode = newVersionCode,
                     signingFingerprint = signingFingerprint,
-                    isPending = isPendingInstall,
-                    at = System.currentTimeMillis(),
+                    at = now,
                 ).toEntity()
         }
     }
@@ -277,16 +302,19 @@ class InstalledAppsRepositoryImpl internal constructor(
         versionCode: Long,
         at: Long,
     ) {
-        updateStore.rewriteRow(packageName) { current ->
-            current
-                .toDomain()
-                .settleInstallFromEvent(
-                    tag = tag,
+        settlePendingInstallRow(
+            packageName = packageName,
+            reached =
+                PendingInstallResolution.Reached(
+                    resolvedTag = tag,
                     versionName = versionName,
                     versionCode = versionCode,
-                    at = at,
-                ).toEntity()
-        }
+                    installedAt = at,
+                ),
+            at = at,
+            rewriteRow = updateStore::rewriteRow,
+            historyDao = historyDao,
+        )
     }
 
     override suspend fun updateInstalledVersion(
@@ -564,5 +592,44 @@ class InstalledAppsRepositoryImpl internal constructor(
                 stage = stage,
             ),
         )
+    }
+}
+
+internal suspend fun settlePendingInstallRow(
+    packageName: String,
+    reached: PendingInstallResolution.Reached,
+    at: Long,
+    rewriteRow: suspend (String, (InstalledAppEntity) -> InstalledAppEntity) -> Boolean,
+    historyDao: UpdateHistoryDao?,
+) {
+    var historyRecord: UpdateHistoryEntity? = null
+    rewriteRow(packageName) { current ->
+        val domain = current.toDomain()
+        if (!domain.isPendingInstall && !domain.hasPendingIdentity) {
+            return@rewriteRow current
+        }
+        val settled = domain.settleInstallFromSystem(reached, at = at)
+        if (domain.isPendingInstall &&
+            domain.installedVersion.isNotBlank() &&
+            domain.installedVersion != settled.installedVersion
+        ) {
+            historyRecord =
+                UpdateHistoryEntity(
+                    packageName = packageName,
+                    appName = domain.appName,
+                    repoOwner = domain.repoOwner,
+                    repoName = domain.repoName,
+                    fromVersion = domain.installedVersion,
+                    toVersion = settled.installedVersion,
+                    updatedAt = at,
+                    updateSource = InstallSource.THIS_APP,
+                    success = true,
+                )
+        }
+        settled.toEntity()
+    }
+    val record = historyRecord
+    if (record != null && historyDao != null) {
+        historyDao.insertHistory(record)
     }
 }

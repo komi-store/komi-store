@@ -1,8 +1,8 @@
-package zed.rainxch.core.data.repository
+package zed.rainxch.core.domain.model.installation
 
-// The decision behind ParkedInstallSettler: pure so the five matching rules can be tested without
-// an InstalledAppDao. A missing installed hash is always "not proven".
-internal fun parkedBytesMatch(
+// The decision behind ParkedInstallSettler and self-update settlement: pure so the matching rules
+// can be shared across domain, data and androidApp. A missing installed hash is always "not proven".
+fun parkedBytesMatch(
     installedHash: String?,
     parkedDigest: String?,
     parkedFileHash: String?,
@@ -18,4 +18,4 @@ internal fun parkedBytesMatch(
     }
 }
 
-internal fun normalizeDigest(raw: String): String = raw.substringAfter(':', raw).trim().lowercase()
+fun normalizeDigest(raw: String): String = raw.substringAfter(':', raw).trim().lowercase()

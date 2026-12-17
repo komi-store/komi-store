@@ -59,6 +59,7 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
+import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
@@ -68,6 +69,7 @@ import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.UpdateTasks
@@ -1563,12 +1565,17 @@ class AppsViewModel(
                         installer.getApkInfoExtractor().extractPackageInfo(filePath)
 
                     val currentApp = installedAppsRepository.getAppByPackage(app.packageName)
+                    val parkedBeforeHandoff =
+                        currentApp?.takeIf { it.isPendingInstall && it.pendingInstallFilePath == filePath }
+                    val handoffStartedAt = System.currentTimeMillis()
                     if (currentApp != null) {
                         installedAppsRepository.updateApp(
                             currentApp.markDownloadedUpdate(
                                 download = downloaded.download,
                                 versionName = apkInfo?.versionName,
                                 versionCode = apkInfo?.versionCode,
+                                startedAt = handoffStartedAt,
+                                filePath = filePath,
                             ),
                         )
                     } else {
@@ -1588,6 +1595,22 @@ class AppsViewModel(
                             throw e
                         } catch (e: Exception) {
                             systemInstallSerializer.markCompleted(app.packageName)
+                            if (parkedBeforeHandoff != null) {
+                                try {
+                                    installedAppsRepository.updateApp(
+                                        parkedBeforeHandoff.copy(pendingInstallStartedAt = null),
+                                    )
+                                } catch (revertEx: CancellationException) {
+                                    throw revertEx
+                                } catch (revertEx: Exception) {
+                                    logger.error("Failed to revert handoff timestamp: ${revertEx.message}")
+                                }
+                                updateAppState(
+                                    app.packageName,
+                                    UpdateState.Error(e.message ?: "Update failed"),
+                                )
+                                return@launch
+                            }
                             installedAppsRepository.updatePendingStatus(app.packageName, false)
                             throw e
                         }
@@ -1596,12 +1619,43 @@ class AppsViewModel(
                     // A delegated install keeps its parked file: the card must offer Install until the
                     // system proves the new version landed, otherwise it silently reverts to Update.
                     if (installOutcome == InstallOutcome.COMPLETED) {
+                        systemInstallSerializer.markCompleted(app.packageName)
                         try {
-                            installedAppsRepository.setPendingInstallFilePath(app.packageName, null)
+                            val needsSystemFallback =
+                                apkInfo == null ||
+                                    (apkInfo.versionCode <= 0L && currentApp?.pendingInstallVersionCode == null)
+                            val sysInfo =
+                                if (needsSystemFallback) {
+                                    packageMonitor?.getInstalledPackageInfo(app.packageName)
+                                } else {
+                                    null
+                                }
+                            val settledCode =
+                                apkInfo?.versionCode?.takeIf { it > 0L }
+                                    ?: currentApp?.pendingInstallVersionCode?.takeIf { it > 0L }
+                                    ?: sysInfo?.versionCode
+                                    ?: app.installedVersionCode
+                            val settledName =
+                                apkInfo?.versionName?.takeIf { it.isNotBlank() }
+                                    ?: sysInfo?.versionName?.takeIf { it.isNotBlank() }
+                                    ?: downloaded.download.releaseTag
+                            val settledAt = sysInfo?.lastUpdateTime ?: System.currentTimeMillis()
+                            installedAppsRepository.settlePendingInstall(
+                                packageName = app.packageName,
+                                reached =
+                                    PendingInstallResolution.Reached(
+                                        resolvedTag = downloaded.download.releaseTag,
+                                        versionName = settledName,
+                                        versionCode = settledCode,
+                                        installedAt = settledAt,
+                                    ),
+                                at = settledAt,
+                            )
+                            installedAppsRepository.discardParkedInstall(app.packageName, filePath)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (clearEx: Exception) {
-                            logger.error("Failed to clear pending install file path: ${clearEx.message}")
+                            logger.error("Failed to settle completed install: ${clearEx.message}")
                         }
                     }
 

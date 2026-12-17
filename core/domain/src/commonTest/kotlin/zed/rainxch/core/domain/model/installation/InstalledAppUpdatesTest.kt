@@ -85,20 +85,23 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun a_pending_confirmation_does_not_bind_the_row_yet() {
+    fun a_staged_install_does_not_bind_or_mutate_installed_baseline() {
+        val baseline = app().copy(boundAt = 2_000L)
         val result =
-            app().confirmInstall(
-                tag = "2.0.0",
-                assetName = "app-2.0.0.apk",
-                assetUrl = "https://dl/app-2.0.0.apk",
-                versionName = "2.0.0",
-                versionCode = 200L,
-                signingFingerprint = null,
-                at = 5_000L,
-                isPending = true,
+            baseline.stageInstall(
+                releaseId = 900L,
+                assetId = 901L,
+                assetDigest = "sha256:staged",
+                startedAt = 5_000L,
+                pendingInstallVersionCode = 200L,
             )
 
-        assertNull(result.boundAt)
+        assertEquals(2_000L, result.boundAt)
+        assertEquals("1.0.0", result.installedVersion)
+        assertEquals(100L, result.installedVersionCode)
+        assertTrue(result.isPendingInstall)
+        assertEquals(5_000L, result.pendingInstallStartedAt)
+        assertEquals(200L, result.pendingInstallVersionCode)
     }
 
     @Test
@@ -286,6 +289,7 @@ class InstalledAppUpdatesTest {
             latestAssetDigest = snapshotDigest,
             pendingInstallVersion = "testbuild-all-prs-20261201",
             pendingInstallVersionCode = 23L,
+            pendingInstallStartedAt = 1_000L,
             pendingInstallReleaseId = storedReleaseId,
             pendingInstallAssetId = storedAssetId,
             pendingInstallAssetDigest = storedDigest,
@@ -594,21 +598,21 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun confirmInstallPendingHandoffKeepsParkedMetadata() {
+    fun stageInstallHandoffKeepsParkedMetadataAndOldBaseline() {
         val result =
-            app().confirmInstall(
-                tag = "2.0.0",
-                assetName = "a",
-                assetUrl = "u",
-                versionName = "2.0.0",
-                versionCode = 200L,
-                signingFingerprint = null,
-                isPending = true,
-                at = 1L,
+            app().stageInstall(
+                releaseId = 701L,
+                assetId = 702L,
+                assetDigest = "sha256:new",
+                startedAt = 1L,
+                pendingInstallVersionCode = 200L,
             )
         assertTrue(result.isPendingInstall)
+        assertEquals("1.0.0", result.installedVersion)
+        assertEquals(100L, result.installedVersionCode)
         assertEquals("/data/parked.apk", result.pendingInstallFilePath)
         assertEquals("2.0.0", result.pendingInstallVersion)
+        assertEquals("sha256:new", result.pendingInstallAssetDigest)
     }
 
     @Test
@@ -1093,5 +1097,23 @@ class InstalledAppUpdatesTest {
                 installedVersion = "3.0.0",
             ),
         )
+    }
+
+    @Test
+    fun unhandedSameVersionCodeParkWithDifferentDigestReturnsKeep() {
+        val unhanded =
+            parkedRollingTagBuild(
+                storedDigest = "sha256:20261211",
+                snapshotDigest = "sha256:20261218",
+            ).copy(
+                pendingInstallVersion = "testbuild-all-prs-20261218",
+                pendingInstallAssetDigest = "sha256:20261218",
+                pendingInstallStartedAt = null,
+            )
+        val resolution =
+            unhanded.pendingInstallResolution(
+                info(updatedAt = 1_797_000_178_122L, versionName = "1.9.4", versionCode = 23L),
+            )
+        assertEquals(PendingInstallResolution.Keep, resolution)
     }
 }
