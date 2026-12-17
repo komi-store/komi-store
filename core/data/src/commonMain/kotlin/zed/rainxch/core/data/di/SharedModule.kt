@@ -202,7 +202,9 @@ val coreModule =
             )
         }
 
-        single<MirrorRepository> {
+        // Eager: the mirror collector must run from app start, or downloads in a
+        // fresh process go direct until the mirror settings screen is opened.
+        single<MirrorRepository>(createdAtStart = true) {
             val repo =
                 MirrorRepositoryImpl(
                     ksafe = get(qualifier = named("prefs")),

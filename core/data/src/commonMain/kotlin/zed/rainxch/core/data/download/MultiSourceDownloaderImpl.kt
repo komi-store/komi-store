@@ -23,24 +23,19 @@ class MultiSourceDownloaderImpl(
         githubUrl: String,
         suggestedFileName: String?,
         identity: AssetIdentity?,
-    ): Flow<DownloadProgress> {
-        val active = ProxyManager.currentMirror()
-        if (active == null || TrafficKind.RELEASE_ASSET !in active.trafficKinds) {
-            return downloader.download(githubUrl, suggestedFileName, identity = identity)
-        }
-        val mirrorUrl =
-            MirrorRewriter.applyTemplate(active.template, githubUrl)
-                ?: return downloader.download(githubUrl, suggestedFileName, identity = identity)
-        return mirrorFirstWithFallback(mirrorUrl, githubUrl, suggestedFileName, identity)
-    }
-
-    private fun mirrorFirstWithFallback(
-        mirrorUrl: String,
-        directUrl: String,
-        suggestedFileName: String?,
-        identity: AssetIdentity?,
     ): Flow<DownloadProgress> =
         channelFlow {
+            val active = ProxyManager.awaitMirror()
+            val mirrorUrl =
+                active
+                    ?.takeIf { TrafficKind.RELEASE_ASSET in it.trafficKinds }
+                    ?.let { MirrorRewriter.applyTemplate(it.template, githubUrl) }
+            if (mirrorUrl == null) {
+                downloader
+                    .download(githubUrl, suggestedFileName, identity = identity)
+                    .collect { send(it) }
+                return@channelFlow
+            }
             try {
                 downloader
                     .download(mirrorUrl, suggestedFileName, identity = identity)
@@ -52,7 +47,7 @@ class MultiSourceDownloaderImpl(
                 Logger.w(t) { "Mirror download failed, falling back to direct." }
             }
             downloader
-                .download(directUrl, suggestedFileName, bypassMirror = true, identity = identity)
+                .download(githubUrl, suggestedFileName, bypassMirror = true, identity = identity)
                 .collect { send(it) }
         }.flowOn(Dispatchers.IO)
 }

@@ -15,7 +15,7 @@ fun HttpClient.installMirrorRewrite() {
         if (!request.attributes.contains(NO_MIRROR_REWRITE)) {
             val original = request.url.buildString()
             if (MirrorRewriter.shouldRewrite(original)) {
-                val active = ProxyManager.currentMirror()
+                val active = ProxyManager.awaitMirror()
                 val kind = MirrorRewriter.classify(original)
                 if (active != null && kind != null && kind in active.trafficKinds) {
                     val rewritten =
