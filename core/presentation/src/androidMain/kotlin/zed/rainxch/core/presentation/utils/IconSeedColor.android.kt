@@ -15,7 +15,7 @@ internal actual suspend fun loadIconBitmap(
     packageName: String?,
     imageUrl: String?,
 ): ImageBitmap? {
-    val installed = packageName?.let { resolveInstalledIcon(context.packageManager, it) }
+    val installed = packageName?.let { resolveInstalledIcon(context.packageManager, it, ICON_SEED_SIZE) }
     if (installed != null || imageUrl == null) return installed
     // A hardware bitmap keeps its pixels on the GPU, where the quantizer can't read them.
     val request =
