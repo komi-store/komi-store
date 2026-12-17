@@ -150,10 +150,6 @@ class AndroidDownloader(
         flow {
             val client = downloadClient()
 
-            val dirPath = files.appDownloadsDir()
-            val dir = File(dirPath)
-            if (!dir.exists()) dir.mkdirs()
-
             val rawName =
                 suggestedFileName?.takeIf { it.isNotBlank() }
                     ?: url
@@ -168,11 +164,7 @@ class AndroidDownloader(
 
             val downloadId = UUID.randomUUID().toString()
 
-            val destination = File(dir, safeName)
-            val partFile = File(dir, PartialNaming.part(safeName))
-            val metaFile = File(dir, PartialNaming.meta(safeName))
-
-            Logger.d { "Starting download: $url (id=$downloadId, partial=${partFile.name})" }
+            Logger.d { "Starting download: $url (id=$downloadId, partial=${PartialNaming.part(safeName)})" }
 
             val lock = nameLocks.computeIfAbsent(safeName) { Mutex() }
             lock.withLock {
@@ -181,6 +173,13 @@ class AndroidDownloader(
                     var attemptsMade = 0
                     var restartsMade = 0
                     while (true) {
+                        // Resolved per attempt: a cleaner can wipe Android/data/<pkg> mid-session,
+                        // and only getExternalFilesDir() (called by the provider) can recreate it.
+                        val dir = File(files.appDownloadsDir())
+                        if (!dir.exists()) dir.mkdirs()
+                        val destination = File(dir, safeName)
+                        val partFile = File(dir, PartialNaming.part(safeName))
+                        val metaFile = File(dir, PartialNaming.meta(safeName))
                         try {
                             downloadAttempt(
                                 client = client,
