@@ -1,5 +1,6 @@
 package zed.rainxch.githubstore
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +14,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -240,11 +242,22 @@ fun main(args: Array<String>) {
                     )
                 }
             }
-            App(
-                deepLinkUri = deepLinkUri,
-                onDeepLinkConsumed = { deepLinkUri = null },
-                onResolvedDarkTheme = { resolvedDark = it },
-            )
+            val systemClipboard = LocalClipboard.current
+            val clipboard =
+                remember(systemClipboard) {
+                    if (DesktopOs.isWindows) {
+                        WindowsClipboard(systemClipboard, GlobalContext.get().get<KomiStoreLogger>())
+                    } else {
+                        systemClipboard
+                    }
+                }
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                App(
+                    deepLinkUri = deepLinkUri,
+                    onDeepLinkConsumed = { deepLinkUri = null },
+                    onResolvedDarkTheme = { resolvedDark = it },
+                )
+            }
         }
     }
 }
