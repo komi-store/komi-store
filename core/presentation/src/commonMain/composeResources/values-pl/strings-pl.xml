@@ -1666,4 +1666,6 @@
     <string name="details_sections_deferred_title">README i informacje o wydaniach</string>
     <string name="details_sections_deferred_body">Nie wczytano ich jeszcze. Wczytaj zawartość pobiera je i pokazuje dla tego repozytorium.</string>
     <string name="details_sections_deferred_load">Wczytaj zawartość</string>
+    <string name="tweaks_connection_max_threads_title">Maksymalna liczba jednoczesnych wątków żądań</string>
+    <string name="tweaks_connection_max_threads_description">Łączna liczba równoległych żądań sieciowych ze wszystkich źródeł (1-32). Limity bezpieczeństwa dla pojedynczych witryn nadal obowiązują.</string>
 </resources>

@@ -37,6 +37,8 @@ import zed.rainxch.core.domain.network.ProxyTestOutcome
 import zed.rainxch.core.domain.network.ProxyTester
 import zed.rainxch.core.domain.repository.CacheRepository
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
+import zed.rainxch.core.domain.repository.MAX_CONCURRENT_REQUESTS
+import zed.rainxch.core.domain.repository.MIN_CONCURRENT_REQUESTS
 import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -129,6 +131,7 @@ class TweaksViewModel(
                     loadHideSeenEnabled()
                     loadScrollbarEnabled()
                     loadDetailAutoLoadSections()
+                    loadMaxConcurrentRequests()
                     loadContentWidth()
                     loadDisplayModeId()
                     loadTranslationSettings()
@@ -734,6 +737,15 @@ class TweaksViewModel(
         }
     }
 
+    private fun loadMaxConcurrentRequests() {
+        viewModelScope.launch {
+            tweaksRepository.getMaxConcurrentRequests().collect { count ->
+                val clamped = count.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS)
+                _state.update { it.copy(maxConcurrentRequests = clamped) }
+            }
+        }
+    }
+
     private fun loadContentWidth() {
         viewModelScope.launch {
             tweaksRepository.getContentWidth().collect { width ->
@@ -919,6 +931,14 @@ class TweaksViewModel(
             is TweaksAction.OnDetailAutoLoadSectionsToggled -> {
                 viewModelScope.launch {
                     tweaksRepository.setDetailAutoLoadSections(action.enabled)
+                }
+            }
+
+            is TweaksAction.OnMaxConcurrentRequestsChanged -> {
+                val clamped = action.count.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS)
+                _state.update { it.copy(maxConcurrentRequests = clamped) }
+                viewModelScope.launch {
+                    tweaksRepository.setMaxConcurrentRequests(clamped)
                 }
             }
 

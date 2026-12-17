@@ -242,7 +242,14 @@ interface TweaksRepository {
     suspend fun setCustomDownloadDirectory(path: String?) = Unit
 
     suspend fun resetDownloadDirectoryToDefault() = Unit
+
+    fun getMaxConcurrentRequests(): Flow<Int> = flowOf(DEFAULT_MAX_CONCURRENT_REQUESTS)
+
+    suspend fun setMaxConcurrentRequests(count: Int) = Unit
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.
 const val SYSTEM_DEFAULT_DISPLAY_MODE_ID = 0
+const val MIN_CONCURRENT_REQUESTS = 1
+const val MAX_CONCURRENT_REQUESTS = 32
+const val DEFAULT_MAX_CONCURRENT_REQUESTS = 12

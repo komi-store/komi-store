@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -14,14 +15,20 @@ import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.persistentListOf
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.settings.ProxyScope
+import zed.rainxch.core.domain.repository.MAX_CONCURRENT_REQUESTS
+import zed.rainxch.core.domain.repository.MIN_CONCURRENT_REQUESTS
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiSegmented
 import zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem
+import zed.rainxch.core.presentation.components.inputs.KomiSlider
 import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
+import zed.rainxch.core.presentation.components.text.KomiText
+import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.proxy_host
 import zed.rainxch.githubstore.core.presentation.res.proxy_password
@@ -30,6 +37,8 @@ import zed.rainxch.githubstore.core.presentation.res.proxy_save
 import zed.rainxch.githubstore.core.presentation.res.proxy_username
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_custom
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_main_section
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_max_threads_description
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_max_threads_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_mode_http
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_mode_no_proxy
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_mode_socks
@@ -51,6 +60,7 @@ import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 import zed.rainxch.tweaks.presentation.connection.PasteProxyUrlSheet
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
+import kotlin.math.roundToInt
 
 @Composable
 fun connectionSectionContent(
@@ -59,12 +69,13 @@ fun connectionSectionContent(
     modifier: Modifier = Modifier,
 ) {
     val master = state.masterProxyForm
+    val colors = LocalPersonality.current.colors
 
     SettingsGroup {
         SettingsRow(
             title = stringResource(Res.string.tweaks_detail_auto_load_sections_title),
             subtitle = stringResource(Res.string.tweaks_detail_auto_load_sections_description),
-            last = true,
+            last = false,
             trailing = {
                 KomiSwitch(
                     checked = state.isDetailAutoLoadSectionsEnabled,
@@ -72,6 +83,30 @@ fun connectionSectionContent(
                 )
             },
         )
+        SettingsRow(
+            title = stringResource(Res.string.tweaks_connection_max_threads_title),
+            subtitle = stringResource(Res.string.tweaks_connection_max_threads_description),
+            last = true,
+            trailing = {
+                KomiText(
+                    text = state.maxConcurrentRequests.toString(),
+                    role = KomiTextRole.CardTitle,
+                    color = colors.primary,
+                )
+            },
+        )
+        Column(modifier = Modifier.padding(start = 15.dp, end = 15.dp, bottom = 12.dp)) {
+            KomiSlider(
+                value = state.maxConcurrentRequests.toFloat(),
+                onValueChange = { value ->
+                    val clamped = value.roundToInt().coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS)
+                    onAction(TweaksAction.OnMaxConcurrentRequestsChanged(clamped))
+                },
+                valueRange = MIN_CONCURRENT_REQUESTS.toFloat()..MAX_CONCURRENT_REQUESTS.toFloat(),
+                steps = MAX_CONCURRENT_REQUESTS - MIN_CONCURRENT_REQUESTS - 1,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     SettingsGroup(modifier = modifier) {

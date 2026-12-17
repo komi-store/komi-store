@@ -1642,4 +1642,6 @@
     <string name="details_sections_deferred_title">README와 릴리스 노트</string>
     <string name="details_sections_deferred_body">아직 불러오지 않았습니다. 콘텐츠 불러오기를 누르면 이 저장소의 내용을 가져와 보여 줍니다.</string>
     <string name="details_sections_deferred_load">콘텐츠 불러오기</string>
+    <string name="tweaks_connection_max_threads_title">최대 동시 요청 스레드</string>
+    <string name="tweaks_connection_max_threads_description">모든 소스에서 허용되는 전체 병렬 네트워크 요청 수입니다 (1-32). 사이트별 안전 상한은 계속 적용됩니다.</string>
 </resources>

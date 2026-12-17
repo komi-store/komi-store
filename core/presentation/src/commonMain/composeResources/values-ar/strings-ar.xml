@@ -1706,4 +1706,6 @@
     <string name="details_sections_deferred_title">README وملاحظات الإصدار</string>
     <string name="details_sections_deferred_body">لم يتم تحميلها بعد. تحميل المحتوى يجلبها ويعرضها لهذا المستودع.</string>
     <string name="details_sections_deferred_load">تحميل المحتوى</string>
+    <string name="tweaks_connection_max_threads_title">الحد الأقصى لخيوط الطلبات المتزامنة</string>
+    <string name="tweaks_connection_max_threads_description">إجمالي طلبات الشبكة المتوازية المسموح بها عبر جميع المصادر (1-32). تظل حدود الأمان لكل موقع سارية.</string>
 </resources>

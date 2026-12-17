@@ -1710,4 +1710,6 @@
     <string name="details_sections_deferred_title">README and release notes</string>
     <string name="details_sections_deferred_body">Not loaded yet. Load content fetches and shows them for this repository.</string>
     <string name="details_sections_deferred_load">Load content</string>
+    <string name="tweaks_connection_max_threads_title">Max concurrent request threads</string>
+    <string name="tweaks_connection_max_threads_description">Total parallel network requests allowed across all sources (1-32). Per-site safety limits still apply.</string>
 </resources>

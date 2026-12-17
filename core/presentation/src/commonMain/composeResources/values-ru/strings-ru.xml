@@ -1666,4 +1666,6 @@
     <string name="details_sections_deferred_title">README и заметки о выпуске</string>
     <string name="details_sections_deferred_body">Ещё не загружены. Загрузить содержимое получит и покажет их для этого репозитория.</string>
     <string name="details_sections_deferred_load">Загрузить содержимое</string>
+    <string name="tweaks_connection_max_threads_title">Максимум одновременных потоков запросов</string>
+    <string name="tweaks_connection_max_threads_description">Общее число параллельных сетевых запросов по всем источникам (1-32). Ограничения безопасности для отдельных сайтов сохраняются.</string>
 </resources>

@@ -50,6 +50,7 @@ private fun Module.registerNetworkGenerationBridge() {
             gateway = get(),
             scope = get(),
             logger = get(),
+            tweaksRepository = get(),
         )
     }
 }

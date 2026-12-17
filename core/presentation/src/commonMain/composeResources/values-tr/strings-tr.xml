@@ -1656,4 +1656,6 @@
     <string name="details_sections_deferred_title">README ve sürüm notları</string>
     <string name="details_sections_deferred_body">Henüz yüklenmedi. İçeriği yükle, bu depo için bunları getirip gösterir.</string>
     <string name="details_sections_deferred_load">İçeriği yükle</string>
+    <string name="tweaks_connection_max_threads_title">Maksimum eşzamanlı istek iş parçacığı</string>
+    <string name="tweaks_connection_max_threads_description">Tüm kaynaklarda izin verilen toplam paralel ağ isteği sayısı (1-32). Site başına güvenlik sınırları geçerli kalır.</string>
 </resources>

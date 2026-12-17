@@ -1625,4 +1625,6 @@
     <string name="details_sections_deferred_title">README et notes de version</string>
     <string name="details_sections_deferred_body">Pas encore chargés. Charger le contenu les récupère et les affiche pour ce dépôt.</string>
     <string name="details_sections_deferred_load">Charger le contenu</string>
+    <string name="tweaks_connection_max_threads_title">Nombre maximal de requêtes simultanées</string>
+    <string name="tweaks_connection_max_threads_description">Nombre total de requêtes réseau en parallèle autorisées sur toutes les sources (1-32). Les limites de sécurité par site restent actives.</string>
 </resources>

@@ -51,6 +51,7 @@ import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerAction
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
@@ -171,6 +172,103 @@ class TweaksAndMirrorControlTest {
             }
         }
     }
+
+    @Test
+    fun tweaks_vm_loads_clamps_and_persists_max_concurrent_requests() {
+        runBlocking {
+            val maxThreadsFlow = MutableStateFlow(16)
+            val persisted = CopyOnWriteArrayList<Int>()
+            val vm = createTweaksViewModelWithRepo(fakeMaxThreadsRepo(maxThreadsFlow, persisted))
+            val store = attachToStore(vm)
+            val collector = launch { vm.state.collect {} }
+            try {
+                withTimeout(2_000L) { while (vm.state.value.maxConcurrentRequests != 16) delay(10L) }
+
+                vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(0))
+                awaitPersistedThreads(vm, persisted, expectedCount = 1, expectedValue = 1)
+
+                vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(64))
+                awaitPersistedThreads(vm, persisted, expectedCount = 2, expectedValue = 32)
+
+                vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(20))
+                awaitPersistedThreads(vm, persisted, expectedCount = 3, expectedValue = 20)
+            } finally {
+                collector.cancel()
+                store.clear()
+            }
+        }
+    }
+
+    private suspend fun awaitPersistedThreads(
+        vm: TweaksViewModel,
+        persisted: CopyOnWriteArrayList<Int>,
+        expectedCount: Int,
+        expectedValue: Int,
+    ) {
+        withTimeout(2_000L) {
+            while (persisted.size < expectedCount || vm.state.value.maxConcurrentRequests != expectedValue) {
+                delay(10L)
+            }
+        }
+        assertEquals(expectedValue, vm.state.value.maxConcurrentRequests)
+        assertEquals(expectedValue, persisted.last())
+    }
+
+    private fun fakeMaxThreadsRepo(
+        maxThreadsFlow: MutableStateFlow<Int>,
+        persisted: CopyOnWriteArrayList<Int>,
+    ): TweaksRepository =
+        Proxy.newProxyInstance(
+            TweaksRepository::class.java.classLoader,
+            arrayOf(TweaksRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getMaxConcurrentRequests" -> {
+                    maxThreadsFlow
+                }
+
+                "setMaxConcurrentRequests" -> {
+                    val count = args[0] as Int
+                    persisted += count
+                    maxThreadsFlow.value = count
+                    Unit
+                }
+
+                "toString" -> {
+                    "FakeTweaksRepository"
+                }
+
+                "hashCode" -> {
+                    0
+                }
+
+                "equals" -> {
+                    false
+                }
+
+                else -> {
+                    if (Flow::class.java.isAssignableFrom(method.returnType)) emptyFlow<Any?>() else null
+                }
+            }
+        } as TweaksRepository
+
+    private fun createTweaksViewModelWithRepo(tweaksRepository: TweaksRepository): TweaksViewModel =
+        TweaksViewModel(
+            tweaksRepository = tweaksRepository,
+            externalInstallerRepository = lenientStub(ExternalInstallerRepository::class.java),
+            appVersionInfo = lenientStub(AppVersionInfo::class.java),
+            installerStatusProvider = lenientStub(InstallerStatusProvider::class.java),
+            proxyRepository = lenientStub(ProxyRepository::class.java),
+            proxyTester = HangingProxyTesterHarness().tester,
+            updateScheduleManager = lenientStub(UpdateScheduleManager::class.java),
+            seenReposRepository = lenientStub(SeenReposRepository::class.java),
+            logger = NoOpLogger,
+            aggressiveOemDetector = lenientStub(AggressiveOemDetector::class.java),
+            cacheRepository = lenientStub(CacheRepository::class.java),
+            diagnosticSession = lenientStub(DiagnosticSessionController::class.java),
+            shareManager = lenientStub(ShareManager::class.java),
+            updateTasks = RecordingUpdateTasks(),
+        )
 
     private suspend fun assertScopeTestCancelled(
         vm: TweaksViewModel,

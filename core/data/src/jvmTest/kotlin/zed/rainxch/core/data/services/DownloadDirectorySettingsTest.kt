@@ -324,6 +324,34 @@ class DownloadDirectorySettingsTest {
             }
         }
 
+    @Test
+    fun tweaks_repository_clamps_and_persists_max_concurrent_requests_between_1_and_32() =
+        runBlocking {
+            val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val ksafe = KSafe(fileName = "concurrency_settings_prefs", baseDir = root)
+            val dataStore =
+                PreferenceDataStoreFactory.create(
+                    scope = dataStoreScope,
+                    produceFile = { File(root, "concurrency_settings.preferences_pb") },
+                )
+            try {
+                val tweaks = TweaksRepositoryImpl(ksafe = ksafe, legacyDataStore = dataStore)
+                assertEquals(12, tweaks.getMaxConcurrentRequests().first())
+
+                tweaks.setMaxConcurrentRequests(0)
+                assertEquals(1, tweaks.getMaxConcurrentRequests().first())
+
+                tweaks.setMaxConcurrentRequests(99)
+                assertEquals(32, tweaks.getMaxConcurrentRequests().first())
+
+                tweaks.setMaxConcurrentRequests(18)
+                assertEquals(18, tweaks.getMaxConcurrentRequests().first())
+            } finally {
+                dataStoreScope.cancel()
+                ksafe.close()
+            }
+        }
+
     private fun fakeOkHttpClient(): OkHttpClient =
         OkHttpClient
             .Builder()

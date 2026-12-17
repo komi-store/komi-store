@@ -1610,4 +1610,6 @@
     <string name="details_sections_deferred_title">README とリリースノート</string>
     <string name="details_sections_deferred_body">まだ読み込まれていません。コンテンツを読み込むと、このリポジトリの内容を取得して表示します。</string>
     <string name="details_sections_deferred_load">コンテンツを読み込む</string>
+    <string name="tweaks_connection_max_threads_title">最大同時リクエストスレッド数</string>
+    <string name="tweaks_connection_max_threads_description">すべてのソース全体で許可される並列ネットワークリクエストの合計数 (1-32)。サイトごとの安全上限は引き続き適用されます。</string>
 </resources>

@@ -1659,4 +1659,6 @@
     <string name="details_sections_deferred_title">README e note di aggiornamento</string>
     <string name="details_sections_deferred_body">Non ancora caricati. Carica contenuti li scarica e li mostra per questo repository.</string>
     <string name="details_sections_deferred_load">Carica contenuti</string>
+    <string name="tweaks_connection_max_threads_title">Thread massimi di richieste simultanee</string>
+    <string name="tweaks_connection_max_threads_description">Totale di richieste di rete parallele consentite tra tutte le sorgenti (1-32). I limiti di sicurezza per singolo sito restano attivi.</string>
 </resources>
