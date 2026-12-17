@@ -15,6 +15,7 @@ object AppLanguages {
             AppLanguage("pl", "Polski"),
             AppLanguage("ru", "Русский"),
             AppLanguage("tr", "Türkçe"),
+            AppLanguage("vi", "Tiếng Việt"),
             AppLanguage("zh-CN", "简体中文"),
             AppLanguage("zh-TW", "繁體中文"),
         )
