@@ -10,7 +10,6 @@ import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
-import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,9 +42,6 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.Volatile
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 
 // Discovery-proxy-aware HTTP client provider for Coil that routes every media request through
 // NetworkGateway's MediaProbe pool and releases its lease immediately on stream close or cancellation.
@@ -125,8 +121,6 @@ class CoilHttpClientProvider private constructor(
         private const val OWNER = "CoilMedia"
         private const val AVATAR_HOST = "avatars.githubusercontent.com"
         private const val AVATAR_SIZE = 160
-        private const val MAX_FAILED_URLS = 256
-        private val NEGATIVE_CACHE_TTL = 60.seconds
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
         internal fun createForTesting(
@@ -170,32 +164,8 @@ class CoilHttpClientProvider private constructor(
             gateway: NetworkGateway,
             releaseScope: CoroutineScope,
         ) {
-            val failedUrls = mutableMapOf<String, TimeMark>()
-            val failedUrlsMutex = Mutex()
             client.plugin(HttpSend).intercept { request ->
                 avatarSizedUrl(request.url.build())?.let { adjusted -> request.url.takeFrom(adjusted) }
-                val requestKey = request.url.build().toString()
-                val failedRecently =
-                    failedUrlsMutex.withLock {
-                        val mark = failedUrls[requestKey]
-                        when {
-                            mark == null -> {
-                                false
-                            }
-
-                            mark.elapsedNow() < NEGATIVE_CACHE_TTL -> {
-                                true
-                            }
-
-                            else -> {
-                                failedUrls.remove(requestKey)
-                                false
-                            }
-                        }
-                    }
-                if (failedRecently) {
-                    throw IOException("Media request failed within the last ${NEGATIVE_CACHE_TTL.inWholeSeconds}s: $requestKey")
-                }
                 val host =
                     request.url.host
                         .lowercase()
@@ -255,9 +225,6 @@ class CoilHttpClientProvider private constructor(
                         )
                         throw e
                     } catch (e: Exception) {
-                        failedUrlsMutex.withLock {
-                            recordFailedUrlLocked(failedUrls, requestKey)
-                        }
                         settleImmediately(
                             binding = binding,
                             signal = GatewayNetworkRunner.classifyThrowableSignal(e),
@@ -266,33 +233,14 @@ class CoilHttpClientProvider private constructor(
                     }
                 val finalResponse = call.response.status.value !in REDIRECT_STATUS_CODES
                 if (finalResponse) {
-                    if (call.response.status.isSuccess()) {
-                        failedUrlsMutex.withLock { failedUrls.remove(requestKey) }
-                    } else {
-                        failedUrlsMutex.withLock {
-                            recordFailedUrlLocked(failedUrls, requestKey)
-                        }
-                    }
                     attachStreamCompletionSettlement(call, binding, releaseScope)
                 } else {
                     // Release the intermediate redirect lease immediately so the next hop can
-                    // acquire media capacity; intermediate responses neither settle a signal nor
-                    // enter the negative cache.
+                    // acquire media capacity without settling a final signal.
                     settleImmediately(binding = binding, signal = null)
                 }
                 call
             }
-        }
-
-        private fun recordFailedUrlLocked(
-            failedUrls: MutableMap<String, TimeMark>,
-            requestKey: String,
-        ) {
-            failedUrls.remove(requestKey)
-            if (failedUrls.size >= MAX_FAILED_URLS) {
-                failedUrls.remove(failedUrls.keys.first())
-            }
-            failedUrls[requestKey] = TimeSource.Monotonic.markNow()
         }
 
         private fun avatarSizedUrl(url: Url): Url? {
@@ -382,13 +330,21 @@ class CoilHttpClientProvider private constructor(
             }
         }
 
+        @Suppress("TooGenericExceptionCaught")
         private suspend fun acquireMediaLease(
             gateway: NetworkGateway,
             egress: NetworkEgress,
             context: NetworkAttemptContext,
         ): MediaLeaseGrant {
             val leaseHolderJob = Job()
-            return when (val outcome = gateway.awaitGrant(egress, context, leaseHolderJob = leaseHolderJob)) {
+            val outcome =
+                try {
+                    gateway.awaitGrant(egress, context, leaseHolderJob = leaseHolderJob)
+                } catch (t: Throwable) {
+                    leaseHolderJob.cancel()
+                    throw t
+                }
+            return when (outcome) {
                 is NetworkGateway.LeaseOutcome.Executed -> {
                     MediaLeaseGrant(lease = outcome.value, leaseHolderJob = leaseHolderJob)
                 }

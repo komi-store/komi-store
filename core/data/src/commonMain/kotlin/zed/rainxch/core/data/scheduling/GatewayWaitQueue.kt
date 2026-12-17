@@ -1,17 +1,14 @@
 package zed.rainxch.core.data.scheduling
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskDemand
@@ -20,35 +17,31 @@ import kotlin.math.ceil
 
 @Suppress("LongParameterList")
 internal class WaiterNode(
+    val sequence: Long,
     val egress: NetworkEgress,
     val context: NetworkAttemptContext,
+    val callerJob: Job?,
+    val leaseHolderJob: Job?,
+    val isControl: Boolean,
     val isMedia: Boolean,
-    val sequence: Long,
-    val enqueuedAtMonotonicMs: Long,
-    var readyAtMonotonicMs: Long?,
-    val waitReason: TaskWaitReason,
+    val enqueuedAtMs: Long,
+    var readyAtMs: Long?,
     val limitMs: Long,
-    val waitStartedAtMs: Long,
     var frozenWaitMs: Long = 0L,
     var frozenSinceMs: Long? = null,
 ) {
-    val deferred = CompletableDeferred<Unit>()
-    var refusal: NetworkGateway.Admission? = null
+    val result = CompletableDeferred<NetworkGateway.LeaseOutcome<NetworkGateway.Lease>>()
 }
 
-internal sealed interface WaitAdmission {
-    data object WakeNow : WaitAdmission
+private sealed interface EntryDecision {
+    class Immediate(
+        val outcome: NetworkGateway.LeaseOutcome<NetworkGateway.Lease>,
+    ) : EntryDecision
 
-    data object Skip : WaitAdmission
-
-    data class Grantable(
-        val controlPool: Boolean,
-        val priority: Int,
-    ) : WaitAdmission
-
-    data class Defer(
-        val readyAtMs: Long,
-    ) : WaitAdmission
+    class Queued(
+        val node: WaiterNode,
+        val waitReason: TaskWaitReason,
+    ) : EntryDecision
 }
 
 private sealed interface EnqueueOutcome {
@@ -61,244 +54,420 @@ private sealed interface EnqueueOutcome {
     ) : EnqueueOutcome
 }
 
-// Owns the gateway's suspended waiters, wake selection, and timer-driven wakeups. Every method
-// marked Locked must be called while the gateway and queue share the same mutex.
-@Suppress("TooManyFunctions", "LongParameterList")
+// Direct In-Lock Lease Grant wait queue: waiters enqueue once and never requeue or pass batons;
+// pumpLocked grants leases atomically under the shared gateway mutex and cleanupWaiter reclaims
+// any lease granted in the cancellation or onWait-failure race window.
+@Suppress("TooManyFunctions")
 internal class GatewayWaitQueue(
-    private val mutex: Mutex,
-    private val scope: CoroutineScope?,
-    private val delayFn: suspend (Long) -> Unit,
-    private val monotonicClock: MonotonicClock,
-    private val reporter: DiagnosticReporter,
-    private val configProvider: () -> NetworkGatewayConfig,
-    private val sourceActiveCount: (String) -> Int,
-    private val isAuthFreezeBlocking: (NetworkEgress) -> Boolean,
-    private val classify: (WaiterNode) -> WaitAdmission,
-    private val admit: (NetworkEgress, NetworkAttemptContext, Job?) -> NetworkGateway.Admission,
-    private val releaseLease: suspend (NetworkGateway.Lease) -> Unit,
-    private val syncFences: () -> Unit,
-    private val afterTimerLocked: () -> Unit,
+    private val gateway: DefaultNetworkGateway,
 ) {
     private val businessWaiters = mutableListOf<WaiterNode>()
     private val mediaWaiters = ArrayDeque<WaiterNode>()
     private var nextWaiterSequence = 1L
-    private var waiterTimerJob: Job? = null
-    private var waiterTimerAtMs: Long? = null
-    private var waiterTimeoutJob: Job? = null
-    private var waiterTimeoutAtMs: Long? = null
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount", "ThrowsCount", "TooGenericExceptionCaught")
+    @Suppress("ReturnCount", "TooGenericExceptionCaught")
     suspend fun awaitLease(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         onWait: (TaskWaitReason) -> Unit,
-        onGranted: () -> Unit,
         holderJobOverride: Job? = null,
     ): NetworkGateway.LeaseOutcome<NetworkGateway.Lease> {
-        val holderJob = holderJobOverride ?: currentCoroutineContext()[Job]
-        var waitStartedAtMs: Long? = null
-        var frozenWaitMs = 0L
-        var priorSequence: Long? = null
-        var priorEnqueuedAtMs: Long? = null
-        var wasWoken = false
-        while (true) {
-            try {
-                currentCoroutineContext().ensureActive()
-            } catch (failure: CancellationException) {
-                passBatonIfWoken(wasWoken)
-                throw failure
+        currentCoroutineContext().ensureActive()
+        val callerJob = currentCoroutineContext()[Job]
+        val leaseHolderJob = holderJobOverride ?: callerJob
+        val decision = gateway.mutex.withLock { admitOrEnqueueLocked(egress, context, callerJob, leaseHolderJob) }
+        return when (decision) {
+            is EntryDecision.Immediate -> {
+                if (!currentCoroutineContext().isActive) {
+                    if (decision.outcome is NetworkGateway.LeaseOutcome.Executed) {
+                        withContext(NonCancellable) { gateway.mutex.withLock { gateway.releaseActiveLeaseLocked(decision.outcome.value) } }
+                    }
+                    currentCoroutineContext().ensureActive()
+                }
+                decision.outcome
             }
-            var waiter: WaiterNode? = null
-            var waitReason: TaskWaitReason? = null
-            val decision =
+
+            is EntryDecision.Queued -> {
                 try {
-                    mutex.withLock {
-                        val admission = admit(egress, context, holderJob)
-                        when (admission) {
-                            is NetworkGateway.Admission.Grant -> {
-                                wakeNextWaitersLocked()
-                                admission
-                            }
-
-                            is NetworkGateway.Admission.FailFast,
-                            is NetworkGateway.Admission.SwitchHop,
-                            -> {
-                                admission
-                            }
-
-                            is NetworkGateway.Admission.WaitSignal -> {
-                                val reason =
-                                    if (admission.bucketId == DefaultNetworkGateway.AUTH_FREEZE_BUCKET_ID) {
-                                        TaskWaitReason.WaitingCooldown
-                                    } else {
-                                        TaskWaitReason.WaitingSlot
-                                    }
-                                when (
-                                    val outcome =
-                                        enqueueWaiterLocked(
-                                            egress = egress,
-                                            context = context,
-                                            waitReason = reason,
-                                            readyAtMonotonicMs = null,
-                                            nowMs = monotonicClock.nowMs(),
-                                            priorWaitStartedAtMs = waitStartedAtMs,
-                                            priorFrozenWaitMs = frozenWaitMs,
-                                            priorSequence = priorSequence,
-                                            priorEnqueuedAtMs = priorEnqueuedAtMs,
-                                        )
-                                ) {
-                                    is EnqueueOutcome.Enqueued -> {
-                                        waiter = outcome.node
-                                        waitReason = reason
-                                        admission
-                                    }
-
-                                    is EnqueueOutcome.Refused -> {
-                                        outcome.admission
-                                    }
-                                }
-                            }
-
-                            is NetworkGateway.Admission.DeferUntil -> {
-                                val reason = TaskWaitReason.WaitingCooldown
-                                when (
-                                    val outcome =
-                                        enqueueWaiterLocked(
-                                            egress = egress,
-                                            context = context,
-                                            waitReason = reason,
-                                            readyAtMonotonicMs = admission.monotonicAtMs,
-                                            nowMs = monotonicClock.nowMs(),
-                                            priorWaitStartedAtMs = waitStartedAtMs,
-                                            priorFrozenWaitMs = frozenWaitMs,
-                                            priorSequence = priorSequence,
-                                            priorEnqueuedAtMs = priorEnqueuedAtMs,
-                                        )
-                                ) {
-                                    is EnqueueOutcome.Enqueued -> {
-                                        waiter = outcome.node
-                                        waitReason = reason
-                                        admission
-                                    }
-
-                                    is EnqueueOutcome.Refused -> {
-                                        outcome.admission
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (failure: CancellationException) {
-                    // Cancelled while re-acquiring the mutex after a wake: hand the wake baton on.
-                    passBatonIfWoken(wasWoken)
-                    throw failure
+                    onWait(decision.waitReason)
+                    decision.node.result.await()
+                } catch (t: Throwable) {
+                    withContext(NonCancellable) { cleanupWaiter(decision.node) }
+                    throw t
                 }
-            try {
-                currentCoroutineContext().ensureActive()
-            } catch (failure: CancellationException) {
-                if (decision is NetworkGateway.Admission.Grant) {
-                    releaseLease(decision.lease)
-                }
-                withContext(NonCancellable) {
-                    mutex.withLock {
-                        waiter?.let { removeWaiterLocked(it) }
-                        if (wasWoken || waiter?.deferred?.isCompleted == true) {
-                            wakeNextWaitersLocked(waiter)
-                        }
-                    }
-                }
-                throw failure
-            }
-            if (decision is NetworkGateway.Admission.Grant) {
-                try {
-                    onGranted()
-                } catch (failure: Throwable) {
-                    releaseLease(decision.lease)
-                    throw failure
-                }
-                return NetworkGateway.LeaseOutcome.Executed(decision.lease)
-            }
-            if (decision is NetworkGateway.Admission.FailFast || decision is NetworkGateway.Admission.SwitchHop) {
-                passBatonIfWoken(wasWoken)
-                return NetworkGateway.LeaseOutcome.Refused(decision)
-            }
-            if (wasWoken) {
-                passBatonIfWoken(wasWoken = true, exclude = waiter)
-                wasWoken = false
-            }
-            val node =
-                waiter
-                    ?: run {
-                        passBatonIfWoken(wasWoken)
-                        return NetworkGateway.LeaseOutcome.Refused(decision)
-                    }
-            waitStartedAtMs = node.waitStartedAtMs
-            frozenWaitMs = node.frozenWaitMs
-            priorSequence = node.sequence
-            priorEnqueuedAtMs = node.enqueuedAtMonotonicMs
-            try {
-                waitReason?.let(onWait)
-                node.deferred.await()
-            } catch (failure: Throwable) {
-                withContext(NonCancellable) {
-                    mutex.withLock {
-                        removeWaiterLocked(node)
-                        wakeNextWaitersLocked()
-                    }
-                }
-                throw failure
-            }
-            wasWoken = true
-            node.refusal?.let { refusal ->
-                node.refusal = null
-                passBatonIfWoken(wasWoken = true)
-                return NetworkGateway.LeaseOutcome.Refused(refusal)
             }
         }
     }
 
-    private suspend fun passBatonIfWoken(
-        wasWoken: Boolean,
-        exclude: WaiterNode? = null,
+    private fun admitOrEnqueueLocked(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        callerJob: Job?,
+        leaseHolderJob: Job?,
+    ): EntryDecision {
+        val nowMs = gateway.syncBeforeEntryLocked()
+        val decision =
+            when (val admission = gateway.tryAdmitLocked(egress, context, leaseHolderJob, nowMs, true)) {
+                is NetworkGateway.Admission.Grant -> {
+                    EntryDecision.Immediate(NetworkGateway.LeaseOutcome.Executed(admission.lease))
+                }
+
+                is NetworkGateway.Admission.FailFast,
+                is NetworkGateway.Admission.SwitchHop,
+                -> {
+                    EntryDecision.Immediate(NetworkGateway.LeaseOutcome.Refused(admission))
+                }
+
+                is NetworkGateway.Admission.WaitSignal -> {
+                    val reason =
+                        if (admission.bucketId == DefaultNetworkGateway.AUTH_FREEZE_BUCKET_ID) {
+                            TaskWaitReason.WaitingCooldown
+                        } else {
+                            TaskWaitReason.WaitingSlot
+                        }
+                    enqueueAsDecisionLocked(egress, context, callerJob, leaseHolderJob, null, nowMs, reason)
+                }
+
+                is NetworkGateway.Admission.DeferUntil -> {
+                    enqueueAsDecisionLocked(
+                        egress,
+                        context,
+                        callerJob,
+                        leaseHolderJob,
+                        admission.monotonicAtMs,
+                        nowMs,
+                        TaskWaitReason.WaitingCooldown,
+                    )
+                }
+            }
+        gateway.rescheduleTimerLocked(nowMs)
+        return decision
+    }
+
+    @Suppress("LongParameterList")
+    private fun enqueueAsDecisionLocked(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        callerJob: Job?,
+        leaseHolderJob: Job?,
+        readyAtMs: Long?,
+        nowMs: Long,
+        waitReason: TaskWaitReason,
+    ): EntryDecision =
+        when (val outcome = enqueueWaiterLocked(egress, context, callerJob, leaseHolderJob, readyAtMs, nowMs)) {
+            is EnqueueOutcome.Enqueued -> EntryDecision.Queued(outcome.node, waitReason)
+            is EnqueueOutcome.Refused -> EntryDecision.Immediate(NetworkGateway.LeaseOutcome.Refused(outcome.admission))
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun cleanupWaiter(node: WaiterNode) {
+        gateway.mutex.withLock {
+            removeWaiterLocked(node)
+            if (node.result.isCompleted) {
+                val outcome = node.result.getCompleted()
+                if (outcome is NetworkGateway.LeaseOutcome.Executed) {
+                    gateway.releaseActiveLeaseLocked(outcome.value)
+                    return
+                }
+            }
+            gateway.rescheduleTimerLocked(gateway.monotonicClock.nowMs())
+        }
+    }
+
+    fun hasWaiters(): Boolean = businessWaiters.isNotEmpty() || mediaWaiters.isNotEmpty()
+
+    fun pendingWaiterCount(): Int = businessWaiters.size + mediaWaiters.size
+
+    fun hasDueDeferredWaiter(nowMs: Long): Boolean =
+        businessWaiters.any { it.readyAtMs?.let { at -> at <= nowMs } == true } ||
+            mediaWaiters.any { it.readyAtMs?.let { at -> at <= nowMs } == true }
+
+    fun clearDeferredReadinessLocked() {
+        businessWaiters.forEach { it.readyAtMs = null }
+        mediaWaiters.forEach { it.readyAtMs = null }
+    }
+
+    fun earliestDeadlineAtMs(): Long? {
+        var earliest: Long? = null
+
+        fun consider(candidate: Long) {
+            if (earliest == null || candidate < earliest!!) earliest = candidate
+        }
+
+        fun scan(nodes: Iterable<WaiterNode>) {
+            for (node in nodes) {
+                node.readyAtMs?.let(::consider)
+                if (node.frozenSinceMs == null) {
+                    consider(node.enqueuedAtMs + node.limitMs + node.frozenWaitMs)
+                }
+            }
+        }
+        scan(businessWaiters)
+        scan(mediaWaiters)
+        return earliest
+    }
+
+    fun pumpLocked(nowMs: Long) {
+        sweepInactiveTimeoutAndTerminalLocked(businessWaiters, nowMs)
+        sweepInactiveTimeoutAndTerminalLocked(mediaWaiters, nowMs)
+        pumpControlLocked(nowMs)
+        pumpMediaLocked(nowMs)
+        pumpBusinessDataLocked(nowMs)
+        gateway.rescheduleTimerLocked(nowMs)
+    }
+
+    private fun sweepInactiveTimeoutAndTerminalLocked(
+        queue: MutableCollection<WaiterNode>,
+        nowMs: Long,
     ) {
-        if (!wasWoken) return
-        withContext(NonCancellable) {
-            mutex.withLock {
-                wakeNextWaitersLocked(exclude)
+        val iterator = queue.iterator()
+        while (iterator.hasNext()) {
+            if (shouldRemoveDuringSweepLocked(iterator.next(), nowMs)) {
+                iterator.remove()
             }
         }
     }
 
-    @Suppress("LongMethod", "ReturnCount")
+    @Suppress("ReturnCount")
+    private fun shouldRemoveDuringSweepLocked(
+        node: WaiterNode,
+        nowMs: Long,
+    ): Boolean {
+        if (node.callerJob?.isActive == false || node.leaseHolderJob?.isActive == false) return true
+        if (!node.isControl && !node.isMedia && gateway.cooldownAndFreeze.isAuthFrozenFor(node.egress)) {
+            if (node.frozenSinceMs == null) node.frozenSinceMs = nowMs
+            return false
+        }
+        node.frozenSinceMs?.let { startedAt ->
+            node.frozenWaitMs += (nowMs - startedAt).coerceAtLeast(0L)
+            node.frozenSinceMs = null
+        }
+        val deadline = node.enqueuedAtMs + node.limitMs + node.frozenWaitMs
+        if (nowMs >= deadline) {
+            completeWaiterTimeoutLocked(node)
+            return true
+        }
+        return applySweepDecisionLocked(node, nowMs)
+    }
+
+    private fun applySweepDecisionLocked(
+        node: WaiterNode,
+        nowMs: Long,
+    ): Boolean {
+        val (decision, channelState) = gateway.checkWaiterSweepDecisionLocked(node.egress, node.context, nowMs) ?: return false
+        return when (decision) {
+            is NetworkGateway.Admission.FailFast,
+            is NetworkGateway.Admission.SwitchHop,
+            -> {
+                val pool = if (node.isMedia) DataPoolKind.MediaProbe.wireName else "data"
+                NetworkGatewayDiagnostics.reportGatewayAdmission(
+                    gateway = gateway,
+                    egress = node.egress,
+                    context = node.context,
+                    pool = pool,
+                    decision = decision,
+                    recordWaitEvent = true,
+                    channelState = channelState,
+                )
+                node.result.complete(NetworkGateway.LeaseOutcome.Refused(decision))
+                true
+            }
+
+            is NetworkGateway.Admission.DeferUntil -> {
+                node.readyAtMs = maxOf(node.readyAtMs ?: decision.monotonicAtMs, decision.monotonicAtMs)
+                false
+            }
+
+            else -> {
+                false
+            }
+        }
+    }
+
+    private fun completeWaiterTimeoutLocked(node: WaiterNode) {
+        val reason = if (node.isMedia) "mediaQueueTimeout" else "queueWaitTimeout"
+        NetworkGatewayDiagnostics.reportQueueFallback(
+            reporter = gateway.reporter,
+            fallbackKind = if (node.isMedia) "MediaQueueTimeout" else "QueueWaitTimeout",
+            severity = DiagnosticSeverity.WARN,
+            outcome = "timedOut",
+            egress = node.egress,
+            context = node.context,
+            stage = if (node.isMedia) "media-queue" else "network-queue",
+            detailCode = reason,
+        )
+        node.result.complete(
+            NetworkGateway.LeaseOutcome.Refused(
+                NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = reason),
+            ),
+        )
+    }
+
+    private fun pumpControlLocked(nowMs: Long) {
+        val readyControl =
+            businessWaiters
+                .filter { it.isControl && isReady(it, nowMs) }
+                .sortedWith(compareByDescending<WaiterNode> { it.context.effectiveDemand().priority }.thenBy { it.sequence })
+        for (node in readyControl) {
+            when (val verdict = gateway.tryAdmitLocked(node.egress, node.context, node.leaseHolderJob, nowMs, false)) {
+                is NetworkGateway.Admission.Grant -> {
+                    businessWaiters.remove(node)
+                    node.result.complete(NetworkGateway.LeaseOutcome.Executed(verdict.lease))
+                }
+
+                is NetworkGateway.Admission.FailFast,
+                is NetworkGateway.Admission.SwitchHop,
+                -> {
+                    businessWaiters.remove(node)
+                    node.result.complete(NetworkGateway.LeaseOutcome.Refused(verdict))
+                }
+
+                is NetworkGateway.Admission.WaitSignal -> {
+                    break
+                }
+
+                is NetworkGateway.Admission.DeferUntil -> {
+                    node.readyAtMs = maxOf(node.readyAtMs ?: verdict.monotonicAtMs, verdict.monotonicAtMs)
+                }
+            }
+        }
+    }
+
+    private fun pumpMediaLocked(nowMs: Long) {
+        if (mediaWaiters.isEmpty()) return
+        val skippedHosts = HashSet<String>()
+        for (node in mediaWaiters.toList()) {
+            if (!stepMediaNodeLocked(node, nowMs, skippedHosts)) break
+        }
+    }
+
+    private fun stepMediaNodeLocked(
+        node: WaiterNode,
+        nowMs: Long,
+        skippedHosts: MutableSet<String>,
+    ): Boolean {
+        if (!isReady(node, nowMs) || node.egress.host in skippedHosts) return true
+        return when (val verdict = gateway.tryAdmitLocked(node.egress, node.context, node.leaseHolderJob, nowMs, false)) {
+            is NetworkGateway.Admission.Grant -> {
+                mediaWaiters.remove(node)
+                node.result.complete(NetworkGateway.LeaseOutcome.Executed(verdict.lease))
+                true
+            }
+
+            is NetworkGateway.Admission.FailFast,
+            is NetworkGateway.Admission.SwitchHop,
+            -> {
+                mediaWaiters.remove(node)
+                node.result.complete(NetworkGateway.LeaseOutcome.Refused(verdict))
+                true
+            }
+
+            is NetworkGateway.Admission.DeferUntil -> {
+                node.readyAtMs = maxOf(node.readyAtMs ?: verdict.monotonicAtMs, verdict.monotonicAtMs)
+                true
+            }
+
+            is NetworkGateway.Admission.WaitSignal -> {
+                val poolExhausted =
+                    gateway.ledger.activeDataTotal >= gateway.configState.value.globalMaxConcurrent ||
+                        verdict.bucketId == "pool:mediaProbe" ||
+                        verdict.bucketId == "pool:sharedElastic"
+                if (!poolExhausted) skippedHosts.add(node.egress.host)
+                !poolExhausted
+            }
+        }
+    }
+
+    private fun pumpBusinessDataLocked(nowMs: Long) {
+        val skipped = HashSet<WaiterNode>()
+        var keepGoing = true
+        while (keepGoing) {
+            val best = selectNextBusinessCandidateLocked(nowMs, skipped)
+            keepGoing = best != null && stepBusinessNodeLocked(best, nowMs, skipped)
+        }
+    }
+
+    private fun selectNextBusinessCandidateLocked(
+        nowMs: Long,
+        skipped: Set<WaiterNode>,
+    ): WaiterNode? {
+        val candidates =
+            businessWaiters.filter { node ->
+                !node.isControl &&
+                    node !in skipped &&
+                    isReady(node, nowMs) &&
+                    !gateway.cooldownAndFreeze.isAuthFrozenFor(node.egress)
+            }
+        if (candidates.isEmpty()) return null
+        return SourceConcurrencyPolicy.selectFairCandidate(
+            candidates = candidates,
+            demandOf = { node -> agedDemand(node, nowMs) },
+            sourceKeyOf = { node -> node.egress.sourceKey.takeIf { it.isNotBlank() } ?: node.egress.host },
+            sequenceOf = { node -> node.sequence },
+            capacity =
+                SourceConcurrencyPolicy.SourceCapacityLookup(
+                    activeCountOf = gateway.ledger::activeCountForSource,
+                    effectiveCapOf = { node ->
+                        gateway.effectiveCapFor(node.egress.sourceKey.ifBlank { node.egress.host }, node.egress.host, nowMs)
+                    },
+                ),
+        )
+    }
+
+    private fun stepBusinessNodeLocked(
+        best: WaiterNode,
+        nowMs: Long,
+        skipped: MutableSet<WaiterNode>,
+    ): Boolean =
+        when (val verdict = gateway.tryAdmitLocked(best.egress, best.context, best.leaseHolderJob, nowMs, false)) {
+            is NetworkGateway.Admission.Grant -> {
+                businessWaiters.remove(best)
+                best.result.complete(NetworkGateway.LeaseOutcome.Executed(verdict.lease))
+                true
+            }
+
+            is NetworkGateway.Admission.FailFast,
+            is NetworkGateway.Admission.SwitchHop,
+            -> {
+                businessWaiters.remove(best)
+                best.result.complete(NetworkGateway.LeaseOutcome.Refused(verdict))
+                true
+            }
+
+            is NetworkGateway.Admission.DeferUntil -> {
+                best.readyAtMs = maxOf(best.readyAtMs ?: verdict.monotonicAtMs, verdict.monotonicAtMs)
+                skipped.add(best)
+                true
+            }
+
+            is NetworkGateway.Admission.WaitSignal -> {
+                val physicallyFull = gateway.ledger.activeDataTotal >= gateway.configState.value.globalMaxConcurrent
+                if (!physicallyFull) skipped.add(best)
+                !physicallyFull
+            }
+        }
+
+    @Suppress("LongMethod", "ReturnCount", "LongParameterList")
     private fun enqueueWaiterLocked(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-        waitReason: TaskWaitReason,
-        readyAtMonotonicMs: Long?,
+        callerJob: Job?,
+        leaseHolderJob: Job?,
+        readyAtMs: Long?,
         nowMs: Long,
-        priorWaitStartedAtMs: Long? = null,
-        priorFrozenWaitMs: Long = 0L,
-        priorSequence: Long? = null,
-        priorEnqueuedAtMs: Long? = null,
     ): EnqueueOutcome {
         val isMedia = egress.trafficClass == NetworkTrafficClass.MediaProbe
-        val demand = context.effectiveDemand()
+        val isControl = egress.trafficClass == NetworkTrafficClass.AuthControl
         if (isMedia) {
             if (mediaWaiters.size >= MAX_MEDIA_QUEUE) {
                 val oldest = mediaWaiters.removeFirst()
-                oldest.refusal =
-                    NetworkGateway.Admission.FailFast(
-                        code = FailureCode.ResourceStuck,
-                        reason = "mediaQueueDropOldest",
-                    )
-                NetworkGatewayDiagnostics.reportFallback(
-                    reporter = reporter,
+                NetworkGatewayDiagnostics.reportQueueFallback(
+                    reporter = gateway.reporter,
                     fallbackKind = "MediaQueueDropOldest",
                     severity = DiagnosticSeverity.WARN,
                     outcome = "dropped",
-                    host = oldest.egress.host,
-                    operationId = oldest.context.operationId,
-                    parentOperationId = oldest.context.parentOperationId,
+                    egress = oldest.egress,
+                    context = oldest.context,
                     stage = "media-queue",
                     extraData =
                         mapOf(
@@ -307,23 +476,25 @@ internal class GatewayWaitQueue(
                             "droppedOperationId" to oldest.context.operationId,
                         ),
                 )
-                oldest.deferred.complete(Unit)
+                oldest.result.complete(
+                    NetworkGateway.LeaseOutcome.Refused(
+                        NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = "mediaQueueDropOldest"),
+                    ),
+                )
             }
         } else {
-            val config = configProvider()
+            val config = gateway.configState.value
             val hardCap = config.maxQueueCapacity.coerceAtLeast(1)
-            val watermark =
-                config.spareShedWatermark.coerceIn(MIN_SPARE_SHED_WATERMARK, MAX_SPARE_SHED_WATERMARK)
+            val watermark = config.spareShedWatermark.coerceIn(MIN_SPARE_SHED_WATERMARK, MAX_SPARE_SHED_WATERMARK)
             val spareThreshold = ceil(hardCap * watermark).toInt().coerceAtLeast(1)
-            if (demand == TaskDemand.SpareCapacityOnly && businessWaiters.size >= spareThreshold) {
-                NetworkGatewayDiagnostics.reportFallback(
-                    reporter = reporter,
+            if (context.effectiveDemand() == TaskDemand.SpareCapacityOnly && businessWaiters.size >= spareThreshold) {
+                NetworkGatewayDiagnostics.reportQueueFallback(
+                    reporter = gateway.reporter,
                     fallbackKind = "QueueWatermarkShed",
                     severity = DiagnosticSeverity.WARN,
                     outcome = "shed",
-                    host = egress.host,
-                    operationId = context.operationId,
-                    parentOperationId = context.parentOperationId,
+                    egress = egress,
+                    context = context,
                     stage = "network-queue",
                     extraData =
                         mapOf(
@@ -333,189 +504,45 @@ internal class GatewayWaitQueue(
                         ),
                 )
                 return EnqueueOutcome.Refused(
-                    NetworkGateway.Admission.FailFast(
-                        code = FailureCode.ResourceStuck,
-                        reason = "queueWatermarkShed",
-                    ),
+                    NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = "queueWatermarkShed"),
                 )
             }
             if (businessWaiters.size >= hardCap) {
-                NetworkGatewayDiagnostics.reportFallback(
-                    reporter = reporter,
+                NetworkGatewayDiagnostics.reportQueueFallback(
+                    reporter = gateway.reporter,
                     fallbackKind = "QueueCapacitySaturated",
                     severity = DiagnosticSeverity.ERROR,
                     outcome = "rejected",
-                    host = egress.host,
-                    operationId = context.operationId,
-                    parentOperationId = context.parentOperationId,
+                    egress = egress,
+                    context = context,
                     stage = "network-queue",
-                    extraData =
-                        mapOf(
-                            "queued" to businessWaiters.size.toString(),
-                            "hardCap" to hardCap.toString(),
-                        ),
+                    extraData = mapOf("queued" to businessWaiters.size.toString(), "hardCap" to hardCap.toString()),
                 )
                 return EnqueueOutcome.Refused(
-                    NetworkGateway.Admission.FailFast(
-                        code = FailureCode.ResourceStuck,
-                        reason = "queueCapacitySaturated",
-                    ),
+                    NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = "queueCapacitySaturated"),
                 )
             }
         }
         val node =
             WaiterNode(
+                sequence = nextWaiterSequence++,
                 egress = egress,
                 context = context,
+                callerJob = callerJob,
+                leaseHolderJob = leaseHolderJob,
+                isControl = isControl,
                 isMedia = isMedia,
-                sequence = priorSequence ?: nextWaiterSequence++,
-                enqueuedAtMonotonicMs = priorEnqueuedAtMs ?: nowMs,
-                readyAtMonotonicMs = readyAtMonotonicMs,
-                waitReason = waitReason,
+                enqueuedAtMs = nowMs,
+                readyAtMs = readyAtMs,
                 limitMs = if (isMedia) MEDIA_QUEUE_WAIT_TIMEOUT_MS else BUSINESS_QUEUE_WAIT_TIMEOUT_MS,
-                waitStartedAtMs = priorWaitStartedAtMs ?: nowMs,
-                frozenWaitMs = priorFrozenWaitMs,
-                frozenSinceMs = if (isAuthFreezeBlocking(egress)) nowMs else null,
+                frozenSinceMs = if (!isControl && !isMedia && gateway.cooldownAndFreeze.isAuthFrozenFor(egress)) nowMs else null,
             )
-        if (isMedia) {
-            mediaWaiters.addLast(node)
-        } else {
-            businessWaiters.add(node)
-        }
-        if (readyAtMonotonicMs != null) scheduleWaiterTimerLocked(nowMs)
-        refreshWaiterTimeoutsLocked(nowMs)
+        if (isMedia) mediaWaiters.addLast(node) else businessWaiters.add(node)
         return EnqueueOutcome.Enqueued(node)
     }
 
     private fun removeWaiterLocked(node: WaiterNode) {
-        if (node.isMedia) {
-            mediaWaiters.remove(node)
-        } else {
-            businessWaiters.remove(node)
-        }
-        if (waiterTimerAtMs != null) scheduleWaiterTimerLocked(monotonicClock.nowMs())
-        scheduleWaiterTimeoutLocked(monotonicClock.nowMs())
-    }
-
-    fun clearDeferredReadinessLocked() {
-        businessWaiters.forEach { it.readyAtMonotonicMs = null }
-        mediaWaiters.forEach { it.readyAtMonotonicMs = null }
-    }
-
-    fun pendingWaiterCount(): Int = businessWaiters.size + mediaWaiters.size
-
-    fun wakeNextWaitersLocked(exclude: WaiterNode? = null) {
-        val nowMs = monotonicClock.nowMs()
-        refreshWaiterTimeoutsLocked(nowMs)
-        wakeMediaLocked(nowMs, exclude)
-        wakeBusinessLocked(nowMs, exclude)
-        scheduleWaiterTimerLocked(nowMs)
-        scheduleWaiterTimeoutLocked(nowMs)
-    }
-
-    @Suppress("CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
-    private fun wakeMediaLocked(
-        nowMs: Long,
-        exclude: WaiterNode?,
-    ) {
-        val wakeNow = mutableListOf<WaiterNode>()
-        var bestGrantable: WaiterNode? = null
-        for (node in mediaWaiters) {
-            if (node === exclude) continue
-            if (!isReady(node, nowMs)) continue
-            when (val admission = classify(node)) {
-                WaitAdmission.WakeNow -> {
-                    wakeNow += node
-                }
-
-                is WaitAdmission.Defer -> {
-                    node.readyAtMonotonicMs = maxOf(node.readyAtMonotonicMs ?: admission.readyAtMs, admission.readyAtMs)
-                }
-
-                is WaitAdmission.Grantable -> {
-                    if (bestGrantable == null || node.sequence > bestGrantable.sequence) {
-                        bestGrantable = node
-                    }
-                }
-
-                WaitAdmission.Skip -> {}
-            }
-        }
-        wakeNow.forEach { node ->
-            mediaWaiters.remove(node)
-            node.deferred.complete(Unit)
-        }
-        bestGrantable?.let { node ->
-            mediaWaiters.remove(node)
-            node.deferred.complete(Unit)
-        }
-    }
-
-    @Suppress("CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
-    private fun wakeBusinessLocked(
-        nowMs: Long,
-        exclude: WaiterNode?,
-    ) {
-        val wakeNow = mutableListOf<WaiterNode>()
-        val controlCandidates = mutableListOf<Pair<WaiterNode, WaitAdmission.Grantable>>()
-        val dataCandidates = mutableListOf<WaiterNode>()
-        for (node in businessWaiters) {
-            if (node === exclude) continue
-            if (!isReady(node, nowMs)) continue
-            when (val admission = classify(node)) {
-                WaitAdmission.WakeNow -> {
-                    wakeNow += node
-                }
-
-                is WaitAdmission.Defer -> {
-                    node.readyAtMonotonicMs = maxOf(node.readyAtMonotonicMs ?: admission.readyAtMs, admission.readyAtMs)
-                }
-
-                is WaitAdmission.Grantable -> {
-                    if (admission.controlPool) {
-                        controlCandidates += node to admission
-                    } else {
-                        dataCandidates += node
-                    }
-                }
-
-                WaitAdmission.Skip -> {}
-            }
-        }
-        wakeNow.forEach { node ->
-            businessWaiters.remove(node)
-            node.deferred.complete(Unit)
-        }
-
-        val bestControl =
-            controlCandidates
-                .maxByOrNull { it.second.priority }
-                ?.let { best ->
-                    controlCandidates
-                        .filter { it.second.priority == best.second.priority }
-                        .minByOrNull { it.first.sequence }
-                }?.first
-        bestControl?.let { node ->
-            businessWaiters.remove(node)
-            node.deferred.complete(Unit)
-        }
-
-        val bestData =
-            SourceConcurrencyPolicy.selectFairCandidate(
-                candidates = dataCandidates,
-                demandOf = { node -> agedDemand(node, nowMs) },
-                sourceKeyOf = { node -> node.egress.sourceKey.takeIf { it.isNotBlank() } ?: node.egress.host },
-                sequenceOf = { node -> node.sequence },
-                capacity =
-                    SourceConcurrencyPolicy.SourceCapacityLookup(
-                        activeCountOf = sourceActiveCount,
-                        effectiveCapOf = { Int.MAX_VALUE },
-                    ),
-            )
-        bestData?.let { node ->
-            businessWaiters.remove(node)
-            node.deferred.complete(Unit)
-        }
+        if (node.isMedia) mediaWaiters.remove(node) else businessWaiters.remove(node)
     }
 
     private fun agedDemand(
@@ -523,9 +550,8 @@ internal class GatewayWaitQueue(
         nowMs: Long,
     ): TaskDemand {
         val demand = node.context.effectiveDemand()
-        val frozen = isAuthFreezeBlocking(node.egress)
-        val waitedMs = (nowMs - node.enqueuedAtMonotonicMs).coerceAtLeast(0L)
-        if (frozen || waitedMs < AGING_THRESHOLD_MS) return demand
+        val waitedMs = (nowMs - node.enqueuedAtMs).coerceAtLeast(0L)
+        if (gateway.cooldownAndFreeze.isAuthFrozenFor(node.egress) || waitedMs < AGING_THRESHOLD_MS) return demand
         return when (demand) {
             TaskDemand.SpareCapacityOnly -> TaskDemand.NormalProgress
             TaskDemand.NormalProgress -> TaskDemand.ForegroundNeeded
@@ -536,107 +562,14 @@ internal class GatewayWaitQueue(
     private fun isReady(
         node: WaiterNode,
         nowMs: Long,
-    ): Boolean = node.readyAtMonotonicMs?.let { nowMs >= it } ?: true
-
-    @Suppress("ReturnCount")
-    private fun scheduleWaiterTimerLocked(nowMs: Long) {
-        val target =
-            (businessWaiters.asSequence() + mediaWaiters.asSequence())
-                .mapNotNull { it.readyAtMonotonicMs }
-                .minOrNull()
-        if (target == null || target <= nowMs) {
-            waiterTimerJob?.cancel()
-            waiterTimerJob = null
-            waiterTimerAtMs = null
-            return
-        }
-        val targetScope = scope ?: return
-        if (waiterTimerJob?.isActive == true && waiterTimerAtMs == target) return
-        waiterTimerJob?.cancel()
-        waiterTimerAtMs = target
-        waiterTimerJob =
-            targetScope.launch {
-                delayFn((target - nowMs).coerceAtLeast(1L))
-                withContext(NonCancellable) {
-                    mutex.withLock {
-                        if (waiterTimerAtMs == target) {
-                            waiterTimerAtMs = null
-                            waiterTimerJob = null
-                            syncFences()
-                            wakeNextWaitersLocked()
-                            afterTimerLocked()
-                        }
-                    }
-                }
-            }
-    }
-
-    @Suppress("ReturnCount")
-    private fun refreshWaiterTimeoutsLocked(nowMs: Long) {
-        val snapshot = businessWaiters.toList() + mediaWaiters.toList()
-        for (node in snapshot) {
-            if (isAuthFreezeBlocking(node.egress)) {
-                if (node.frozenSinceMs == null) node.frozenSinceMs = nowMs
-                continue
-            }
-            node.frozenSinceMs?.let { startedAt ->
-                node.frozenWaitMs += (nowMs - startedAt).coerceAtLeast(0L)
-                node.frozenSinceMs = null
-            }
-            val deadline = node.waitStartedAtMs + node.limitMs + node.frozenWaitMs
-            if (nowMs >= deadline) {
-                removeWaiterLocked(node)
-                node.refusal =
-                    NetworkGateway.Admission.FailFast(
-                        code = FailureCode.ResourceStuck,
-                        reason = if (node.isMedia) "mediaQueueTimeout" else "queueWaitTimeout",
-                    )
-                node.deferred.complete(Unit)
-            }
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun scheduleWaiterTimeoutLocked(nowMs: Long) {
-        val target =
-            (businessWaiters.asSequence() + mediaWaiters.asSequence())
-                .filter { it.frozenSinceMs == null }
-                .map { it.waitStartedAtMs + it.limitMs + it.frozenWaitMs }
-                .minOrNull()
-        if (target == null || target <= nowMs) {
-            waiterTimeoutJob?.cancel()
-            waiterTimeoutJob = null
-            waiterTimeoutAtMs = null
-            return
-        }
-        val targetScope = scope ?: return
-        if (waiterTimeoutJob?.isActive == true && waiterTimeoutAtMs == target) return
-        waiterTimeoutJob?.cancel()
-        waiterTimeoutAtMs = target
-        waiterTimeoutJob =
-            targetScope.launch {
-                delayFn((target - nowMs).coerceAtLeast(1L))
-                withContext(NonCancellable) {
-                    mutex.withLock {
-                        if (waiterTimeoutAtMs == target) {
-                            waiterTimeoutAtMs = null
-                            waiterTimeoutJob = null
-                            syncFences()
-                            refreshWaiterTimeoutsLocked(monotonicClock.nowMs())
-                            wakeNextWaitersLocked()
-                            afterTimerLocked()
-                        }
-                    }
-                }
-            }
-    }
+    ): Boolean = node.readyAtMs?.let { nowMs >= it } ?: true
 
     companion object {
         private const val MIN_SPARE_SHED_WATERMARK = 0.1
         private const val MAX_SPARE_SHED_WATERMARK = 1.0
-        const val MAX_MEDIA_QUEUE = 24
+        const val MAX_MEDIA_QUEUE = 64
         const val AGING_THRESHOLD_MS = 10_000L
         const val BUSINESS_QUEUE_WAIT_TIMEOUT_MS = 30_000L
-        const val MEDIA_QUEUE_WAIT_TIMEOUT_MS = 5_000L
+        const val MEDIA_QUEUE_WAIT_TIMEOUT_MS = 15_000L
     }
 }

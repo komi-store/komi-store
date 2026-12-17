@@ -18,7 +18,6 @@ class PooledElasticBudgetTest {
                     globalMaxConcurrent = 12,
                     hostMaxConcurrent = 3,
                     credentialGroupMaxConcurrent = 12,
-                    trafficClassMaxConcurrent = 12,
                     sourceMaxConcurrent = 12,
                     requestsPerWindow = 500,
                     poolBudgets =

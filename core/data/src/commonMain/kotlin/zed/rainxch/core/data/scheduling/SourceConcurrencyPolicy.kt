@@ -5,9 +5,9 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 // Decouples per-source concurrency limits from custom high global concurrency (1..32) and
 // drives Least-Active-Source Fair Backfill without head-of-line blocking across saturated sources.
 internal object SourceConcurrencyPolicy {
-    data class SourceCapacityLookup(
+    data class SourceCapacityLookup<T>(
         val activeCountOf: (String) -> Int,
-        val effectiveCapOf: (String) -> Int,
+        val effectiveCapOf: (T) -> Int,
     )
 
     @Suppress("LongParameterList")
@@ -45,7 +45,7 @@ internal object SourceConcurrencyPolicy {
         demandOf: (T) -> TaskDemand,
         sourceKeyOf: (T) -> String?,
         sequenceOf: (T) -> Long,
-        capacity: SourceCapacityLookup,
+        capacity: SourceCapacityLookup<T>,
     ): T? {
         var best: T? = null
         var bestRank: RankKey? = null
@@ -55,7 +55,7 @@ internal object SourceConcurrencyPolicy {
             val demandPriority = demandOf(item).priority
             val sourceKey = sourceKeyOf(item)
             val activeCount = sourceKey?.let(capacity.activeCountOf) ?: 0
-            val effectiveCap = sourceKey?.let(capacity.effectiveCapOf) ?: Int.MAX_VALUE
+            val effectiveCap = if (sourceKey != null) capacity.effectiveCapOf(item) else Int.MAX_VALUE
             val sequence = sequenceOf(item)
             if (sourceKey == null || (effectiveCap > 0 && activeCount < effectiveCap)) {
                 val rank = RankKey(demandPriority, activeCount, sequence)

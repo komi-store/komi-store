@@ -1,8 +1,10 @@
 package zed.rainxch.core.data.scheduling
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
 import zed.rainxch.core.domain.scheduling.DynamicSourceRegistrationResult
 import zed.rainxch.core.domain.scheduling.FailureCode
@@ -57,7 +59,9 @@ interface NetworkGateway : GatewayStatusObserver {
             onGranted()
             return block()
         } finally {
-            release(lease)
+            withContext(NonCancellable) {
+                release(lease)
+            }
         }
     }
 

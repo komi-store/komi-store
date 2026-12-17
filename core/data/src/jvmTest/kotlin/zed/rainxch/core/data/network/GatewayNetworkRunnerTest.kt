@@ -23,6 +23,7 @@ import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.mirror.MirrorLatencyProbeImpl
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.AuthFreezeLease
+import zed.rainxch.core.data.scheduling.FakeTokenStore
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
@@ -265,7 +266,7 @@ class GatewayNetworkRunnerTest {
         runBlocking {
             lateinit var gateway: RecordingGateway
             gateway = RecordingGateway { _, _ -> gateway.grantLease() }
-            val runner = GatewayNetworkRunner(gateway)
+            val runner = GatewayNetworkRunner(gateway, tokenStore = FakeTokenStore("gho_signed"))
 
             val fallbackable =
                 runner.runBackendResult<String>(
@@ -289,11 +290,25 @@ class GatewayNetworkRunnerTest {
                 }
             assertTrue(terminal404.isFailure)
 
-            assertEquals(2, gateway.signals.size)
+            val anonRunner = GatewayNetworkRunner(gateway)
+            val anon404 =
+                anonRunner.runBackendResult<String>(
+                    owner = "DetailsRepo",
+                    operationId = "backend-anon-404",
+                    source = NetworkSource.Details,
+                    hasNextHop = true,
+                ) {
+                    Result.failure(BackendException(404, "not found"))
+                }
+            assertTrue(anon404.isFailure)
+
+            assertEquals(3, gateway.signals.size)
             val first = assertIs<AdapterSignal.SoftGlitch>(gateway.signals[0].second)
             assertEquals("hopMissFallbackable", first.reason)
             val second = assertIs<AdapterSignal.TargetTerminal>(gateway.signals[1].second)
             assertEquals(AdapterSignal.TerminalKind.TargetNotFound, second.kind)
+            val third = assertIs<AdapterSignal.TargetTerminal>(gateway.signals[2].second)
+            assertEquals(AdapterSignal.TerminalKind.TargetNotFound, third.kind)
         }
 
     @Test
@@ -543,6 +558,44 @@ class GatewayNetworkRunnerTest {
             assertTrue(gateway.signals.isEmpty(), "waiting-stage cancellation must not report a host signal")
             assertEquals(0, gateway.releasedCount.get())
             admitGate.complete(Unit)
+            Unit
+        }
+
+    @Test
+    fun preGrantExceptionDoesNotReportHostSignalAndForgejoCatchesSwitchHop() =
+        runBlocking {
+            val failingGateway =
+                RecordingGateway { _, _ ->
+                    throw IllegalStateException("admit exploded before grant")
+                }
+            val runner = GatewayNetworkRunner(failingGateway)
+            assertFailsWith<IllegalStateException> {
+                runner.execute(
+                    egress =
+                        NetworkEgress(
+                            host = "pregrant.example",
+                            credentialGroup = "g:pregrant",
+                            trafficClass = NetworkTrafficClass.InteractiveUi,
+                            source = NetworkSource.Browse,
+                        ),
+                    context = NetworkAttemptContext(operationId = "pregrant-op", owner = "tests"),
+                ) { "never" }
+            }
+            assertTrue(failingGateway.signals.isEmpty(), "exceptions before lease grant must not report host signals")
+
+            val switchGateway =
+                RecordingGateway { _, _ ->
+                    NetworkGateway.Admission.SwitchHop(FailureCode.NetworkUnreachable, reason = "channelSuspended")
+                }
+            val switchRunner = GatewayNetworkRunner(switchGateway)
+            val forgejoResult =
+                switchRunner.runForgejoResult<String>(
+                    host = "codeberg.org",
+                    owner = "DetailsRepo",
+                    operationId = "forgejo-switch",
+                    source = NetworkSource.Details,
+                ) { Result.success("never") }
+            assertIs<GatewaySwitchHopException>(forgejoResult.exceptionOrNull())
             Unit
         }
 }

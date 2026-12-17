@@ -34,4 +34,29 @@ internal class GatewayStatusTracker {
             _statusFlow.value = next
         }
     }
+
+    @Suppress("LongParameterList")
+    fun refreshFrom(
+        nowMs: Long,
+        channelGate: ChannelGate,
+        connectivity: GatewayConnectivityTracker,
+        cooldownAndFreeze: GatewayCooldownAndFreezeTracker,
+        isAnonymousDirectRestricted: Boolean,
+        networkGeneration: Long,
+    ) {
+        cooldownAndFreeze.pruneExpiredAdapterCooldowns(nowMs)
+        val hasSoftState =
+            channelGate.hasResettableSoftState(nowMs) ||
+                connectivity.offlineSuspended ||
+                cooldownAndFreeze.hasResettableCooldown(nowMs)
+        refresh(
+            isAuthFrozen = cooldownAndFreeze.hasActiveFreeze(),
+            isAnonymousDirectRestricted = isAnonymousDirectRestricted,
+            isOfflineSuspended = connectivity.offlineSuspended,
+            activeCooldowns = cooldownAndFreeze.activeCooldownCount(nowMs),
+            trippedChannelCount = channelGate.trippedChannelCount(nowMs),
+            hasResettableSoftState = hasSoftState,
+            networkGeneration = networkGeneration,
+        )
+    }
 }

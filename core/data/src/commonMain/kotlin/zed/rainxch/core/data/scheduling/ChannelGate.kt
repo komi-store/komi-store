@@ -1,5 +1,11 @@
 package zed.rainxch.core.data.scheduling
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.concurrent.Volatile
 
@@ -70,10 +76,120 @@ internal class ChannelGate {
         val suspendedAtMs: Long?,
     )
 
+    data class PendingProbe(
+        val host: String,
+        val generation: Long,
+        val attemptId: Long,
+    )
+
     private val entries = mutableMapOf<String, Entry>()
+    private var probeInFlight = false
+    private var probeAttemptId = 0L
+    private var nextProbeAttemptId = 1L
 
     @Volatile
     private var capSnapshots: Map<String, CapSnapshot> = emptyMap()
+
+    fun isProbeInFlight(): Boolean = probeInFlight
+
+    fun claimProbe(
+        host: String,
+        generation: Long,
+    ): PendingProbe {
+        probeInFlight = true
+        val attemptId = nextProbeAttemptId++
+        probeAttemptId = attemptId
+        return PendingProbe(host = host, generation = generation, attemptId = attemptId)
+    }
+
+    fun tryCompleteProbe(probe: PendingProbe): Boolean {
+        if (!probeInFlight || probeAttemptId != probe.attemptId) return false
+        probeInFlight = false
+        return true
+    }
+
+    @Suppress("LongParameterList")
+    fun settleProbeResult(
+        probe: PendingProbe,
+        succeeded: Boolean,
+        currentGen: Long,
+        nowMs: Long,
+        reporter: DiagnosticReporter,
+    ): Boolean {
+        if (!tryCompleteProbe(probe) || currentGen != probe.generation) return false
+        val wasSuspended = readOnlyHealth(probe.host, nowMs).state == HealthState.Suspended
+        onProbeResult(probe.host, succeeded, nowMs)
+        NetworkGatewayDiagnostics.reportChannelProbeSettled(reporter, probe.host, succeeded, currentGen)
+        if (!wasSuspended && readOnlyHealth(probe.host, nowMs).state == HealthState.Suspended) {
+            NetworkGatewayDiagnostics.reportChannelBanTripped(reporter, probe.host, currentGen)
+        }
+        return true
+    }
+
+    fun clearInFlightProbe() {
+        probeInFlight = false
+    }
+
+    fun claimDueSelfWakeProbe(
+        host: String,
+        nowMs: Long,
+        generation: Long,
+        isCooldownBlocked: Boolean,
+    ): PendingProbe? {
+        if (probeInFlight || isCooldownBlocked) return null
+        val snap = snapshot(host, nowMs)
+        val until = snap.suspendedUntilMs
+        return if (until != null && snap.state == HealthState.Suspended && nowMs >= until) {
+            claimProbe(host, generation)
+        } else {
+            null
+        }
+    }
+
+    fun claimNextBanPoolProbe(
+        excludingHost: String?,
+        nowMs: Long,
+        generation: Long,
+        isCooldownBlocked: (String) -> Boolean,
+        hostCapOf: (String) -> Int,
+    ): PendingProbe? =
+        if (probeInFlight) {
+            null
+        } else {
+            nextBanPoolCandidate(excludingHost, nowMs, isCooldownBlocked, hostCapOf)?.let { host ->
+                claimProbe(host, generation)
+            }
+        }
+
+    fun mapRefusal(
+        check: AdmitCheck,
+        hasNextHop: Boolean,
+    ): NetworkGateway.Admission =
+        when (check) {
+            AdmitCheck.SaturatedByZombies -> {
+                if (hasNextHop) {
+                    NetworkGateway.Admission.SwitchHop(FailureCode.ResourceStuck, reason = "hostSaturatedByZombies")
+                } else {
+                    NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = "hostSaturatedByZombies")
+                }
+            }
+
+            AdmitCheck.Suspended -> {
+                if (hasNextHop) {
+                    NetworkGateway.Admission.SwitchHop(FailureCode.NetworkUnreachable, reason = "channelSuspended")
+                } else {
+                    NetworkGateway.Admission.FailFast(FailureCode.NetworkUnreachable, reason = "channelSuspended")
+                }
+            }
+
+            AdmitCheck.PrefetchBlocked -> {
+                NetworkGateway.Admission.FailFast(FailureCode.NetworkUnreachable, reason = "prefetchBlockedInDegradedChannel")
+            }
+
+            is AdmitCheck.Allow -> {
+                error("unexpected allow in refusal mapper")
+            }
+        }
 
     // Pure side-effect-free read against immutable snapshot for lock-free source cap queries.
     fun readOnlyHealth(
@@ -93,6 +209,17 @@ internal class ChannelGate {
         return ReadOnlyHealth(effectiveState, snap.activeZombies)
     }
 
+    fun hasEntry(host: String): Boolean = entries.containsKey(host)
+
+    fun expireBansIfDue(nowMs: Long): Boolean {
+        var expiredAny = false
+        for (entry in entries.values) {
+            if (expireBanIfDue(entry, nowMs)) expiredAny = true
+        }
+        if (expiredAny) publishCapSnapshots()
+        return expiredAny
+    }
+
     fun snapshot(
         host: String,
         nowMs: Long,
@@ -105,7 +232,7 @@ internal class ChannelGate {
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    fun previewAdmit(request: AdmitRequest): AdmitCheck {
+    fun evaluate(request: AdmitRequest): AdmitCheck {
         val entry = entries[request.host]
         if ((entry?.activeZombies ?: 0) >= request.baseCap) {
             return AdmitCheck.SaturatedByZombies
@@ -143,14 +270,17 @@ internal class ChannelGate {
         return AdmitCheck.Allow(effectiveHostCap = cap, state = effectiveState)
     }
 
-    fun commitAdmit(request: AdmitRequest) {
-        val created = !entries.containsKey(request.host)
-        val entry = entries.getOrPut(request.host) { Entry() }
-        val expired = expireBanIfDue(entry, request.nowMs)
+    fun touchEntry(
+        host: String,
+        nowMs: Long,
+    ) {
+        val created = !entries.containsKey(host)
+        val entry = entries.getOrPut(host) { Entry() }
+        val expired = expireBanIfDue(entry, nowMs)
         if (created || expired) publishCapSnapshots()
     }
 
-    fun commitIceBreak(
+    fun applyIceBreak(
         host: String,
         nowMs: Long,
     ) {
@@ -167,15 +297,84 @@ internal class ChannelGate {
 
     @Suppress("ReturnCount")
     fun checkAdmit(request: AdmitRequest): AdmitCheck {
-        val created = !entries.containsKey(request.host)
-        val entry = entries.getOrPut(request.host) { Entry() }
-        val expired = expireBanIfDue(entry, request.nowMs)
-        if (created || expired) publishCapSnapshots()
-        val preview = previewAdmit(request)
-        if (preview is AdmitCheck.Allow && preview.brokeIce) {
-            commitIceBreak(request.host, request.nowMs)
+        touchEntry(request.host, request.nowMs)
+        val check = evaluate(request)
+        if (check is AdmitCheck.Allow && check.brokeIce) {
+            applyIceBreak(request.host, request.nowMs)
         }
-        return preview
+        return check
+    }
+
+    data class SignalEffects(
+        val checkConnectivityFailure: Boolean = false,
+        val claimPiggyback: Boolean = false,
+        val emitAvailability: Boolean = false,
+        val clearAnonRestricted: Boolean = false,
+    )
+
+    @Suppress("LongParameterList")
+    fun applyBusinessSignal(
+        egress: NetworkEgress,
+        signal: AdapterSignal,
+        context: NetworkAttemptContext?,
+        nowMs: Long,
+        networkGen: Long,
+        connectivity: GatewayConnectivityTracker,
+        cooldownAndFreeze: GatewayCooldownAndFreezeTracker,
+        reporter: DiagnosticReporter,
+    ): SignalEffects {
+        val wasSuspended = readOnlyHealth(egress.host, nowMs).state == HealthState.Suspended
+        val effects =
+            when (signal) {
+                AdapterSignal.Ok -> {
+                    connectivity.pendingOfflineIceBreakConfirmation = false
+                    onOk(egress.host)
+                    SignalEffects(
+                        claimPiggyback = true,
+                        emitAvailability = true,
+                        clearAnonRestricted =
+                            egress.host == DefaultNetworkGateway.GITHUB_API_HOST &&
+                                !egress.credentialGroup.endsWith(DefaultNetworkGateway.ANON_SUFFIX),
+                    )
+                }
+
+                is AdapterSignal.SoftGlitch -> {
+                    onSoftGlitch(egress.host)
+                    SignalEffects(claimPiggyback = true)
+                }
+
+                is AdapterSignal.HardFail -> {
+                    onHardFail(egress.host, nowMs, signal.isConnectivityError)
+                    SignalEffects(checkConnectivityFailure = signal.isConnectivityError, claimPiggyback = true)
+                }
+
+                is AdapterSignal.RateLimited -> {
+                    cooldownAndFreeze.recordAdapterRateLimit(
+                        egress = egress,
+                        signal = signal,
+                        context = context,
+                        nowMs = nowMs,
+                        connectivity = connectivity,
+                        channelGate = this,
+                        affectsSharedHost = egress.trafficClass != NetworkTrafficClass.AuthControl,
+                    )
+                    SignalEffects()
+                }
+
+                is AdapterSignal.TargetTerminal -> {
+                    onTargetTerminal(egress.host)
+                    SignalEffects()
+                }
+
+                is AdapterSignal.ZombieChanged -> {
+                    onZombieChanged(egress.host, signal.delta, signal.crashed, nowMs)
+                    SignalEffects(emitAvailability = true)
+                }
+            }
+        if (!wasSuspended && readOnlyHealth(egress.host, nowMs).state == HealthState.Suspended) {
+            NetworkGatewayDiagnostics.reportChannelBanTripped(reporter, egress.host, networkGen)
+        }
+        return effects
     }
 
     fun onOk(host: String) {
@@ -314,6 +513,7 @@ internal class ChannelGate {
     }
 
     fun onNetworkGenerationChanged() {
+        probeInFlight = false
         for (entry in entries.values) {
             resetEntryToCautious(entry, clearProbeFailures = false)
         }
@@ -328,6 +528,7 @@ internal class ChannelGate {
     }
 
     fun resetSoftState() {
+        probeInFlight = false
         for (entry in entries.values) {
             resetEntryToCautious(entry, clearProbeFailures = true)
         }
@@ -347,19 +548,47 @@ internal class ChannelGate {
         return entries.values.count { it.state == HealthState.Suspended }
     }
 
-    // Earliest moment any suspended channel needs attention again: either its cooldown tier
-    // expires (probe/inspect) or the 20-minute hard expiry returns it to Cautious. Read-only; the
-    // gateway owns the single attention timer and mutates state on the timer callback.
+    // Earliest executable moment any suspended channel can either self-probe (after both its
+    // ban tier and any host rate-limit cooldown clear) or hit the 20-minute hard expiry. Returns
+    // null while an async channel probe is already in flight so the timer never spins.
     @Suppress("UnusedParameter")
-    fun earliestAttentionAtMs(nowMs: Long): Long? =
-        entries.values
+    fun earliestAttentionAtMs(
+        nowMs: Long,
+        probeInFlight: Boolean = false,
+        hostCooldownUntilMs: (String) -> Long = { 0L },
+    ): Long? {
+        if (probeInFlight) return null
+        return entries.entries
             .asSequence()
-            .filter { it.state == HealthState.Suspended }
-            .mapNotNull { entry ->
+            .filter { (_, entry) -> entry.state == HealthState.Suspended }
+            .mapNotNull { (host, entry) ->
                 val firstBannedAtMs = entry.suspendedAtMs ?: return@mapNotNull null
+                val hardExpiryMs = firstBannedAtMs + MAX_BAN_EXPIRY_MS
                 val cooldownUntilMs = entry.suspendedUntilMs ?: Long.MAX_VALUE
-                minOf(cooldownUntilMs, firstBannedAtMs + MAX_BAN_EXPIRY_MS)
+                val executableAtMs = maxOf(cooldownUntilMs, hostCooldownUntilMs(host))
+                minOf(hardExpiryMs, executableAtMs)
             }.minOrNull()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    fun launchSingleFlightProbe(
+        scope: CoroutineScope,
+        host: String,
+        prober: Prober,
+        onSettled: suspend (Boolean) -> Unit,
+    ) {
+        scope.launch {
+            val succeeded =
+                try {
+                    withTimeoutOrNull(PROBE_TIMEOUT_MS) { prober.probe(host) } == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+            onSettled(succeeded)
+        }
+    }
 
     fun hasResettableSoftState(nowMs: Long): Boolean {
         var expiredAny = false

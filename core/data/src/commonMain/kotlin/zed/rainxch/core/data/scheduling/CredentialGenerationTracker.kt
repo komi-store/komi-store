@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.scheduling
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,12 +25,12 @@ internal class CredentialGenerationTracker(
 
     init {
         if (scope != null) {
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 tokenStore.tokenFlow().collect { dto ->
                     applyGithubToken(dto?.accessToken)
                 }
             }
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 hostTokenRepository.observeAll().collect { tokens ->
                     applyForgejoTokens(tokens)
                 }

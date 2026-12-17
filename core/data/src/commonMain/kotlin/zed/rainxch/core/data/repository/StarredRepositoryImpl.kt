@@ -58,6 +58,7 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -478,38 +479,6 @@ class StarredRepositoryImpl(
         )
     }
 
-    @Suppress("LongParameterList")
-    private suspend fun buildStarredRepository(
-        wrapped: GitHubStarredResponseWithTimestamp,
-        installedApps: List<InstalledAppEntity>,
-        latestVersion: String?,
-        latestReleaseUrl: String?,
-        addedAt: Long,
-        now: Long,
-    ): StarredRepoModel {
-        val repo = wrapped.repo
-        val firstInstalled = installedApps.firstOrNull { !it.isPendingInstall }
-        return StarredRepoModel(
-            repoId = repo.id,
-            repoName = repo.name,
-            repoOwner = repo.owner.login,
-            repoOwnerAvatarUrl = repo.owner.avatarUrl,
-            repoDescription = repo.description,
-            primaryLanguage = repo.language,
-            repoUrl = repo.htmlUrl,
-            stargazersCount = repo.stargazersCount,
-            forksCount = repo.forksCount,
-            openIssuesCount = repo.openIssuesCount,
-            isInstalled = firstInstalled != null,
-            installedPackageName = firstInstalled?.packageName,
-            latestVersion = latestVersion,
-            latestReleaseUrl = latestReleaseUrl,
-            starredAt = wrapped.starredAt.toEpochMillisecondsOrNull(),
-            addedAt = addedAt,
-            lastSyncedAt = now,
-        )
-    }
-
     private suspend fun buildUserRepository(
         wrapped: GitHubStarredResponseWithTimestamp,
         now: Long,
@@ -554,12 +523,24 @@ class StarredRepositoryImpl(
         signedIn: Boolean,
     ) {
         val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
+        val aborted = AtomicBoolean(false)
         coroutineScope {
             targets
                 .map { repo ->
                     async {
                         semaphore.withPermit {
-                            validateRelease(repo, signedIn)
+                            if (aborted.get()) return@withPermit
+                            try {
+                                validateRelease(repo, signedIn)
+                            } catch (e: CancellationException) {
+                                aborted.set(true)
+                                throw e
+                            } catch (e: GatewayAccessDeniedException) {
+                                if (e.notice == GatewayAccessNotice.AuthRequired) {
+                                    aborted.set(true)
+                                }
+                                throw e
+                            }
                         }
                     }
                 }.awaitAll()
@@ -701,20 +682,52 @@ class StarredRepositoryImpl(
             Logger.w(e) { "Failed to check valid assets for $owner/$repo" }
             null
         }
+}
 
-    @Serializable
-    private data class GithubReleaseNetworkModel(
-        val assets: List<AssetNetworkModel>,
-        val draft: Boolean? = null,
-        val prerelease: Boolean? = null,
-        @SerialName("tag_name") val tagName: String? = null,
-        @SerialName("html_url") val htmlUrl: String? = null,
-        @SerialName("published_at") val publishedAt: String? = null,
-    )
+@Serializable
+private data class GithubReleaseNetworkModel(
+    val assets: List<AssetNetworkModel>,
+    val draft: Boolean? = null,
+    val prerelease: Boolean? = null,
+    @SerialName("tag_name") val tagName: String? = null,
+    @SerialName("html_url") val htmlUrl: String? = null,
+    @SerialName("published_at") val publishedAt: String? = null,
+)
 
-    @Serializable
-    private data class AssetNetworkModel(
-        val name: String,
+@Serializable
+private data class AssetNetworkModel(
+    val name: String,
+)
+
+@Suppress("LongParameterList")
+private fun buildStarredRepository(
+    wrapped: GitHubStarredResponseWithTimestamp,
+    installedApps: List<InstalledAppEntity>,
+    latestVersion: String?,
+    latestReleaseUrl: String?,
+    addedAt: Long,
+    now: Long,
+): StarredRepoModel {
+    val repo = wrapped.repo
+    val firstInstalled = installedApps.firstOrNull { !it.isPendingInstall }
+    return StarredRepoModel(
+        repoId = repo.id,
+        repoName = repo.name,
+        repoOwner = repo.owner.login,
+        repoOwnerAvatarUrl = repo.owner.avatarUrl,
+        repoDescription = repo.description,
+        primaryLanguage = repo.language,
+        repoUrl = repo.htmlUrl,
+        stargazersCount = repo.stargazersCount,
+        forksCount = repo.forksCount,
+        openIssuesCount = repo.openIssuesCount,
+        isInstalled = firstInstalled != null,
+        installedPackageName = firstInstalled?.packageName,
+        latestVersion = latestVersion,
+        latestReleaseUrl = latestReleaseUrl,
+        starredAt = wrapped.starredAt.toEpochMillisecondsOrNull(),
+        addedAt = addedAt,
+        lastSyncedAt = now,
     )
 }
 

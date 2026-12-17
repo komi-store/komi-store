@@ -276,7 +276,7 @@ class RepoPagesReplaceCancelTest {
     fun submitNewIssueSurvivesSheetDismissWithZeroRetryAndPreservesDraftOnFailureOrTimeout() =
         runBlocking {
             val runnerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            val runner = WriteSubmissionRunner(scope = runnerScope, timeoutMs = 150L)
+            val runner = WriteSubmissionRunner(scope = runnerScope, timeoutMs = 5_000L)
             val createCalls = AtomicInteger(0)
             val firstEntered = CompletableDeferred<Unit>()
             val releaseFirst = CompletableDeferred<Unit>()
@@ -358,14 +358,24 @@ class RepoPagesReplaceCancelTest {
                 assertEquals("Keep draft title", vm.state.value.newIssueTitle)
                 assertEquals("Keep draft body", vm.state.value.newIssueBody)
 
-                vm.onAction(IssuesAction.OnSubmitNewIssue)
-                withTimeout(5_000L) {
-                    while (createCalls.get() < 3 || vm.state.value.isCreatingIssue) delay(10L)
+                val shortTimeoutRunner = WriteSubmissionRunner(scope = runnerScope, timeoutMs = 150L)
+                val vmTimeout = IssuesViewModel("acme", "app", repo, loggedInSession, shortTimeoutRunner)
+                val storeTimeout = attachToStore(vmTimeout)
+                try {
+                    vmTimeout.onAction(IssuesAction.OnOpenNewIssue)
+                    vmTimeout.onAction(IssuesAction.OnNewIssueTitleChange("Keep draft title"))
+                    vmTimeout.onAction(IssuesAction.OnNewIssueBodyChange("Keep draft body"))
+                    vmTimeout.onAction(IssuesAction.OnSubmitNewIssue)
+                    withTimeout(5_000L) {
+                        while (createCalls.get() < 3 || vmTimeout.state.value.isCreatingIssue) delay(10L)
+                    }
+                    delay(40L)
+                    assertEquals(3, createCalls.get(), "Timed-out issue submit must not auto-retry")
+                    assertEquals("Keep draft title", vmTimeout.state.value.newIssueTitle)
+                    assertEquals("Keep draft body", vmTimeout.state.value.newIssueBody)
+                } finally {
+                    storeTimeout.clear()
                 }
-                delay(40L)
-                assertEquals(3, createCalls.get(), "Timed-out issue submit must not auto-retry")
-                assertEquals("Keep draft title", vm.state.value.newIssueTitle)
-                assertEquals("Keep draft body", vm.state.value.newIssueBody)
             } finally {
                 store.clear()
                 runnerScope.cancel()

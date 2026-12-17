@@ -588,11 +588,11 @@ class ChannelGateTest {
                 source = NetworkSource.UpdateCheck,
             )
 
-        val preview = assertIs<ChannelGate.AdmitCheck.Allow>(gate.previewAdmit(request))
+        val preview = assertIs<ChannelGate.AdmitCheck.Allow>(gate.evaluate(request))
         assertTrue(preview.brokeIce)
         assertEquals(ChannelGate.HealthState.Suspended, gate.snapshot("h1", 1_000L).state)
 
-        gate.commitIceBreak("h1", 1_000L)
+        gate.applyIceBreak("h1", 1_000L)
         assertEquals(ChannelGate.HealthState.Cautious, gate.snapshot("h1", 1_000L).state)
     }
 

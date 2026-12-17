@@ -1,13 +1,10 @@
 package zed.rainxch.core.data.scheduling
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,14 +12,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.NetworkGateway.Admission
+import zed.rainxch.core.data.scheduling.NetworkGateway.Lease
+import zed.rainxch.core.data.scheduling.NetworkGateway.LeaseOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
@@ -31,12 +28,11 @@ import zed.rainxch.core.domain.scheduling.DynamicSourceRegistrationResult
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.Volatile
 
 // Single admission boundary enforcing ControlPool + 4-pool elastic DataPool bulkheads, AuthFreeze,
-// 3-state per-host health gates, per-source caps, JS dynamic sources, and leak recovery.
-@Suppress("TooManyFunctions", "LongParameterList", "TooGenericExceptionCaught", "LargeClass")
+// 3-state per-host health gates, direct in-lock lease grants, and a single algebraic timer.
+@Suppress("TooManyFunctions", "LongParameterList", "TooGenericExceptionCaught")
 internal class DefaultNetworkGateway(
     private val cooldownSource: EgressCooldownSource,
     internal val monotonicClock: MonotonicClock,
@@ -50,59 +46,33 @@ internal class DefaultNetworkGateway(
     internal val mutex = Mutex()
     internal val configState = MutableStateFlow(initialConfig.validated() ?: NetworkGatewayConfig())
     internal val availabilitySignalsMutable =
-        MutableSharedFlow<Unit>(
-            extraBufferCapacity = SIGNAL_BUFFER_CAPACITY,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST,
-        )
-
-    internal val ledger = GatewayBucketLedger()
+        MutableSharedFlow<Unit>(extraBufferCapacity = SIGNAL_BUFFER_CAPACITY, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    internal val ledger = GatewayBucketLedger(::recoverLeakedLease)
     internal val channelGate = ChannelGate()
     internal val connectivity = GatewayConnectivityTracker()
     internal val dynamicRegistry = DynamicSourceRegistry()
     private val statusTracker = GatewayStatusTracker()
     internal val cooldownAndFreeze = GatewayCooldownAndFreezeTracker(cooldownSource, monotonicClock, reporter)
+    private val waitQueue = GatewayWaitQueue(this)
 
     private var observedSleepWakeGen = monotonicClock.sleepWakeGeneration.value
 
     @Volatile
     private var networkGen = 0L
-    private var probeInFlight = false
-    private var probeAttemptId = 0L
-    private var nextProbeAttemptId = 1L
-    private var offlineRejudgeInFlight = false
-    private var offlineRejudgeJob: Job? = null
-    private var offlineRejudgeIntervalMs = OFFLINE_REJUDGE_FIRST_INTERVAL_MS
-    private var channelAttentionJob: Job? = null
-    private var scheduledChannelAttentionAtMs: Long? = null
-    private var stalledChannelAttentionAtMs: Long? = null
+    private var timerJob: Job? = null
+    private var scheduledWakeAtMs: Long? = null
     private var anonymousDirectRestricted = false
-    private val waitQueue =
-        GatewayWaitQueue(
-            mutex = mutex,
-            scope = scope,
-            delayFn = delayFn,
-            monotonicClock = monotonicClock,
-            reporter = reporter,
-            configProvider = { configState.value },
-            sourceActiveCount = { sourceKey -> ledger.activeCountForSource(sourceKey) },
-            isAuthFreezeBlocking = { egress -> isAuthFreezeBlocking(egress) },
-            classify = { node -> classifyWaiterLocked(node) },
-            admit = { egress, context, holderJob -> admitLocked(egress, context, holderJob) },
-            releaseLease = { lease -> release(lease) },
-            syncFences = ::syncClockAndFencesLocked,
-            afterTimerLocked = {
-                refreshStatusLocked(monotonicClock.nowMs())
-                availabilitySignalsMutable.tryEmit(Unit)
-            },
-        )
 
     init {
-        val targetScope = scope
         val credGenFlow = cooldownSource.credentialChangeGeneration
-        if (targetScope != null && credGenFlow != null) {
-            targetScope.launch {
-                credGenFlow.drop(1).collect {
-                    notifyCredentialsChanged()
+        if (scope != null && credGenFlow != null) {
+            var lastObservedGen = credGenFlow.value
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                credGenFlow.collect { gen ->
+                    if (gen != lastObservedGen) {
+                        lastObservedGen = gen
+                        notifyCredentialsChanged()
+                    }
                 }
             }
         }
@@ -119,57 +89,7 @@ internal class DefaultNetworkGateway(
 
     override fun forgejoCredentialGroup(host: String): String = cooldownSource.forgejoCredentialGroup(host)
 
-    internal suspend fun channelSnapshot(host: String): ChannelGate.Snapshot =
-        mutex.withLock {
-            val nowMs = syncClockAndFencesLocked()
-            channelGate.snapshot(host, nowMs)
-        }
-
     override fun isOfflineSuspended(): Boolean = connectivity.offlineSuspended
-
-    override fun isSourceSuspended(sourceKey: String): Boolean =
-        channelGate.readOnlyHealth(sourceKey, monotonicClock.nowMs()).state == ChannelGate.HealthState.Suspended
-
-    override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean =
-        mutex.withLock {
-            val validated = config.validated()
-            if (validated == null) {
-                NetworkGatewayDiagnostics.reportFallback(
-                    reporter = reporter,
-                    fallbackKind = "ConfigRejected",
-                    severity = DiagnosticSeverity.WARN,
-                    outcome = "rejected",
-                    detailCode = "invalidGatewayConfig",
-                    extraData = mapOf("candidateVersion" to config.version.toString()),
-                )
-                return@withLock false
-            }
-            configState.value = validated
-            wakeNextWaitersLocked()
-            availabilitySignalsMutable.tryEmit(Unit)
-            true
-        }
-
-    override suspend fun registerDynamicSource(profile: DynamicSourceProfile): DynamicSourceRegistrationResult =
-        mutex.withLock {
-            val result = dynamicRegistry.register(profile, reporter)
-            if (result is DynamicSourceRegistrationResult.Registered) {
-                wakeNextWaitersLocked()
-                availabilitySignalsMutable.tryEmit(Unit)
-            }
-            result
-        }
-
-    override suspend fun unregisterDynamicSource(sourceId: String): Boolean =
-        mutex.withLock {
-            val removed = dynamicRegistry.unregister(sourceId)
-            if (removed) {
-                refreshStatusLocked(monotonicClock.nowMs())
-                wakeNextWaitersLocked()
-                availabilitySignalsMutable.tryEmit(Unit)
-            }
-            removed
-        }
 
     override fun dynamicSourceProfile(sourceKey: String): DynamicSourceProfile? = dynamicRegistry.profileForSourceKey(sourceKey)
 
@@ -177,56 +97,64 @@ internal class DefaultNetworkGateway(
 
     override fun hasActiveForegroundWork(): Boolean = ledger.hasActiveForegroundWork()
 
+    override fun hasActiveAuthFreeze(): Boolean = cooldownAndFreeze.hasActiveFreeze()
+
+    override fun isAuthFreezeBlocking(egress: NetworkEgress): Boolean = cooldownAndFreeze.isAuthFrozenFor(egress)
+
+    override fun clearIceBreakScope(scopeKey: String) = connectivity.clearIceBreakScope(scopeKey)
+
+    override fun isSourceSuspended(sourceKey: String): Boolean =
+        channelGate.readOnlyHealth(sourceKey, monotonicClock.nowMs()).state == ChannelGate.HealthState.Suspended
+
     override fun effectiveCapForSource(
         sourceKey: String,
         host: String,
-    ): Int {
-        if (connectivity.offlineSuspended) return 0
-        val nowMs = monotonicClock.nowMs()
-        return SourceConcurrencyPolicy.effectiveCap(
-            sourceKey = sourceKey,
-            host = host,
-            config = configState.value,
-            dynamicRegistry = dynamicRegistry,
-            channelGate = channelGate,
-            isCooldownBlocked = cooldownAndFreeze.isHostCooldownBlocked(host, nowMs),
-            nowMs = nowMs,
-        )
-    }
+    ): Int = effectiveCapFor(sourceKey, host, monotonicClock.nowMs())
+
+    internal fun pendingWaiterCountForTest(): Int = waitQueue.pendingWaiterCount()
+
+    internal fun wakeNextWaitersLocked() = waitQueue.pumpLocked(monotonicClock.nowMs())
+
+    internal fun reportChannelBanTripped(host: String) = NetworkGatewayDiagnostics.reportChannelBanTripped(reporter, host, networkGen)
+
+    internal suspend fun channelSnapshot(host: String): ChannelGate.Snapshot =
+        mutex.withLock { channelGate.snapshot(host, syncClockAndFencesLocked().first) }
+
+    override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean =
+        mutex.withLock {
+            val validated = config.validated()
+            if (validated == null) {
+                NetworkGatewayDiagnostics.reportConfigRejected(reporter, config.version)
+                false
+            } else {
+                configState.value = validated
+                pumpAndNotifyLocked(syncClockAndFencesLocked().first)
+                true
+            }
+        }
+
+    override suspend fun registerDynamicSource(profile: DynamicSourceProfile): DynamicSourceRegistrationResult =
+        mutex.withLock {
+            dynamicRegistry.register(profile, reporter).also { res ->
+                if (res is DynamicSourceRegistrationResult.Registered) {
+                    waitQueue.pumpLocked(monotonicClock.nowMs())
+                    availabilitySignalsMutable.tryEmit(Unit)
+                }
+            }
+        }
+
+    override suspend fun unregisterDynamicSource(sourceId: String): Boolean =
+        mutex.withLock { dynamicRegistry.unregister(sourceId).also { if (it) pumpAndNotifyLocked(monotonicClock.nowMs()) } }
 
     override suspend fun admit(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-    ): NetworkGateway.Admission = mutex.withLock { admitLocked(egress, context, currentCoroutineContext()[Job]) }
-
-    @Suppress("ReturnCount")
-    private fun admitLocked(
-        egress: NetworkEgress,
-        context: NetworkAttemptContext,
-        holderJob: Job?,
-    ): NetworkGateway.Admission {
-        val nowMs = syncClockAndFencesLocked()
-        val currentConfig = configState.value
-        if (!context.isComplete) {
-            val refusal = NetworkGateway.Admission.FailFast(FailureCode.Unexpected, reason = "missingContext")
-            emitAdmission(egress, context, currentConfig, poolName(egress), refusal, DiagnosticSeverity.ERROR)
-            return refusal
+    ): Admission =
+        mutex.withLock {
+            val nowMs = syncBeforeEntryLocked()
+            val holder = currentCoroutineContext()[Job]
+            tryAdmitLocked(egress, context, holder, nowMs, true).also { refreshStatusLocked(nowMs) }
         }
-        if (holderJob?.isActive == false) {
-            val refusal = NetworkGateway.Admission.FailFast(FailureCode.Unexpected, reason = "holderCancelled")
-            emitAdmission(egress, context, currentConfig, poolName(egress), refusal, DiagnosticSeverity.WARN)
-            return refusal
-        }
-        if (egress.trafficClass == NetworkTrafficClass.AuthControl) {
-            val decision = ledger.reserveControlPool(egress, context, currentConfig, holderJob) { leaseId -> recoverLeakedLease(leaseId) }
-            val severity = if (decision is NetworkGateway.Admission.Grant) DiagnosticSeverity.INFO else DiagnosticSeverity.WARN
-            emitAdmission(egress, context, currentConfig, POOL_CONTROL, decision, severity)
-            return decision
-        }
-        val decision = admitDataPoolLocked(egress, context, currentConfig, nowMs, holderJob)
-        refreshStatusLocked(nowMs)
-        return decision
-    }
 
     override suspend fun <T> withLease(
         egress: NetworkEgress,
@@ -234,235 +162,65 @@ internal class DefaultNetworkGateway(
         onWait: (TaskWaitReason) -> Unit,
         onGranted: () -> Unit,
         block: suspend () -> T,
-    ): NetworkGateway.LeaseOutcome<T> {
-        val grant = waitQueue.awaitLease(egress, context, onWait, onGranted = {})
-        return when (grant) {
-            is NetworkGateway.LeaseOutcome.Refused -> {
-                grant
-            }
-
-            is NetworkGateway.LeaseOutcome.Executed -> {
-                NetworkGateway.LeaseOutcome.Executed(useGrantedLease(grant.value, onGranted) { block() })
-            }
+    ): LeaseOutcome<T> =
+        when (val grant = waitQueue.awaitLease(egress, context, onWait)) {
+            is LeaseOutcome.Refused -> grant
+            is LeaseOutcome.Executed -> LeaseOutcome.Executed(useGrantedLease(grant.value, onGranted) { block() })
         }
-    }
 
     override suspend fun <T> useGrantedLease(
-        lease: NetworkGateway.Lease,
+        lease: Lease,
         onGranted: () -> Unit,
         block: suspend () -> T,
-    ): T {
-        val released = AtomicBoolean(false)
-        try {
-            return coroutineScope {
-                val watcher =
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        try {
-                            awaitCancellation()
-                        } finally {
-                            if (!released.get()) scheduleZombieMonitor(lease.id)
-                        }
-                    }
-                try {
-                    onGranted()
-                    block()
-                } finally {
-                    released.set(true)
-                    watcher.cancel()
-                    release(lease)
-                }
-            }
-        } finally {
-            if (!released.get()) {
-                released.set(true)
-                release(lease)
-            }
-        }
-    }
+    ): T = runLeaseWithZombieGuard(lease, onGranted, block)
 
     override suspend fun awaitGrant(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         onWait: (TaskWaitReason) -> Unit,
         leaseHolderJob: Job?,
-    ): NetworkGateway.LeaseOutcome<NetworkGateway.Lease> =
-        waitQueue.awaitLease(
-            egress = egress,
-            context = context,
-            onWait = onWait,
-            onGranted = {},
-            holderJobOverride = leaseHolderJob,
-        )
+    ): LeaseOutcome<Lease> = waitQueue.awaitLease(egress, context, onWait, holderJobOverride = leaseHolderJob)
 
-    override suspend fun reevaluateWaiters() {
+    override suspend fun reevaluateWaiters() =
         mutex.withLock {
-            syncClockAndFencesLocked()
             waitQueue.clearDeferredReadinessLocked()
-            wakeNextWaitersLocked()
-            refreshStatusLocked(monotonicClock.nowMs())
-            availabilitySignalsMutable.tryEmit(Unit)
+            pumpAndNotifyLocked(syncClockAndFencesLocked().first)
         }
-    }
 
-    override fun clearIceBreakScope(scopeKey: String) {
-        connectivity.clearIceBreakScope(scopeKey)
-    }
+    override suspend fun release(lease: Lease) = withContext(NonCancellable) { mutex.withLock { releaseActiveLeaseLocked(lease) } }
 
-    override fun hasActiveAuthFreeze(): Boolean = cooldownAndFreeze.hasActiveFreeze()
-
-    override fun isAuthFreezeBlocking(egress: NetworkEgress): Boolean = cooldownAndFreeze.isAuthFrozenFor(egress)
-
-    internal fun wakeNextWaitersLocked() {
-        waitQueue.wakeNextWaitersLocked()
-    }
-
-    override suspend fun release(lease: NetworkGateway.Lease) {
-        withContext(NonCancellable) {
-            mutex.withLock {
-                val record = ledger.releaseLease(lease.id, disposeHandle = true)
-                if (record != null) {
-                    if (record.isZombie && record.trafficClass != NetworkTrafficClass.MediaProbe) {
-                        channelGate.onZombieChanged(
-                            host = record.host,
-                            delta = -1,
-                            crashed = false,
-                            nowMs = monotonicClock.nowMs(),
-                        )
-                    }
-                    refreshStatusLocked(monotonicClock.nowMs())
-                    wakeNextWaitersLocked()
-                    availabilitySignalsMutable.tryEmit(Unit)
-                }
-            }
-        }
-    }
-
-    @Suppress("LongMethod")
     override suspend fun reportSignal(
         egress: NetworkEgress,
         signal: AdapterSignal,
         context: NetworkAttemptContext?,
     ) {
-        var pendingProbe: PendingChannelProbe? = null
-        var connectivityProbe: ConnectivityProbeStart? = null
-
+        var pendingProbe: ChannelGate.PendingProbe? = null
+        var connectivityProbe: GatewayConnectivityTracker.RejudgeStart? = null
         mutex.withLock {
-            val nowMs = syncClockAndFencesLocked()
-            val currentConfig = configState.value
+            val nowMs = syncClockAndFencesLocked().first
             if (egress.trafficClass == NetworkTrafficClass.MediaProbe) {
-                handleMediaProbeSignalLocked(egress, signal, context, nowMs)
+                if (cooldownAndFreeze.handleMediaSignal(egress, signal, context, nowMs, connectivity, channelGate)) {
+                    waitQueue.pumpLocked(nowMs)
+                }
+                refreshStatusLocked(nowMs)
             } else {
-                val wasSuspended =
-                    channelGate.readOnlyHealth(egress.host, nowMs).state == ChannelGate.HealthState.Suspended
-                when (signal) {
-                    AdapterSignal.Ok -> {
-                        connectivity.pendingOfflineIceBreakConfirmation = false
-                        channelGate.onOk(egress.host)
-                        if (egress.host == GITHUB_API_HOST && !egress.credentialGroup.endsWith(ANON_SUFFIX)) {
-                            anonymousDirectRestricted = false
-                        }
-                        pendingProbe = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
-                        availabilitySignalsMutable.tryEmit(Unit)
-                    }
-
-                    is AdapterSignal.SoftGlitch -> {
-                        channelGate.onSoftGlitch(egress.host)
-                        pendingProbe = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
-                    }
-
-                    is AdapterSignal.HardFail -> {
-                        channelGate.onHardFail(egress.host, nowMs, signal.isConnectivityError)
-                        if (signal.isConnectivityError) {
-                            connectivity.recordConnectivityFailure(egress.host, nowMs)?.let { claim ->
-                                connectivityProbe =
-                                    ConnectivityProbeStart(
-                                        claim = claim,
-                                        generation = networkGen,
-                                        epoch = connectivity.currentEpoch(),
-                                    )
-                            }
-                        }
-                        pendingProbe = claimPiggybackProbeLocked(egress.host, nowMs, currentConfig)
-                    }
-
-                    is AdapterSignal.RateLimited -> {
-                        cooldownAndFreeze.recordAdapterRateLimit(
-                            egress = egress,
-                            signal = signal,
-                            context = context,
-                            nowMs = nowMs,
-                            connectivity = connectivity,
-                            channelGate = channelGate,
-                            affectsSharedHost = egress.trafficClass != NetworkTrafficClass.AuthControl,
-                        )
-                    }
-
-                    is AdapterSignal.TargetTerminal -> {
-                        channelGate.onTargetTerminal(egress.host)
-                    }
-
-                    is AdapterSignal.ZombieChanged -> {
-                        channelGate.onZombieChanged(egress.host, signal.delta, signal.crashed, nowMs)
-                        availabilitySignalsMutable.tryEmit(Unit)
+                val fx =
+                    channelGate.applyBusinessSignal(egress, signal, context, nowMs, networkGen, connectivity, cooldownAndFreeze, reporter)
+                if (fx.clearAnonRestricted) anonymousDirectRestricted = false
+                if (fx.emitAvailability) availabilitySignalsMutable.tryEmit(Unit)
+                if (fx.checkConnectivityFailure) {
+                    connectivity.recordConnectivityFailure(egress.host, nowMs)?.let { c ->
+                        connectivityProbe = GatewayConnectivityTracker.RejudgeStart(c, networkGen, connectivity.currentEpoch(), false)
                     }
                 }
-                reportChannelBanTrippedIfNew(egress.host, nowMs, wasSuspended)
+                if (fx.claimPiggyback) pendingProbe = claimBanPoolProbeLocked(egress.host, nowMs)
+                waitQueue.pumpLocked(nowMs)
                 refreshStatusLocked(nowMs)
-                wakeNextWaitersLocked()
             }
         }
-
-        pendingProbe?.let { probe -> launchPiggybackProbe(probe) }
-        connectivityProbe?.let { start -> runConnectivityJudgement(start) }
-    }
-
-    // MediaProbe traffic (Coil images, mirror latency probes) is fully isolated from shared host
-    // health: only its own (host, credentialGroup) adapter cooldown may pause media requests.
-    @Suppress("CyclomaticComplexMethod")
-    private fun handleMediaProbeSignalLocked(
-        egress: NetworkEgress,
-        signal: AdapterSignal,
-        context: NetworkAttemptContext?,
-        nowMs: Long,
-    ) {
-        when (signal) {
-            is AdapterSignal.RateLimited -> {
-                cooldownAndFreeze.recordAdapterRateLimit(
-                    egress = egress,
-                    signal = signal,
-                    context = context,
-                    nowMs = nowMs,
-                    connectivity = connectivity,
-                    channelGate = channelGate,
-                    affectsSharedHost = false,
-                )
-                refreshStatusLocked(nowMs)
-                wakeNextWaitersLocked()
-            }
-
-            is AdapterSignal.HardFail -> {
-                NetworkGatewayDiagnostics.reportFallback(
-                    reporter = reporter,
-                    fallbackKind = "MediaHardFailIsolated",
-                    severity = DiagnosticSeverity.WARN,
-                    outcome = "isolated",
-                    host = egress.host,
-                    detailCode = signal.reason,
-                    operationId = context?.operationId,
-                    parentOperationId = context?.parentOperationId,
-                    stage = "network-signal",
-                    extraData = mapOf("isConnectivityError" to signal.isConnectivityError.toString()),
-                )
-                refreshStatusLocked(nowMs)
-            }
-
-            AdapterSignal.Ok,
-            is AdapterSignal.SoftGlitch,
-            is AdapterSignal.TargetTerminal,
-            is AdapterSignal.ZombieChanged,
-            -> {
-                refreshStatusLocked(nowMs)
-            }
+        pendingProbe?.let(::launchChannelProbe)
+        connectivityProbe?.let { s ->
+            connectivity.runJudgementSafely(connectivityJudge, { finishConnectivity(s, it) }, { finishConnectivity(s, null) })
         }
     }
 
@@ -470,833 +228,380 @@ internal class DefaultNetworkGateway(
         scope: AuthFreezeLease.Scope,
         timeoutMs: Long,
     ): AuthFreezeLease {
-        val effectiveTimeout = timeoutMs.coerceAtLeast(1L)
         val record =
             mutex.withLock {
-                val nowMs = syncClockAndFencesLocked()
-                cooldownAndFreeze
-                    .createFreeze(
-                        scope = scope,
-                        nowMs = nowMs,
-                        timeoutMs = effectiveTimeout,
-                        coroScope = this.scope,
-                        activeControlCount = ledger.activeControlCount,
-                        config = configState.value,
-                        onTimeout = ::releaseFreezeByTimeout,
-                    ).also { refreshStatusLocked(nowMs) }
+                val nowMs = syncClockAndFencesLocked().first
+                val ctrl = ledger.activeControlCount
+                val rec = cooldownAndFreeze.createFreeze(scope, nowMs, timeoutMs.coerceAtLeast(1L), ctrl, configState.value)
+                rec.also { refreshStatusLocked(nowMs) }
             }
-        return buildAuthFreezeLease(record)
-    }
-
-    override suspend fun onNetworkGenerationChanged() {
-        notifyNetworkChanged("networkChanged")
-    }
-
-    override suspend fun notifyNetworkChanged(reason: String) {
-        mutex.withLock {
-            val nowMs = syncClockAndFencesLocked()
-            advanceNetworkGenerationLocked()
-            waitQueue.clearDeferredReadinessLocked()
-            wakeNextWaitersLocked()
-            refreshStatusLocked(nowMs)
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "NetworkGenerationAdvanced",
-                severity = DiagnosticSeverity.INFO,
-                outcome = "advanced",
-                detailCode = reason,
-                stage = "network-gateway",
-                extraData =
-                    mapOf(
-                        "networkGeneration" to networkGen.toString(),
-                        "proxyTypes" to ProxyManager.proxyTypeSummary(),
-                    ),
-            )
-            availabilitySignalsMutable.tryEmit(Unit)
-        }
-    }
-
-    override suspend fun notifyCredentialsChanged() {
-        mutex.withLock {
-            val nowMs = syncClockAndFencesLocked()
-            if (!cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
-                anonymousDirectRestricted = false
-            }
-            waitQueue.clearDeferredReadinessLocked()
-            wakeNextWaitersLocked()
-            refreshStatusLocked(nowMs)
-            availabilitySignalsMutable.tryEmit(Unit)
-        }
-    }
-
-    override suspend fun resetSoftState() {
-        mutex.withLock {
-            val nowMs = syncClockAndFencesLocked()
-            channelGate.resetSoftState()
-            connectivity.resetSoftState()
-            probeInFlight = false
-            anonymousDirectRestricted = false
-            cooldownAndFreeze.clearNonAccountCooldowns()
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "SoftStateReset",
-                severity = DiagnosticSeverity.WARN,
-                outcome = "reset",
-                stage = "network-gateway",
-            )
-            waitQueue.clearDeferredReadinessLocked()
-            wakeNextWaitersLocked()
-            refreshStatusLocked(nowMs)
-            availabilitySignalsMutable.tryEmit(Unit)
-        }
-    }
-
-    private fun buildAuthFreezeLease(record: GatewayCooldownAndFreezeTracker.FreezeRecord): AuthFreezeLease =
-        object : AuthFreezeLease {
-            override val scope: AuthFreezeLease.Scope = record.scope
-            override val isActive: Boolean get() = record.active
-
-            override suspend fun release() {
-                withContext(NonCancellable) {
-                    mutex.withLock {
-                        if (cooldownAndFreeze.releaseFreeze(record.id, ledger.activeControlCount, configState.value)) {
-                            refreshStatusLocked(monotonicClock.nowMs())
-                            wakeNextWaitersLocked()
-                            availabilitySignalsMutable.tryEmit(Unit)
-                        }
+        return cooldownAndFreeze.buildFreezeLease(record) { id ->
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (cooldownAndFreeze.releaseFreeze(id, ledger.activeControlCount, configState.value)) {
+                        pumpAndNotifyLocked(monotonicClock.nowMs())
                     }
                 }
             }
+        }
+    }
+
+    override suspend fun onNetworkGenerationChanged() = notifyNetworkChanged("networkChanged")
+
+    override suspend fun notifyNetworkChanged(reason: String) =
+        mutex.withLock {
+            val nowMs = syncClockAndFencesLocked().first
+            advanceNetworkGenerationLocked()
+            waitQueue.clearDeferredReadinessLocked()
+            NetworkGatewayDiagnostics.reportNetworkGenerationAdvanced(reporter, reason, networkGen, ProxyManager.proxyTypeSummary())
+            pumpAndNotifyLocked(nowMs)
+        }
+
+    override suspend fun notifyCredentialsChanged() =
+        mutex.withLock {
+            val nowMs = syncClockAndFencesLocked().first
+            if (!cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) anonymousDirectRestricted = false
+            waitQueue.clearDeferredReadinessLocked()
+            pumpAndNotifyLocked(nowMs)
+        }
+
+    override suspend fun resetSoftState() =
+        mutex.withLock {
+            val nowMs = syncClockAndFencesLocked().first
+            channelGate.resetSoftState()
+            connectivity.resetSoftState()
+            anonymousDirectRestricted = false
+            cooldownAndFreeze.clearNonAccountCooldowns()
+            val sev = DiagnosticSeverity.WARN
+            NetworkGatewayDiagnostics.reportFallback(reporter, "SoftStateReset", sev, "reset", stage = "network-gateway")
+            waitQueue.clearDeferredReadinessLocked()
+            pumpAndNotifyLocked(nowMs)
         }
 
     @Suppress("ReturnCount")
-    private fun admitDataPoolLocked(
+    internal fun tryAdmitLocked(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-        currentConfig: NetworkGatewayConfig,
+        holderJob: Job?,
+        nowMs: Long,
+        recordWait: Boolean,
+    ): Admission {
+        val pool = if (egress.trafficClass == NetworkTrafficClass.AuthControl) POOL_CONTROL else POOL_DATA
+        val invalid =
+            when {
+                !context.isComplete -> "missingContext" to DiagnosticSeverity.ERROR
+                holderJob?.isActive == false -> "holderCancelled" to DiagnosticSeverity.WARN
+                else -> null
+            }
+        if (invalid != null) {
+            return Admission.FailFast(FailureCode.Unexpected, reason = invalid.first).also {
+                NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, pool, it, true, null, invalid.second)
+            }
+        }
+        return when (egress.trafficClass) {
+            NetworkTrafficClass.AuthControl -> {
+                ledger.reserveControlPool(egress, context, configState.value, holderJob).also {
+                    NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, POOL_CONTROL, it, recordWait)
+                }
+            }
+
+            NetworkTrafficClass.MediaProbe -> {
+                tryAdmitMediaLocked(egress, context, nowMs, holderJob, recordWait)
+            }
+
+            else -> {
+                tryAdmitBusinessLocked(egress, context, nowMs, holderJob, recordWait)
+            }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun tryAdmitMediaLocked(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
         nowMs: Long,
         holderJob: Job?,
-    ): NetworkGateway.Admission {
-        checkHardPreconditionsLocked(egress, context, currentConfig, nowMs)?.let { refusal ->
-            emitAdmission(egress, context, currentConfig, POOL_DATA, refusal, DiagnosticSeverity.WARN)
-            return refusal
+        recordWait: Boolean,
+    ): Admission {
+        val pool = DataPoolKind.MediaProbe.wireName
+        val offlineBreak = connectivity.offlineSuspended
+        if (offlineBreak && !connectivity.canIceBreak(context, OFFLINE_ICE_BREAK_KEY)) {
+            if (scope != null) connectivity.claimOfflineRejudgeOnDemand(nowMs, networkGen)?.let(::launchOfflineRejudge)
+            return Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended").also {
+                NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, pool, it, true)
+            }
         }
-
-        val canBreakHost = connectivity.canIceBreak(context, egress.host)
-        val gateRequest =
-            ChannelGate.AdmitRequest(
-                host = egress.host,
-                baseCap = currentConfig.hostCap(egress.host),
-                nowMs = nowMs,
-                userInitiated = canBreakHost,
-                demand = context.effectiveDemand(),
-                source = egress.source,
-            )
-        val allow =
-            when (val check = channelGate.previewAdmit(gateRequest)) {
-                is ChannelGate.AdmitCheck.Allow -> {
-                    check
-                }
-
-                else -> {
-                    if (check is ChannelGate.AdmitCheck.Suspended) {
-                        maybeLaunchSelfWakeProbeLocked(egress.host, nowMs)
-                    }
-                    val refusal = mapGateRefusal(check, context.hasNextHop)
-                    val stateWire =
-                        if (check is ChannelGate.AdmitCheck.Suspended) ChannelGate.HealthState.Suspended.wireName else null
-                    emitAdmission(egress, context, currentConfig, POOL_DATA, refusal, DiagnosticSeverity.WARN, stateWire)
-                    return refusal
-                }
-            }
-
-        val cooldownCheck = checkCooldownDecisionLocked(egress, context, nowMs, canBreakHost)
-        cooldownCheck.refusal?.let { decision ->
-            emitAdmission(egress, context, currentConfig, POOL_DATA, decision, DiagnosticSeverity.WARN, allow.state.wireName)
-            return decision
+        val cd = cooldownAndFreeze.evaluateCooldown(egress, context, nowMs, connectivity.canIceBreak(context, egress.host))
+        cd.refusal?.let {
+            NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, pool, it, recordWait)
+            return it
         }
-
-        if (cooldownAndFreeze.isAuthFrozenFor(egress)) {
-            val wait = NetworkGateway.Admission.WaitSignal(AUTH_FREEZE_BUCKET_ID, AUTH_FREEZE_BUCKET_ID)
-            emitAdmission(egress, context, currentConfig, POOL_DATA, wait, DiagnosticSeverity.WARN, allow.state.wireName)
-            return wait
-        }
-
-        val decision = reserveDataOrWaitLocked(egress, context, currentConfig, allow, nowMs, holderJob)
-        if (decision is NetworkGateway.Admission.Grant) {
-            channelGate.commitAdmit(gateRequest)
-            if (allow.brokeIce) {
-                channelGate.commitIceBreak(egress.host, nowMs)
-                connectivity.markIceBreakUsed(context, egress.host)
-            }
-            if (connectivity.offlineSuspended && connectivity.canIceBreak(context, OFFLINE_ICE_BREAK_KEY)) {
-                connectivity.consumeOfflineIceBreak(context, OFFLINE_ICE_BREAK_KEY)
-            }
-            if (cooldownCheck.bypassedSoftCooldown) {
-                connectivity.markIceBreakUsed(context, egress.host)
-            }
+        val cfg = configState.value
+        val decision =
+            ledger.tryAdmitMediaLease(egress, context, cfg, cfg.hostCap(egress.host), channelGate.hasEntry(egress.host), nowMs, holderJob)
+        if (decision is Admission.Grant) {
+            if (offlineBreak) connectivity.consumeOfflineIceBreak(context, OFFLINE_ICE_BREAK_KEY)
+            if (cd.bypassedSoftCooldown) connectivity.markIceBreakUsed(context, egress.host)
+        } else {
+            NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, pool, decision, recordWait)
         }
         return decision
     }
 
-    @Suppress("LongMethod")
-    private fun reserveDataOrWaitLocked(
+    @Suppress("ReturnCount")
+    private fun tryAdmitBusinessLocked(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-        currentConfig: NetworkGatewayConfig,
-        allow: ChannelGate.AdmitCheck.Allow,
         nowMs: Long,
         holderJob: Job?,
-    ): NetworkGateway.Admission {
-        val capacity =
-            assessDataCapacityLocked(
-                egress = egress,
-                context = context,
-                config = currentConfig,
-                effectiveHostCap = allow.effectiveHostCap,
-                nowMs = nowMs,
-            )
-        val blocked = capacity.blocked
-        if (blocked != null) {
-            val deferMs =
-                ledger.peekRequestWindowDeferUntil(
-                    windowKey = capacity.windowKey,
-                    nowMs = nowMs,
-                    requestsPerWindow = capacity.requestsPerWindow,
-                    requestWindowMs = capacity.requestWindowMs,
-                )
-            val refusal =
-                if (deferMs != null) {
-                    NetworkGateway.Admission.DeferUntil(monotonicAtMs = deferMs, reason = "requestWindow")
-                } else {
-                    NetworkGateway.Admission.WaitSignal(blocked.wireName, "${blocked.wireName}:${blocked.active}/${blocked.cap}")
-                }
-            emitAdmission(
-                egress,
-                context,
-                currentConfig,
-                capacity.pool.wireName,
-                refusal,
-                DiagnosticSeverity.WARN,
-                allow.state.wireName,
-            )
+        recordWait: Boolean,
+    ): Admission {
+        val cfg = configState.value
+        val (allow, refusal, chState) = precheckBusinessLocked(egress, context, cfg, nowMs, allowSideEffects = true)
+        if (refusal != null) {
+            NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, POOL_DATA, refusal, recordWait, chState)
             return refusal
         }
-        val reservation =
-            ledger.reserveDataBucketsAndWindow(
-                GatewayBucketLedger.DataReserveRequest(
-                    egress = egress,
-                    pool = capacity.pool,
-                    context = context,
-                    windowKey = capacity.windowKey,
-                    requestsPerWindow = capacity.requestsPerWindow,
-                    requestWindowMs = capacity.requestWindowMs,
-                    nowMs = nowMs,
-                    holderJob = holderJob,
-                    onLeak = { leaseId -> recoverLeakedLease(leaseId) },
-                ),
-            )
-        val severity =
-            if (reservation.admission is NetworkGateway.Admission.Grant) DiagnosticSeverity.INFO else DiagnosticSeverity.WARN
-        emitAdmission(
-            egress,
-            context,
-            currentConfig,
-            capacity.pool.wireName,
-            reservation.admission,
-            severity,
-            allow.state.wireName,
-            rolledBack = reservation.rolledBack,
-        )
-        return reservation.admission
+        val cd = cooldownAndFreeze.evaluateCooldown(egress, context, nowMs, connectivity.canIceBreak(context, egress.host))
+        val gateAllow = requireNotNull(allow)
+        cd.refusal?.let {
+            NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, POOL_DATA, it, recordWait, gateAllow.state.wireName)
+            return it
+        }
+        val pool = GatewayPoolLedger.resolvePool(egress.trafficClass, context.effectiveDemand())
+        val profile = dynamicRegistry.profileForSourceKey(egress.sourceKey)
+        val frozen = cooldownAndFreeze.isAuthFrozenFor(egress)
+        val decision =
+            ledger.tryAdmitBusinessLease(egress, context, pool, cfg, profile, gateAllow.effectiveHostCap, frozen, nowMs, holderJob)
+        if (decision is Admission.Grant) {
+            channelGate.touchEntry(egress.host, nowMs)
+            if (gateAllow.brokeIce) {
+                channelGate.applyIceBreak(egress.host, nowMs)
+                connectivity.markIceBreakUsed(context, egress.host)
+            }
+            if (connectivity.offlineSuspended) connectivity.consumeOfflineIceBreak(context, OFFLINE_ICE_BREAK_KEY)
+            if (cd.bypassedSoftCooldown) connectivity.markIceBreakUsed(context, egress.host)
+        }
+        val isFreeze = decision is Admission.WaitSignal && decision.bucketId == AUTH_FREEZE_BUCKET_ID
+        val repPool = if (isFreeze) POOL_DATA else pool.wireName
+        NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, repPool, decision, recordWait, gateAllow.state.wireName)
+        return decision
     }
 
-    @Suppress("ReturnCount")
-    private fun checkHardPreconditionsLocked(
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
+    private fun precheckBusinessLocked(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-        currentConfig: NetworkGatewayConfig,
+        cfg: NetworkGatewayConfig,
         nowMs: Long,
-    ): NetworkGateway.Admission? {
-        if (egress.host == GITHUB_API_HOST &&
-            egress.credentialGroup.endsWith(ANON_SUFFIX) &&
-            egress.source != NetworkSource.UpdateCheck
-        ) {
-            anonymousDirectRestricted = true
-            return NetworkGateway.Admission.FailFast(FailureCode.AuthRequired, reason = "anonDirectRestricted")
+        allowSideEffects: Boolean,
+    ): Triple<ChannelGate.AdmitCheck.Allow?, Admission?, String?> {
+        val anonGh = egress.host == GITHUB_API_HOST && egress.credentialGroup.endsWith(ANON_SUFFIX)
+        if (anonGh && egress.source != NetworkSource.UpdateCheck) {
+            if (allowSideEffects) anonymousDirectRestricted = true
+            return Triple(null, Admission.FailFast(FailureCode.AuthRequired, reason = "anonDirectRestricted"), null)
         }
         if (connectivity.offlineSuspended && !connectivity.canIceBreak(context, OFFLINE_ICE_BREAK_KEY)) {
-            maybeScheduleOfflineRejudgeLocked(nowMs)
-            return NetworkGateway.Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended")
+            if (allowSideEffects && scope != null) {
+                connectivity.claimOfflineRejudgeOnDemand(nowMs, networkGen)?.let(::launchOfflineRejudge)
+            }
+            return Triple(null, Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended"), null)
         }
-        if (channelGate.totalActiveZombies() >= currentConfig.globalMaxConcurrent) {
-            return NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = "poolSaturatedByZombies")
+        if (channelGate.totalActiveZombies() >= cfg.globalMaxConcurrent) {
+            return Triple(null, Admission.FailFast(FailureCode.ResourceStuck, reason = "poolSaturatedByZombies"), null)
         }
-        return null
-    }
-
-    @Suppress("ReturnCount")
-    private fun maybeScheduleOfflineRejudgeLocked(
-        nowMs: Long,
-        ignoreInterval: Boolean = false,
-    ) {
-        if (offlineRejudgeInFlight) return
-        val lastJudgementMs = connectivity.lastJudgementAtMs()
-        if (!ignoreInterval && lastJudgementMs != null && nowMs - lastJudgementMs < offlineRejudgeIntervalMs) return
-        if (scope == null) return
-        offlineRejudgeJob?.cancel()
-        offlineRejudgeJob = null
-        offlineRejudgeInFlight = true
-        val start =
-            ConnectivityProbeStart(
-                claim = null,
-                generation = networkGen,
-                epoch = connectivity.currentEpoch(),
+        val canBreak = connectivity.canIceBreak(context, egress.host)
+        val cap = cfg.hostCap(egress.host)
+        val check =
+            channelGate.evaluate(
+                ChannelGate.AdmitRequest(egress.host, cap, nowMs, canBreak, context.effectiveDemand(), egress.source),
             )
-        scope.launch {
-            try {
-                runConnectivityJudgement(start)
-            } finally {
-                withContext(NonCancellable) {
-                    mutex.withLock {
-                        offlineRejudgeInFlight = false
-                        refreshStatusLocked(monotonicClock.nowMs())
-                    }
-                }
+        if (check !is ChannelGate.AdmitCheck.Allow) {
+            if (allowSideEffects && check is ChannelGate.AdmitCheck.Suspended && scope != null) {
+                val blocked = cooldownAndFreeze.isHostCooldownBlocked(egress.host, nowMs)
+                channelGate.claimDueSelfWakeProbe(egress.host, nowMs, networkGen, blocked)?.let(::launchChannelProbe)
             }
+            val wire = if (check is ChannelGate.AdmitCheck.Suspended) ChannelGate.HealthState.Suspended.wireName else null
+            return Triple(null, channelGate.mapRefusal(check, context.hasNextHop), wire)
         }
-    }
-
-    @Suppress("ReturnCount", "UnusedParameter")
-    private fun scheduleOfflineSelfWakeLocked(nowMs: Long) {
-        val hasWaiters = waitQueue.pendingWaiterCount() > 0
-        val hasSubscribers = availabilitySignalsMutable.subscriptionCount.value > 0
-        if (!connectivity.offlineSuspended || (!hasWaiters && !hasSubscribers)) {
-            offlineRejudgeJob?.cancel()
-            offlineRejudgeJob = null
-            return
-        }
-        if (offlineRejudgeInFlight || offlineRejudgeJob?.isActive == true) return
-        val targetScope = scope ?: return
-        offlineRejudgeJob =
-            targetScope.launch {
-                delayFn(offlineRejudgeIntervalMs)
-                onOfflineSelfWakeTimer()
-            }
-    }
-
-    private suspend fun onOfflineSelfWakeTimer() {
-        withContext(NonCancellable) {
-            mutex.withLock {
-                offlineRejudgeJob = null
-                val nowMs = syncClockAndFencesLocked()
-                if (!connectivity.offlineSuspended || offlineRejudgeInFlight) {
-                    refreshStatusLocked(nowMs)
-                    return@withLock
-                }
-                val lastJudgementMs = connectivity.lastJudgementAtMs()
-                if (lastJudgementMs != null && nowMs - lastJudgementMs < offlineRejudgeIntervalMs) {
-                    refreshStatusLocked(nowMs)
-                    return@withLock
-                }
-                offlineRejudgeIntervalMs = OFFLINE_REJUDGE_RETRY_INTERVAL_MS
-                maybeScheduleOfflineRejudgeLocked(nowMs, ignoreInterval = true)
-            }
-        }
+        return Triple(check, null, check.state.wireName)
     }
 
     @Suppress("ReturnCount")
-    private fun scheduleChannelAttentionLocked(nowMs: Long) {
-        val targetScope = scope ?: return
-        val earliest = channelGate.earliestAttentionAtMs(nowMs)
-        if (earliest == null) {
-            channelAttentionJob?.cancel()
-            channelAttentionJob = null
-            scheduledChannelAttentionAtMs = null
-            stalledChannelAttentionAtMs = null
-            return
-        }
-        val target =
-            if (earliest <= nowMs && stalledChannelAttentionAtMs == earliest) {
-                nowMs + CHANNEL_ATTENTION_STALL_RETRY_MS
-            } else {
-                earliest
-            }
-        val needsReschedule =
-            channelAttentionJob?.isActive != true || scheduledChannelAttentionAtMs != target
-        if (!needsReschedule) return
-        channelAttentionJob?.cancel()
-        scheduledChannelAttentionAtMs = target
-        val waitMs = (target - nowMs).coerceAtLeast(1L)
-        channelAttentionJob =
-            targetScope.launch {
-                delayFn(waitMs)
-                onChannelAttentionTimer(target)
-            }
-    }
-
-    private suspend fun onChannelAttentionTimer(targetMs: Long) {
-        var probe: PendingChannelProbe? = null
-        withContext(NonCancellable) {
-            mutex.withLock {
-                channelAttentionJob = null
-                scheduledChannelAttentionAtMs = null
-                val nowMs = syncClockAndFencesLocked()
-                if (nowMs < targetMs) {
-                    stalledChannelAttentionAtMs = targetMs
-                    refreshStatusLocked(nowMs)
-                    return@withLock
-                }
-                val trippedBefore = channelGate.trippedChannelCount(nowMs)
-                refreshStatusLocked(nowMs, scheduleTimers = false)
-                val trippedAfter = channelGate.trippedChannelCount(nowMs)
-                var shouldEmit = trippedAfter < trippedBefore
-                if (!probeInFlight) {
-                    val candidate =
-                        channelGate.nextBanPoolCandidate(
-                            excludingHost = null,
-                            nowMs = nowMs,
-                            isCooldownBlocked = { host -> cooldownAndFreeze.isHostCooldownBlocked(host, nowMs) },
-                            hostCapOf = { host -> configState.value.hostCap(host) },
-                        )
-                    if (candidate != null) {
-                        stalledChannelAttentionAtMs = null
-                        probe = startChannelProbeLocked(candidate)
-                        shouldEmit = true
-                    } else if (trippedAfter == 0) {
-                        stalledChannelAttentionAtMs = null
-                    } else {
-                        val earliest = channelGate.earliestAttentionAtMs(nowMs)
-                        stalledChannelAttentionAtMs = earliest?.takeIf { it <= nowMs }
-                    }
-                } else {
-                    stalledChannelAttentionAtMs =
-                        channelGate.earliestAttentionAtMs(nowMs)?.takeIf { it <= nowMs }
-                }
-                wakeNextWaitersLocked()
-                if (shouldEmit) availabilitySignalsMutable.tryEmit(Unit)
-                if (probe == null) {
-                    refreshStatusLocked(nowMs)
-                }
-            }
-        }
-        probe?.let { launchPiggybackProbe(it) }
-    }
-
-    private fun mapGateRefusal(
-        check: ChannelGate.AdmitCheck,
-        hasNextHop: Boolean,
-    ): NetworkGateway.Admission =
-        when (check) {
-            ChannelGate.AdmitCheck.SaturatedByZombies -> {
-                if (hasNextHop) {
-                    NetworkGateway.Admission.SwitchHop(FailureCode.ResourceStuck, reason = "hostSaturatedByZombies")
-                } else {
-                    NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = "hostSaturatedByZombies")
-                }
-            }
-
-            ChannelGate.AdmitCheck.Suspended -> {
-                if (hasNextHop) {
-                    NetworkGateway.Admission.SwitchHop(FailureCode.NetworkUnreachable, reason = "channelSuspended")
-                } else {
-                    NetworkGateway.Admission.FailFast(FailureCode.NetworkUnreachable, reason = "channelSuspended")
-                }
-            }
-
-            ChannelGate.AdmitCheck.PrefetchBlocked -> {
-                NetworkGateway.Admission.FailFast(FailureCode.NetworkUnreachable, reason = "prefetchBlockedInDegradedChannel")
-            }
-
-            is ChannelGate.AdmitCheck.Allow -> {
-                error("unexpected allow in refusal mapper")
-            }
-        }
-
-    private fun checkCooldownDecisionLocked(
+    internal fun checkWaiterSweepDecisionLocked(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         nowMs: Long,
-        canBreakSoftCooldown: Boolean,
-    ): CooldownCheckResult {
-        val cooldown = cooldownAndFreeze.effectiveCooldown(egress, nowMs) ?: return CooldownCheckResult()
-        if (cooldown.newlyObservedClamp) {
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "RateLimitClamped",
-                severity = DiagnosticSeverity.WARN,
-                host = egress.host,
-                detailCode = cooldown.clampReason,
-                operationId = context.operationId,
-                parentOperationId = context.parentOperationId,
-                stage = "network-admission",
-                extraData = mapOf("remainingMs" to cooldown.remainingMs.toString()),
-            )
+    ): Pair<Admission, String?>? {
+        if (!context.isComplete) return Admission.FailFast(FailureCode.Unexpected, reason = "missingContext") to null
+        if (egress.trafficClass == NetworkTrafficClass.AuthControl) return null
+        val canBreak = connectivity.canIceBreak(context, egress.host)
+        if (egress.trafficClass == NetworkTrafficClass.MediaProbe) {
+            val refusal =
+                if (connectivity.offlineSuspended && !connectivity.canIceBreak(context, OFFLINE_ICE_BREAK_KEY)) {
+                    Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended")
+                } else {
+                    cooldownAndFreeze.evaluateCooldown(egress, context, nowMs, canBreak).refusal
+                }
+            return refusal?.let { it to null }
         }
-        return when {
-            canBreakSoftCooldown && !cooldown.isAccountScoped -> {
-                CooldownCheckResult(bypassedSoftCooldown = true)
-            }
-
-            context.hasNextHop -> {
-                CooldownCheckResult(
-                    refusal = NetworkGateway.Admission.SwitchHop(FailureCode.CooldownActive, cooldown.remainingMs, reason = "cooldown"),
-                )
-            }
-
-            cooldown.remainingMs <= SHORT_COOLDOWN_DEFER_THRESHOLD_MS -> {
-                CooldownCheckResult(
-                    refusal = NetworkGateway.Admission.DeferUntil(cooldown.untilMonotonicMs, reason = "shortCooldown"),
-                )
-            }
-
-            else -> {
-                CooldownCheckResult(
-                    refusal =
-                        NetworkGateway.Admission.FailFast(
-                            FailureCode.CooldownActive,
-                            cooldown.remainingMs,
-                            reason = "longCooldown",
-                        ),
-                )
-            }
-        }
+        val (_, gateRefusal, chState) = precheckBusinessLocked(egress, context, configState.value, nowMs, allowSideEffects = false)
+        val refusal = gateRefusal ?: cooldownAndFreeze.evaluateCooldown(egress, context, nowMs, canBreak).refusal
+        return refusal?.let { it to chState }
     }
 
-    private fun syncClockAndFencesLocked(): Long {
-        val nowMs = monotonicClock.nowMs()
-        val currentSleepGen = monotonicClock.sleepWakeGeneration.value
-        if (currentSleepGen != observedSleepWakeGen) {
-            observedSleepWakeGen = currentSleepGen
-            val deltaMs = monotonicClock.lastSleepCompensationDeltaMs()
-            advanceNetworkGenerationLocked()
-            wakeNextWaitersLocked()
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "SleepWakeCompensation",
-                severity = DiagnosticSeverity.WARN,
-                outcome = "compensated",
-                stage = "monotonic-clock",
-                extraData = mapOf("deltaMs" to deltaMs.toString(), "networkGeneration" to networkGen.toString()),
-            )
-            availabilitySignalsMutable.tryEmit(Unit)
-        }
-        if (cooldownAndFreeze.expireTimedOutFreezes(nowMs)) {
-            wakeNextWaitersLocked()
-            availabilitySignalsMutable.tryEmit(Unit)
-        }
+    internal fun effectiveCapFor(
+        sourceKey: String,
+        host: String,
+        nowMs: Long,
+    ): Int {
+        if (connectivity.offlineSuspended) return 0
+        val blocked = cooldownAndFreeze.isHostCooldownBlocked(host, nowMs)
+        return SourceConcurrencyPolicy.effectiveCap(sourceKey, host, configState.value, dynamicRegistry, channelGate, blocked, nowMs)
+    }
+
+    internal fun syncBeforeEntryLocked(): Long {
+        val (nowMs, syncUnlocked) = syncClockAndFencesLocked()
+        val timeUnlocked = syncUnlocked || waitQueue.hasDueDeferredWaiter(nowMs) || ledger.pruneExpiredWindows(nowMs)
+        if (timeUnlocked && waitQueue.hasWaiters()) waitQueue.pumpLocked(nowMs)
         return nowMs
     }
 
-    private suspend fun releaseFreezeByTimeout(freezeId: Long) {
+    private fun syncClockAndFencesLocked(): Pair<Long, Boolean> {
+        val nowMs = monotonicClock.nowMs()
+        var unlocked = false
+        val sleepGen = monotonicClock.sleepWakeGeneration.value
+        if (sleepGen != observedSleepWakeGen) {
+            observedSleepWakeGen = sleepGen
+            advanceNetworkGenerationLocked()
+            unlocked = true
+            NetworkGatewayDiagnostics.reportSleepWakeCompensation(reporter, monotonicClock.lastSleepCompensationDeltaMs(), networkGen)
+            availabilitySignalsMutable.tryEmit(Unit)
+        }
+        val (freezeExpired, adapterExpired) = cooldownAndFreeze.syncExpired(nowMs)
+        if (freezeExpired) availabilitySignalsMutable.tryEmit(Unit)
+        if (freezeExpired || adapterExpired || channelGate.expireBansIfDue(nowMs)) unlocked = true
+        return nowMs to unlocked
+    }
+
+    internal fun pumpAndNotifyLocked(nowMs: Long) {
+        waitQueue.pumpLocked(nowMs)
+        refreshStatusLocked(nowMs)
+        availabilitySignalsMutable.tryEmit(Unit)
+    }
+
+    internal fun refreshStatusLocked(nowMs: Long) {
+        if (anonymousDirectRestricted && !cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
+            anonymousDirectRestricted = false
+        }
+        statusTracker.refreshFrom(nowMs, channelGate, connectivity, cooldownAndFreeze, anonymousDirectRestricted, networkGen)
+        rescheduleTimerLocked(nowMs)
+    }
+
+    @Suppress("ReturnCount")
+    internal fun rescheduleTimerLocked(nowMs: Long) {
+        val targetScope = scope ?: return
+        val hasDemand = waitQueue.hasWaiters() || availabilitySignalsMutable.subscriptionCount.value > 0
+        val hostCooldown = { h: String -> cooldownAndFreeze.hostCooldownUntilMs(h, nowMs) }
+        val chWake = channelGate.earliestAttentionAtMs(nowMs, channelGate.isProbeInFlight(), hostCooldown)
+        val nextMs =
+            listOfNotNull(
+                waitQueue.earliestDeadlineAtMs(),
+                cooldownAndFreeze.earliestDeadlineAtMs(nowMs),
+                chWake,
+                connectivity.earliestOfflineRejudgeAtMs(nowMs, hasDemand),
+            ).minOrNull()
+        if (nextMs == null) {
+            timerJob?.cancel()
+            timerJob = null
+            scheduledWakeAtMs = null
+            return
+        }
+        if (timerJob?.isActive == true && scheduledWakeAtMs == nextMs) return
+        timerJob?.cancel()
+        scheduledWakeAtMs = nextMs
+        val armedAtMs = nowMs
+        timerJob =
+            targetScope.launch {
+                delayFn((nextMs - nowMs).coerceAtLeast(1L))
+                onTimerTick(armedAtMs, nextMs)
+            }
+    }
+
+    private suspend fun onTimerTick(
+        armedAtNowMs: Long,
+        targetAtMs: Long,
+    ) {
+        var probeToLaunch: ChannelGate.PendingProbe? = null
+        var rejudgeToLaunch: GatewayConnectivityTracker.RejudgeStart? = null
         withContext(NonCancellable) {
             mutex.withLock {
-                if (cooldownAndFreeze.releaseFreezeByTimeout(freezeId)) {
-                    refreshStatusLocked(monotonicClock.nowMs())
-                    wakeNextWaitersLocked()
-                    availabilitySignalsMutable.tryEmit(Unit)
+                if (scheduledWakeAtMs != targetAtMs) return@withLock
+                timerJob = null
+                scheduledWakeAtMs = null
+                val tickNowMs = syncClockAndFencesLocked().first
+                if (tickNowMs < targetAtMs) {
+                    if (tickNowMs > armedAtNowMs) rescheduleTimerLocked(tickNowMs)
+                    return@withLock
                 }
+                channelGate.expireBansIfDue(tickNowMs)
+                probeToLaunch = claimBanPoolProbeLocked(excludingHost = null, nowMs = tickNowMs)
+                rejudgeToLaunch = connectivity.claimScheduledOfflineRejudge(tickNowMs, networkGen)
+                pumpAndNotifyLocked(tickNowMs)
             }
         }
+        probeToLaunch?.let(::launchChannelProbe)
+        rejudgeToLaunch?.let(::launchOfflineRejudge)
     }
 
     private fun advanceNetworkGenerationLocked() {
         networkGen += 1L
-        probeInFlight = false
         connectivity.onNetworkGenerationChanged()
         channelGate.onNetworkGenerationChanged()
         cooldownAndFreeze.clearNonAccountCooldowns()
     }
 
-    internal fun refreshStatusLocked(
+    private fun claimBanPoolProbeLocked(
+        excludingHost: String?,
         nowMs: Long,
-        scheduleTimers: Boolean = true,
-    ) {
-        if (anonymousDirectRestricted && !cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) {
-            anonymousDirectRestricted = false
+    ): ChannelGate.PendingProbe? =
+        scope?.let {
+            val isBlocked = { h: String -> cooldownAndFreeze.isHostCooldownBlocked(h, nowMs) }
+            val capOf = { h: String -> configState.value.hostCap(h) }
+            channelGate.claimNextBanPoolProbe(excludingHost, nowMs, networkGen, isBlocked, capOf)
         }
-        cooldownAndFreeze.pruneExpiredAdapterCooldowns(nowMs)
-        val hasSoftState =
-            channelGate.hasResettableSoftState(nowMs) ||
-                connectivity.offlineSuspended ||
-                cooldownAndFreeze.hasResettableCooldown(nowMs)
-        statusTracker.refresh(
-            isAuthFrozen = cooldownAndFreeze.hasActiveFreeze(),
-            isAnonymousDirectRestricted = anonymousDirectRestricted,
-            isOfflineSuspended = connectivity.offlineSuspended,
-            activeCooldowns = cooldownAndFreeze.activeCooldownCount(nowMs),
-            trippedChannelCount = channelGate.trippedChannelCount(nowMs),
-            hasResettableSoftState = hasSoftState,
-            networkGeneration = networkGen,
-        )
-        cooldownAndFreeze.scheduleExpiryRefresh(
-            nowMs = nowMs,
-            coroScope = scope,
-            delayFn = delayFn,
-            onExpired = ::onCooldownExpiryTimer,
-        )
-        if (scheduleTimers) {
-            scheduleChannelAttentionLocked(nowMs)
-            scheduleOfflineSelfWakeLocked(nowMs)
-        }
-    }
 
-    private suspend fun onCooldownExpiryTimer(targetExpiryMs: Long) {
-        withContext(NonCancellable) {
-            mutex.withLock {
-                val nowMs = syncClockAndFencesLocked()
-                if (nowMs < targetExpiryMs) {
-                    cooldownAndFreeze.markExpiryStalled(targetExpiryMs)
-                } else {
-                    cooldownAndFreeze.clearExpiryStall()
-                    refreshStatusLocked(nowMs)
-                    wakeNextWaitersLocked()
-                    availabilitySignalsMutable.tryEmit(Unit)
-                }
-            }
-        }
-    }
-
-    private fun claimPiggybackProbeLocked(
-        currentHost: String,
-        nowMs: Long,
-        currentConfig: NetworkGatewayConfig,
-    ): PendingChannelProbe? {
-        val candidate =
-            if (probeInFlight || scope == null) {
-                null
-            } else {
-                channelGate.nextBanPoolCandidate(
-                    excludingHost = currentHost,
-                    nowMs = nowMs,
-                    isCooldownBlocked = { host -> cooldownAndFreeze.isHostCooldownBlocked(host, nowMs) },
-                    hostCapOf = { host -> currentConfig.hostCap(host) },
-                )
-            }
-        return candidate?.let { host -> startChannelProbeLocked(host) }
-    }
-
-    @Suppress("ReturnCount")
-    private fun maybeLaunchSelfWakeProbeLocked(
-        host: String,
-        nowMs: Long,
-    ) {
-        if (probeInFlight || scope == null) return
-        val snapshot = channelGate.snapshot(host, nowMs)
-        if (snapshot.state != ChannelGate.HealthState.Suspended) return
-        val suspendedUntilMs = snapshot.suspendedUntilMs ?: return
-        if (nowMs < suspendedUntilMs) return
-        launchPiggybackProbe(startChannelProbeLocked(host))
-    }
-
-    internal fun reportChannelBanTripped(host: String) {
-        NetworkGatewayDiagnostics.reportFallback(
-            reporter = reporter,
-            fallbackKind = "ChannelBanTripped",
-            severity = DiagnosticSeverity.WARN,
-            outcome = "banned",
-            host = GatewayNetworkRunner.sanitizeDiagnosticHost(host),
-            detailCode = "suspended",
-            stage = "channel-gate",
-            extraData = mapOf("networkGeneration" to networkGen.toString()),
-        )
-    }
-
-    private fun reportChannelBanTrippedIfNew(
-        host: String,
-        nowMs: Long,
-        wasSuspended: Boolean,
-    ) {
-        if (!wasSuspended && channelGate.readOnlyHealth(host, nowMs).state == ChannelGate.HealthState.Suspended) {
-            reportChannelBanTripped(host)
-        }
-    }
-
-    private fun reportChannelProbeSettled(
-        host: String,
-        succeeded: Boolean,
-    ) {
-        NetworkGatewayDiagnostics.reportFallback(
-            reporter = reporter,
-            fallbackKind = "ChannelProbeSettled",
-            severity = if (succeeded) DiagnosticSeverity.INFO else DiagnosticSeverity.WARN,
-            outcome = if (succeeded) "succeeded" else "failed",
-            host = GatewayNetworkRunner.sanitizeDiagnosticHost(host),
-            detailCode = if (succeeded) "success" else "failure",
-            stage = "channel-probe",
-            extraData = mapOf("networkGeneration" to networkGen.toString()),
-        )
-    }
-
-    private fun reportConnectivityVerdictApplied(
-        verdict: ConnectivityJudge.Verdict,
-        wasOffline: Boolean,
-        hostsInWindow: Set<String>,
-    ) {
-        val offline = verdict == ConnectivityJudge.Verdict.Offline
-        if (!offline && wasOffline == connectivity.offlineSuspended) return
-        NetworkGatewayDiagnostics.reportFallback(
-            reporter = reporter,
-            fallbackKind = "ConnectivityVerdictApplied",
-            severity = if (offline) DiagnosticSeverity.WARN else DiagnosticSeverity.INFO,
-            outcome = if (offline) "offline" else "online",
-            detailCode = if (offline) "offline" else "online",
-            stage = "connectivity-judge",
-            extraData =
-                mapOf(
-                    "hostsInWindow" to hostsInWindow.size.toString(),
-                    "networkGeneration" to networkGen.toString(),
-                ),
-        )
-    }
-
-    private fun startChannelProbeLocked(host: String): PendingChannelProbe {
-        probeInFlight = true
-        val attemptId = nextProbeAttemptId++
-        probeAttemptId = attemptId
-        return PendingChannelProbe(host = host, generation = networkGen, attemptId = attemptId)
-    }
-
-    private fun launchPiggybackProbe(probe: PendingChannelProbe) {
+    private fun launchChannelProbe(probe: ChannelGate.PendingProbe) {
         val targetScope = scope ?: return
-        targetScope.launch {
-            val succeeded =
-                try {
-                    withTimeoutOrNull(ChannelGate.PROBE_TIMEOUT_MS) { channelProber.probe(probe.host) } == true
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
+        channelGate.launchSingleFlightProbe(targetScope, probe.host, channelProber) { ok ->
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    val nowMs = monotonicClock.nowMs()
+                    if (channelGate.settleProbeResult(probe, ok, networkGen, nowMs, reporter)) pumpAndNotifyLocked(nowMs)
+                }
+            }
+        }
+    }
+
+    private fun launchOfflineRejudge(start: GatewayConnectivityTracker.RejudgeStart) =
+        scope?.let { s -> connectivity.launchJudgement(s, connectivityJudge) { finishConnectivity(start, it) } }
+
+    private suspend fun finishConnectivity(
+        start: GatewayConnectivityTracker.RejudgeStart,
+        verdict: ConnectivityJudge.Verdict?,
+    ) = withContext(NonCancellable) {
+        mutex.withLock {
+            val nowMs = monotonicClock.nowMs()
+            val applied =
+                if (verdict == null) {
+                    connectivity.abortStart(start)
                     false
+                } else {
+                    connectivity.settleVerdict(start, verdict, networkGen, nowMs, channelGate, reporter)
                 }
-            withContext(NonCancellable) {
-                mutex.withLock {
-                    val nowMs = monotonicClock.nowMs()
-                    val currentAttempt = probeInFlight && probeAttemptId == probe.attemptId
-                    if (currentAttempt) {
-                        probeInFlight = false
-                        if (networkGen == probe.generation) {
-                            val wasSuspended =
-                                channelGate.readOnlyHealth(probe.host, nowMs).state ==
-                                    ChannelGate.HealthState.Suspended
-                            channelGate.onProbeResult(host = probe.host, succeeded = succeeded, nowMs = nowMs)
-                            reportChannelProbeSettled(probe.host, succeeded)
-                            reportChannelBanTrippedIfNew(probe.host, nowMs, wasSuspended)
-                            refreshStatusLocked(nowMs)
-                            wakeNextWaitersLocked()
-                            availabilitySignalsMutable.tryEmit(Unit)
-                        }
-                    }
-                }
-            }
+            if (applied) pumpAndNotifyLocked(nowMs) else refreshStatusLocked(nowMs)
         }
     }
-
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun runConnectivityJudgement(start: ConnectivityProbeStart) {
-        var applied = false
-        try {
-            val verdict =
-                try {
-                    withTimeoutOrNull(CONNECTIVITY_PROBE_TIMEOUT_MS) { connectivityJudge.judge() }
-                        ?: ConnectivityJudge.Verdict.Online
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    ConnectivityJudge.Verdict.Online
-                }
-            withContext(NonCancellable) {
-                mutex.withLock {
-                    val nowMs = monotonicClock.nowMs()
-                    val hostsInWindow = start.claim?.hostsInWindow ?: emptySet()
-                    if (networkGen == start.generation) {
-                        val wasOffline = connectivity.offlineSuspended
-                        applied =
-                            connectivity.applyVerdict(
-                                verdict = verdict,
-                                hostsInWindow = hostsInWindow,
-                                nowMs = nowMs,
-                                channelGate = channelGate,
-                                stamp =
-                                    GatewayConnectivityTracker.ProbeStamp(
-                                        epoch = start.epoch,
-                                        token = start.claim?.token,
-                                    ),
-                            )
-                        if (applied) {
-                            if (!connectivity.offlineSuspended) {
-                                offlineRejudgeIntervalMs = OFFLINE_REJUDGE_FIRST_INTERVAL_MS
-                            }
-                            refreshStatusLocked(nowMs)
-                            wakeNextWaitersLocked()
-                            reportConnectivityVerdictApplied(verdict, wasOffline, hostsInWindow)
-                            availabilitySignalsMutable.tryEmit(Unit)
-                        }
-                    }
-                }
-            }
-        } finally {
-            val claim = start.claim
-            if (!applied && claim != null) {
-                withContext(NonCancellable) {
-                    mutex.withLock { connectivity.abortProbe(claim) }
-                }
-            }
-        }
-    }
-
-    private fun poolName(egress: NetworkEgress): String =
-        if (egress.trafficClass == NetworkTrafficClass.AuthControl) POOL_CONTROL else POOL_DATA
-
-    private fun emitAdmission(
-        egress: NetworkEgress,
-        context: NetworkAttemptContext,
-        config: NetworkGatewayConfig,
-        pool: String,
-        admission: NetworkGateway.Admission,
-        severity: DiagnosticSeverity,
-        channelState: String? = null,
-        rolledBack: Boolean = false,
-    ) {
-        if (
-            egress.trafficClass == NetworkTrafficClass.MediaProbe &&
-            admission is NetworkGateway.Admission.Grant &&
-            !rolledBack
-        ) {
-            return
-        }
-        val active = if (pool == POOL_CONTROL) ledger.activeControlCount else ledger.activeGlobalCount()
-        val cap = if (pool == POOL_CONTROL) config.controlPoolMaxConcurrent else config.globalMaxConcurrent
-        NetworkGatewayDiagnostics.reportAdmission(
-            reporter,
-            egress,
-            context,
-            config,
-            pool,
-            active,
-            cap,
-            admission,
-            severity,
-            channelState,
-            rolledBack,
-        )
-    }
-
-    private data class CooldownCheckResult(
-        val refusal: NetworkGateway.Admission? = null,
-        val bypassedSoftCooldown: Boolean = false,
-    )
-
-    private data class PendingChannelProbe(
-        val host: String,
-        val generation: Long,
-        val attemptId: Long,
-    )
-
-    private data class ConnectivityProbeStart(
-        val claim: GatewayConnectivityTracker.ProbeClaim?,
-        val generation: Long,
-        val epoch: Long,
-    )
 
     companion object {
         const val SHORT_COOLDOWN_DEFER_THRESHOLD_MS = 10_000L
@@ -1306,19 +611,17 @@ internal class DefaultNetworkGateway(
         const val CONNECTIVITY_PROBE_TIMEOUT_MS = 2_000L
         const val OFFLINE_REJUDGE_FIRST_INTERVAL_MS = 5_000L
         const val OFFLINE_REJUDGE_RETRY_INTERVAL_MS = 15_000L
-        const val CHANNEL_ATTENTION_STALL_RETRY_MS = 5_000L
         const val AUTH_FREEZE_BUCKET_ID = "fence:authFreeze"
         const val MAX_MEDIA_QUEUE = GatewayWaitQueue.MAX_MEDIA_QUEUE
         const val AGING_THRESHOLD_MS = GatewayWaitQueue.AGING_THRESHOLD_MS
         const val BUSINESS_QUEUE_WAIT_TIMEOUT_MS = GatewayWaitQueue.BUSINESS_QUEUE_WAIT_TIMEOUT_MS
         const val MEDIA_QUEUE_WAIT_TIMEOUT_MS = GatewayWaitQueue.MEDIA_QUEUE_WAIT_TIMEOUT_MS
         const val ZOMBIE_LEASE_TIMEOUT_MS = 5_000L
-
         const val GITHUB_API_HOST = "api.github.com"
         const val ANON_SUFFIX = ":anon"
+        const val OFFLINE_ICE_BREAK_KEY = "*"
         private const val POOL_CONTROL = "control"
         private const val POOL_DATA = "data"
-        const val OFFLINE_ICE_BREAK_KEY = "*"
         private const val SIGNAL_BUFFER_CAPACITY = 64
     }
 }

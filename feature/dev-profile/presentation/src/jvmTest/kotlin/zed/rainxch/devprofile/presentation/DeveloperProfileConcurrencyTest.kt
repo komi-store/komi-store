@@ -6,10 +6,12 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
@@ -32,6 +34,7 @@ class DeveloperProfileConcurrencyTest {
     @Test
     fun retryWhileLoadActiveJoinsSingleFlightWithoutDuplicateProfileFetch() =
         runBlocking {
+            withContext(Dispatchers.Main) {}
             val profileCalls = AtomicInteger(0)
             val profileEntered = CompletableDeferred<Unit>()
             val releaseProfile = CompletableDeferred<Unit>()
@@ -113,6 +116,7 @@ class DeveloperProfileConcurrencyTest {
     @Test
     fun onSceneParkedCancelsActiveBatchScanAndOnSceneVisibleResumesCleanly() =
         runBlocking {
+            withContext(Dispatchers.Main) {}
             val repoScanCalls = AtomicInteger(0)
             val firstScanEntered = CompletableDeferred<Unit>()
             val firstScanCancelled = CompletableDeferred<Boolean>()

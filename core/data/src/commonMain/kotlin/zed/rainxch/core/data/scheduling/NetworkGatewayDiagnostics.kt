@@ -6,7 +6,8 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 
-// Centralized structured diagnostic reporting for DefaultNetworkGateway.
+// Centralized structured diagnostic reporting for DefaultNetworkGateway and GatewayWaitQueue.
+@Suppress("TooManyFunctions")
 internal object NetworkGatewayDiagnostics {
     @Suppress("LongParameterList")
     fun reportAdmission(
@@ -77,6 +78,7 @@ internal object NetworkGatewayDiagnostics {
         )
     }
 
+    @Suppress("LongParameterList")
     fun reportFallback(
         reporter: DiagnosticReporter,
         fallbackKind: String,
@@ -101,6 +103,185 @@ internal object NetworkGatewayDiagnostics {
                 stage = stage,
                 extraData = extraData,
             ),
+        )
+    }
+
+    fun reportChannelBanTripped(
+        reporter: DiagnosticReporter,
+        host: String,
+        networkGen: Long,
+    ) {
+        reportFallback(
+            reporter = reporter,
+            fallbackKind = "ChannelBanTripped",
+            severity = DiagnosticSeverity.WARN,
+            outcome = "banned",
+            host = host,
+            detailCode = "suspended",
+            stage = "channel-gate",
+            extraData = mapOf("networkGeneration" to networkGen.toString()),
+        )
+    }
+
+    fun reportChannelProbeSettled(
+        reporter: DiagnosticReporter,
+        host: String,
+        succeeded: Boolean,
+        networkGen: Long,
+    ) {
+        reportFallback(
+            reporter = reporter,
+            fallbackKind = "ChannelProbeSettled",
+            severity = if (succeeded) DiagnosticSeverity.INFO else DiagnosticSeverity.WARN,
+            outcome = if (succeeded) "succeeded" else "failed",
+            host = host,
+            detailCode = if (succeeded) "success" else "failure",
+            stage = "channel-probe",
+            extraData = mapOf("networkGeneration" to networkGen.toString()),
+        )
+    }
+
+    fun reportConnectivityVerdict(
+        reporter: DiagnosticReporter,
+        verdict: ConnectivityJudge.Verdict,
+        hostsInWindow: Int,
+        networkGen: Long,
+    ) {
+        val offline = verdict == ConnectivityJudge.Verdict.Offline
+        reportFallback(
+            reporter = reporter,
+            fallbackKind = "ConnectivityVerdictApplied",
+            severity = if (offline) DiagnosticSeverity.WARN else DiagnosticSeverity.INFO,
+            outcome = if (offline) "offline" else "online",
+            detailCode = if (offline) "offline" else "online",
+            stage = "connectivity-judge",
+            extraData =
+                mapOf(
+                    "hostsInWindow" to hostsInWindow.toString(),
+                    "networkGeneration" to networkGen.toString(),
+                ),
+        )
+    }
+
+    @Suppress("LongParameterList")
+    fun reportQueueFallback(
+        reporter: DiagnosticReporter,
+        fallbackKind: String,
+        severity: DiagnosticSeverity,
+        outcome: String,
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        stage: String,
+        detailCode: String? = null,
+        extraData: Map<String, String> = emptyMap(),
+    ) {
+        reportFallback(
+            reporter = reporter,
+            fallbackKind = fallbackKind,
+            severity = severity,
+            outcome = outcome,
+            host = egress.host,
+            detailCode = detailCode,
+            operationId = context.operationId,
+            parentOperationId = context.parentOperationId,
+            stage = stage,
+            extraData = extraData,
+        )
+    }
+
+    fun reportConfigRejected(
+        reporter: DiagnosticReporter,
+        candidateVersion: Int,
+    ) = reportFallback(
+        reporter,
+        "ConfigRejected",
+        DiagnosticSeverity.WARN,
+        "rejected",
+        detailCode = "invalidGatewayConfig",
+        extraData = mapOf("candidateVersion" to candidateVersion.toString()),
+    )
+
+    fun reportNetworkGenerationAdvanced(
+        reporter: DiagnosticReporter,
+        reason: String,
+        networkGen: Long,
+        proxyTypes: String,
+    ) = reportFallback(
+        reporter,
+        "NetworkGenerationAdvanced",
+        DiagnosticSeverity.INFO,
+        "advanced",
+        detailCode = reason,
+        stage = "network-gateway",
+        extraData = mapOf("networkGeneration" to networkGen.toString(), "proxyTypes" to proxyTypes),
+    )
+
+    fun reportSleepWakeCompensation(
+        reporter: DiagnosticReporter,
+        deltaMs: Long,
+        networkGen: Long,
+    ) = reportFallback(
+        reporter,
+        "SleepWakeCompensation",
+        DiagnosticSeverity.WARN,
+        "compensated",
+        stage = "monotonic-clock",
+        extraData = mapOf("deltaMs" to deltaMs.toString(), "networkGeneration" to networkGen.toString()),
+    )
+
+    fun reportMediaHardFailIsolated(
+        reporter: DiagnosticReporter,
+        egress: NetworkEgress,
+        signal: AdapterSignal.HardFail,
+        context: NetworkAttemptContext?,
+    ) = reportFallback(
+        reporter,
+        "MediaHardFailIsolated",
+        DiagnosticSeverity.WARN,
+        "isolated",
+        egress.host,
+        signal.reason,
+        context?.operationId,
+        context?.parentOperationId,
+        "network-signal",
+        mapOf("isConnectivityError" to signal.isConnectivityError.toString()),
+    )
+
+    @Suppress("LongParameterList")
+    fun reportGatewayAdmission(
+        gateway: DefaultNetworkGateway,
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        pool: String,
+        decision: NetworkGateway.Admission,
+        recordWaitEvent: Boolean,
+        channelState: String? = null,
+        severityOverride: DiagnosticSeverity? = null,
+    ) {
+        if (egress.trafficClass == NetworkTrafficClass.MediaProbe && decision is NetworkGateway.Admission.Grant) return
+        val isWaitOrDefer = decision is NetworkGateway.Admission.WaitSignal || decision is NetworkGateway.Admission.DeferUntil
+        if (isWaitOrDefer && !recordWaitEvent) return
+        val cfg = gateway.configState.value
+        val activePermits = if (pool == "control") gateway.ledger.activeControlCount else gateway.ledger.activeGlobalCount()
+        val cap = if (pool == "control") cfg.controlPoolMaxConcurrent else cfg.globalMaxConcurrent
+        val severity =
+            severityOverride ?: when (decision) {
+                is NetworkGateway.Admission.Grant, is NetworkGateway.Admission.DeferUntil -> DiagnosticSeverity.INFO
+                is NetworkGateway.Admission.WaitSignal -> DiagnosticSeverity.DEBUG
+                is NetworkGateway.Admission.FailFast, is NetworkGateway.Admission.SwitchHop -> DiagnosticSeverity.WARN
+            }
+        reportAdmission(
+            gateway.reporter,
+            egress,
+            context,
+            cfg,
+            pool,
+            activePermits,
+            cap,
+            decision,
+            severity,
+            channelState,
+            rolledBack = false,
         )
     }
 

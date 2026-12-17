@@ -1052,14 +1052,15 @@ class UpdateTasksTest {
                     enabledPackages = { synchronized(packages) { packages.toList() } },
                     logger = NoopLogger,
                     monotonicClock = FakeMonotonicClock(),
-                    beforeCheckAllRefreshGate = {
+                ).apply {
+                    checkAllRunner.beforeRefreshGateHook = {
                         if (firstGate) {
                             firstGate = false
                             gateEntered.complete(Unit)
                             gateRelease.await()
                         }
-                    },
-                )
+                    }
+                }
 
             val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
             withTimeout(1_000L) { gateEntered.await() }
@@ -1090,14 +1091,15 @@ class UpdateTasksTest {
                     enabledPackages = { synchronized(packages) { packages.toList() } },
                     logger = NoopLogger,
                     monotonicClock = FakeMonotonicClock(),
-                    afterCheckAllRefreshGateClosed = {
+                ).apply {
+                    checkAllRunner.afterRefreshGateClosedHook = {
                         if (firstGate) {
                             firstGate = false
                             gateEntered.complete(Unit)
                             gateRelease.await()
                         }
-                    },
-                )
+                    }
+                }
 
             val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
             withTimeout(1_000L) { gateEntered.await() }
@@ -1384,14 +1386,15 @@ class UpdateTasksTest {
                     enabledPackages = { synchronized(packages) { packages.toList() } },
                     logger = NoopLogger,
                     monotonicClock = FakeMonotonicClock(),
-                    beforeCheckAllRefreshGate = {
+                ).apply {
+                    checkAllRunner.beforeRefreshGateHook = {
                         if (firstGate) {
                             firstGate = false
                             gateEntered.complete(Unit)
                             gateRelease.await()
                         }
-                    },
-                )
+                    }
+                }
 
             val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
             withTimeout(1_000L) { gateEntered.await() }
@@ -2102,9 +2105,9 @@ class UpdateTasksTest {
         clock: MonotonicClock = FakeMonotonicClock(),
         reporter: DiagnosticReporter = RecordingDiagnosticReporter(),
         gateway: NetworkGateway? = null,
-        beforeCheckAllRefreshGate: suspend () -> Unit = {},
-        afterCheckAllRefreshGateClosed: suspend () -> Unit = {},
-        afterCheckAllParkSubscription: suspend () -> Unit = {},
+        beforeCheckAllRefreshGate: (suspend () -> Unit)? = null,
+        afterCheckAllRefreshGateClosed: (suspend () -> Unit)? = null,
+        afterCheckAllParkSubscription: (suspend () -> Unit)? = null,
     ): UpdateTasksImpl =
         UpdateTasksImpl(
             scope = scope,
@@ -2118,10 +2121,11 @@ class UpdateTasksTest {
             stopConfirmTimeoutMs = stopTimeoutMs,
             pendingReplacementTimeoutMs = pendingReplacementTimeoutMs,
             zeroProgressTimeoutMs = zeroProgressTimeoutMs,
-            beforeCheckAllRefreshGate = beforeCheckAllRefreshGate,
-            afterCheckAllRefreshGateClosed = afterCheckAllRefreshGateClosed,
-            afterCheckAllParkSubscription = afterCheckAllParkSubscription,
-        )
+        ).apply {
+            checkAllRunner.beforeRefreshGateHook = beforeCheckAllRefreshGate
+            checkAllRunner.afterRefreshGateClosedHook = afterCheckAllRefreshGateClosed
+            checkAllRunner.afterParkSubscriptionHook = afterCheckAllParkSubscription
+        }
 
     private fun requestContext(request: WindowCheckRequest): NetworkAttemptContext =
         NetworkAttemptContext(
@@ -2169,7 +2173,6 @@ class UpdateTasksTest {
             globalMaxConcurrent = 1,
             hostMaxConcurrent = 1,
             credentialGroupMaxConcurrent = 1,
-            trafficClassMaxConcurrent = 1,
             sourceMaxConcurrent = 1,
         )
 

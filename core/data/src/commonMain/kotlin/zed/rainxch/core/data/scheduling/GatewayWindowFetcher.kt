@@ -3,34 +3,24 @@
 package zed.rainxch.core.data.scheduling
 
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpRequestTimeoutException
-import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
 import zed.rainxch.core.data.network.BackendApiClient
-import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.ForgejoClientRegistry
-import zed.rainxch.core.data.network.HttpStatusException
-import zed.rainxch.core.data.network.RateLimitedException
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.repository.GithubWindowResponse
 import zed.rainxch.core.data.repository.fetchGithubReleaseWindowDetailed
 import zed.rainxch.core.domain.logging.KomiStoreLogger
-import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
-import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 private const val RELEASE_WINDOW = 50
-private const val HTTP_UNAUTHORIZED = 401
-private const val HTTP_FORBIDDEN = 403
-private const val HTTP_NOT_FOUND = 404
-private const val HTTP_TOO_MANY_REQUESTS = 429
 
 // Executes the full route inside one call. Each hop is admitted by the gateway, the hop request
 // finishes before the lease is released, and AdapterSignal is reported before the next hop starts.
@@ -75,7 +65,6 @@ internal class GatewayWindowFetcher(
             )
         }
 
-    @Suppress("ReturnCount")
     override suspend fun fetchWindow(
         app: InstalledAppEntity,
         context: NetworkAttemptContext,
@@ -158,6 +147,19 @@ internal class GatewayWindowFetcher(
         )
     }
 
+    private fun hasEligibleOverflowHop(
+        hops: List<UpdateHop>,
+        primaryIndex: Int,
+    ): Boolean {
+        for (candidateIndex in (primaryIndex + 1) until hops.size) {
+            val candidate = hops[candidateIndex]
+            if (candidate.kind != UpdateHopKind.GitHub || updateEgress.isGithubAuthenticated()) {
+                return true
+            }
+        }
+        return false
+    }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun executeHopWithAdmission(
         app: InstalledAppEntity,
@@ -173,39 +175,31 @@ internal class GatewayWindowFetcher(
         beforeNetwork: suspend () -> Boolean,
         overflowResults: MutableMap<Int, HopResult>,
     ): HopResult {
-        if (smartOverflowEnabled && hasNextHop) {
+        if (smartOverflowEnabled && hasEligibleOverflowHop(hops, hopIndex)) {
             when (val admission = gateway.admit(egress, context)) {
                 is NetworkGateway.Admission.Grant -> {
-                    // Keep the admitted lease: releasing it and re-entering withLease would
-                    // charge the bucket twice (and burn the overflow coupon twice).
                     onHostSelected(hop.host)
-                    return executeAdmittedHop(
-                        app = app,
-                        hop = hop,
-                        hasNextHop = hasNextHop,
-                        egress = egress,
-                        context = context,
-                        lease = admission.lease,
-                        onGranted = onGranted,
-                    )
+                    return executeUnderLease(egress, context) {
+                        gateway.useGrantedLease(admission.lease, onGranted) {
+                            executeHopRequest(app, hop, hasNextHop)
+                        }
+                    }
                 }
 
                 is NetworkGateway.Admission.WaitSignal -> {
-                    val overflow =
-                        trySmartOverflow(
-                            app = app,
-                            hops = hops,
-                            primaryIndex = hopIndex,
-                            context = context,
-                            onHostSelected = onHostSelected,
-                            onGranted = onGranted,
-                            overflowResults = overflowResults,
-                        )
-                    if (overflow != null) return overflow
+                    trySmartOverflow(
+                        app = app,
+                        hops = hops,
+                        primaryIndex = hopIndex,
+                        context = context,
+                        onHostSelected = onHostSelected,
+                        onGranted = onGranted,
+                        overflowResults = overflowResults,
+                    )?.let { return it }
                 }
 
                 is NetworkGateway.Admission.DeferUntil -> {
-                    // Let withLease queue the primary hop; overflow is only used for slot saturation.
+                    // Fall through to primary withLease queueing; overflow only handles slot saturation.
                 }
 
                 is NetworkGateway.Admission.FailFast -> {
@@ -244,65 +238,16 @@ internal class GatewayWindowFetcher(
                     }
                 }
             } catch (e: CancellationException) {
-                if (granted) {
-                    withContext(NonCancellable) {
-                        gateway.reportSignal(
-                            egress = egress,
-                            signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                            context = context,
-                        )
-                    }
-                }
+                if (granted) reportCleanCancelled(egress, context)
                 throw e
             }
         return when (outcome) {
-            is NetworkGateway.LeaseOutcome.Refused -> {
-                when (val admission = outcome.admission) {
-                    is NetworkGateway.Admission.FailFast -> {
-                        HopResult.TerminalFailure(
-                            TaskFailure(admission.code, admission.retryAfterMs, admission.reason),
-                        )
-                    }
-
-                    is NetworkGateway.Admission.SwitchHop -> {
-                        HopResult.SwitchHop(admission.code, admission.retryAfterMs)
-                    }
-
-                    is NetworkGateway.Admission.WaitSignal -> {
-                        HopResult.TerminalFailure(
-                            TaskFailure(FailureCode.ResourceStuck, detail = admission.reason),
-                        )
-                    }
-
-                    is NetworkGateway.Admission.DeferUntil -> {
-                        HopResult.TerminalFailure(
-                            TaskFailure(FailureCode.CooldownActive, detail = admission.reason),
-                        )
-                    }
-
-                    is NetworkGateway.Admission.Grant -> {
-                        HopResult.TerminalFailure(
-                            TaskFailure(FailureCode.Unexpected, detail = "queuedGrantRefused"),
-                        )
-                    }
-                }
-            }
-
-            is NetworkGateway.LeaseOutcome.Executed -> {
-                val hopOutcome = outcome.value
-                if (hopOutcome == null) {
-                    HopResult.CheckDisabled
-                } else {
-                    gateway.reportSignal(egress = egress, signal = hopOutcome.signal, context = context)
-                    hopOutcome.result
-                }
-            }
+            is NetworkGateway.LeaseOutcome.Refused -> mapRefusal(outcome.admission)
+            is NetworkGateway.LeaseOutcome.Executed -> settleHopOutcome(egress, context, outcome.value)
         }
     }
 
-    // Overflow probes subsequent healthy idle hops when the primary healthy hop is slot-saturated.
-    // Updates selected host before network I/O for accurate attribution; if an overflow hop fails,
-    // restores primary host and falls back to primary withLease queueing.
+    // Overflow probes subsequent eligible idle hops when the primary healthy hop is slot-saturated.
     private suspend fun trySmartOverflow(
         app: InstalledAppEntity,
         hops: List<UpdateHop>,
@@ -327,18 +272,12 @@ internal class GatewayWindowFetcher(
             if (candidateAdmission is NetworkGateway.Admission.Grant) {
                 onHostSelected(candidateHop.host)
                 val result =
-                    executeAdmittedHop(
-                        app = app,
-                        hop = candidateHop,
-                        hasNextHop = candidateHasNext,
-                        egress = candidateEgress,
-                        context = candidateContext,
-                        lease = candidateAdmission.lease,
-                        onGranted = onGranted,
-                    )
-                if (result is HopResult.Releases) {
-                    return result
-                }
+                    executeUnderLease(candidateEgress, candidateContext) {
+                        gateway.useGrantedLease(candidateAdmission.lease, onGranted) {
+                            executeHopRequest(app, candidateHop, candidateHasNext)
+                        }
+                    }
+                if (result is HopResult.Releases) return result
                 overflowResults[candidateIndex] = result
                 onHostSelected(primaryHost)
             }
@@ -346,34 +285,66 @@ internal class GatewayWindowFetcher(
         return null
     }
 
-    private suspend fun executeAdmittedHop(
-        app: InstalledAppEntity,
-        hop: UpdateHop,
-        hasNextHop: Boolean,
+    private suspend fun executeUnderLease(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
-        lease: NetworkGateway.Lease,
-        onGranted: () -> Unit,
+        block: suspend () -> HopOutcome,
     ): HopResult {
-        val outcome: HopOutcome =
+        val outcome =
             try {
-                gateway.useGrantedLease(lease, onGranted) {
-                    executeHopRequest(app, hop, hasNextHop)
-                }
+                block()
             } catch (e: CancellationException) {
-                withContext(NonCancellable) {
-                    gateway.reportSignal(
-                        egress = egress,
-                        signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                        context = context,
-                    )
-                }
+                reportCleanCancelled(egress, context)
                 throw e
             }
+        return settleHopOutcome(egress, context, outcome)
+    }
 
+    private suspend fun settleHopOutcome(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        outcome: HopOutcome?,
+    ): HopResult {
+        if (outcome == null) return HopResult.CheckDisabled
         gateway.reportSignal(egress = egress, signal = outcome.signal, context = context)
         return outcome.result
     }
+
+    private suspend fun reportCleanCancelled(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+    ) {
+        withContext(NonCancellable) {
+            gateway.reportSignal(
+                egress = egress,
+                signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
+                context = context,
+            )
+        }
+    }
+
+    private fun mapRefusal(admission: NetworkGateway.Admission): HopResult =
+        when (admission) {
+            is NetworkGateway.Admission.FailFast -> {
+                HopResult.TerminalFailure(TaskFailure(admission.code, admission.retryAfterMs, admission.reason))
+            }
+
+            is NetworkGateway.Admission.SwitchHop -> {
+                HopResult.SwitchHop(admission.code, admission.retryAfterMs)
+            }
+
+            is NetworkGateway.Admission.WaitSignal -> {
+                HopResult.TerminalFailure(TaskFailure(FailureCode.ResourceStuck, detail = admission.reason))
+            }
+
+            is NetworkGateway.Admission.DeferUntil -> {
+                HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, detail = admission.reason))
+            }
+
+            is NetworkGateway.Admission.Grant -> {
+                HopResult.TerminalFailure(TaskFailure(FailureCode.Unexpected, detail = "queuedGrantRefused"))
+            }
+        }
 
     private suspend fun executeHopRequest(
         app: InstalledAppEntity,
@@ -399,16 +370,24 @@ internal class GatewayWindowFetcher(
                 Result.failure(e)
             }
         val releases = result.getOrNull()
-        return if (releases != null) {
-            HopOutcome(AdapterSignal.Ok, HopResult.Releases(releases.toReleaseWindow(app.includePreReleases)))
-        } else {
-            classifyBackendFailure(
-                error = result.exceptionOrNull(),
-                hasNextHop = hasNextHop,
-                isSignedIn = updateEgress.isGithubAuthenticated(),
-                logger = logger,
-            )
+        if (releases != null) {
+            return HopOutcome(AdapterSignal.Ok, HopResult.Releases(releases.toReleaseWindow(app.includePreReleases)))
         }
+        val error = result.exceptionOrNull()
+        val signal =
+            if (error != null) {
+                GatewayNetworkRunner.classifyBackendThrowableSignal(
+                    error = error,
+                    hasNextHop = hasNextHop,
+                    isSignedIn = updateEgress.isGithubAuthenticated(),
+                )
+            } else {
+                AdapterSignal.HardFail(reason = "backendError", isConnectivityError = false)
+            }
+        if (error != null && signal is AdapterSignal.HardFail && signal.isConnectivityError) {
+            logger.warn("Backend update-check request failed", error)
+        }
+        return HopOutcome(signal, mapSignalToHopResult(signal, hasNextHop = hasNextHop))
     }
 
     private suspend fun runForgejoHop(
@@ -424,11 +403,20 @@ internal class GatewayWindowFetcher(
                 Result.failure(e)
             }
         val releases = result.getOrNull()
-        return if (releases != null) {
-            HopOutcome(AdapterSignal.Ok, HopResult.Releases(releases.toReleaseWindow(app.includePreReleases)))
-        } else {
-            classifyForgejoFailure(host, result.exceptionOrNull(), logger)
+        if (releases != null) {
+            return HopOutcome(AdapterSignal.Ok, HopResult.Releases(releases.toReleaseWindow(app.includePreReleases)))
         }
+        val error = result.exceptionOrNull()
+        val signal =
+            if (error != null) {
+                GatewayNetworkRunner.classifyThrowableSignal(error)
+            } else {
+                AdapterSignal.HardFail(reason = "forgejoError", isConnectivityError = false)
+            }
+        if (error != null && signal is AdapterSignal.HardFail && signal.isConnectivityError) {
+            logger.warn("Forgejo update-check request failed for $host", error)
+        }
+        return HopOutcome(signal, mapSignalToHopResult(signal, hasNextHop = false))
     }
 
     private fun egressFor(hop: UpdateHop): NetworkEgress =
@@ -461,101 +449,57 @@ private class HopOutcome(
     val result: HopResult,
 )
 
-private fun classifyBackendFailure(
-    error: Throwable?,
+private fun mapSignalToHopResult(
+    signal: AdapterSignal,
     hasNextHop: Boolean,
-    isSignedIn: Boolean,
-    logger: KomiStoreLogger,
-): HopOutcome =
-    when (error) {
-        is RateLimitedException -> {
-            val retryMs =
-                resolveRateLimitCooldownMs(
-                    retryAfterHeader = error.retryAfterHeader,
-                    retryAfterSeconds = error.retryAfterSeconds,
-                    resetEpochSeconds = error.resetEpochSeconds,
-                    httpDateHeader = error.httpDateHeader,
-                )
-            val signal =
-                AdapterSignal.RateLimited(
-                    retryAfterHeader = error.retryAfterHeader,
-                    retryAfterSeconds = error.retryAfterSeconds,
-                    resetEpochSeconds = error.resetEpochSeconds,
-                    httpDateHeader = error.httpDateHeader,
-                )
-            val hopResult =
-                if (hasNextHop) {
-                    HopResult.SwitchHop(FailureCode.CooldownActive, retryAfterMs = retryMs)
-                } else {
-                    HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryMs))
-                }
-            HopOutcome(signal, hopResult)
-        }
-
-        is BackendException -> {
-            classifyBackendHttpStatus(error.statusCode, hasNextHop, isSignedIn)
-        }
-
-        is HttpStatusException -> {
-            classifyBackendHttpStatus(error.statusCode, hasNextHop, isSignedIn)
-        }
-
-        else -> {
-            val connectivity = isConnectivityThrowable(error)
-            if (error != null) logger.warn("Backend update-check request failed", error)
-            val reason = error?.let { it::class.simpleName } ?: "backendError"
-            val hopResult =
-                if (hasNextHop) {
-                    HopResult.SwitchHop(FailureCode.NetworkUnreachable)
-                } else {
-                    HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = reason))
-                }
-            HopOutcome(AdapterSignal.HardFail(reason = reason, isConnectivityError = connectivity), hopResult)
-        }
-    }
-
-private fun classifyBackendHttpStatus(
-    statusCode: Int,
-    hasNextHop: Boolean,
-    isSignedIn: Boolean,
-): HopOutcome =
-    when (statusCode) {
-        HTTP_NOT_FOUND -> {
-            if (isSignedIn && hasNextHop) {
-                HopOutcome(
-                    AdapterSignal.SoftGlitch("hopMissFallbackable"),
-                    HopResult.SwitchHop(FailureCode.TargetNotFound),
-                )
+): HopResult =
+    when (signal) {
+        is AdapterSignal.RateLimited -> {
+            val retryMs = resolveRateLimitCooldownMs(signal)
+            if (hasNextHop) {
+                HopResult.SwitchHop(FailureCode.CooldownActive, retryAfterMs = retryMs)
             } else {
-                HopOutcome(
-                    AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound),
-                    HopResult.TerminalFailure(TaskFailure(FailureCode.TargetNotFound)),
-                )
+                HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryMs))
             }
         }
 
-        HTTP_UNAUTHORIZED -> {
-            HopOutcome(
-                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized),
-                HopResult.TerminalFailure(TaskFailure(FailureCode.AuthRequired)),
-            )
-        }
+        is AdapterSignal.TargetTerminal -> {
+            val code =
+                when (signal.kind) {
+                    AdapterSignal.TerminalKind.TargetNotFound -> FailureCode.TargetNotFound
 
-        HTTP_FORBIDDEN -> {
-            HopOutcome(
-                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden),
-                HopResult.TerminalFailure(TaskFailure(FailureCode.AuthRequired)),
-            )
-        }
+                    AdapterSignal.TerminalKind.Unauthorized,
+                    AdapterSignal.TerminalKind.Forbidden,
+                    -> FailureCode.AuthRequired
 
-        else -> {
-            val result =
-                if (hasNextHop) {
-                    HopResult.SwitchHop(FailureCode.NetworkUnreachable)
-                } else {
-                    HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = "http$statusCode"))
+                    AdapterSignal.TerminalKind.AssetLinkExpired -> FailureCode.AssetExpired
+
+                    AdapterSignal.TerminalKind.CleanCancelled -> FailureCode.Unexpected
                 }
-            HopOutcome(AdapterSignal.HardFail(reason = "http$statusCode", isConnectivityError = false), result)
+            HopResult.TerminalFailure(TaskFailure(code))
+        }
+
+        is AdapterSignal.SoftGlitch -> {
+            if (hasNextHop) {
+                val code = if (signal.reason == "hopMissFallbackable") FailureCode.TargetNotFound else FailureCode.NetworkUnreachable
+                HopResult.SwitchHop(code)
+            } else {
+                HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = signal.reason))
+            }
+        }
+
+        is AdapterSignal.HardFail -> {
+            if (hasNextHop) {
+                HopResult.SwitchHop(FailureCode.NetworkUnreachable)
+            } else {
+                HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = signal.reason))
+            }
+        }
+
+        AdapterSignal.Ok,
+        is AdapterSignal.ZombieChanged,
+        -> {
+            HopResult.TerminalFailure(TaskFailure(FailureCode.Unexpected))
         }
     }
 
@@ -578,7 +522,14 @@ private fun classifyGithubResponse(response: GithubWindowResponse): HopOutcome =
         }
 
         is GithubWindowResponse.RateLimited -> {
-            githubRateLimitedOutcome(response)
+            val signal =
+                AdapterSignal.RateLimited(
+                    retryAfterHeader = response.retryAfterHeader,
+                    resetEpochSeconds = response.resetEpochSeconds,
+                    httpDateHeader = response.httpDateHeader,
+                )
+            val retryMs = resolveRateLimitCooldownMs(signal, maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS)
+            HopOutcome(signal, HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryMs)))
         }
 
         is GithubWindowResponse.FakeOkHtmlHijack -> {
@@ -608,153 +559,16 @@ private fun hardFailOutcome(
         HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = reason)),
     )
 
-private fun githubRateLimitedOutcome(response: GithubWindowResponse.RateLimited): HopOutcome {
-    val retryAfterMs =
-        resolveRateLimitCooldownMs(
-            retryAfterHeader = response.retryAfterHeader,
-            resetEpochSeconds = response.resetEpochSeconds,
-            httpDateHeader = response.httpDateHeader,
-            maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
-        )
-    return HopOutcome(
-        AdapterSignal.RateLimited(
-            retryAfterHeader = response.retryAfterHeader,
-            resetEpochSeconds = response.resetEpochSeconds,
-            httpDateHeader = response.httpDateHeader,
-        ),
-        HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryAfterMs)),
-    )
-}
-
-@Suppress("ReturnCount")
-private fun classifyForgejoFailure(
-    host: String,
-    error: Throwable?,
-    logger: KomiStoreLogger,
-): HopOutcome {
-    if (error is RateLimitException) {
-        val info = error.rateLimitInfo
-        val retryAfterMs =
-            resolveRateLimitCooldownMs(
-                retryAfterHeader = info.retryAfterHeader,
-                retryAfterSeconds = info.retryAfterSeconds,
-                resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
-                httpDateHeader = info.serverDateHeader,
-            )
-        return HopOutcome(
-            AdapterSignal.RateLimited(
-                retryAfterHeader = info.retryAfterHeader,
-                retryAfterSeconds = info.retryAfterSeconds,
-                resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
-                httpDateHeader = info.serverDateHeader,
-            ),
-            HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryAfterMs)),
-        )
-    }
-    if (error is HttpStatusException && error.isRateLimitedResponse) {
-        val retryAfterMs =
-            resolveRateLimitCooldownMs(
-                retryAfterHeader = error.retryAfterHeader,
-                retryAfterSeconds = error.retryAfterSeconds,
-                resetEpochSeconds = error.resetEpochSeconds,
-                httpDateHeader = error.httpDateHeader,
-            )
-        return HopOutcome(
-            AdapterSignal.RateLimited(
-                retryAfterHeader = error.retryAfterHeader,
-                retryAfterSeconds = error.retryAfterSeconds,
-                resetEpochSeconds = error.resetEpochSeconds,
-                httpDateHeader = error.httpDateHeader,
-            ),
-            HopResult.TerminalFailure(TaskFailure(FailureCode.CooldownActive, retryAfterMs = retryAfterMs)),
-        )
-    }
-    val httpCode =
-        when (error) {
-            is BackendException -> error.statusCode
-            is HttpStatusException -> error.statusCode
-            else -> parseHttpStatusFromMessage(error?.message)
-        }
-    return if (httpCode != null) {
-        classifyForgejoHttpStatus(httpCode)
-    } else {
-        val connectivity = isConnectivityThrowable(error)
-        if (error != null) logger.warn("Forgejo update-check request failed for $host", error)
-        val reason = error?.let { it::class.simpleName } ?: "forgejoError"
-        HopOutcome(
-            AdapterSignal.HardFail(reason = reason, isConnectivityError = connectivity),
-            HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = reason)),
-        )
-    }
-}
-
-private fun classifyForgejoHttpStatus(httpCode: Int): HopOutcome =
-    when (httpCode) {
-        HTTP_NOT_FOUND -> {
-            HopOutcome(
-                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound),
-                HopResult.TerminalFailure(TaskFailure(FailureCode.TargetNotFound)),
-            )
-        }
-
-        HTTP_UNAUTHORIZED -> {
-            HopOutcome(
-                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized),
-                HopResult.TerminalFailure(TaskFailure(FailureCode.AuthRequired)),
-            )
-        }
-
-        HTTP_FORBIDDEN -> {
-            HopOutcome(
-                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden),
-                HopResult.TerminalFailure(TaskFailure(FailureCode.AuthRequired)),
-            )
-        }
-
-        HTTP_TOO_MANY_REQUESTS -> {
-            HopOutcome(
-                AdapterSignal.RateLimited(),
-                HopResult.TerminalFailure(
-                    TaskFailure(FailureCode.CooldownActive, retryAfterMs = RateLimitDurationResolver.MIN_COOLDOWN_MS),
-                ),
-            )
-        }
-
-        else -> {
-            HopOutcome(
-                AdapterSignal.HardFail(reason = "http$httpCode", isConnectivityError = false),
-                HopResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable, detail = "http$httpCode")),
-            )
-        }
-    }
-
 private fun resolveRateLimitCooldownMs(
-    retryAfterHeader: String? = null,
-    retryAfterSeconds: Long? = null,
-    resetEpochSeconds: Long? = null,
-    httpDateHeader: String? = null,
+    signal: AdapterSignal.RateLimited,
     maxCooldownMs: Long = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
 ): Long =
     RateLimitDurationResolver
         .resolve(
-            retryAfterHeader = retryAfterHeader,
-            retryAfterSeconds = retryAfterSeconds,
-            resetEpochSeconds = resetEpochSeconds,
-            httpDateHeader = httpDateHeader,
+            retryAfterHeader = signal.retryAfterHeader,
+            retryAfterSeconds = signal.retryAfterSeconds,
+            resetEpochSeconds = signal.resetEpochSeconds,
+            httpDateHeader = signal.httpDateHeader,
             localWallNowMs = Clock.System.now().toEpochMilliseconds(),
             maxCooldownMs = maxCooldownMs,
         ).durationMs
-
-private fun isConnectivityThrowable(error: Throwable?): Boolean =
-    error is HttpRequestTimeoutException ||
-        error is UnresolvedAddressException ||
-        error is IOException
-
-private fun parseHttpStatusFromMessage(message: String?): Int? {
-    if (message == null || !message.startsWith("HTTP ")) return null
-    return message
-        .removePrefix("HTTP ")
-        .substringBefore(':')
-        .trim()
-        .toIntOrNull()
-}

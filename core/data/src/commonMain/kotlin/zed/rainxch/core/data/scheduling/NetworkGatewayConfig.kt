@@ -6,8 +6,8 @@ data class NetworkGatewayConfig(
     val globalMaxConcurrent: Int = DEFAULT_GLOBAL_MAX,
     val hostMaxConcurrent: Int = DEFAULT_HOST_MAX,
     val credentialGroupMaxConcurrent: Int = DEFAULT_CREDENTIAL_GROUP_MAX,
-    val trafficClassMaxConcurrent: Int = DEFAULT_TRAFFIC_CLASS_MAX,
     val sourceMaxConcurrent: Int = DEFAULT_SOURCE_MAX,
+    val mediaHostMaxConcurrent: Int = DEFAULT_MEDIA_HOST_MAX,
     val hostOverrides: Map<String, Int> = emptyMap(),
     val credentialGroupOverrides: Map<String, Int> = emptyMap(),
     val trafficClassOverrides: Map<NetworkTrafficClass, Int> = emptyMap(),
@@ -25,10 +25,6 @@ data class NetworkGatewayConfig(
 
     fun credentialGroupCap(group: String): Int = credentialGroupOverrides[group] ?: credentialGroupMaxConcurrent
 
-    fun trafficClassCap(trafficClass: NetworkTrafficClass): Int = trafficClassOverrides[trafficClass] ?: trafficClassMaxConcurrent
-
-    fun sourceCap(source: NetworkSource): Int = sourceOverrides[source] ?: sourceMaxConcurrent
-
     fun sourceKeyCap(sourceKey: String): Int = sourceKeyOverrides[sourceKey] ?: sourceMaxConcurrent
 
     fun validated(): NetworkGatewayConfig? {
@@ -36,8 +32,8 @@ data class NetworkGatewayConfig(
             listOf(
                 hostMaxConcurrent,
                 credentialGroupMaxConcurrent,
-                trafficClassMaxConcurrent,
                 sourceMaxConcurrent,
+                mediaHostMaxConcurrent,
             )
         val validControl = controlPoolMaxConcurrent in 1..MAX_CONTROL_POOL_CAP
         val validGlobal = globalMaxConcurrent in 1..MAX_GLOBAL_CONCURRENCY_CAP
@@ -72,8 +68,8 @@ data class NetworkGatewayConfig(
         const val DEFAULT_GLOBAL_MAX = 12
         const val DEFAULT_HOST_MAX = 3
         const val DEFAULT_CREDENTIAL_GROUP_MAX = 4
-        const val DEFAULT_TRAFFIC_CLASS_MAX = 12
         const val DEFAULT_SOURCE_MAX = 4
+        const val DEFAULT_MEDIA_HOST_MAX = 6
         const val DEFAULT_MAX_QUEUE_CAPACITY = 128
         const val DEFAULT_SPARE_SHED_WATERMARK = 0.75
         const val DEFAULT_REQUESTS_PER_WINDOW = 60

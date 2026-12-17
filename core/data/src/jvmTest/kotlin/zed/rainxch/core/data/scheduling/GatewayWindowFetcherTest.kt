@@ -837,9 +837,10 @@ class GatewayWindowFetcherTest {
         runBlocking {
             val gateway =
                 RecordingGateway().apply {
-                    nextAdmission = NetworkGateway.Admission.WaitSignal(bucketId = "host:backend", reason = "busy")
+                    waitReasonOnLease = TaskWaitReason.WaitingSlot
                 }
             val selectedHosts = mutableListOf<String>()
+            val waits = mutableListOf<TaskWaitReason>()
             var githubCalls = 0
             var backendCalls = 0
             val fetcher =
@@ -856,13 +857,21 @@ class GatewayWindowFetcherTest {
                     },
                 )
 
-            val result = fetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = { selectedHosts += it })
+            val result =
+                fetcher.fetchWindowWithCallbacks(
+                    app = testApp(),
+                    context = CONTEXT,
+                    onHostSelected = { selectedHosts += it },
+                    onWait = { waits += it },
+                    onGranted = {},
+                )
 
             assertTrue(assertIs<WindowFetchResult.Releases>(result).releases.isEmpty())
+            assertEquals(listOf(TaskWaitReason.WaitingSlot), waits)
             assertEquals(0, githubCalls, "an unauthenticated backend wait must not spend anonymous GitHub quota")
             assertEquals(1, backendCalls)
             assertEquals(
-                listOf(UpdateEgress.BACKEND_HOST, UpdateEgress.BACKEND_HOST),
+                listOf(UpdateEgress.BACKEND_HOST),
                 gateway.admissions.map { it.host },
             )
             assertEquals(listOf(UpdateEgress.BACKEND_HOST), selectedHosts)
@@ -1060,6 +1069,35 @@ class GatewayWindowFetcherTest {
 
         override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean = true
     }
+
+    @Test
+    fun unauthenticated_backend_404_reports_target_terminal_and_400_reports_soft_glitch() =
+        runBlocking {
+            val gateway = RecordingGateway()
+            val anonFetcher =
+                fetcher(
+                    gateway = gateway,
+                    backendFetch = { Result.failure(BackendException(404)) },
+                )
+            val r404 = anonFetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = {})
+            assertIs<WindowFetchResult.TerminalFailure>(r404)
+            assertEquals(
+                AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound),
+                gateway.signals.last().second,
+            )
+
+            val badReqGateway = RecordingGateway()
+            val badReqFetcher =
+                fetcher(
+                    gateway = badReqGateway,
+                    backendFetch = { Result.failure(BackendException(400)) },
+                    githubFetch = { GithubWindowResponse.Success(emptyList()) },
+                )
+            val r400 = badReqFetcher.fetchWindow(testApp(), CONTEXT, onHostSelected = {})
+            assertIs<WindowFetchResult.Releases>(r400)
+            val firstSignal = assertIs<AdapterSignal.SoftGlitch>(badReqGateway.signals.first().second)
+            assertEquals("http400", firstSignal.reason)
+        }
 
     private companion object {
         val CONTEXT = NetworkAttemptContext(operationId = "op-1", owner = "tests", attemptId = "hop")

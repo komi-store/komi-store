@@ -49,15 +49,12 @@ internal class UpdateTasksImpl(
     private val zeroProgressTimeoutMs: Long = DEFAULT_ZERO_PROGRESS_TIMEOUT_MS,
     private val manualCheckAllCooldownMs: Long = DEFAULT_MANUAL_CHECK_ALL_COOLDOWN_MS,
     private val autoCheckAllFailureBackoffMs: Long = DEFAULT_AUTO_CHECK_ALL_FAILURE_BACKOFF_MS,
-    private val beforeCheckAllRefreshGate: suspend () -> Unit = {},
-    private val afterCheckAllRefreshGateClosed: suspend () -> Unit = {},
-    private val afterCheckAllParkSubscription: suspend () -> Unit = {},
 ) : UpdateTasks {
     private val registryMutex = Mutex()
     private val effectiveInFlightCapProvider: () -> Int = {
         UpdateTasksHelper.resolveDynamicInFlightCap(inFlightCap, gateway)
     }
-    private val checkAllRunner =
+    internal val checkAllRunner =
         CheckAllRunner(
             inFlightCapProvider = effectiveInFlightCapProvider,
             zeroProgressTimeoutMs = zeroProgressTimeoutMs,
@@ -65,11 +62,8 @@ internal class UpdateTasksImpl(
             reporter = reporter,
             sourceEffectiveCap = { key -> UpdateTasksHelper.resolveSourceEffectiveCap(key, gateway) },
             isTargetFrozen = { target -> gateway?.isAuthFreezeBlocking(targetEgress(target)) == true },
-            beforeRefreshGateCheck = beforeCheckAllRefreshGate,
-            afterRefreshGateClosed = afterCheckAllRefreshGateClosed,
             gateway = gateway,
             isSourceSuspended = { key -> UpdateTasksHelper.isSourceSuspended(key, gateway) },
-            afterParkSubscription = afterCheckAllParkSubscription,
         )
     private val stopSupervisor =
         UpdateTaskStopSupervisor(

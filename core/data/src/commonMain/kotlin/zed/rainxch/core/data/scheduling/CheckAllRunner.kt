@@ -37,12 +37,12 @@ internal class CheckAllRunner(
     private val reporter: DiagnosticReporter,
     private val sourceEffectiveCap: (String) -> Int = { Int.MAX_VALUE },
     private val isTargetFrozen: (PackageTarget) -> Boolean = { false },
-    private val beforeRefreshGateCheck: suspend () -> Unit = {},
-    private val afterRefreshGateClosed: suspend () -> Unit = {},
-    private val afterParkSubscription: suspend () -> Unit = {},
     private val gateway: NetworkGateway? = null,
     private val isSourceSuspended: (String) -> Boolean = { key -> gateway?.isSourceSuspended(key) == true },
 ) {
+    internal var beforeRefreshGateHook: (suspend () -> Unit)? = null
+    internal var afterRefreshGateClosedHook: (suspend () -> Unit)? = null
+    internal var afterParkSubscriptionHook: (suspend () -> Unit)? = null
     constructor(
         inFlightCap: Int,
         zeroProgressTimeoutMs: Long,
@@ -76,7 +76,6 @@ internal class CheckAllRunner(
                 gateway = gateway,
                 isUserInitiated = isUserInitiated,
                 isSourceSuspended = isSourceSuspended,
-                afterParkSubscription = afterParkSubscription,
             )
         val state = RunState(currentCoroutineContext()[Job])
         try {
@@ -89,9 +88,9 @@ internal class CheckAllRunner(
 
             while (true) {
                 driveSelectLoop(state, ctx)?.let { return it }
-                beforeRefreshGateCheck()
+                beforeRefreshGateHook?.invoke()
                 if (!ctx.closeRefreshGate()) {
-                    afterRefreshGateClosed()
+                    afterRefreshGateClosedHook?.invoke()
                     break
                 }
                 state.enqueueDelta(enabledPackages())
@@ -223,7 +222,7 @@ internal class CheckAllRunner(
                 }
             try {
                 ctx.onStageChange(TaskStage.Queued(reason))
-                ctx.afterParkSubscription()
+                afterParkSubscriptionHook?.invoke()
                 if (parkShouldReturnImmediately(state, ctx, reason)) return@coroutineScope
                 reporter.report(
                     SchedulingFallbackEvent(
@@ -449,7 +448,6 @@ internal class CheckAllRunner(
         val gateway: NetworkGateway?,
         val isUserInitiated: () -> Boolean,
         val isSourceSuspended: (String) -> Boolean,
-        val afterParkSubscription: suspend () -> Unit,
     )
 
     private sealed interface LoopEvent {

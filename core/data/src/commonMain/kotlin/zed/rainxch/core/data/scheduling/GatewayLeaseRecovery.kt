@@ -1,10 +1,56 @@
 package zed.rainxch.core.data.scheduling
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal fun DefaultNetworkGateway.releaseActiveLeaseLocked(lease: NetworkGateway.Lease) {
+    val record = ledger.releaseLease(lease.id, disposeHandle = true) ?: return
+    val nowMs = monotonicClock.nowMs()
+    if (record.isZombie && record.trafficClass != NetworkTrafficClass.MediaProbe) {
+        channelGate.onZombieChanged(record.host, delta = -1, crashed = false, nowMs = nowMs)
+    }
+    pumpAndNotifyLocked(nowMs)
+}
+
+internal suspend fun <T> DefaultNetworkGateway.runLeaseWithZombieGuard(
+    lease: NetworkGateway.Lease,
+    onGranted: () -> Unit,
+    block: suspend () -> T,
+): T {
+    val released = AtomicBoolean(false)
+    try {
+        return coroutineScope {
+            val watcher =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        if (!released.get()) scheduleZombieMonitor(lease.id)
+                    }
+                }
+            try {
+                onGranted()
+                block()
+            } finally {
+                released.set(true)
+                watcher.cancel()
+                withContext(NonCancellable) { release(lease) }
+            }
+        }
+    } finally {
+        if (!released.get()) {
+            released.set(true)
+            withContext(NonCancellable) { release(lease) }
+        }
+    }
+}
 
 // Terminal lease recovery is deliberately separate from cancellation-driven zombie monitoring:
 // when a holder Job truly terminates, any lease it still owns is reclaimed exactly once here.

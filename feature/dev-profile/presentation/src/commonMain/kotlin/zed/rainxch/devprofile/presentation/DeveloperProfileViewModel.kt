@@ -5,8 +5,10 @@ package zed.rainxch.devprofile.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.onStart
@@ -26,6 +28,7 @@ import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
 import zed.rainxch.devprofile.domain.repository.DeveloperProfileRepository
 import zed.rainxch.githubstore.core.presentation.res.*
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -36,11 +39,22 @@ class DeveloperProfileViewModel(
     private val favouritesRepository: FavouritesRepository,
     private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
+    @Volatile
     private var hasLoadedInitialData = false
+
+    @Volatile
     private var reposLoaded = false
+
+    @Volatile
     private var loadJob: Job? = null
+
+    @Volatile
     private var contributionsJob: Job? = null
+
+    @Volatile
     private var filterJob: Job? = null
+
+    private val jobLock = Any()
     private val sceneTicket = SceneTicket(SceneSlot.DeveloperProfile, "dev:$username:${hashCode()}")
     private var sceneRegistration: SceneCancelRegistration? = null
 
@@ -49,8 +63,8 @@ class DeveloperProfileViewModel(
         _state
             .onStart {
                 if (!hasLoadedInitialData) {
-                    loadDeveloperData()
                     hasLoadedInitialData = true
+                    loadDeveloperData()
                 }
             }.stateIn(
                 scope = viewModelScope,
@@ -59,81 +73,89 @@ class DeveloperProfileViewModel(
             )
 
     private fun loadDeveloperData() {
-        if (loadJob?.isActive == true) return
-        loadJob =
-            viewModelScope.launch {
-                try {
-                    _state.update {
-                        it.copy(
-                            isLoading = true,
-                            isLoadingRepos = false,
-                            errorMessage = null,
-                        )
-                    }
+        val job =
+            synchronized(jobLock) {
+                if (loadJob?.isInFlight == true) return
+                val created =
+                    viewModelScope.launch(start = CoroutineStart.LAZY) {
+                        try {
+                            _state.update {
+                                it.copy(
+                                    isLoading = true,
+                                    isLoadingRepos = false,
+                                    errorMessage = null,
+                                )
+                            }
 
-                    val profileResult = repository.getDeveloperProfile(username)
-                    val profileError = profileResult.exceptionOrNull()
-                    if (profileError != null) {
-                        rethrowIfCancelled(profileError)
-                        _state.update {
-                            it.copy(
-                                isLoading = false,
-                                errorMessage = profileError.toUserMessage(Res.string.failed_to_load_profile),
-                            )
-                        }
-                        return@launch
-                    }
-                    val profile = profileResult.getOrThrow()
-                    _state.update {
-                        it.copy(
-                            profile = profile,
-                            isLoading = false,
-                            isLoadingRepos = true,
-                            isLoadingContributions = !profile.isOrganization,
-                        )
-                    }
-                    if (!profile.isOrganization) {
-                        loadContributions()
-                    }
+                            val profileResult = repository.getDeveloperProfile(username)
+                            val profileError = profileResult.exceptionOrNull()
+                            if (profileError != null) {
+                                rethrowIfCancelled(profileError)
+                                _state.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        errorMessage = profileError.toUserMessage(Res.string.failed_to_load_profile),
+                                    )
+                                }
+                                return@launch
+                            }
+                            val profile = profileResult.getOrThrow()
+                            ensureActive()
+                            _state.update {
+                                it.copy(
+                                    profile = profile,
+                                    isLoading = false,
+                                    isLoadingRepos = true,
+                                    isLoadingContributions = !profile.isOrganization,
+                                )
+                            }
+                            if (!profile.isOrganization) {
+                                loadContributions()
+                            }
 
-                    val reposResult = repository.getDeveloperRepositories(username)
-                    val reposError = reposResult.exceptionOrNull()
-                    if (reposError != null) {
-                        rethrowIfCancelled(reposError)
-                        _state.update {
-                            it.copy(
-                                isLoading = false,
-                                isLoadingRepos = false,
-                                errorMessage = reposError.toUserMessage(Res.string.failed_to_load_repositories),
-                            )
+                            val reposResult = repository.getDeveloperRepositories(username)
+                            val reposError = reposResult.exceptionOrNull()
+                            if (reposError != null) {
+                                rethrowIfCancelled(reposError)
+                                _state.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        isLoadingRepos = false,
+                                        errorMessage = reposError.toUserMessage(Res.string.failed_to_load_repositories),
+                                    )
+                                }
+                            } else {
+                                ensureActive()
+                                reposLoaded = true
+                                _state.update {
+                                    it.copy(
+                                        repositories = reposResult.getOrThrow().toImmutableList(),
+                                        isLoading = false,
+                                        isLoadingRepos = false,
+                                    )
+                                }
+                                applyFiltersAndSort()
+                            }
+                        } catch (_: RateLimitException) {
+                            _state.update {
+                                it.copy(isLoading = false, isLoadingRepos = false)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            _state.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isLoadingRepos = false,
+                                    errorMessage = e.toUserMessage(Res.string.failed_to_load_profile),
+                                )
+                            }
                         }
-                    } else {
-                        reposLoaded = true
-                        _state.update {
-                            it.copy(
-                                repositories = reposResult.getOrThrow().toImmutableList(),
-                                isLoading = false,
-                                isLoadingRepos = false,
-                            )
-                        }
-                        applyFiltersAndSort()
                     }
-                } catch (_: RateLimitException) {
-                    _state.update {
-                        it.copy(isLoading = false, isLoadingRepos = false)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            isLoadingRepos = false,
-                            errorMessage = e.toUserMessage(Res.string.failed_to_load_profile),
-                        )
-                    }
-                }
+                loadJob = created
+                created
             }
+        job.start()
     }
 
     private fun rethrowIfCancelled(error: Throwable) {
@@ -141,82 +163,98 @@ class DeveloperProfileViewModel(
     }
 
     private fun loadContributions() {
-        contributionsJob?.cancel()
-        contributionsJob =
-            viewModelScope.launch {
-                repository
-                    .getContributionCalendar(username)
-                    .onSuccess { cal ->
-                        _state.update {
-                            it.copy(
-                                contributions = cal,
-                                isLoadingContributions = false,
-                            )
-                        }
-                    }.onFailure { error ->
-                        if (error is CancellationException) throw error
-                        _state.update { it.copy(isLoadingContributions = false) }
+        var previous: Job? = null
+        val job =
+            synchronized(jobLock) {
+                previous = contributionsJob
+                val created =
+                    viewModelScope.launch(start = CoroutineStart.LAZY) {
+                        repository
+                            .getContributionCalendar(username)
+                            .onSuccess { cal ->
+                                _state.update {
+                                    it.copy(
+                                        contributions = cal,
+                                        isLoadingContributions = false,
+                                    )
+                                }
+                            }.onFailure { error ->
+                                if (error is CancellationException) throw error
+                                _state.update { it.copy(isLoadingContributions = false) }
+                            }
                     }
+                contributionsJob = created
+                created
             }
+        previous?.cancel()
+        job.start()
     }
 
     private fun applyFiltersAndSort() {
-        filterJob?.cancel()
-        filterJob =
-            viewModelScope.launch(Dispatchers.Default) {
-                val currentState = _state.value
-                var filtered = currentState.repositories
+        var previous: Job? = null
+        val job =
+            synchronized(jobLock) {
+                previous = filterJob
+                val created =
+                    viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+                        val currentState = _state.value
+                        var filtered = currentState.repositories
 
-                if (currentState.searchQuery.isNotBlank()) {
-                    val query = currentState.searchQuery.lowercase()
-                    filtered =
-                        filtered
-                            .filter { repo ->
-                                repo.name.lowercase().contains(query) ||
-                                    repo.description?.lowercase()?.contains(query) == true
-                            }.toImmutableList()
-                }
-
-                filtered =
-                    when (currentState.currentFilter) {
-                        RepoFilterType.WITH_RELEASES -> {
-                            filtered.filter { it.hasReleases }.toImmutableList()
+                        if (currentState.searchQuery.isNotBlank()) {
+                            val query = currentState.searchQuery.lowercase()
+                            filtered =
+                                filtered
+                                    .filter { repo ->
+                                        repo.name.lowercase().contains(query) ||
+                                            repo.description?.lowercase()?.contains(query) == true
+                                    }.toImmutableList()
                         }
 
-                        RepoFilterType.WITH_INSTALLABLE -> {
-                            filtered.filter { it.hasInstallableAssets }.toImmutableList()
-                        }
+                        filtered =
+                            when (currentState.currentFilter) {
+                                RepoFilterType.WITH_RELEASES -> {
+                                    filtered.filter { it.hasReleases }.toImmutableList()
+                                }
 
-                        RepoFilterType.INSTALLED -> {
-                            filtered.filter { it.isInstalled }.toImmutableList()
-                        }
+                                RepoFilterType.WITH_INSTALLABLE -> {
+                                    filtered.filter { it.hasInstallableAssets }.toImmutableList()
+                                }
 
-                        RepoFilterType.FAVORITES -> {
-                            filtered.filter { it.isFavorite }.toImmutableList()
-                        }
+                                RepoFilterType.INSTALLED -> {
+                                    filtered.filter { it.isInstalled }.toImmutableList()
+                                }
+
+                                RepoFilterType.FAVORITES -> {
+                                    filtered.filter { it.isFavorite }.toImmutableList()
+                                }
+                            }
+
+                        filtered =
+                            when (currentState.currentSort) {
+                                RepoSortType.UPDATED -> {
+                                    filtered
+                                        .sortedByDescending { it.updatedAt }
+                                        .toImmutableList()
+                                }
+
+                                RepoSortType.STARS -> {
+                                    filtered
+                                        .sortedByDescending { it.stargazersCount }
+                                        .toImmutableList()
+                                }
+
+                                RepoSortType.NAME -> {
+                                    filtered.sortedBy { it.name.lowercase() }.toImmutableList()
+                                }
+                            }
+
+                        _state.update { it.copy(filteredRepositories = filtered) }
                     }
-
-                filtered =
-                    when (currentState.currentSort) {
-                        RepoSortType.UPDATED -> {
-                            filtered
-                                .sortedByDescending { it.updatedAt }
-                                .toImmutableList()
-                        }
-
-                        RepoSortType.STARS -> {
-                            filtered
-                                .sortedByDescending { it.stargazersCount }
-                                .toImmutableList()
-                        }
-
-                        RepoSortType.NAME -> {
-                            filtered.sortedBy { it.name.lowercase() }.toImmutableList()
-                        }
-                    }
-
-                _state.update { it.copy(filteredRepositories = filtered) }
+                filterJob = created
+                created
             }
+        previous?.cancel()
+        job.start()
     }
 
     fun onAction(action: DeveloperProfileAction) {
@@ -302,7 +340,7 @@ class DeveloperProfileViewModel(
             hasLoadedInitialData &&
                 (current.profile == null || !reposLoaded) &&
                 current.errorMessage == null &&
-                loadJob?.isActive != true
+                loadJob?.isInFlight != true
         if (needsResume) {
             loadDeveloperData()
         }
@@ -316,12 +354,15 @@ class DeveloperProfileViewModel(
     }
 
     private fun cancelActiveScans() {
-        loadJob?.cancel()
-        loadJob = null
-        contributionsJob?.cancel()
-        contributionsJob = null
-        filterJob?.cancel()
-        filterJob = null
+        val toCancel =
+            synchronized(jobLock) {
+                val jobs = listOfNotNull(loadJob, contributionsJob, filterJob)
+                loadJob = null
+                contributionsJob = null
+                filterJob = null
+                jobs
+            }
+        toCancel.forEach { it.cancel() }
         _state.update {
             it.copy(
                 isLoading = false,
@@ -339,3 +380,6 @@ class DeveloperProfileViewModel(
         cancelActiveScans()
     }
 }
+
+private val Job.isInFlight: Boolean
+    get() = !isCompleted && !isCancelled

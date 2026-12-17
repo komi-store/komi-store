@@ -115,7 +115,7 @@ internal object GatewayPoolLedger {
         return if (sharedUsed < sharedCapacity) {
             null
         } else {
-            PoolBlock("global", sharedUsed, sharedCapacity)
+            PoolBlock("pool:sharedElastic", sharedUsed, sharedCapacity)
         }
     }
 

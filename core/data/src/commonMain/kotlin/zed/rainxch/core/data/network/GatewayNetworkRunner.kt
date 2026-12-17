@@ -99,9 +99,11 @@ class GatewayNetworkRunner(
                 }
                 throw e
             } catch (e: Exception) {
-                val errorSignal = classifyError(e)
-                withContext(NonCancellable) {
-                    activeGateway.reportSignal(egress = egress, signal = errorSignal, context = context)
+                if (granted) {
+                    val errorSignal = classifyError(e)
+                    withContext(NonCancellable) {
+                        activeGateway.reportSignal(egress = egress, signal = errorSignal, context = context)
+                    }
                 }
                 throw e
             }
@@ -166,12 +168,13 @@ class GatewayNetworkRunner(
                 userInitiated = userInitiated,
                 hasNextHop = hasNextHop,
             )
+        val signedIn = isGithubSignedIn()
         return try {
             execute(
                 egress = egress,
                 context = context,
-                classifyResult = { result -> classifyBackendResultSignal(result, hasNextHop) },
-                classifyError = { error -> classifyBackendThrowableSignal(error, hasNextHop) },
+                classifyResult = { result -> classifyBackendResultSignal(result, hasNextHop, isSignedIn = signedIn) },
+                classifyError = { error -> classifyBackendThrowableSignal(error, hasNextHop, isSignedIn = signedIn) },
                 block = block,
             )
         } catch (e: CancellationException) {
@@ -293,6 +296,8 @@ class GatewayNetworkRunner(
         } catch (e: CancellationException) {
             throw e
         } catch (e: GatewayAccessDeniedException) {
+            Result.failure(e)
+        } catch (e: GatewaySwitchHopException) {
             Result.failure(e)
         } catch (e: GatewayRefusedException) {
             Result.failure(e)
@@ -493,6 +498,7 @@ class GatewayNetworkRunner(
         fun classifyBackendResultSignal(
             result: Result<*>,
             hasNextHop: Boolean,
+            isSignedIn: Boolean = true,
         ): AdapterSignal =
             if (result.isSuccess) {
                 AdapterSignal.Ok
@@ -500,14 +506,16 @@ class GatewayNetworkRunner(
                 classifyBackendThrowableSignal(
                     error = result.exceptionOrNull() ?: IllegalStateException("unknown"),
                     hasNextHop = hasNextHop,
+                    isSignedIn = isSignedIn,
                 )
             }
 
         fun classifyBackendThrowableSignal(
             error: Throwable,
             hasNextHop: Boolean,
+            isSignedIn: Boolean = true,
         ): AdapterSignal =
-            if (hasNextHop && httpStatusCodeOf(error) == HTTP_NOT_FOUND) {
+            if (isSignedIn && hasNextHop && httpStatusCodeOf(error) == HTTP_NOT_FOUND) {
                 AdapterSignal.SoftGlitch("hopMissFallbackable")
             } else {
                 classifyThrowableSignal(error)
@@ -654,7 +662,7 @@ class GatewayNetworkRunner(
                 }
             }
 
-        private fun classifyHttpStatusCode(code: Int): AdapterSignal =
+        fun classifyHttpStatusCode(code: Int): AdapterSignal =
             when (code) {
                 HTTP_UNAUTHORIZED -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized)
                 HTTP_FORBIDDEN -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden)

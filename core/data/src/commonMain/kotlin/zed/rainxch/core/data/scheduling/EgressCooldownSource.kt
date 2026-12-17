@@ -33,7 +33,12 @@ internal interface EgressCooldownSource {
     fun isHostCoolingDown(
         host: String,
         nowMonotonicMs: Long,
-    ): Boolean = false
+    ): Boolean = hostCooldownUntilMs(host, nowMonotonicMs) > nowMonotonicMs
+
+    fun hostCooldownUntilMs(
+        host: String,
+        nowMonotonicMs: Long,
+    ): Long = 0L
 
     fun githubCredentialGroup(): String = "github-core:anon"
 
@@ -105,31 +110,39 @@ internal class DefaultEgressCooldownSource(
             }
         }
 
-    override fun isHostCoolingDown(
+    override fun hostCooldownUntilMs(
         host: String,
         nowMonotonicMs: Long,
-    ): Boolean =
+    ): Long =
         synchronized(lock) {
             when (host) {
                 GITHUB_API_HOST -> {
                     val current = rateLimitRepository.getCurrentRateLimit()
                     syncRepoProjectionLocked(current, nowMonotonicMs)
                     val group = credentialTracker.githubCredentialGroup()
-                    githubRepoSlot.originGroup == group &&
-                        githubRepoSlot.isActiveAt(nowMonotonicMs)
+                    if (githubRepoSlot.originGroup == group) {
+                        githubRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it } ?: 0L
+                    } else {
+                        0L
+                    }
                 }
 
                 UpdateEgress.BACKEND_HOST -> {
                     syncBackendTrackerProjectionLocked(backendSnapshotProvider(), nowMonotonicMs)
                     val repoInfo = rateLimitRepository.getCurrentRateLimit()
                     syncRepoProjectionLocked(repoInfo, nowMonotonicMs)
-                    val trackerActive = backendTrackerSlot.isActiveAt(nowMonotonicMs)
-                    val repoActive = repoInfo != null && repoInfo.resource == BACKEND_GROUP && backendRepoSlot.isActiveAt(nowMonotonicMs)
-                    trackerActive || repoActive
+                    val trackerUntil = backendTrackerSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it } ?: 0L
+                    val repoUntil =
+                        if (repoInfo != null && repoInfo.resource == BACKEND_GROUP) {
+                            backendRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it } ?: 0L
+                        } else {
+                            0L
+                        }
+                    maxOf(trackerUntil, repoUntil)
                 }
 
                 else -> {
-                    false
+                    0L
                 }
             }
         }

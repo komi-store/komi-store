@@ -3,33 +3,50 @@ package zed.rainxch.core.data.scheduling
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
 
-// Owns ControlPool + 4-pool elastic DataPool counters, same-host UI floor counters, per-source
-// counters, credential-group request windows, and active leases with all-or-nothing rollback.
+// Zero-boxing flat bulkhead ledger: separates read-only capacity and request-window checks from
+// an infallible single commit point so refusals never roll back counters or emit false pulses.
 @Suppress("TooManyFunctions")
-internal class GatewayBucketLedger {
-    private val activeLeases = mutableMapOf<Long, LeaseRecord>()
-    private val bucketCounts = mutableMapOf<BucketKey, Int>()
-    private val poolCounts = mutableMapOf<DataPoolKind, Int>()
-    private val hostUiCounts = mutableMapOf<String, Int>()
-    private val hostNonUiCounts = mutableMapOf<String, Int>()
+internal class GatewayBucketLedger(
+    private val onLeak: (Long) -> Unit = {},
+) {
+    private val activeLeases = HashMap<Long, LeaseRecord>()
+    private val poolActiveCounts = IntArray(DataPoolKind.entries.size)
+    private val hostCounts = HashMap<String, HostSlots>()
+    private val credentialGroupCounts = HashMap<String, Int>()
+    private val sourceKeyCounts = HashMap<String, Int>()
+    private val trafficClassCounts = IntArray(NetworkTrafficClass.entries.size)
+    private val sourceCounts = IntArray(NetworkSource.entries.size)
     private val sourceKeyActiveSnapshot = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val foregroundActiveSnapshot = MutableStateFlow(0)
-    private val requestWindows = mutableMapOf<String, ArrayDeque<Long>>()
+    private val requestWindows = HashMap<String, WindowBucket>()
     private var nextLeaseId = 1L
+
+    var activeDataTotal: Int = 0
+        private set
+
     var activeControlCount: Int = 0
         private set
 
-    fun activeGlobalCount(): Int = bucketCounts[BucketKey.Global] ?: 0
+    fun activeGlobalCount(): Int = activeDataTotal
 
-    fun activePoolCount(pool: DataPoolKind): Int = poolCounts[pool] ?: 0
+    fun activePoolCount(pool: DataPoolKind): Int = poolActiveCounts[pool.ordinal]
 
     fun activeCountForSource(sourceKey: String): Int = sourceKeyActiveSnapshot.value[sourceKey] ?: 0
 
+    fun sourceKeyActiveFlow(): StateFlow<Map<String, Int>> = sourceKeyActiveSnapshot.asStateFlow()
+
     fun hasActiveForegroundWork(): Boolean = foregroundActiveSnapshot.value > 0
 
+    fun activeLease(leaseId: Long): LeaseRecord? = activeLeases[leaseId]
+
+    fun activeLeaseCount(): Int = activeLeases.size
+
     private fun refreshForegroundSnapshot() {
-        foregroundActiveSnapshot.value = activeControlCount + (poolCounts[DataPoolKind.InteractiveUi] ?: 0)
+        foregroundActiveSnapshot.value = activeControlCount + poolActiveCounts[DataPoolKind.InteractiveUi.ordinal]
     }
 
     fun reserveControlPool(
@@ -37,7 +54,6 @@ internal class GatewayBucketLedger {
         context: NetworkAttemptContext,
         config: NetworkGatewayConfig,
         holderJob: Job?,
-        onLeak: (Long) -> Unit,
     ): NetworkGateway.Admission {
         if (activeControlCount >= config.controlPoolMaxConcurrent) {
             return NetworkGateway.Admission.WaitSignal(
@@ -49,18 +65,53 @@ internal class GatewayBucketLedger {
         refreshForegroundSnapshot()
         val lease =
             registerLease(
-                LeaseSpec(
-                    egress = egress,
-                    context = context,
-                    isControlPool = true,
-                    pool = null,
-                    bucketKeys = emptyList(),
-                    trafficClass = egress.trafficClass,
-                    holderJob = holderJob,
-                    onLeak = onLeak,
-                ),
+                egress = egress,
+                context = context,
+                isControlPool = true,
+                pool = null,
+                holderJob = holderJob,
+                onLeak = onLeak,
             )
         return NetworkGateway.Admission.Grant(lease)
+    }
+
+    @Suppress("ReturnCount", "LongParameterList")
+    fun checkMediaCapacity(
+        egress: NetworkEgress,
+        config: NetworkGatewayConfig,
+        effectiveApiHostCap: Int,
+        channelGateHasEntry: Boolean,
+    ): BlockedBucket? {
+        val budgets = GatewayPoolLedger.resolveBudgets(config)
+        GatewayPoolLedger
+            .checkPoolAdmission(
+                pool = DataPoolKind.MediaProbe,
+                totalDataCap = config.globalMaxConcurrent,
+                budgets = budgets,
+                activeByPool = ::activePoolCount,
+            )?.let { return BlockedBucket(it.bucketId, it.active, it.cap) }
+
+        val slots = hostCounts[egress.host]
+        val apiUi = slots?.apiUi ?: 0
+        val apiNonUi = slots?.apiNonUi ?: 0
+        val media = slots?.media ?: 0
+        val hasExplicitHostCap = config.hostOverrides.containsKey(egress.host)
+        val isSharedHost = hasExplicitHostCap || (apiUi + apiNonUi > 0) || channelGateHasEntry
+        if (!isSharedHost) {
+            if (media >= config.mediaHostMaxConcurrent) {
+                return BlockedBucket("host:${egress.host}", media, config.mediaHostMaxConcurrent)
+            }
+        } else {
+            val totalHostCap = config.hostOverrides[egress.host] ?: maxOf(effectiveApiHostCap, config.mediaHostMaxConcurrent)
+            val total = apiUi + apiNonUi + media
+            if (total >= totalHostCap) {
+                return BlockedBucket("host:${egress.host}", total, totalHostCap)
+            }
+            if (totalHostCap >= 2 && apiUi == 0 && (apiNonUi + media) >= totalHostCap - 1) {
+                return BlockedBucket("host:${egress.host}", apiNonUi + media, totalHostCap - 1)
+            }
+        }
+        return checkOverrideCaps(egress, config)
     }
 
     @Suppress("ReturnCount", "LongParameterList")
@@ -68,7 +119,7 @@ internal class GatewayBucketLedger {
         egress: NetworkEgress,
         pool: DataPoolKind,
         config: NetworkGatewayConfig,
-        effectiveHostCap: Int,
+        effectiveApiHostCap: Int,
         effectiveSourceCap: Int,
     ): BlockedBucket? {
         val budgets = GatewayPoolLedger.resolveBudgets(config)
@@ -80,22 +131,32 @@ internal class GatewayBucketLedger {
                 activeByPool = ::activePoolCount,
             )?.let { return BlockedBucket(it.bucketId, it.active, it.cap) }
 
+        val slots = hostCounts[egress.host]
+        val apiUi = slots?.apiUi ?: 0
+        val apiNonUi = slots?.apiNonUi ?: 0
+        val media = slots?.media ?: 0
         GatewayPoolLedger
             .checkHostAdmission(
                 host = egress.host,
                 pool = pool,
-                effectiveHostCap = effectiveHostCap,
-                hostUiActive = hostUiCounts[egress.host] ?: 0,
-                hostNonUiActive = hostNonUiCounts[egress.host] ?: 0,
+                effectiveHostCap = effectiveApiHostCap,
+                hostUiActive = apiUi,
+                hostNonUiActive = apiNonUi,
             )?.let { return BlockedBucket(it.bucketId, it.active, it.cap) }
 
-        val sourceActive = bucketCounts[BucketKey.LogicalSource(egress.sourceKey)] ?: 0
+        val totalHostCap = config.hostOverrides[egress.host] ?: maxOf(effectiveApiHostCap, config.mediaHostMaxConcurrent)
+        val total = apiUi + apiNonUi + media
+        if (total >= totalHostCap) {
+            return BlockedBucket("host:${egress.host}", total, totalHostCap)
+        }
+
+        val sourceActive = sourceKeyCounts[egress.sourceKey] ?: 0
         if (sourceActive >= effectiveSourceCap) {
             return BlockedBucket("source:${egress.sourceKey}", sourceActive, effectiveSourceCap)
         }
 
         val groupCap = config.credentialGroupCap(egress.credentialGroup)
-        val groupActive = bucketCounts[BucketKey.CredentialGroup(egress.credentialGroup)] ?: 0
+        val groupActive = credentialGroupCounts[egress.credentialGroup] ?: 0
         if (groupActive >= groupCap) {
             return BlockedBucket("group:${egress.credentialGroup}", groupActive, groupCap)
         }
@@ -109,95 +170,170 @@ internal class GatewayBucketLedger {
     ): BlockedBucket? {
         val trafficBlocked =
             config.trafficClassOverrides[egress.trafficClass]?.let { cap ->
-                val active = bucketCounts[BucketKey.TrafficClass(egress.trafficClass)] ?: 0
+                val active = trafficClassCounts[egress.trafficClass.ordinal]
                 if (active >= cap) BlockedBucket("traffic:${egress.trafficClass.name}", active, cap) else null
             }
         val sourceBlocked =
             config.sourceOverrides[egress.source]?.let { cap ->
-                val active = bucketCounts[BucketKey.Source(egress.source)] ?: 0
+                val active = sourceCounts[egress.source.ordinal]
                 if (active >= cap) BlockedBucket("source:${egress.source.name}", active, cap) else null
             }
         return trafficBlocked ?: sourceBlocked
     }
 
-    fun peekRequestWindowDeferUntil(
+    fun checkRequestWindowDeferUntil(
         windowKey: String,
         nowMs: Long,
         requestsPerWindow: Int,
         requestWindowMs: Long,
     ): Long? {
-        val window = requestWindows[windowKey] ?: return null
-        pruneWindow(window, nowMs, requestWindowMs)
-        return if (window.size >= requestsPerWindow) window.first() + requestWindowMs else null
-    }
-
-    // Pure preview variant: never prunes the stored timestamps, so wake classification cannot
-    // mutate the window that the subsequent real admission will inspect.
-    fun previewRequestWindowDeferUntil(
-        windowKey: String,
-        nowMs: Long,
-        requestsPerWindow: Int,
-        requestWindowMs: Long,
-    ): Long? {
-        val window = requestWindows[windowKey] ?: return null
-        val active = window.filter { nowMs - it < requestWindowMs }
-        return if (active.size >= requestsPerWindow) active.first() + requestWindowMs else null
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    fun reserveDataBucketsAndWindow(request: DataReserveRequest): DataReservation {
-        val keys =
-            listOf(
-                BucketKey.Global,
-                BucketKey.Host(request.egress.host),
-                BucketKey.LogicalSource(request.egress.sourceKey),
-                BucketKey.CredentialGroup(request.egress.credentialGroup),
-                BucketKey.TrafficClass(request.egress.trafficClass),
-                BucketKey.Source(request.egress.source),
-            )
-        val reserved = ArrayList<BucketKey>(keys.size)
-        var poolCounted = false
-        try {
-            for (key in keys) {
-                increment(key)
-                reserved.add(key)
-            }
-            incrementPoolAndHost(request.pool, request.egress.host)
-            poolCounted = true
-
-            val window = requestWindows.getOrPut(request.windowKey) { ArrayDeque() }
-            pruneWindow(window, request.nowMs, request.requestWindowMs)
-            if (window.size >= request.requestsPerWindow) {
-                val earliestExpiryMs = window.first() + request.requestWindowMs
-                rollback(reserved, request.pool, request.egress.host, poolCounted)
-                return DataReservation(
-                    admission =
-                        NetworkGateway.Admission.DeferUntil(
-                            monotonicAtMs = earliestExpiryMs,
-                            reason = "${request.windowKey}:window ${window.size}/${request.requestsPerWindow}",
-                        ),
-                    rolledBack = true,
-                )
-            }
-            window.addLast(request.nowMs)
-            val lease =
-                registerLease(
-                    LeaseSpec(
-                        egress = request.egress,
-                        context = request.context,
-                        isControlPool = false,
-                        pool = request.pool,
-                        bucketKeys = reserved,
-                        trafficClass = request.egress.trafficClass,
-                        holderJob = request.holderJob,
-                        onLeak = request.onLeak,
-                    ),
-                )
-            return DataReservation(admission = NetworkGateway.Admission.Grant(lease), rolledBack = false)
-        } catch (error: Exception) {
-            rollback(reserved, request.pool, request.egress.host, poolCounted)
-            throw error
+        val bucket = requestWindows[windowKey] ?: return null
+        bucket.windowMs = requestWindowMs
+        pruneWindow(bucket.timestamps, nowMs, requestWindowMs)
+        return if (bucket.timestamps.size >= requestsPerWindow) {
+            bucket.timestamps.first() + requestWindowMs
+        } else {
+            null
         }
+    }
+
+    fun pruneExpiredWindows(nowMs: Long): Boolean {
+        if (requestWindows.isEmpty()) return false
+        var freedAny = false
+        val iterator = requestWindows.entries.iterator()
+        while (iterator.hasNext()) {
+            val bucket = iterator.next().value
+            if (pruneWindow(bucket.timestamps, nowMs, bucket.windowMs)) {
+                freedAny = true
+            }
+            if (bucket.timestamps.isEmpty()) {
+                iterator.remove()
+            }
+        }
+        return freedAny
+    }
+
+    @Suppress("ReturnCount", "LongParameterList")
+    fun tryAdmitMediaLease(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        config: NetworkGatewayConfig,
+        effectiveApiHostCap: Int,
+        channelGateHasEntry: Boolean,
+        nowMs: Long,
+        holderJob: Job?,
+    ): NetworkGateway.Admission {
+        val blocked = checkMediaCapacity(egress, config, effectiveApiHostCap, channelGateHasEntry)
+        if (blocked != null) {
+            return NetworkGateway.Admission.WaitSignal(blocked.wireName, "${blocked.wireName}:${blocked.active}/${blocked.cap}")
+        }
+        val lease =
+            commitDataLease(
+                egress = egress,
+                pool = DataPoolKind.MediaProbe,
+                context = context,
+                windowKey = null,
+                requestWindowMs = config.requestWindowMs,
+                nowMs = nowMs,
+                holderJob = holderJob,
+                onLeak = onLeak,
+            )
+        return NetworkGateway.Admission.Grant(lease)
+    }
+
+    @Suppress("ReturnCount", "LongParameterList")
+    fun tryAdmitBusinessLease(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        pool: DataPoolKind,
+        config: NetworkGatewayConfig,
+        dynamicProfile: DynamicSourceProfile?,
+        effectiveHostCap: Int,
+        isAuthFrozen: Boolean,
+        nowMs: Long,
+        holderJob: Job?,
+    ): NetworkGateway.Admission {
+        val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
+        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindow
+        val requestWindowMs = dynamicProfile?.requestWindowMs ?: config.requestWindowMs
+        checkRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)?.let { deferAtMs ->
+            return NetworkGateway.Admission.DeferUntil(monotonicAtMs = deferAtMs, reason = "requestWindow")
+        }
+        if (isAuthFrozen) {
+            return NetworkGateway.Admission.WaitSignal(
+                DefaultNetworkGateway.AUTH_FREEZE_BUCKET_ID,
+                DefaultNetworkGateway.AUTH_FREEZE_BUCKET_ID,
+            )
+        }
+        val effectiveSourceCap = minOf(dynamicProfile?.maxConcurrent ?: config.sourceKeyCap(egress.sourceKey), effectiveHostCap)
+        val blocked = checkDataCapacity(egress, pool, config, effectiveHostCap, effectiveSourceCap)
+        if (blocked != null) {
+            return NetworkGateway.Admission.WaitSignal(blocked.wireName, "${blocked.wireName}:${blocked.active}/${blocked.cap}")
+        }
+        val lease =
+            commitDataLease(
+                egress = egress,
+                pool = pool,
+                context = context,
+                windowKey = windowKey,
+                requestWindowMs = requestWindowMs,
+                nowMs = nowMs,
+                holderJob = holderJob,
+                onLeak = onLeak,
+            )
+        return NetworkGateway.Admission.Grant(lease)
+    }
+
+    // Infallible commit point invoked only after all read-only admission checks succeed.
+    @Suppress("LongParameterList")
+    fun commitDataLease(
+        egress: NetworkEgress,
+        pool: DataPoolKind,
+        context: NetworkAttemptContext,
+        windowKey: String?,
+        requestWindowMs: Long,
+        nowMs: Long,
+        holderJob: Job?,
+        onLeak: (Long) -> Unit,
+    ): NetworkGateway.Lease {
+        poolActiveCounts[pool.ordinal] += 1
+        activeDataTotal += 1
+        val slots = hostCounts.getOrPut(egress.host) { HostSlots() }
+        when (pool) {
+            DataPoolKind.InteractiveUi -> {
+                slots.apiUi += 1
+                refreshForegroundSnapshot()
+            }
+
+            DataPoolKind.MediaProbe -> {
+                slots.media += 1
+            }
+
+            DataPoolKind.BulkTransfer, DataPoolKind.BatchScan -> {
+                slots.apiNonUi += 1
+            }
+        }
+        trafficClassCounts[egress.trafficClass.ordinal] += 1
+        sourceCounts[egress.source.ordinal] += 1
+        val nextSourceKey = (sourceKeyCounts[egress.sourceKey] ?: 0) + 1
+        sourceKeyCounts[egress.sourceKey] = nextSourceKey
+        sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value + (egress.sourceKey to nextSourceKey)
+        if (pool != DataPoolKind.MediaProbe) {
+            credentialGroupCounts[egress.credentialGroup] = (credentialGroupCounts[egress.credentialGroup] ?: 0) + 1
+            if (windowKey != null) {
+                val bucket = requestWindows.getOrPut(windowKey) { WindowBucket(ArrayDeque(), requestWindowMs) }
+                bucket.windowMs = requestWindowMs
+                bucket.timestamps.addLast(nowMs)
+            }
+        }
+        return registerLease(
+            egress = egress,
+            context = context,
+            isControlPool = false,
+            pool = pool,
+            holderJob = holderJob,
+            onLeak = onLeak,
+        )
     }
 
     fun releaseLease(
@@ -207,53 +343,25 @@ internal class GatewayBucketLedger {
         val record = activeLeases.remove(leaseId) ?: return null
         if (disposeHandle) record.completionHandle?.dispose()
         if (record.isControlPool) {
-            activeControlCount = maxOf(0, activeControlCount - 1)
+            activeControlCount = (activeControlCount - 1).coerceAtLeast(0)
             refreshForegroundSnapshot()
         } else {
-            for (key in record.bucketKeys) decrement(key)
-            record.pool?.let { decrementPoolAndHost(it, record.host) }
+            val pool = record.pool
+            if (pool != null) {
+                poolActiveCounts[pool.ordinal] = (poolActiveCounts[pool.ordinal] - 1).coerceAtLeast(0)
+                activeDataTotal = (activeDataTotal - 1).coerceAtLeast(0)
+                decrementHostSlot(record.host, pool)
+                if (pool != DataPoolKind.MediaProbe) {
+                    decrementMap(credentialGroupCounts, record.credentialGroup)
+                }
+            }
+            trafficClassCounts[record.trafficClass.ordinal] =
+                (trafficClassCounts[record.trafficClass.ordinal] - 1).coerceAtLeast(0)
+            sourceCounts[record.source.ordinal] = (sourceCounts[record.source.ordinal] - 1).coerceAtLeast(0)
+            decrementSourceKey(record.sourceKey)
         }
         return record
     }
-
-    private fun rollback(
-        reserved: List<BucketKey>,
-        pool: DataPoolKind,
-        host: String,
-        poolCounted: Boolean,
-    ) {
-        if (poolCounted) decrementPoolAndHost(pool, host)
-        for (key in reserved) decrement(key)
-    }
-
-    private fun incrementPoolAndHost(
-        pool: DataPoolKind,
-        host: String,
-    ) {
-        poolCounts[pool] = (poolCounts[pool] ?: 0) + 1
-        if (pool == DataPoolKind.InteractiveUi) {
-            hostUiCounts[host] = (hostUiCounts[host] ?: 0) + 1
-            refreshForegroundSnapshot()
-        } else {
-            hostNonUiCounts[host] = (hostNonUiCounts[host] ?: 0) + 1
-        }
-    }
-
-    private fun decrementPoolAndHost(
-        pool: DataPoolKind,
-        host: String,
-    ) {
-        val nextPool = (poolCounts[pool] ?: 0) - 1
-        if (nextPool <= 0) poolCounts.remove(pool) else poolCounts[pool] = nextPool
-        val hostMap = if (pool == DataPoolKind.InteractiveUi) hostUiCounts else hostNonUiCounts
-        val nextHost = (hostMap[host] ?: 0) - 1
-        if (nextHost <= 0) hostMap.remove(host) else hostMap[host] = nextHost
-        if (pool == DataPoolKind.InteractiveUi) {
-            refreshForegroundSnapshot()
-        }
-    }
-
-    fun activeLease(leaseId: Long): LeaseRecord? = activeLeases[leaseId]
 
     fun reclaimZombieLease(leaseId: Long): LeaseRecord? {
         val record = activeLeases[leaseId] ?: return null
@@ -261,83 +369,102 @@ internal class GatewayBucketLedger {
         return releaseLease(leaseId, disposeHandle = false)
     }
 
-    private fun registerLease(spec: LeaseSpec): NetworkGateway.Lease {
+    private fun decrementHostSlot(
+        host: String,
+        pool: DataPoolKind,
+    ) {
+        val slots = hostCounts[host] ?: return
+        when (pool) {
+            DataPoolKind.InteractiveUi -> {
+                slots.apiUi = (slots.apiUi - 1).coerceAtLeast(0)
+                refreshForegroundSnapshot()
+            }
+
+            DataPoolKind.MediaProbe -> {
+                slots.media = (slots.media - 1).coerceAtLeast(0)
+            }
+
+            DataPoolKind.BulkTransfer, DataPoolKind.BatchScan -> {
+                slots.apiNonUi = (slots.apiNonUi - 1).coerceAtLeast(0)
+            }
+        }
+        if (slots.isEmpty()) hostCounts.remove(host)
+    }
+
+    private fun decrementSourceKey(sourceKey: String) {
+        val count = sourceKeyCounts[sourceKey] ?: return
+        if (count <= 1) {
+            sourceKeyCounts.remove(sourceKey)
+            sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value - sourceKey
+        } else {
+            val next = count - 1
+            sourceKeyCounts[sourceKey] = next
+            sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value + (sourceKey to next)
+        }
+    }
+
+    private fun decrementMap(
+        map: MutableMap<String, Int>,
+        key: String,
+    ) {
+        val count = map[key] ?: return
+        if (count <= 1) map.remove(key) else map[key] = count - 1
+    }
+
+    @Suppress("LongParameterList")
+    private fun registerLease(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        isControlPool: Boolean,
+        pool: DataPoolKind?,
+        holderJob: Job?,
+        onLeak: (Long) -> Unit,
+    ): NetworkGateway.Lease {
         val leaseId = nextLeaseId++
         val record =
             LeaseRecord(
                 id = leaseId,
-                host = spec.egress.host,
-                operationId = spec.context.operationId,
-                parentOperationId = spec.context.parentOperationId,
-                isControlPool = spec.isControlPool,
-                pool = spec.pool,
-                bucketKeys = spec.bucketKeys,
-                trafficClass = spec.egress.trafficClass,
+                host = egress.host,
+                sourceKey = egress.sourceKey,
+                credentialGroup = egress.credentialGroup,
+                source = egress.source,
+                operationId = context.operationId,
+                parentOperationId = context.parentOperationId,
+                isControlPool = isControlPool,
+                pool = pool,
+                trafficClass = egress.trafficClass,
             )
         activeLeases[leaseId] = record
         // Hardware-bind lease cleanup to the holding coroutine Job so forgotten releases never leak slots.
-        record.completionHandle = spec.holderJob?.invokeOnCompletion { spec.onLeak(leaseId) }
+        record.completionHandle = holderJob?.invokeOnCompletion { onLeak(leaseId) }
         return NetworkGateway.Lease(leaseId)
     }
 
     private fun pruneWindow(
-        window: ArrayDeque<Long>,
+        timestamps: ArrayDeque<Long>,
         nowMs: Long,
         windowMs: Long,
-    ) {
+    ): Boolean {
+        var removed = false
         while (true) {
-            val first = window.firstOrNull() ?: return
-            if (nowMs - first < windowMs) return
-            window.removeFirst()
+            val first = timestamps.firstOrNull() ?: return removed
+            if (nowMs - first < windowMs) return removed
+            timestamps.removeFirst()
+            removed = true
         }
     }
 
-    private fun increment(key: BucketKey) {
-        val next = (bucketCounts[key] ?: 0) + 1
-        bucketCounts[key] = next
-        if (key is BucketKey.LogicalSource) {
-            sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value + (key.sourceKey to next)
-        }
+    private class HostSlots(
+        var apiUi: Int = 0,
+        var apiNonUi: Int = 0,
+        var media: Int = 0,
+    ) {
+        fun isEmpty(): Boolean = apiUi == 0 && apiNonUi == 0 && media == 0
     }
 
-    private fun decrement(key: BucketKey) {
-        val count = bucketCounts[key] ?: return
-        if (count <= 1) {
-            bucketCounts.remove(key)
-            if (key is BucketKey.LogicalSource) {
-                sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value - key.sourceKey
-            }
-        } else {
-            val next = count - 1
-            bucketCounts[key] = next
-            if (key is BucketKey.LogicalSource) {
-                sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value + (key.sourceKey to next)
-            }
-        }
-    }
-
-    data class DataReserveRequest(
-        val egress: NetworkEgress,
-        val pool: DataPoolKind,
-        val context: NetworkAttemptContext,
-        val windowKey: String,
-        val requestsPerWindow: Int,
-        val requestWindowMs: Long,
-        val nowMs: Long,
-        val holderJob: Job?,
-        val onLeak: (Long) -> Unit,
-    )
-
-    @Suppress("LongParameterList")
-    private class LeaseSpec(
-        val egress: NetworkEgress,
-        val context: NetworkAttemptContext,
-        val isControlPool: Boolean,
-        val pool: DataPoolKind?,
-        val bucketKeys: List<BucketKey>,
-        val trafficClass: NetworkTrafficClass,
-        val holderJob: Job?,
-        val onLeak: (Long) -> Unit,
+    private class WindowBucket(
+        val timestamps: ArrayDeque<Long>,
+        var windowMs: Long,
     )
 
     data class BlockedBucket(
@@ -346,60 +473,19 @@ internal class GatewayBucketLedger {
         val cap: Int,
     )
 
-    data class DataReservation(
-        val admission: NetworkGateway.Admission,
-        val rolledBack: Boolean,
-    )
-
     @Suppress("LongParameterList")
     class LeaseRecord(
         val id: Long,
         val host: String,
+        val sourceKey: String,
+        val credentialGroup: String,
+        val source: NetworkSource,
         val operationId: String,
         val parentOperationId: String?,
         val isControlPool: Boolean,
         val pool: DataPoolKind?,
-        val bucketKeys: List<BucketKey>,
         val trafficClass: NetworkTrafficClass,
         var isZombie: Boolean = false,
         var completionHandle: DisposableHandle? = null,
     )
-
-    sealed interface BucketKey {
-        val wireName: String
-
-        data object Global : BucketKey {
-            override val wireName: String = "global"
-        }
-
-        data class Host(
-            val host: String,
-        ) : BucketKey {
-            override val wireName: String get() = "host:$host"
-        }
-
-        data class LogicalSource(
-            val sourceKey: String,
-        ) : BucketKey {
-            override val wireName: String get() = "source:$sourceKey"
-        }
-
-        data class CredentialGroup(
-            val group: String,
-        ) : BucketKey {
-            override val wireName: String get() = "group:$group"
-        }
-
-        data class TrafficClass(
-            val value: NetworkTrafficClass,
-        ) : BucketKey {
-            override val wireName: String get() = "traffic:${value.name}"
-        }
-
-        data class Source(
-            val value: NetworkSource,
-        ) : BucketKey {
-            override val wireName: String get() = "source:${value.name}"
-        }
-    }
 }

@@ -1,11 +1,8 @@
 package zed.rainxch.core.data.scheduling
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.scheduling.FailureCode
 import kotlin.concurrent.Volatile
 
 // Owns AuthFreezeLease records and adapter-reported host cooldowns for DefaultNetworkGateway.
@@ -22,9 +19,6 @@ internal class GatewayCooldownAndFreezeTracker(
     private var activeFreezesSnapshot: Map<Long, FreezeRecord> = emptyMap()
 
     private var nextFreezeId = 1L
-    private var cooldownExpiryJob: Job? = null
-    private var scheduledExpiryAtMs: Long? = null
-    private var stalledExpiryAtMs: Long? = null
 
     @Volatile
     private var adapterCooldownUntilByHost: Map<String, Long> = emptyMap()
@@ -43,95 +37,93 @@ internal class GatewayCooldownAndFreezeTracker(
         return removed
     }
 
-    fun earliestActiveCooldownUntilMs(nowMs: Long): Long? {
+    fun earliestDeadlineAtMs(nowMs: Long): Long? {
         val adapterEarliest =
             adapterCooldowns.values
                 .asSequence()
                 .map { it.untilMonotonicMs }
                 .filter { nowMs < it }
                 .minOrNull()
-        val sourceEarliest = cooldownSource.activeCooldownExpiriesMs(nowMs).filter { nowMs < it }.minOrNull()
-        return listOfNotNull(adapterEarliest, sourceEarliest).minOrNull()
+        val sourceEarliest =
+            cooldownSource
+                .activeCooldownExpiriesMs(nowMs)
+                .asSequence()
+                .filter { nowMs < it }
+                .minOrNull()
+        val freezeEarliest =
+            activeFreezes.values
+                .asSequence()
+                .filter { it.active }
+                .map { it.expiresAtMonotonicMs }
+                .minOrNull()
+        return listOfNotNull(adapterEarliest, sourceEarliest, freezeEarliest).minOrNull()
     }
 
-    fun scheduleExpiryRefresh(
+    // Thread-safe host cooldown deadline aligned with isHostCooldownBlocked.
+    fun hostCooldownUntilMs(
+        host: String,
         nowMs: Long,
-        coroScope: CoroutineScope?,
-        delayFn: suspend (Long) -> Unit,
-        onExpired: suspend (Long) -> Unit,
-    ) {
-        val earliest = earliestActiveCooldownUntilMs(nowMs)
-        if (earliest == null) {
-            cooldownExpiryJob?.cancel()
-            cooldownExpiryJob = null
-            scheduledExpiryAtMs = null
-            stalledExpiryAtMs = null
-        } else {
-            val needsReschedule = cooldownExpiryJob?.isActive != true || scheduledExpiryAtMs != earliest
-            if (coroScope != null && earliest != stalledExpiryAtMs && needsReschedule) {
-                cooldownExpiryJob?.cancel()
-                scheduledExpiryAtMs = earliest
-                val waitMs = (earliest - nowMs).coerceAtLeast(1L)
-                cooldownExpiryJob =
-                    coroScope.launch {
-                        delayFn(waitMs)
-                        onExpired(earliest)
-                    }
-            }
-        }
+    ): Long {
+        val adapterUntil = adapterCooldownUntilByHost[host]?.takeIf { nowMs < it } ?: 0L
+        val sourceUntil = cooldownSource.hostCooldownUntilMs(host, nowMs).takeIf { nowMs < it } ?: 0L
+        return maxOf(adapterUntil, sourceUntil)
     }
 
-    fun markExpiryStalled(targetExpiryMs: Long) {
-        stalledExpiryAtMs = targetExpiryMs
-        scheduledExpiryAtMs = null
-        cooldownExpiryJob = null
-    }
-
-    fun clearExpiryStall() {
-        stalledExpiryAtMs = null
-        scheduledExpiryAtMs = null
-        cooldownExpiryJob = null
-    }
-
-    // Thread-safe host cooldown probe against immutable adapter snapshot plus synchronized cooldownSource.
     fun isHostCooldownBlocked(
         host: String,
         nowMs: Long,
-    ): Boolean {
-        val adapterBlocked = adapterCooldownUntilByHost[host]?.let { nowMs < it } == true
-        return adapterBlocked || cooldownSource.isHostCoolingDown(host, nowMs)
-    }
+    ): Boolean = hostCooldownUntilMs(host, nowMs) > nowMs || cooldownSource.isHostCoolingDown(host, nowMs)
 
     fun clearNonAccountCooldowns() {
         adapterCooldowns.entries.removeAll { !it.value.isAccountScoped }
         publishAdapterCooldownSnapshot()
     }
 
+    fun syncExpired(nowMs: Long): Pair<Boolean, Boolean> = expireTimedOutFreezes(nowMs) to pruneExpiredAdapterCooldowns(nowMs)
+
+    @Suppress("LongParameterList")
+    fun handleMediaSignal(
+        egress: NetworkEgress,
+        signal: AdapterSignal,
+        context: NetworkAttemptContext?,
+        nowMs: Long,
+        connectivity: GatewayConnectivityTracker,
+        channelGate: ChannelGate,
+    ): Boolean =
+        when (signal) {
+            is AdapterSignal.RateLimited -> {
+                recordAdapterRateLimit(egress, signal, context, nowMs, connectivity, channelGate, affectsSharedHost = false)
+                true
+            }
+
+            is AdapterSignal.HardFail -> {
+                NetworkGatewayDiagnostics.reportMediaHardFailIsolated(reporter, egress, signal, context)
+                false
+            }
+
+            else -> {
+                false
+            }
+        }
+
     fun isAuthFrozenFor(egress: NetworkEgress): Boolean =
         egress.host == GITHUB_API_HOST &&
             egress.trafficClass != NetworkTrafficClass.BulkTransfer &&
             egress.trafficClass != NetworkTrafficClass.AuthControl &&
+            egress.trafficClass != NetworkTrafficClass.MediaProbe &&
             activeFreezesSnapshot.values.any { it.active && it.scope == AuthFreezeLease.Scope.GitHubApi }
 
-    @Suppress("LongParameterList")
     fun createFreeze(
         scope: AuthFreezeLease.Scope,
         nowMs: Long,
         timeoutMs: Long,
-        coroScope: CoroutineScope?,
         activeControlCount: Int,
         config: NetworkGatewayConfig,
-        onTimeout: suspend (Long) -> Unit,
     ): FreezeRecord {
         val freezeId = nextFreezeId++
         val created = FreezeRecord(freezeId, scope, nowMs + timeoutMs)
         activeFreezes[freezeId] = created
         publishFreezeSnapshot()
-        created.timeoutJob =
-            coroScope?.launch {
-                delay(timeoutMs)
-                onTimeout(freezeId)
-            }
         NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
             reporter,
             freezeId,
@@ -142,6 +134,19 @@ internal class GatewayCooldownAndFreezeTracker(
         return created
     }
 
+    fun buildFreezeLease(
+        record: FreezeRecord,
+        onRelease: suspend (Long) -> Unit,
+    ): AuthFreezeLease =
+        object : AuthFreezeLease {
+            override val scope: AuthFreezeLease.Scope = record.scope
+            override val isActive: Boolean get() = record.active
+
+            override suspend fun release() {
+                onRelease(record.id)
+            }
+        }
+
     fun releaseFreeze(
         freezeId: Long,
         activeControlCount: Int,
@@ -149,7 +154,6 @@ internal class GatewayCooldownAndFreezeTracker(
     ): Boolean {
         val removed = activeFreezes.remove(freezeId) ?: return false
         removed.active = false
-        removed.timeoutJob?.cancel()
         publishFreezeSnapshot()
         NetworkGatewayDiagnostics.reportAuthFreezeLifecycle(
             reporter,
@@ -167,19 +171,61 @@ internal class GatewayCooldownAndFreezeTracker(
         for (id in expiredIds) {
             val removed = activeFreezes.remove(id) ?: continue
             removed.active = false
-            removed.timeoutJob?.cancel()
             reportFreezeTimeout(removed)
         }
         publishFreezeSnapshot()
         return true
     }
 
-    fun releaseFreezeByTimeout(freezeId: Long): Boolean {
-        val removed = activeFreezes.remove(freezeId) ?: return false
-        removed.active = false
-        publishFreezeSnapshot()
-        reportFreezeTimeout(removed)
-        return true
+    data class CooldownDecision(
+        val refusal: NetworkGateway.Admission? = null,
+        val bypassedSoftCooldown: Boolean = false,
+    )
+
+    fun evaluateCooldown(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        nowMs: Long,
+        canBreakSoftCooldown: Boolean,
+        shortDeferThresholdMs: Long = DefaultNetworkGateway.SHORT_COOLDOWN_DEFER_THRESHOLD_MS,
+    ): CooldownDecision {
+        val cooldown = effectiveCooldown(egress, nowMs) ?: return CooldownDecision()
+        if (cooldown.newlyObservedClamp) {
+            NetworkGatewayDiagnostics.reportFallback(
+                reporter = reporter,
+                fallbackKind = "RateLimitClamped",
+                severity = DiagnosticSeverity.WARN,
+                host = egress.host,
+                detailCode = cooldown.clampReason,
+                operationId = context.operationId,
+                parentOperationId = context.parentOperationId,
+                stage = "network-admission",
+                extraData = mapOf("remainingMs" to cooldown.remainingMs.toString()),
+            )
+        }
+        return when {
+            canBreakSoftCooldown && !cooldown.isAccountScoped -> {
+                CooldownDecision(bypassedSoftCooldown = true)
+            }
+
+            context.hasNextHop -> {
+                CooldownDecision(
+                    refusal = NetworkGateway.Admission.SwitchHop(FailureCode.CooldownActive, cooldown.remainingMs, reason = "cooldown"),
+                )
+            }
+
+            cooldown.remainingMs <= shortDeferThresholdMs -> {
+                CooldownDecision(
+                    refusal = NetworkGateway.Admission.DeferUntil(cooldown.untilMonotonicMs, reason = "shortCooldown"),
+                )
+            }
+
+            else -> {
+                CooldownDecision(
+                    refusal = NetworkGateway.Admission.FailFast(FailureCode.CooldownActive, cooldown.remainingMs, reason = "longCooldown"),
+                )
+            }
+        }
     }
 
     fun effectiveCooldown(
@@ -187,34 +233,6 @@ internal class GatewayCooldownAndFreezeTracker(
         nowMs: Long,
     ): ActiveCooldown? {
         val sourceCooldown = cooldownSource.activeCooldownFor(egress, nowMs)
-        val key = cooldownKey(egress)
-        val adapterEntry = adapterCooldowns[key]
-        val adapterCooldown =
-            if (adapterEntry != null && nowMs < adapterEntry.untilMonotonicMs) {
-                ActiveCooldown(
-                    adapterEntry.untilMonotonicMs,
-                    adapterEntry.untilMonotonicMs - nowMs,
-                    adapterEntry.isAccountScoped,
-                    false,
-                    null,
-                    false,
-                )
-            } else {
-                if (adapterEntry != null) {
-                    adapterCooldowns.remove(key)
-                    publishAdapterCooldownSnapshot()
-                }
-                null
-            }
-        return listOfNotNull(sourceCooldown, adapterCooldown).maxByOrNull { it.untilMonotonicMs }
-    }
-
-    // Read-only view for waiter wake classification; never prunes or emits diagnostics.
-    fun previewEffectiveCooldown(
-        egress: NetworkEgress,
-        nowMs: Long,
-    ): ActiveCooldown? {
-        val sourceCooldown = cooldownSource.previewCooldownFor(egress, nowMs)
         val adapterEntry = adapterCooldowns[cooldownKey(egress)]
         val adapterCooldown =
             adapterEntry?.takeIf { nowMs < it.untilMonotonicMs }?.let { entry ->
@@ -341,7 +359,6 @@ internal class GatewayCooldownAndFreezeTracker(
         val expiresAtMonotonicMs: Long,
         @Volatile
         var active: Boolean = true,
-        var timeoutJob: Job? = null,
     )
 
     private companion object {

@@ -92,9 +92,9 @@ class NetworkGatewayTest {
             val defer = assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(egress(host = "a", group = "g1"), CONTEXT))
             assertEquals(61_000L, defer.monotonicAtMs)
 
-            // Confirm rolledBack = true and global cap = 1 is still completely free for another group.
+            // Confirm rolledBack = false (zero-rollback read-only window check) and global cap = 1 is free.
             val refusalEvent = reporter.events.filterIsInstance<NetworkAdmissionOutcome>().last()
-            assertTrue(refusalEvent.rolledBack)
+            assertFalse(refusalEvent.rolledBack)
             assertEquals("deferUntil", refusalEvent.decision)
             assertEquals(61_000L, refusalEvent.deferUntilMonotonicMs)
 
@@ -359,7 +359,7 @@ class NetworkGatewayTest {
             val g1 = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress(host = "a.example"), normalCtx))
             // Second non-foreground request is held back so slot 2 stays reserved for ForegroundNeeded.
             val bgWait = assertIs<NetworkGateway.Admission.WaitSignal>(gateway.admit(egress(host = "b.example"), normalCtx))
-            assertEquals("global", bgWait.bucketId)
+            assertEquals("pool:sharedElastic", bgWait.bucketId)
             // ForegroundNeeded immediately claims the reserved 2nd slot.
             val fgGrant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress(host = "c.example"), fgCtx))
             gateway.release(fgGrant.lease)

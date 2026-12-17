@@ -15,10 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
@@ -38,10 +41,12 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.PoolBudget
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +61,16 @@ class CoilMediaGatewayInterceptorTest {
         scope: CoroutineScope,
         requestsPerWindow: Int = 60,
         reporter: RecordingDiagnosticReporter = RecordingDiagnosticReporter(),
+        config: NetworkGatewayConfig =
+            NetworkGatewayConfig(
+                globalMaxConcurrent = 6,
+                requestsPerWindow = requestsPerWindow,
+                poolBudgets =
+                    mapOf(
+                        DataPoolKind.InteractiveUi to PoolBudget(minGuaranteed = 2, maxTotal = 2),
+                        DataPoolKind.MediaProbe to PoolBudget(minGuaranteed = 2, maxTotal = 2),
+                    ),
+            ),
     ): DefaultNetworkGateway {
         val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
         val tracker = CredentialGenerationTracker(FakeTokenStore("gho_token"), FakeHostTokenRepository(), scope = null)
@@ -72,16 +87,7 @@ class CoilMediaGatewayInterceptorTest {
             monotonicClock = clock,
             reporter = reporter,
             scope = scope,
-            initialConfig =
-                NetworkGatewayConfig(
-                    globalMaxConcurrent = 6,
-                    requestsPerWindow = requestsPerWindow,
-                    poolBudgets =
-                        mapOf(
-                            DataPoolKind.InteractiveUi to PoolBudget(minGuaranteed = 2, maxTotal = 2),
-                            DataPoolKind.MediaProbe to PoolBudget(minGuaranteed = 2, maxTotal = 2),
-                        ),
-                ),
+            initialConfig = config,
         )
     }
 
@@ -353,7 +359,7 @@ class CoilMediaGatewayInterceptorTest {
         }
 
     @Test
-    fun failed_media_url_is_negatively_cached_for_sixty_seconds() =
+    fun transient_media_failure_recovers_immediately_without_negative_cache() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val gateway = createGateway(scope)
@@ -362,16 +368,33 @@ class CoilMediaGatewayInterceptorTest {
                 HttpClient(
                     MockEngine {
                         engineCalls += 1
-                        respond("no", HttpStatusCode.InternalServerError)
+                        if (engineCalls == 1) {
+                            respond("no", HttpStatusCode.InternalServerError)
+                        } else {
+                            respond("ok-avatar", HttpStatusCode.OK)
+                        }
                     },
                 )
             val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
             try {
                 val url = "https://avatars.githubusercontent.com/u/2"
-                provider.client.prepareGet(url).execute { it.bodyAsText() }
-                val second = runCatching { provider.client.prepareGet(url).execute { it.bodyAsText() } }
-                assertIs<IOException>(second.exceptionOrNull())
-                assertEquals(1, engineCalls)
+                var firstStatus = 0
+                provider.client.prepareGet(url).execute { response ->
+                    firstStatus = response.status.value
+                    response.bodyAsText()
+                }
+                assertEquals(500, firstStatus)
+
+                var secondStatus = 0
+                var secondBody = ""
+                provider.client.prepareGet(url).execute { response ->
+                    secondStatus = response.status.value
+                    secondBody = response.bodyAsText()
+                }
+                assertEquals(200, secondStatus)
+                assertEquals("ok-avatar", secondBody)
+                assertEquals(2, engineCalls)
+                awaitNoActiveLease(gateway, "media:avatars.githubusercontent.com")
             } finally {
                 provider.close()
                 mockBase.close()
@@ -411,45 +434,84 @@ class CoilMediaGatewayInterceptorTest {
         }
 
     @Test
-    fun failed_url_cache_evicts_the_oldest_entry_past_two_hundred_fifty_six() =
+    fun hundred_concurrent_avatar_requests_reach_true_parallelism_with_zero_window_or_timeout_refusals() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            val gateway = createGateway(scope, requestsPerWindow = 1_000)
-            var engineCalls = 0
+            val reporter = RecordingDiagnosticReporter()
+            val gateway =
+                createGateway(
+                    scope = scope,
+                    reporter = reporter,
+                    config = NetworkGatewayConfig(requestsPerWindow = 60),
+                )
+            val inFlight = AtomicInteger(0)
+            val peakInFlight = AtomicInteger(0)
             val mockBase =
                 HttpClient(
-                    MockEngine {
-                        engineCalls += 1
-                        throw IOException("engine down")
+                    MockEngine { request ->
+                        val active = inFlight.incrementAndGet()
+                        peakInFlight.accumulateAndGet(active, ::maxOf)
+                        try {
+                            delay(30L)
+                            respond("avatar:${request.url.encodedPath}", HttpStatusCode.OK)
+                        } finally {
+                            inFlight.decrementAndGet()
+                        }
                     },
                 )
             val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
             try {
-                val base = "https://raw.githubusercontent.com/demo"
-                repeat(257) { index ->
-                    runCatching {
-                        provider.client
-                            .prepareGet("$base/icon-$index.png")
-                            .execute { it.bodyAsText() }
-                    }
-                }
-                assertEquals(257, engineCalls)
+                // Simulate rapid viewport scrolling across 100 avatar cards (32 concurrent decoders feeding the gateway).
+                val viewportConcurrency = Semaphore(32)
+                val results =
+                    (0 until 100)
+                        .map { index ->
+                            async(Dispatchers.Default) {
+                                viewportConcurrency.withPermit {
+                                    provider.client
+                                        .prepareGet("https://avatars.githubusercontent.com/u/$index")
+                                        .execute { response ->
+                                            response.status.value to response.bodyAsText()
+                                        }
+                                }
+                            }
+                        }.awaitAll()
 
-                val cached =
-                    runCatching {
-                        provider.client
-                            .prepareGet("$base/icon-1.png")
-                            .execute { it.bodyAsText() }
-                    }
-                assertIs<IOException>(cached.exceptionOrNull())
-                assertEquals(257, engineCalls, "entries newer than the evicted one stay negatively cached")
-
-                runCatching {
-                    provider.client
-                        .prepareGet("$base/icon-0.png")
-                        .execute { it.bodyAsText() }
-                }
-                assertEquals(258, engineCalls, "the oldest failed URL must be evicted once the cache reaches 256 entries")
+                assertEquals(100, results.size)
+                assertTrue(results.all { (status, _) -> status == 200 }, "All 100 avatar requests must succeed")
+                assertTrue(
+                    peakInFlight.get() >= 4,
+                    "Pure CDN media host must achieve >= 4 parallel in-flight requests, got ${peakInFlight.get()}",
+                )
+                assertTrue(
+                    peakInFlight.get() <= NetworkGatewayConfig.DEFAULT_MEDIA_HOST_MAX,
+                    "Pure CDN media host must respect mediaHostMaxConcurrent, got ${peakInFlight.get()}",
+                )
+                val admissions = reporter.events.filterIsInstance<NetworkAdmissionOutcome>()
+                assertTrue(
+                    admissions.none {
+                        it.waitReason?.contains("requestWindow", ignoreCase = true) == true ||
+                            it.reasonCode?.contains("requestWindow", ignoreCase = true) == true
+                    },
+                    "MediaProbe must never hit the 60/60s requestWindow: $admissions",
+                )
+                assertTrue(
+                    admissions.none {
+                        it.waitReason?.contains("mediaQueue", ignoreCase = true) == true ||
+                            it.reasonCode?.contains("mediaQueue", ignoreCase = true) == true
+                    },
+                    "100 concurrent avatars must finish cleanly without mediaQueueTimeout/overflow: $admissions",
+                )
+                val fallbacks = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+                assertTrue(
+                    fallbacks.none {
+                        it.fallbackKind == "LeaseLeakRecovered" ||
+                            it.fallbackKind == "MediaQueueTimeout" ||
+                            it.fallbackKind == "MediaQueueDropOldest"
+                    },
+                    "Zero LeaseLeakRecovered/MediaQueueTimeout/MediaQueueDropOldest allowed during 100-avatar burst: $fallbacks",
+                )
+                awaitNoActiveLease(gateway, "media:avatars.githubusercontent.com")
             } finally {
                 provider.close()
                 mockBase.close()
