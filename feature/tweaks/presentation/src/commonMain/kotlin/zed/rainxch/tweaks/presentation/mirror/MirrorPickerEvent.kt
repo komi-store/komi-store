@@ -5,12 +5,7 @@ sealed interface MirrorPickerEvent {
         val displayName: String,
     ) : MirrorPickerEvent
 
-    data class FastestMirrorChosen(
-        val displayName: String,
-        val latencyMs: Int,
-    ) : MirrorPickerEvent
-
-    data object NoMirrorResponded : MirrorPickerEvent
+    data object MinimumReleaseRouteRequired : MirrorPickerEvent
 
     data class OpenUrl(
         val url: String,

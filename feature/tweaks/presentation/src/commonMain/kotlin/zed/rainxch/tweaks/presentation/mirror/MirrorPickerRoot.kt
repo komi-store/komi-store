@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Speed
-import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -27,30 +27,42 @@ import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.mirror.MirrorStatus
 import zed.rainxch.core.domain.model.mirror.MirrorType
-import zed.rainxch.core.domain.model.mirror.fastestReleaseMirror
+import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
+import zed.rainxch.core.presentation.components.buttons.KomiSegmented
+import zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem
+import zed.rainxch.core.presentation.components.inputs.KomiCheckbox
 import zed.rainxch.core.presentation.components.inputs.KomiRadioButton
+import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
-import zed.rainxch.githubstore.core.presentation.res.host_tokens_title
+import zed.rainxch.githubstore.core.presentation.res.mirror_custom_configured
+import zed.rainxch.githubstore.core.presentation.res.mirror_custom_dialog_title
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_label
-import zed.rainxch.githubstore.core.presentation.res.mirror_fastest_badge
-import zed.rainxch.githubstore.core.presentation.res.mirror_fastest_chosen
+import zed.rainxch.githubstore.core.presentation.res.mirror_custom_not_configured
 import zed.rainxch.githubstore.core.presentation.res.mirror_latency_local
+import zed.rainxch.githubstore.core.presentation.res.mirror_measure_active
+import zed.rainxch.githubstore.core.presentation.res.mirror_measure_active_sub
 import zed.rainxch.githubstore.core.presentation.res.mirror_measure_latency
 import zed.rainxch.githubstore.core.presentation.res.mirror_measuring
-import zed.rainxch.githubstore.core.presentation.res.mirror_no_mirror_responded
-import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest
-import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest_sub
-import zed.rainxch.githubstore.core.presentation.res.mirror_picker_description
+import zed.rainxch.githubstore.core.presentation.res.mirror_mode_auto_pool
+import zed.rainxch.githubstore.core.presentation.res.mirror_mode_auto_pool_desc
+import zed.rainxch.githubstore.core.presentation.res.mirror_mode_direct_only
+import zed.rainxch.githubstore.core.presentation.res.mirror_mode_direct_only_desc
+import zed.rainxch.githubstore.core.presentation.res.mirror_mode_pinned_single
+import zed.rainxch.githubstore.core.presentation.res.mirror_mode_pinned_single_desc
+import zed.rainxch.githubstore.core.presentation.res.mirror_open_connectivity_settings
 import zed.rainxch.githubstore.core.presentation.res.mirror_picker_title
+import zed.rainxch.githubstore.core.presentation.res.mirror_pool_min_release_hint
+import zed.rainxch.githubstore.core.presentation.res.mirror_raw_only_badge
+import zed.rainxch.githubstore.core.presentation.res.mirror_raw_only_pinned_hint
 import zed.rainxch.githubstore.core.presentation.res.mirror_removed_toast
 import zed.rainxch.githubstore.core.presentation.res.mirror_section_community
 import zed.rainxch.githubstore.core.presentation.res.mirror_section_official
@@ -75,6 +87,7 @@ import zed.rainxch.tweaks.presentation.mirror.components.DeployYourOwnHint
 @Composable
 fun MirrorPickerRoot(
     onNavigateBack: () -> Unit,
+    onOpenConnectivitySettings: (() -> Unit)? = null,
     viewModel: MirrorPickerViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -84,33 +97,26 @@ fun MirrorPickerRoot(
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
-            is MirrorPickerEvent.MirrorRemovedNotice ->
+            is MirrorPickerEvent.MirrorRemovedNotice -> {
                 coroutineScope.launch {
                     toastState.warning(
                         getString(
                             Res.string.mirror_removed_toast,
-                            event.displayName
-                        )
-                    )
-                }
-
-            is MirrorPickerEvent.FastestMirrorChosen ->
-                coroutineScope.launch {
-                    toastState.success(
-                        getString(
-                            Res.string.mirror_fastest_chosen,
                             event.displayName,
-                            event.latencyMs
-                        )
+                        ),
                     )
                 }
+            }
 
-            MirrorPickerEvent.NoMirrorResponded ->
+            MirrorPickerEvent.MinimumReleaseRouteRequired -> {
                 coroutineScope.launch {
-                    toastState.warning(getString(Res.string.mirror_no_mirror_responded))
+                    toastState.warning(getString(Res.string.mirror_pool_min_release_hint))
                 }
+            }
 
-            is MirrorPickerEvent.OpenUrl -> uriHandler.openUri(event.url)
+            is MirrorPickerEvent.OpenUrl -> {
+                uriHandler.openUri(event.url)
+            }
         }
     }
 
@@ -127,90 +133,129 @@ fun MirrorPickerRoot(
         },
     ) { padding ->
         val colors = LocalPersonality.current.colors
+        val mode = state.routingMode
         val official = state.mirrors.filter { it.type == MirrorType.OFFICIAL }
         val community = state.mirrors.filter { it.type == MirrorType.COMMUNITY }
-        val fastestMirrorId = fastestReleaseMirror(state.mirrors, state.measuredLatencies)?.first?.id
+        val poolEnabledIds = (state.preference as? MirrorPreference.AutoPool)?.enabledIds.orEmpty()
+        val enabledReleaseCount =
+            state.mirrors.count { it.id in poolEnabledIds && TrafficKind.RELEASE_ASSET in it.trafficKinds }
+
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(top = 4.dp, bottom = 28.dp),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            KomiSegmented(
+                selected = mode,
+                items =
+                    persistentListOf(
+                        KomiSegmentedItem(
+                            value = MirrorRoutingMode.DIRECT_ONLY,
+                            title = stringResource(Res.string.mirror_mode_direct_only),
+                        ),
+                        KomiSegmentedItem(
+                            value = MirrorRoutingMode.AUTO_POOL,
+                            title = stringResource(Res.string.mirror_mode_auto_pool),
+                        ),
+                        KomiSegmentedItem(
+                            value = MirrorRoutingMode.PINNED_SINGLE,
+                            title = stringResource(Res.string.mirror_mode_pinned_single),
+                        ),
+                    ),
+                onSelect = { viewModel.onAction(MirrorPickerAction.OnSelectMode(it)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             KomiText(
-                text = stringResource(Res.string.mirror_picker_description),
+                text = modeDescription(mode),
                 role = KomiTextRole.Body,
                 color = colors.onSurfaceVariant,
             )
 
+            if (onOpenConnectivitySettings != null) {
+                KomiButton(
+                    onClick = onOpenConnectivitySettings,
+                    label = stringResource(Res.string.mirror_open_connectivity_settings),
+                    variant = KomiButtonVariant.Outline,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             SettingsSectionHead(
                 stringResource(Res.string.mirror_section_official),
-                TweaksDecorSlot.MirrorOfficial
+                TweaksDecorSlot.MirrorOfficial,
             )
             SettingsGroup {
                 SettingsRow(
-                    title = stringResource(Res.string.mirror_pick_fastest),
+                    title = stringResource(Res.string.mirror_measure_active),
                     subtitle =
                         stringResource(
                             if (state.isMeasuringLatencies) {
                                 Res.string.mirror_measuring
                             } else {
-                                Res.string.mirror_pick_fastest_sub
+                                Res.string.mirror_measure_active_sub
                             },
                         ),
                     last = official.isEmpty(),
-                    onClick = { viewModel.onAction(MirrorPickerAction.OnAutoPickFastest) },
+                    onClick = { viewModel.onAction(MirrorPickerAction.OnMeasureLatencies) },
                     trailing = {
                         KomiIconButton(
                             icon = Icons.Filled.Speed,
                             contentDescription = stringResource(Res.string.mirror_measure_latency),
                             enabled = !state.isMeasuringLatencies,
-                            onClick = {
-                                viewModel.onAction(MirrorPickerAction.OnMeasureLatencies)
-                            },
+                            onClick = { viewModel.onAction(MirrorPickerAction.OnMeasureLatencies) },
                         )
                     },
                 )
                 official.forEachIndexed { index, mirror ->
-                    MirrorSettingsRow(
+                    RouteCandidateRow(
                         mirror = mirror,
+                        mode = mode,
+                        preference = state.preference,
                         measuredMs = state.measuredLatencies[mirror.id],
-                        isFastest = fastestMirrorId == mirror.id,
-                        selected = isMirrorSelected(mirror, state.preference),
+                        enabledReleaseCount = enabledReleaseCount,
                         last = index == official.lastIndex,
-                        onClick = { viewModel.onAction(MirrorPickerAction.OnSelectMirror(mirror)) },
+                        onTogglePool = { viewModel.onAction(MirrorPickerAction.OnTogglePoolMirror(mirror.id)) },
+                        onPin = { viewModel.onAction(MirrorPickerAction.OnPinMirror(mirror.id)) },
                     )
                 }
             }
 
-            SettingsSectionHead(
-                stringResource(Res.string.mirror_section_community),
-                TweaksDecorSlot.MirrorCommunity
-            )
-            SettingsGroup {
-                community.forEachIndexed { index, mirror ->
-                    MirrorSettingsRow(
-                        mirror = mirror,
-                        measuredMs = state.measuredLatencies[mirror.id],
-                        isFastest = fastestMirrorId == mirror.id,
-                        selected = isMirrorSelected(mirror, state.preference),
-                        last = false,
-                        onClick = { viewModel.onAction(MirrorPickerAction.OnSelectMirror(mirror)) },
+            if (mode != MirrorRoutingMode.DIRECT_ONLY) {
+                SettingsSectionHead(
+                    stringResource(Res.string.mirror_section_community),
+                    TweaksDecorSlot.MirrorCommunity,
+                )
+                SettingsGroup {
+                    community.forEachIndexed { index, mirror ->
+                        RouteCandidateRow(
+                            mirror = mirror,
+                            mode = mode,
+                            preference = state.preference,
+                            measuredMs = state.measuredLatencies[mirror.id],
+                            enabledReleaseCount = enabledReleaseCount,
+                            last = false,
+                            onTogglePool = { viewModel.onAction(MirrorPickerAction.OnTogglePoolMirror(mirror.id)) },
+                            onPin = { viewModel.onAction(MirrorPickerAction.OnPinMirror(mirror.id)) },
+                        )
+                    }
+                    SettingsRow(
+                        title = stringResource(Res.string.mirror_custom_label),
+                        subtitle =
+                            if (state.customTemplate.isNotBlank()) {
+                                stringResource(Res.string.mirror_custom_configured, state.customTemplate)
+                            } else {
+                                stringResource(Res.string.mirror_custom_not_configured)
+                            },
+                        last = true,
+                        onClick = { viewModel.onAction(MirrorPickerAction.OnCustomMirrorClicked) },
                     )
                 }
-                SettingsRow(
-                    title = stringResource(Res.string.mirror_custom_label),
-                    last = true,
-                    onClick = { viewModel.onAction(MirrorPickerAction.OnCustomMirrorClicked) },
-                    trailing = {
-                        KomiRadioButton(
-                            selected = (state.preference as? MirrorPreference.PinnedSingle)?.id == MirrorConfig.CUSTOM_ID,
-                            onClick = null
-                        )
-                    },
-                )
             }
 
             KomiButton(
@@ -241,54 +286,129 @@ fun MirrorPickerRoot(
             onDraftChange = { viewModel.onAction(MirrorPickerAction.OnCustomDraftChanged(it)) },
             onConfirm = { viewModel.onAction(MirrorPickerAction.OnCustomMirrorConfirm) },
             onDismiss = { viewModel.onAction(MirrorPickerAction.OnCustomMirrorDismiss) },
+            showClear = state.customTemplate.isNotBlank(),
+            onClear = { viewModel.onAction(MirrorPickerAction.OnCustomMirrorClear) },
         )
     }
 }
 
 @Composable
-private fun MirrorSettingsRow(
+private fun modeDescription(mode: MirrorRoutingMode): String =
+    when (mode) {
+        MirrorRoutingMode.DIRECT_ONLY -> stringResource(Res.string.mirror_mode_direct_only_desc)
+        MirrorRoutingMode.AUTO_POOL -> stringResource(Res.string.mirror_mode_auto_pool_desc)
+        MirrorRoutingMode.PINNED_SINGLE -> stringResource(Res.string.mirror_mode_pinned_single_desc)
+    }
+
+@Suppress("LongParameterList")
+@Composable
+private fun RouteCandidateRow(
     mirror: MirrorConfig,
+    mode: MirrorRoutingMode,
+    preference: MirrorPreference,
     measuredMs: Int?,
-    isFastest: Boolean,
-    selected: Boolean,
+    enabledReleaseCount: Int,
     last: Boolean,
-    onClick: () -> Unit,
+    onTogglePool: () -> Unit,
+    onPin: () -> Unit,
 ) {
-    val label =
-        when (mirror.status) {
-            MirrorStatus.OK -> mirror.latencyMs?.let {
-                stringResource(
-                    Res.string.mirror_status_ok,
-                    it
-                )
-            }
-
-            MirrorStatus.DEGRADED -> mirror.latencyMs?.let {
-                stringResource(
-                    Res.string.mirror_status_degraded,
-                    it
-                )
-            }
-
-            MirrorStatus.DOWN -> stringResource(Res.string.mirror_status_down)
-            MirrorStatus.UNKNOWN -> stringResource(Res.string.mirror_status_unknown)
-        }
-    val title =
-        if (isFastest) {
-            stringResource(Res.string.mirror_fastest_badge, mirror.name)
+    val supportsRelease = TrafficKind.RELEASE_ASSET in mirror.trafficKinds
+    val subtitle = routeSubtitle(mirror, mode, measuredMs, supportsRelease)
+    val displayTitle =
+        if (mirror.id == MirrorConfig.CUSTOM_ID) {
+            stringResource(Res.string.mirror_custom_dialog_title)
         } else {
             mirror.name
         }
-    val subtitle = measuredMs?.let { stringResource(Res.string.mirror_latency_local, it) } ?: label
-    SettingsRow(
-        title = title,
-        subtitle = subtitle,
-        last = last,
-        onClick = onClick,
-        trailing = { KomiRadioButton(selected = selected, onClick = null) },
-    )
+
+    when (mode) {
+        MirrorRoutingMode.DIRECT_ONLY -> {
+            SettingsRow(
+                title = displayTitle,
+                subtitle = subtitle,
+                last = last,
+                trailing = { KomiRadioButton(selected = mirror.id == MirrorConfig.DIRECT_ID, onClick = null) },
+            )
+        }
+
+        MirrorRoutingMode.AUTO_POOL -> {
+            val checked = preference is MirrorPreference.AutoPool && mirror.id in preference.enabledIds
+            val canToggle = !(checked && supportsRelease && enabledReleaseCount <= 1)
+            SettingsRow(
+                title = displayTitle,
+                subtitle = subtitle,
+                enabled = canToggle,
+                last = last,
+                onClick = if (canToggle) onTogglePool else null,
+                trailing = {
+                    KomiCheckbox(
+                        checked = checked,
+                        onCheckedChange = null,
+                        enabled = canToggle,
+                    )
+                },
+            )
+        }
+
+        MirrorRoutingMode.PINNED_SINGLE -> {
+            val selected = preference is MirrorPreference.PinnedSingle && preference.id == mirror.id
+            SettingsRow(
+                title = displayTitle,
+                subtitle = subtitle,
+                enabled = supportsRelease,
+                last = last,
+                onClick = if (supportsRelease) onPin else null,
+                trailing = {
+                    KomiRadioButton(
+                        selected = selected,
+                        onClick = null,
+                        enabled = supportsRelease,
+                    )
+                },
+            )
+        }
+    }
 }
 
+@Composable
+private fun routeSubtitle(
+    mirror: MirrorConfig,
+    mode: MirrorRoutingMode,
+    measuredMs: Int?,
+    supportsRelease: Boolean,
+): String? {
+    val statusLabel = mirrorStatusLabel(mirror, measuredMs)
+    return when {
+        !supportsRelease && mode == MirrorRoutingMode.PINNED_SINGLE -> {
+            stringResource(Res.string.mirror_raw_only_pinned_hint)
+        }
+
+        !supportsRelease -> {
+            val badge = stringResource(Res.string.mirror_raw_only_badge)
+            if (statusLabel.isNullOrBlank()) badge else "$statusLabel | $badge"
+        }
+
+        else -> {
+            statusLabel
+        }
+    }
+}
+
+@Composable
+private fun mirrorStatusLabel(
+    mirror: MirrorConfig,
+    measuredMs: Int?,
+): String? {
+    if (measuredMs != null) {
+        return stringResource(Res.string.mirror_latency_local, measuredMs)
+    }
+    return when (mirror.status) {
+        MirrorStatus.OK -> mirror.latencyMs?.let { stringResource(Res.string.mirror_status_ok, it) }
+        MirrorStatus.DEGRADED -> mirror.latencyMs?.let { stringResource(Res.string.mirror_status_degraded, it) }
+        MirrorStatus.DOWN -> stringResource(Res.string.mirror_status_down)
+        MirrorStatus.UNKNOWN -> stringResource(Res.string.mirror_status_unknown)
+    }
+}
 
 @Composable
 private fun formatTestResult(result: TestResult): String =
@@ -298,14 +418,4 @@ private fun formatTestResult(result: TestResult): String =
         TestResult.Timeout -> stringResource(Res.string.mirror_test_timeout)
         TestResult.DnsFailure -> stringResource(Res.string.mirror_test_dns_fail)
         TestResult.Other -> stringResource(Res.string.mirror_test_failed)
-    }
-
-private fun isMirrorSelected(
-    mirror: MirrorConfig,
-    pref: MirrorPreference,
-): Boolean =
-    when (pref) {
-        MirrorPreference.DirectOnly -> mirror.id == MirrorConfig.DIRECT_ID
-        is MirrorPreference.PinnedSingle -> mirror.id == pref.id
-        is MirrorPreference.AutoPool -> mirror.id in pref.enabledIds
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,11 @@ fun FeedbackBottomSheet(
     viewModel: FeedbackViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(viewModel) {
+        viewModel.startDiagnosticsCollection()
+        onDispose { viewModel.cancelDiagnosticsCollection() }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {

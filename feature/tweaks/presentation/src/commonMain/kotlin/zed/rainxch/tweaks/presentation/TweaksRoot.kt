@@ -14,12 +14,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +60,9 @@ import zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot
 import zed.rainxch.tweaks.presentation.components.shell.tweaksKicker
 import zed.rainxch.tweaks.presentation.feedback.components.FeedbackBottomSheet
 import zed.rainxch.tweaks.presentation.feedback.model.FeedbackChannel
+import zed.rainxch.tweaks.presentation.res.Res as TweaksRes
+import zed.rainxch.tweaks.presentation.res.tweaks_archive_destination_export_done
+import zed.rainxch.tweaks.presentation.res.tweaks_archive_destination_export_failed
 
 @Composable
 fun TweaksRoot(
@@ -67,6 +76,8 @@ fun TweaksRoot(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val mobileScrollState = rememberScrollState()
+    var connectivityOffsetY by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -74,6 +85,7 @@ fun TweaksRoot(
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 viewModel.onAction(TweaksAction.OnRefreshCacheSize)
                 viewModel.onAction(TweaksAction.OnReevaluateBatteryOptimizationCard)
+                viewModel.onAction(TweaksAction.OnRefreshDownloadDirectoryStatus)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -167,6 +179,35 @@ fun TweaksRoot(
             TweaksEvent.OnDiagnosticsShareFailed -> {
                 coroutineScope.launch { toastState.danger(getString(Res.string.tweaks_diagnostics_share_error)) }
             }
+
+            is TweaksEvent.OnArchiveExportFinished -> {
+                coroutineScope.launch {
+                    toastState.success(
+                        getString(
+                            TweaksRes.string.tweaks_archive_destination_export_done,
+                            event.count,
+                        ),
+                    )
+                }
+            }
+
+            TweaksEvent.OnArchiveExportFailed -> {
+                coroutineScope.launch {
+                    toastState.danger(
+                        getString(
+                            TweaksRes.string.tweaks_archive_destination_export_failed,
+                        ),
+                    )
+                }
+            }
+
+            TweaksEvent.OnScrollToConnectivity -> {
+                if (!isDesktop()) {
+                    coroutineScope.launch {
+                        mobileScrollState.animateScrollTo(connectivityOffsetY)
+                    }
+                }
+            }
         }
     }
 
@@ -220,7 +261,7 @@ fun TweaksRoot(
                     modifier = Modifier
                         .constrainedContentWidth()
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(mobileScrollState)
                         .padding(horizontal = 16.dp)
                         .padding(top = 4.dp, bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -241,11 +282,22 @@ fun TweaksRoot(
                             viewModel.onAction(TweaksAction.OnLanguagePickerOpen)
                         },
                     )
-                    connectivitySection(
-                        state = state,
-                        onAction = viewModel::onAction,
-                        onNavigateToMirrorPicker = onNavigateToMirrorPicker,
-                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    connectivityOffsetY = coords.positionInParent().y.roundToInt()
+                                },
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            connectivitySection(
+                                state = state,
+                                onAction = viewModel::onAction,
+                                onNavigateToMirrorPicker = onNavigateToMirrorPicker,
+                            )
+                        }
+                    }
                     if (isAndroid()) {
                         installsSection(
                             state = state,
@@ -261,7 +313,7 @@ fun TweaksRoot(
                     )
                     appSection(onOpenFeedback = { viewModel.onAction(TweaksAction.OnFeedbackClick) })
                     if (isAndroid()) {
-                        diagnosticsSection(onAction = viewModel::onAction)
+                        diagnosticsSection()
                     }
 
                     tweaksKicker(TweaksDecorSlot.Footer)?.let { footer ->

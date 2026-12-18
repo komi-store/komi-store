@@ -134,7 +134,6 @@ fun ColumnScope.appSection(
 
 @Composable
 fun ColumnScope.diagnosticsSection(
-    onAction: (TweaksAction) -> Unit,
     showHead: Boolean = true,
 ) {
     if (showHead) {
@@ -143,5 +142,5 @@ fun ColumnScope.diagnosticsSection(
             slot = TweaksDecorSlot.Diagnostics,
         )
     }
-    DiagnosticsSectionContent(onAction = onAction)
+    DiagnosticsSectionContent()
 }
