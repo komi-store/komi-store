@@ -578,6 +578,7 @@ class UpdateVerdictTest {
         matchedAssetId: Long? = null,
         bound: UpdateVerdict.BoundRelease? = null,
         selfAttestedDigest: String? = null,
+        unboundBytesDiffer: Boolean = false,
         canReadInstalledFile: Boolean = true,
         detectAssetRebuildsInRelease: Boolean = true,
     ): UpdateVerdict.Decision =
@@ -618,6 +619,7 @@ class UpdateVerdictTest {
                 skippedTag = skippedTag,
                 bound = bound,
                 selfAttestedDigest = selfAttestedDigest,
+                unboundBytesDiffer = unboundBytesDiffer,
                 canReadInstalledFile = canReadInstalledFile,
                 detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
             ),
@@ -1553,11 +1555,11 @@ class UpdateVerdictTest {
         assertEquals(VersionMath.Scheme.SemVer, VersionMath.detectScheme("1.0.0"))
     }
 
-    // A rolling tag reuses one tag string across builds and version math cannot reconcile the
-    // pair, so without an install binding only the installed file itself can tell whether the
-    // release still offers something the device does not run.
+    // Without an install binding nobody knows which build the device runs, so installed bytes that
+    // differ from the release only prove the install came from elsewhere. A rebuild is a change on
+    // the release side and needs evidence from that side.
     @Test
-    fun attested_bytes_report_a_rebuilt_rolling_tag() {
+    fun attested_bytes_alone_do_not_report_an_unbound_rolling_tag() {
         val result =
             decide(
                 installedTag = "testbuild-all-prs-20261007",
@@ -1565,7 +1567,35 @@ class UpdateVerdictTest {
                 matchedAssetDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
-        assertTrue(result.isUpdateAvailable)
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    // com.ai.assistance.operit: the device was updated outside the store to 1.12.2+2 (code 53) while
+    // the row still carried tag v1.12.2. The unbound size gate saw different bytes and reported the
+    // same release (asset code 51) as republished. An external update unbinds; it is not an update.
+    @Test
+    fun an_external_update_on_the_same_tag_is_not_reported_as_a_republish() {
+        val result =
+            decide(
+                installedTag = "v1.12.2",
+                installedVersionCode = 53L,
+                installedVersionName = "1.12.2+2",
+                storedLatestTag = "v1.12.2",
+                storedLatestVersionCode = 51L,
+                storedPublishedAt = "2026-09-18T04:20:29Z",
+                matchedTag = "v1.12.2",
+                matchedPublishedAt = "2026-09-18T04:20:29Z",
+                storedReleaseId = 391213555L,
+                matchedReleaseId = 391213555L,
+                storedAssetId = 571789937L,
+                matchedAssetId = 571789937L,
+                storedAssetSize = 404_265_417L,
+                matchedAssetSize = 404_265_417L,
+                storedAssetDigest = "sha256:a04d283464b72d5734af22bff77a025c2b56b5679a95cbe5d57b8c31b41c0cb0",
+                matchedAssetDigest = "sha256:a04d283464b72d5734af22bff77a025c2b56b5679a95cbe5d57b8c31b41c0cb0",
+                unboundBytesDiffer = true,
+            )
+        assertFalse(result.isUpdateAvailable)
     }
 
     @Test
@@ -1664,7 +1694,7 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun attested_evidence_respects_detect_asset_rebuilds_on_semver_tags() {
+    fun attested_mismatch_on_an_unbound_semver_tag_never_reports() {
         val enabledResult =
             decide(
                 installedTag = "1.0.0",
@@ -1673,7 +1703,7 @@ class UpdateVerdictTest {
                 selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 detectAssetRebuildsInRelease = true,
             )
-        assertTrue(enabledResult.isUpdateAvailable)
+        assertFalse(enabledResult.isUpdateAvailable)
 
         val disabledResult =
             decide(
