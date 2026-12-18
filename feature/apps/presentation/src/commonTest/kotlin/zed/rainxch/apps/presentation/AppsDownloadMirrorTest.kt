@@ -179,7 +179,7 @@ class AppsDownloadMirrorTest {
         val recovered =
             entry("com.app", DownloadStage.AwaitingInstall).copy(
                 assetId = 43L,
-                assetDigest = "sha256:new",
+                assetDigest = "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
                 downloadUrl = "https://example.invalid/v2/name.apk",
                 releaseTag = "v2",
                 releaseId = 99L,
@@ -190,7 +190,7 @@ class AppsDownloadMirrorTest {
         assertTrue(marked.isPendingInstall)
         assertEquals(99L, marked.pendingInstallReleaseId)
         assertEquals(43L, marked.pendingInstallAssetId)
-        assertEquals("sha256:new", marked.pendingInstallAssetDigest)
+        assertEquals("sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437", marked.pendingInstallAssetDigest)
         assertEquals("v2", marked.latestVersion)
         assertEquals("https://example.invalid/v2/name.apk", marked.latestAssetUrl)
         assertEquals("v2", marked.latestVersionName)
