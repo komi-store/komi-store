@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,6 +15,7 @@ import zed.rainxch.apps.presentation.AppsAction
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
+import zed.rainxch.apps.presentation.res.apps_remove_from_library_menu
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -36,6 +38,7 @@ import zed.rainxch.githubstore.core.presentation.res.apps_tag_updates_ignored
 import zed.rainxch.githubstore.core.presentation.res.apps_variant_stale_pick
 import zed.rainxch.githubstore.core.presentation.res.checking
 import zed.rainxch.githubstore.core.presentation.res.delete_task
+import zed.rainxch.githubstore.core.presentation.res.discard_staged_update
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
 import zed.rainxch.githubstore.core.presentation.res.install
@@ -48,6 +51,7 @@ import zed.rainxch.githubstore.core.presentation.res.update
 import zed.rainxch.githubstore.core.presentation.res.variant_label_inline
 import zed.rainxch.githubstore.core.presentation.res.variant_picker_open
 import zed.rainxch.githubstore.core.presentation.res.variant_stale_hint
+import zed.rainxch.apps.presentation.res.Res as AppsRes
 
 // A tracked app in any state but a running download: what it is, where it stands, one action
 // (Install, Update or Open) and a menu with everything else.
@@ -250,7 +254,9 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
     val skip = stringResource(Res.string.apps_skip_version)
     val unskip = stringResource(Res.string.apps_skip_version_unskip)
     val deleteTask = stringResource(Res.string.delete_task)
+    val discardStagedUpdate = stringResource(Res.string.discard_staged_update)
     val uninstall = stringResource(Res.string.uninstall)
+    val removeFromLibrary = stringResource(AppsRes.string.apps_remove_from_library_menu)
     val preReleaseOn = stringResource(Res.string.apps_menu_item_active, preRelease)
     val ignoreUpdatesOn = stringResource(Res.string.apps_menu_item_active, ignoreUpdates)
     return buildList {
@@ -263,9 +269,25 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
             appItem.canSkipVersion -> add(KomiMenuItem(id = MENU_SKIP, label = skip))
         }
         if (app.isPendingInstall) {
-            add(KomiMenuItem(id = MENU_DISCARD, label = deleteTask, icon = Icons.Rounded.Close, tone = KomiMenuTone.Danger))
+            add(
+                KomiMenuItem(
+                    id = MENU_DISCARD,
+                    label = if (app.isReallyInstalled) discardStagedUpdate else deleteTask,
+                    icon = Icons.Rounded.Close,
+                    tone = KomiMenuTone.Danger,
+                ),
+            )
         } else {
             add(KomiMenuItem(id = MENU_UNINSTALL, label = uninstall, icon = Icons.Rounded.DeleteOutline, tone = KomiMenuTone.Danger))
+        }
+        if (app.isReallyInstalled) {
+            add(
+                KomiMenuItem(
+                    id = MENU_REMOVE_FROM_LIBRARY,
+                    label = removeFromLibrary,
+                    icon = Icons.Rounded.LinkOff,
+                ),
+            )
         }
     }.toImmutableList()
 }
@@ -284,6 +306,7 @@ private fun menuAction(
         MENU_UNSKIP -> AppsAction.OnUnskipReleaseTag(app.packageName)
         MENU_DISCARD -> AppsAction.OnDiscardPendingInstall(app)
         MENU_UNINSTALL -> AppsAction.OnUninstallApp(app)
+        MENU_REMOVE_FROM_LIBRARY -> AppsAction.OnRemoveFromLibrary(app)
         else -> null
     }
 }
@@ -298,3 +321,4 @@ private const val MENU_SKIP = "skip_version"
 private const val MENU_UNSKIP = "unskip_version"
 private const val MENU_DISCARD = "discard_pending"
 private const val MENU_UNINSTALL = "uninstall"
+private const val MENU_REMOVE_FROM_LIBRARY = "remove_from_library"

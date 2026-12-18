@@ -1,5 +1,6 @@
 package zed.rainxch.apps.presentation
 
+import zed.rainxch.apps.presentation.mappers.toUi
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -179,7 +180,7 @@ class AppsDownloadMirrorTest {
         val recovered =
             entry("com.app", DownloadStage.AwaitingInstall).copy(
                 assetId = 43L,
-                assetDigest = "sha256:new",
+                assetDigest = "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
                 downloadUrl = "https://example.invalid/v2/name.apk",
                 releaseTag = "v2",
                 releaseId = 99L,
@@ -190,10 +191,116 @@ class AppsDownloadMirrorTest {
         assertTrue(marked.isPendingInstall)
         assertEquals(99L, marked.pendingInstallReleaseId)
         assertEquals(43L, marked.pendingInstallAssetId)
-        assertEquals("sha256:new", marked.pendingInstallAssetDigest)
+        assertEquals("sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437", marked.pendingInstallAssetDigest)
         assertEquals("v2", marked.latestVersion)
         assertEquals("https://example.invalid/v2/name.apk", marked.latestAssetUrl)
         assertEquals("v2", marked.latestVersionName)
+    }
+
+    @Test
+    fun resolveRowUpdateStateClearsStaleDownloadingWhenDismissedAndPreservesLocalPrecheck() {
+        val upToDate = installedApp().copy(isUpdateAvailable = false, isPendingInstall = false).toUi()
+        val withUpdate = installedApp().copy(isUpdateAvailable = true, isPendingInstall = false).toUi()
+
+        assertEquals(
+            UpdateState.Idle,
+            resolveRowUpdateState(
+                app = upToDate,
+                existingState = UpdateState.Downloading,
+                entry = null,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            ),
+        )
+        assertEquals(
+            UpdateState.CheckingUpdate,
+            resolveRowUpdateState(
+                app = upToDate,
+                existingState = UpdateState.CheckingUpdate,
+                entry = null,
+                hasActiveLocalJob = true,
+                failedFallback = "failed",
+            ),
+        )
+        assertEquals(
+            UpdateState.Idle,
+            resolveRowUpdateState(
+                app = upToDate,
+                existingState = UpdateState.Error("old"),
+                entry = null,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            ),
+        )
+        assertEquals(
+            UpdateState.Error("retry me"),
+            resolveRowUpdateState(
+                app = withUpdate,
+                existingState = UpdateState.Error("retry me"),
+                entry = null,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            ),
+        )
+    }
+
+    @Test
+    fun multiSubappRepoDoesNotSuppressSiblingAwaitingOrFailedTransientCard() {
+        val subappA =
+            installedApp()
+                .copy(
+                    packageName = "com.owner.app.a",
+                    repoId = 77L,
+                    installedVersion = "v1.0",
+                    installedAssetName = "subapp-a.apk",
+                    isUpdateAvailable = false,
+                    isPendingInstall = false,
+                ).toUi()
+        val siblingAwaiting =
+            entry("owner/name", DownloadStage.AwaitingInstall).copy(
+                repoId = 77L,
+                releaseTag = "v1.0",
+                assetName = "subapp-b.apk",
+            )
+        val siblingFailed =
+            entry("owner/name", DownloadStage.Failed, error = "bad apk").copy(
+                repoId = 77L,
+                releaseTag = "v1.0",
+                assetName = "subapp-b.apk",
+            )
+        val adoptedSelfAwaiting =
+            entry("owner/name", DownloadStage.AwaitingInstall).copy(
+                repoId = 77L,
+                releaseTag = "v1.0",
+                assetName = "subapp-a.apk",
+            )
+        val adoptedSelfCompleted =
+            entry("owner/name", DownloadStage.Completed).copy(
+                repoId = 77L,
+                releaseTag = "v1.0",
+                assetName = "subapp-a.apk",
+            )
+
+        val known = setOf(subappA.packageName)
+        assertEquals(
+            listOf("owner/name"),
+            transientDownloads(mapOf("owner/name" to siblingAwaiting), known, listOf(subappA)).map { it.packageName },
+            "Sibling APK AwaitingInstall card must remain visible",
+        )
+        assertEquals(
+            listOf("owner/name"),
+            transientDownloads(mapOf("owner/name" to siblingFailed), known, listOf(subappA)).map { it.packageName },
+            "Sibling APK Failed card must never be hidden",
+        )
+        assertTrue(
+            transientDownloads(mapOf("owner/name" to adoptedSelfAwaiting), known, listOf(subappA)).isEmpty(),
+            "Adopted matching asset AwaitingInstall alias must be suppressed to avoid duplicate card",
+        )
+        assertEquals(
+            listOf("owner/name"),
+            settledCompletedAliasKeys(mapOf("owner/name" to adoptedSelfCompleted), listOf(subappA)),
+            "Settled matching Completed alias must be marked for automatic dismiss",
+        )
     }
 
     private fun installedApp() =
