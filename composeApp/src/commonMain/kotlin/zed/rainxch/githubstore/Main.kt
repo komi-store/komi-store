@@ -109,9 +109,12 @@ fun App(
         navController = navController,
     )
 
-    val onAuthScreen = currentScreen is GithubStoreGraph.AuthenticationScreen
-    LaunchedEffect(onAuthScreen, mainState.showRateLimitDialog) {
-        if (onAuthScreen && mainState.showRateLimitDialog) {
+    val isEscapeScreen =
+        currentScreen is GithubStoreGraph.AuthenticationScreen ||
+            currentScreen is GithubStoreGraph.TweaksScreen ||
+            currentScreen is GithubStoreGraph.MirrorPickerScreen
+    LaunchedEffect(isEscapeScreen, mainState.showRateLimitDialog) {
+        if (isEscapeScreen && mainState.showRateLimitDialog) {
             mainViewModel.onAction(MainAction.DismissRateLimitDialog)
         }
     }
@@ -148,7 +151,7 @@ fun App(
             contentWidth = mainState.contentWidth,
         )
 
-        if (mainState.showRateLimitDialog && mainState.rateLimitInfo != null && !onAuthScreen) {
+        if (mainState.showRateLimitDialog && mainState.rateLimitInfo != null && !isEscapeScreen) {
             RateLimitDialog(
                 rateLimitInfo = mainState.rateLimitInfo!!,
                 isAuthenticated = mainState.isLoggedIn,
@@ -159,6 +162,10 @@ fun App(
                     mainViewModel.onAction(MainAction.DismissRateLimitDialog)
 
                     navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                },
+                onOpenConnectionSettings = {
+                    mainViewModel.onAction(MainAction.DismissRateLimitDialog)
+                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
                 },
             )
         }

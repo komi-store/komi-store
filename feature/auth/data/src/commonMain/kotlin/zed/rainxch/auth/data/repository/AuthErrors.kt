@@ -4,18 +4,81 @@ import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import zed.rainxch.auth.data.network.BackendHttpException
+import zed.rainxch.auth.data.network.OAuthProtocolException
+import zed.rainxch.auth.data.network.authSignalForThrowable
 import zed.rainxch.auth.domain.repository.AuthException
+import zed.rainxch.core.data.scheduling.AdapterSignal
 import java.io.IOException
 
 private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val HTTP_BAD_REQUEST = 400
+private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_FORBIDDEN = 403
 private val HTTP_SERVER_ERRORS = 500..599
 
+@Suppress("CyclomaticComplexMethod")
 internal fun Throwable.toAuthException(): AuthException =
     when {
-        this is AuthException -> this
-        this is BackendHttpException && statusCode == HTTP_TOO_MANY_REQUESTS -> AuthException.RateLimited(this)
-        this is IOException || isAuthInfrastructureError() -> AuthException.Unreachable(this)
-        else -> AuthException.Failed(this)
+        this is AuthException -> {
+            this
+        }
+
+        this is OAuthProtocolException -> {
+            val code = normalizedCode
+            when {
+                code == "access_denied" -> {
+                    AuthException.Denied()
+                }
+
+                code == "expired_token" ||
+                    code == "expired_device_code" ||
+                    code == "token_expired" -> {
+                    AuthException.CodeExpired()
+                }
+
+                code == "slow_down" -> {
+                    AuthException.RateLimited(this)
+                }
+
+                code == "authorization_pending" -> {
+                    AuthException.Failed(this)
+                }
+
+                else -> {
+                    when (authSignalForThrowable(this)) {
+                        is AdapterSignal.TargetTerminal -> AuthException.Denied()
+                        is AdapterSignal.RateLimited -> AuthException.RateLimited(this)
+                        is AdapterSignal.HardFail -> AuthException.Unreachable(this)
+                        else -> AuthException.Failed(this)
+                    }
+                }
+            }
+        }
+
+        this is BackendHttpException && signal != null -> {
+            when (signal) {
+                is AdapterSignal.TargetTerminal -> AuthException.Denied()
+                is AdapterSignal.RateLimited -> AuthException.RateLimited(this)
+                is AdapterSignal.HardFail -> AuthException.Unreachable(this)
+                else -> AuthException.Failed(this)
+            }
+        }
+
+        this is BackendHttpException && statusCode in setOf(HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN) -> {
+            AuthException.Denied()
+        }
+
+        this is BackendHttpException && statusCode == HTTP_TOO_MANY_REQUESTS -> {
+            AuthException.RateLimited(this)
+        }
+
+        this is IOException || isAuthInfrastructureError() -> {
+            AuthException.Unreachable(this)
+        }
+
+        else -> {
+            AuthException.Failed(this)
+        }
     }
 
 internal fun Throwable.isAuthInfrastructureError(): Boolean =
