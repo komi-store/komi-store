@@ -4,8 +4,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -74,9 +75,9 @@ class MirrorColdStartTest {
                 assertEquals(0, apiClient.fetchCalls)
                 assertEquals(0, probe.calls)
             } finally {
+                appScope.coroutineContext[Job]?.cancelAndJoin()
+                dataStoreScope.coroutineContext[Job]?.cancelAndJoin()
                 ProxyManager.restoreTestSnapshot(savedSnapshot)
-                appScope.cancel()
-                dataStoreScope.cancel()
                 backend.close()
                 tempDir.deleteRecursively()
             }
