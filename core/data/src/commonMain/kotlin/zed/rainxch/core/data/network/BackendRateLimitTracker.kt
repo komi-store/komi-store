@@ -31,12 +31,16 @@ object BackendRateLimitTracker {
         state.update { current -> applyParsed(current, parsed, nowMs) }
     }
 
+    fun clear() {
+        state.value = Snapshot()
+    }
+
     internal fun updateSnapshotForTest(snapshot: Snapshot) {
         state.value = snapshot
     }
 
     internal fun resetForTest() {
-        state.value = Snapshot()
+        clear()
     }
 
     fun shouldPreempt(): Boolean {

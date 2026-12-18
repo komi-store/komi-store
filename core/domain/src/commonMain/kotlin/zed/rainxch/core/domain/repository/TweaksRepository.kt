@@ -1,6 +1,7 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -209,7 +210,14 @@ interface TweaksRepository {
     suspend fun addCustomForgeHost(host: String)
 
     suspend fun removeCustomForgeHost(host: String)
+
+    fun getMaxConcurrentRequests(): Flow<Int> = flowOf(DEFAULT_MAX_CONCURRENT_REQUESTS)
+
+    suspend fun setMaxConcurrentRequests(count: Int) = Unit
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.
 const val SYSTEM_DEFAULT_DISPLAY_MODE_ID = 0
+const val MIN_CONCURRENT_REQUESTS = 1
+const val MAX_CONCURRENT_REQUESTS = 32
+const val DEFAULT_MAX_CONCURRENT_REQUESTS = 12

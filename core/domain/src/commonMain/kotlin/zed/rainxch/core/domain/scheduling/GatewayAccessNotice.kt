@@ -7,3 +7,17 @@ sealed interface GatewayAccessNotice {
         val remainingMs: Long,
     ) : GatewayAccessNotice
 }
+
+fun GatewayAccessNotice.shouldAutoClearOn(
+    status: GatewayUiStatus,
+    observedGenAtCreation: Long,
+): Boolean =
+    when (this) {
+        GatewayAccessNotice.AuthRequired -> {
+            !status.isAnonymousDirectRestricted
+        }
+
+        is GatewayAccessNotice.CooldownActive -> {
+            status.activeCooldowns == 0 && status.networkGeneration >= observedGenAtCreation
+        }
+    }

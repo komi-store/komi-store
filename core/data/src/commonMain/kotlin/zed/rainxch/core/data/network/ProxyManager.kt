@@ -21,6 +21,8 @@ import kotlin.concurrent.Volatile
 
 @Suppress("TooManyFunctions")
 object ProxyManager {
+    const val REASON_MIRROR_CHANGED = "mirrorChanged"
+
     private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig>> =
         ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig>(ProxyConfig.System) }
 

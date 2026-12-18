@@ -9,6 +9,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 const val DEFAULT_WRITE_SUBMISSION_TIMEOUT_MS = 15_000L
@@ -74,7 +75,10 @@ class WriteSubmissionRunner(
         block: suspend () -> Result<T>,
     ): WriteOutcome<T> =
         try {
-            val result = withTimeout(timeoutMs) { block() }
+            val result =
+                withContext(RequestResidencyElement(RequestResidency.BackgroundResident)) {
+                    withTimeout(timeoutMs) { block() }
+                }
             if (result.isSuccess) {
                 WriteOutcome.Succeeded(result.getOrThrow())
             } else {
