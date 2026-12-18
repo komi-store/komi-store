@@ -40,7 +40,7 @@ class SyncInstalledAppsUseCaseParkTest {
                 pendingInstallVersionCode = 200L,
                 pendingInstallReleaseId = 7L,
                 pendingInstallAssetId = 8L,
-                pendingInstallAssetDigest = "sha256:abc",
+                pendingInstallAssetDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 pendingInstallStartedAt = 1_000L,
             )
         val repo = RecordingInstalledAppsRepository(listOf(parked))
@@ -532,6 +532,8 @@ class SyncInstalledAppsUseCaseParkTest {
             newVersionCode: Long,
             signingFingerprint: String?,
             isPendingInstall: Boolean,
+            pendingInstallFilePath: String?,
+            startedAt: Long,
         ) = Unit
 
         override suspend fun clearInstallBinding(packageName: String) = Unit
