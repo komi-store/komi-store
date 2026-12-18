@@ -6,20 +6,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AtomicFileFinalizer
 import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
+import zed.rainxch.core.data.download.DownloadAttemptSink
 import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.download.DownloadGatewayExecutor
 import zed.rainxch.core.data.download.DownloadHttpCall
 import zed.rainxch.core.data.download.DownloadHttpRequest
-import zed.rainxch.core.data.download.DownloadHttpResponse
 import zed.rainxch.core.data.download.DownloadStallWatchdog
 import zed.rainxch.core.data.download.DownloadStoragePreflight
 import zed.rainxch.core.data.download.DownloadTransferRequest
@@ -27,9 +24,10 @@ import zed.rainxch.core.data.download.NoOpActiveTransferTracker
 import zed.rainxch.core.data.download.NoOpDownloadStoragePreflight
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.download.PartialOrphanScanner
+import zed.rainxch.core.data.download.RoutedAssetDownloader
 import zed.rainxch.core.data.network.GithubAssetAuth
+import zed.rainxch.core.data.network.OkHttpClientSupport
 import zed.rainxch.core.data.network.ProxyManager
-import zed.rainxch.core.data.network.Socks5AuthSocketFactory
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
@@ -48,12 +46,8 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
-import java.io.InputStream
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 @Suppress("LongParameterList", "TooManyFunctions", "ReturnCount")
@@ -73,7 +67,8 @@ class DesktopDownloader(
         ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
     },
     private val downloadClientFactory: ((ProxyConfig) -> OkHttpClient)? = null,
-) : Downloader {
+) : Downloader,
+    RoutedAssetDownloader {
     private val activeDownloads = ConcurrentHashMap<String, DownloadHttpCall>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
     private val cancelRequested = ConcurrentHashMap.newKeySet<String>()
@@ -99,6 +94,7 @@ class DesktopDownloader(
             activeTransferTracker = shutdownFlushRegistry ?: NoOpActiveTransferTracker,
             storagePreflight = storagePreflight,
             atomicFileFinalizer = atomicFileFinalizer,
+            diagnosticReporter = diagnosticReporter,
         )
 
     private fun downloadClientForFlow(systemClient: AtomicReference<OkHttpClient?>): OkHttpClient {
@@ -124,66 +120,11 @@ class DesktopDownloader(
             return replacement
         }
 
-    private fun closeClient(client: OkHttpClient) {
-        runCatching { client.connectionPool.evictAll() }
-        runCatching { client.dispatcher.executorService.shutdown() }
-    }
+    private fun closeClient(client: OkHttpClient) = OkHttpClientSupport.closeClient(client)
 
-    private fun buildClient(config: ProxyConfig): OkHttpClient = downloadClientFactory?.invoke(config) ?: defaultBuildClient(config)
-
-    private fun defaultBuildClient(config: ProxyConfig): OkHttpClient =
-        OkHttpClient
-            .Builder()
-            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .apply {
-                when (config) {
-                    is ProxyConfig.None -> {
-                        proxy(Proxy.NO_PROXY)
-                    }
-
-                    is ProxyConfig.System -> {}
-
-                    is ProxyConfig.Http -> {
-                        proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(config.host, config.port)))
-                        val username = config.username
-                        if (!username.isNullOrEmpty()) {
-                            val password = config.password.orEmpty()
-                            proxyAuthenticator { _, response ->
-                                if (response.request.header("Proxy-Authorization") != null) {
-                                    return@proxyAuthenticator null
-                                }
-                                response.request
-                                    .newBuilder()
-                                    .header(
-                                        "Proxy-Authorization",
-                                        Credentials.basic(username, password),
-                                    ).build()
-                            }
-                        }
-                    }
-
-                    is ProxyConfig.Socks -> {
-                        val username = config.username
-                        if (!username.isNullOrEmpty()) {
-                            proxy(Proxy.NO_PROXY)
-                            socketFactory(
-                                Socks5AuthSocketFactory(
-                                    proxyHost = config.host,
-                                    proxyPort = config.port,
-                                    username = username,
-                                    password = config.password,
-                                ),
-                            )
-                        } else {
-                            proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(config.host, config.port)))
-                        }
-                    }
-                }
-            }.build()
+    private fun buildClient(config: ProxyConfig): OkHttpClient =
+        downloadClientFactory?.invoke(config)
+            ?: OkHttpClientSupport.configureDownloadBuilder(OkHttpClient.Builder(), config).build()
 
     override fun download(
         url: String,
@@ -199,6 +140,24 @@ class DesktopDownloader(
         identity: AssetIdentity?,
         targetDirSnapshot: String?,
     ): Flow<DownloadProgress> =
+        downloadRouted(
+            url = url,
+            suggestedFileName = suggestedFileName,
+            bypassMirror = bypassMirror,
+            identity = identity,
+            targetDirSnapshot = targetDirSnapshot,
+        )
+
+    override fun downloadRouted(
+        url: String,
+        suggestedFileName: String?,
+        bypassMirror: Boolean,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
+        isMirrorAttempt: Boolean,
+        forceCloseConnection: Boolean,
+        attemptSink: DownloadAttemptSink?,
+    ): Flow<DownloadProgress> =
         flow {
             val downloadId = UUID.randomUUID().toString()
             val dir = resolveWritableTargetDir(targetDirSnapshot, downloadId)
@@ -207,6 +166,7 @@ class DesktopDownloader(
 
             idsByName.computeIfAbsent(safeName) { ConcurrentHashMap.newKeySet() }.add(downloadId)
             val systemClient = AtomicReference<OkHttpClient?>(null)
+            val activeClient = AtomicReference<OkHttpClient?>(null)
             try {
                 executor.executeDownload(
                     request =
@@ -217,6 +177,9 @@ class DesktopDownloader(
                             targetDir = dir,
                             bypassMirror = bypassMirror,
                             identity = identity,
+                            isMirrorAttempt = isMirrorAttempt,
+                            forceCloseConnection = forceCloseConnection,
+                            attemptSink = attemptSink,
                         ),
                     isCancelled = { downloadId in cancelRequested },
                     registerCall = { call ->
@@ -225,11 +188,15 @@ class DesktopDownloader(
                     },
                     callFactory = { req ->
                         val okRequest = buildRequest(req)
-                        OkHttpDownloadCall(downloadClientForFlow(systemClient).newCall(okRequest))
+                        val client = downloadClientForFlow(systemClient)
+                        activeClient.set(client)
+                        OkHttpClientSupport.wrapCall(client.newCall(okRequest))
                     },
                     emit = { progress -> emit(progress) },
+                    evictConnections = { activeClient.get()?.let(OkHttpClientSupport::evictClientConnections) },
                 )
             } finally {
+                activeClient.set(null)
                 systemClient.getAndSet(null)?.let(::closeClient)
                 activeDownloads.remove(downloadId)
                 cancelRequested.remove(downloadId)
@@ -313,18 +280,7 @@ class DesktopDownloader(
 
     private suspend fun buildRequest(req: DownloadHttpRequest): Request {
         val token = if (req.includeAuth && GithubAssetAuth.isGithubHost(req.url)) githubToken() else null
-        return Request
-            .Builder()
-            .url(req.url)
-            .apply {
-                if (token != null) {
-                    header("Authorization", "Bearer $token")
-                    if (GithubAssetAuth.isGithubApiHost(req.url)) {
-                        header("Accept", "application/octet-stream")
-                    }
-                }
-                if (req.rangeHeader != null) header("Range", req.rangeHeader)
-            }.build()
+        return OkHttpClientSupport.buildDownloadRequest(req, token)
     }
 
     private suspend fun githubToken(): String? =
@@ -417,36 +373,7 @@ class DesktopDownloader(
         return partRemoved || metaRemoved
     }
 
-    private class OkHttpDownloadCall(
-        private val delegate: Call,
-    ) : DownloadHttpCall {
-        override fun execute(): DownloadHttpResponse = OkHttpDownloadResponse(delegate.execute())
-
-        override fun cancel() {
-            delegate.cancel()
-        }
-
-        override fun isCanceled(): Boolean = delegate.isCanceled()
-    }
-
-    private class OkHttpDownloadResponse(
-        private val delegate: Response,
-    ) : DownloadHttpResponse {
-        override val statusCode: Int get() = delegate.code
-        override val contentLength: Long get() = delegate.body.contentLength()
-
-        override fun header(name: String): String? = delegate.header(name)
-
-        override fun openBodyStream(): InputStream = delegate.body.byteStream()
-
-        override fun close() {
-            delegate.close()
-        }
-    }
-
     private companion object {
-        private const val CONNECT_TIMEOUT_SECONDS = 30L
-        private const val READ_WRITE_TIMEOUT_SECONDS = 60L
         private const val FALLBACK_TARGET_UNAVAILABLE = "DownloadTargetUnavailable"
     }
 }
