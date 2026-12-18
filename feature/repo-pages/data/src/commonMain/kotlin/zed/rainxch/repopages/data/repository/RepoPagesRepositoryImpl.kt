@@ -6,6 +6,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -15,9 +16,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.repopages.data.dto.CreateCommentRequest
 import zed.rainxch.repopages.data.dto.CreateIssueRequest
 import zed.rainxch.repopages.data.dto.CreateReactionRequest
@@ -47,8 +55,27 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 class RepoPagesRepositoryImpl(
     private val clientProvider: GitHubClientProvider,
     private val logger: KomiStoreLogger,
+    gateway: NetworkGateway? = null,
 ) : RepoPagesRepository {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val networkRunner = GatewayNetworkRunner(gateway)
+
+    private suspend fun <T> githubHttp(
+        operationId: String,
+        userInitiated: Boolean = false,
+        request: suspend () -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T =
+        networkRunner.runGithubHttp(
+            owner = OWNER,
+            operationId = operationId,
+            source = NetworkSource.Details,
+            trafficClass = NetworkTrafficClass.InteractiveUi,
+            demand = TaskDemand.ForegroundNeeded,
+            userInitiated = userInitiated,
+            request = request,
+            decode = decode,
+        )
 
     override suspend fun getIssues(
         owner: String,
@@ -58,22 +85,34 @@ class RepoPagesRepositoryImpl(
     ): Result<IssuesPage> =
         withContext(Dispatchers.IO) {
             try {
-                val response =
-                    httpClient.get("/repos/$owner/$repo/issues") {
-                        parameter("state", state.toApiValue())
-                        parameter("per_page", PER_PAGE)
-                        parameter("page", page)
-                        parameter("sort", "created")
-                        parameter("direction", "desc")
-                    }
-                if (!response.status.isSuccess()) {
-                    return@withContext Result.failure(
-                        Exception("Failed to fetch issues: ${response.status.description}"),
-                    )
-                }
-                val dtos: List<IssueDto> = response.body()
-                val issues = dtos.filter { it.pullRequest == null }.map { it.toRepoIssue() }
-                Result.success(IssuesPage(issues = issues, hasMore = dtos.size >= PER_PAGE))
+                githubHttp(
+                    operationId = "repo-issues:$owner/$repo:$page",
+                    userInitiated = page == 1,
+                    request = {
+                        httpClient.get("/repos/$owner/$repo/issues") {
+                            parameter("state", state.toApiValue())
+                            parameter("per_page", PER_PAGE)
+                            parameter("page", page)
+                            parameter("sort", "created")
+                            parameter("direction", "desc")
+                        }
+                    },
+                    decode = { response ->
+                        if (!response.status.isSuccess()) {
+                            HttpStatusException
+                                .fromResponse(response)
+                                .toRateLimitExceptionOrNull()
+                                ?.let { throw it }
+                            Result.failure(
+                                Exception("Failed to fetch issues: ${response.status.description}"),
+                            )
+                        } else {
+                            val dtos: List<IssueDto> = response.body()
+                            val issues = dtos.filter { it.pullRequest == null }.map { it.toRepoIssue() }
+                            Result.success(IssuesPage(issues = issues, hasMore = dtos.size >= PER_PAGE))
+                        }
+                    },
+                )
             } catch (e: RateLimitException) {
                 Result.failure(e)
             } catch (e: CancellationException) {
@@ -94,46 +133,49 @@ class RepoPagesRepositoryImpl(
                 coroutineScope {
                     val issueDeferred =
                         async {
-                            httpClient.get("/repos/$owner/$repo/issues/$number")
+                            githubHttp(
+                                operationId = "repo-issue:$owner/$repo#$number",
+                                userInitiated = true,
+                                request = { httpClient.get("/repos/$owner/$repo/issues/$number") },
+                                decode = { response ->
+                                    if (!response.status.isSuccess()) {
+                                        HttpStatusException
+                                            .fromResponse(response)
+                                            .toRateLimitExceptionOrNull()
+                                            ?.let { throw it }
+                                        Result.failure<IssueDto>(
+                                            Exception("Failed to fetch issue: ${response.status.description}"),
+                                        )
+                                    } else {
+                                        Result.success(response.body<IssueDto>())
+                                    }
+                                },
+                            )
                         }
                     val commentsDeferred =
                         async {
-                            httpClient.get("/repos/$owner/$repo/issues/$number/comments") {
-                                parameter("per_page", COMMENTS_PER_PAGE)
-                            }
+                            githubHttp(
+                                operationId = "repo-issue-comments:$owner/$repo#$number",
+                                userInitiated = true,
+                                request = {
+                                    httpClient.get("/repos/$owner/$repo/issues/$number/comments") {
+                                        parameter("per_page", COMMENTS_PER_PAGE)
+                                    }
+                                },
+                                decode = { response ->
+                                    if (response.status.isSuccess()) {
+                                        response.body<List<IssueCommentDto>>().map { it.toIssueComment() }
+                                    } else {
+                                        emptyList()
+                                    }
+                                },
+                            )
                         }
 
-                    val issueResponse = issueDeferred.await()
-                    if (!issueResponse.status.isSuccess()) {
-                        return@coroutineScope Result.failure(
-                            Exception("Failed to fetch issue: ${issueResponse.status.description}"),
-                        )
-                    }
-                    val issueDto: IssueDto = issueResponse.body()
+                    val issueDto = issueDeferred.await().getOrElse { return@coroutineScope Result.failure(it) }
+                    val comments = commentsDeferred.await()
 
-                    val commentsResponse = commentsDeferred.await()
-                    val comments =
-                        if (commentsResponse.status.isSuccess()) {
-                            val commentDtos: List<IssueCommentDto> = commentsResponse.body()
-                            commentDtos.map { it.toIssueComment() }
-                        } else {
-                            emptyList()
-                        }
-
-                    Result.success(
-                        RepoIssueDetail(
-                            number = issueDto.number,
-                            title = issueDto.title,
-                            state = issueDto.state.toIssueState(),
-                            authorLogin = issueDto.user?.login.orEmpty(),
-                            authorAvatarUrl = issueDto.user?.avatarUrl,
-                            bodyMarkdown = issueDto.body.orEmpty(),
-                            createdAt = issueDto.createdAt,
-                            labels = issueDto.labels.map { it.toIssueLabel() },
-                            comments = comments,
-                            reactionThumbsUp = issueDto.reactions?.plusOne ?: 0,
-                        ),
-                    )
+                    Result.success(issueDto.toRepoIssueDetail(comments))
                 }
             } catch (e: RateLimitException) {
                 Result.failure(e)
@@ -145,6 +187,20 @@ class RepoPagesRepositoryImpl(
             }
         }
 
+    private fun IssueDto.toRepoIssueDetail(comments: List<IssueComment>): RepoIssueDetail =
+        RepoIssueDetail(
+            number = number,
+            title = title,
+            state = state.toIssueState(),
+            authorLogin = user?.login.orEmpty(),
+            authorAvatarUrl = user?.avatarUrl,
+            bodyMarkdown = body.orEmpty(),
+            createdAt = createdAt,
+            labels = labels.map { it.toIssueLabel() },
+            comments = comments,
+            reactionThumbsUp = reactions?.plusOne ?: 0,
+        )
+
     override suspend fun getSecurityOverview(
         owner: String,
         repo: String,
@@ -152,12 +208,19 @@ class RepoPagesRepositoryImpl(
         withContext(Dispatchers.IO) {
             try {
                 coroutineScope {
-                    val advisoriesDeferred = async { fetchAdvisories(owner, repo) }
-                    val policyDeferred = async { fetchSecurityPolicy(owner, repo) }
+                    val advisoriesDeferred = async { fetchAdvisories(owner, repo, userInitiated = true) }
+                    val policyDeferred = async { fetchSecurityPolicy(owner, repo, userInitiated = true) }
+                    val advisories = advisoriesDeferred.await()
+                    val policy = policyDeferred.await()
+                    if (advisories.isFailure && policy.isFailure) {
+                        throw advisories.exceptionOrNull()
+                            ?: policy.exceptionOrNull()
+                            ?: IllegalStateException("Security overview unavailable")
+                    }
                     Result.success(
                         SecurityOverview(
-                            advisories = advisoriesDeferred.await(),
-                            securityPolicyMarkdown = policyDeferred.await(),
+                            advisories = advisories.getOrDefault(emptyList()),
+                            securityPolicyMarkdown = policy.getOrNull(),
                         ),
                     )
                 }
@@ -174,49 +237,83 @@ class RepoPagesRepositoryImpl(
     private suspend fun fetchAdvisories(
         owner: String,
         repo: String,
-    ): List<SecurityAdvisory> {
-        return try {
-            val response =
-                httpClient.get("/repos/$owner/$repo/security-advisories") {
-                    parameter("per_page", PER_PAGE)
-                    parameter("state", "published")
-                }
-            if (!response.status.isSuccess()) return emptyList()
-            val dtos: List<SecurityAdvisoryDto> = response.body()
-            dtos.map { it.toSecurityAdvisory() }
+        userInitiated: Boolean,
+    ): Result<List<SecurityAdvisory>> =
+        try {
+            githubHttp(
+                operationId = "repo-advisories:$owner/$repo",
+                userInitiated = userInitiated,
+                request = {
+                    httpClient.get("/repos/$owner/$repo/security-advisories") {
+                        parameter("per_page", PER_PAGE)
+                        parameter("state", "published")
+                    }
+                },
+                decode = { response ->
+                    if (!response.status.isSuccess()) {
+                        Result.failure(
+                            Exception("Failed to fetch security advisories: ${response.status.description}"),
+                        )
+                    } else {
+                        Result.success(
+                            response.body<List<SecurityAdvisoryDto>>().map { it.toSecurityAdvisory() },
+                        )
+                    }
+                },
+            )
         } catch (e: RateLimitException) {
             throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.warn("Failed to fetch advisories for $owner/$repo: ${e.message}")
-            emptyList()
+            Result.failure(e)
         }
-    }
 
     @OptIn(ExperimentalEncodingApi::class)
+    @Suppress("NestedBlockDepth")
     private suspend fun fetchSecurityPolicy(
         owner: String,
         repo: String,
-    ): String? {
+        userInitiated: Boolean,
+    ): Result<String?> {
+        var lastFailure: Throwable? = null
         for (path in SECURITY_PATHS) {
             try {
-                val response = httpClient.get("/repos/$owner/$repo/contents/$path")
-                if (response.status == HttpStatusCode.NotFound) continue
-                if (!response.status.isSuccess()) continue
-                val dto: RepoContentDto = response.body()
-                val raw = dto.content ?: continue
-                val decoded = Base64.Mime.decode(raw).decodeToString()
-                if (decoded.isNotBlank()) return decoded
+                val decodedResult =
+                    githubHttp(
+                        operationId = "repo-security-policy:$owner/$repo:$path",
+                        userInitiated = userInitiated,
+                        request = { httpClient.get("/repos/$owner/$repo/contents/$path") },
+                        decode = { response ->
+                            if (!response.status.isSuccess()) {
+                                Result.success<String?>(null)
+                            } else {
+                                val dto: RepoContentDto = response.body()
+                                Result.success(
+                                    dto.content
+                                        ?.let { Base64.Mime.decode(it).decodeToString() }
+                                        ?.takeIf { it.isNotBlank() },
+                                )
+                            }
+                        },
+                    )
+                val decoded = decodedResult.getOrNull()
+                if (decodedResult.isSuccess) {
+                    if (decoded != null) return Result.success(decoded)
+                } else {
+                    lastFailure = decodedResult.exceptionOrNull()
+                }
             } catch (e: RateLimitException) {
                 throw e
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logger.warn("Failed to read $path for $owner/$repo: ${e.message}")
+                lastFailure = e
             }
         }
-        return null
+        return lastFailure?.let { Result.failure(it) } ?: Result.success(null)
     }
 
     override suspend fun addIssueComment(
@@ -227,18 +324,23 @@ class RepoPagesRepositoryImpl(
     ): Result<IssueComment> =
         withContext(Dispatchers.IO) {
             try {
-                val response =
-                    httpClient.post("/repos/$owner/$repo/issues/$number/comments") {
-                        contentType(ContentType.Application.Json)
-                        setBody(CreateCommentRequest(body = body))
-                    }
-                if (!response.status.isSuccess()) {
-                    return@withContext Result.failure(
-                        authAwareError(response.status.value, "Failed to post comment"),
-                    )
-                }
-                val dto: IssueCommentDto = response.body()
-                Result.success(dto.toIssueComment())
+                githubHttp(
+                    operationId = "repo-comment:$owner/$repo#$number",
+                    userInitiated = true,
+                    request = {
+                        httpClient.post("/repos/$owner/$repo/issues/$number/comments") {
+                            contentType(ContentType.Application.Json)
+                            setBody(CreateCommentRequest(body = body))
+                        }
+                    },
+                    decode = { response ->
+                        if (!response.status.isSuccess()) {
+                            Result.failure(authAwareError(response.status.value, "Failed to post comment"))
+                        } else {
+                            Result.success(response.body<IssueCommentDto>().toIssueComment())
+                        }
+                    },
+                )
             } catch (e: RateLimitException) {
                 Result.failure(e)
             } catch (e: CancellationException) {
@@ -257,18 +359,23 @@ class RepoPagesRepositoryImpl(
     ): Result<Int> =
         withContext(Dispatchers.IO) {
             try {
-                val response =
-                    httpClient.post("/repos/$owner/$repo/issues") {
-                        contentType(ContentType.Application.Json)
-                        setBody(CreateIssueRequest(title = title, body = body))
-                    }
-                if (!response.status.isSuccess()) {
-                    return@withContext Result.failure(
-                        authAwareError(response.status.value, "Failed to create issue"),
-                    )
-                }
-                val dto: IssueDto = response.body()
-                Result.success(dto.number)
+                githubHttp(
+                    operationId = "repo-create-issue:$owner/$repo",
+                    userInitiated = true,
+                    request = {
+                        httpClient.post("/repos/$owner/$repo/issues") {
+                            contentType(ContentType.Application.Json)
+                            setBody(CreateIssueRequest(title = title, body = body))
+                        }
+                    },
+                    decode = { response ->
+                        if (!response.status.isSuccess()) {
+                            Result.failure(authAwareError(response.status.value, "Failed to create issue"))
+                        } else {
+                            Result.success(response.body<IssueDto>().number)
+                        }
+                    },
+                )
             } catch (e: RateLimitException) {
                 Result.failure(e)
             } catch (e: CancellationException) {
@@ -294,16 +401,23 @@ class RepoPagesRepositoryImpl(
     private suspend fun postReaction(path: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             try {
-                val response =
-                    httpClient.post(path) {
-                        contentType(ContentType.Application.Json)
-                        setBody(CreateReactionRequest(content = "+1"))
-                    }
-                if (response.status.isSuccess()) {
-                    Result.success(response.status == HttpStatusCode.Created)
-                } else {
-                    Result.failure(authAwareError(response.status.value, "Failed to add reaction"))
-                }
+                githubHttp(
+                    operationId = "repo-reaction:$path",
+                    userInitiated = true,
+                    request = {
+                        httpClient.post(path) {
+                            contentType(ContentType.Application.Json)
+                            setBody(CreateReactionRequest(content = "+1"))
+                        }
+                    },
+                    decode = { response ->
+                        if (response.status.isSuccess()) {
+                            Result.success(response.status == HttpStatusCode.Created)
+                        } else {
+                            Result.failure(authAwareError(response.status.value, "Failed to add reaction"))
+                        }
+                    },
+                )
             } catch (e: RateLimitException) {
                 Result.failure(e)
             } catch (e: CancellationException) {
@@ -321,21 +435,32 @@ class RepoPagesRepositoryImpl(
     ): Result<List<RepoPullRequest>> =
         withContext(Dispatchers.IO) {
             try {
-                val response =
-                    httpClient.get("/repos/$owner/$repo/pulls") {
-                        parameter("state", state.toApiValue())
-                        parameter("per_page", PER_PAGE)
-                        parameter("page", page)
-                        parameter("sort", "created")
-                        parameter("direction", "desc")
-                    }
-                if (!response.status.isSuccess()) {
-                    return@withContext Result.failure(
-                        Exception("Failed to fetch pull requests: ${response.status.description}"),
-                    )
-                }
-                val dtos: List<PullRequestDto> = response.body()
-                Result.success(dtos.map { it.toRepoPullRequest() })
+                githubHttp(
+                    operationId = "repo-pulls:$owner/$repo:$page",
+                    userInitiated = page == 1,
+                    request = {
+                        httpClient.get("/repos/$owner/$repo/pulls") {
+                            parameter("state", state.toApiValue())
+                            parameter("per_page", PER_PAGE)
+                            parameter("page", page)
+                            parameter("sort", "created")
+                            parameter("direction", "desc")
+                        }
+                    },
+                    decode = { response ->
+                        if (!response.status.isSuccess()) {
+                            HttpStatusException
+                                .fromResponse(response)
+                                .toRateLimitExceptionOrNull()
+                                ?.let { throw it }
+                            Result.failure(
+                                Exception("Failed to fetch pull requests: ${response.status.description}"),
+                            )
+                        } else {
+                            Result.success(response.body<List<PullRequestDto>>().map { it.toRepoPullRequest() })
+                        }
+                    },
+                )
             } catch (e: RateLimitException) {
                 Result.failure(e)
             } catch (e: CancellationException) {
@@ -357,6 +482,7 @@ class RepoPagesRepositoryImpl(
         }
 
     companion object {
+        private const val OWNER = "RepoPagesRepository"
         private const val PER_PAGE = 30
         private const val COMMENTS_PER_PAGE = 100
         private val SECURITY_PATHS =
@@ -366,4 +492,20 @@ class RepoPagesRepositoryImpl(
                 "docs/SECURITY.md",
             )
     }
+}
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "repo-pages",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

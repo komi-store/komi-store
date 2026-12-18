@@ -2,10 +2,15 @@ package zed.rainxch.repopages.presentation.security
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -16,6 +21,9 @@ class SecurityViewModel(
     private val repo: String,
     private val repository: RepoPagesRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "security:$owner/$repo:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(SecurityUiState())
     val state = _state.asStateFlow()
 
@@ -31,7 +39,7 @@ class SecurityViewModel(
     }
 
     private fun load() {
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
             repository
                 .getSecurityOverview(owner, repo)

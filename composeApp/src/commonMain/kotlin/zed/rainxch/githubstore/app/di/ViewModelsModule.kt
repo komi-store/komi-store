@@ -105,7 +105,15 @@ val viewModelsModule =
                 translationRepository = get(),
             )
         }
-        viewModelOf(::DeveloperProfileViewModel)
+        viewModel { params ->
+            DeveloperProfileViewModel(
+                username = params[0],
+                repository = get(),
+                favouritesRepository = get(),
+                sceneRegistry = get(),
+                gatewayStatusObserver = get(),
+            )
+        }
         viewModelOf(::ModerationViewModel)
         viewModel { params ->
             ReviewsViewModel(
@@ -118,6 +126,7 @@ val viewModelsModule =
                 appLabel = params[6],
                 repository = get(),
                 userSessionRepository = get(),
+                writeSubmissionRunner = get(),
             )
         }
         viewModel { params ->
@@ -126,6 +135,7 @@ val viewModelsModule =
                 repo = params[1],
                 repository = get(),
                 userSessionRepository = get(),
+                writeSubmissionRunner = get(),
             )
         }
         viewModel { params ->
@@ -174,6 +184,8 @@ val viewModelsModule =
                 userSessionRepository = get(),
                 browseFilterStore = get(),
                 initialPlatform = params.getOrNull<DiscoveryPlatform>(),
+                gatewayStatusObserver = get(),
+                sceneRegistry = get(),
             )
         }
         viewModelOf(::ProfileViewModel)

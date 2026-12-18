@@ -16,13 +16,16 @@ val homeModule =
                 devicePlatform = get(),
                 logger = get(),
                 cacheManager = get(),
+                gateway = get(),
             )
         }
 
         single<CachedRepositoriesDataSource> {
             CachedRepositoriesDataSourceImpl(
                 backendApiClient = get(),
+                auxClientProvider = get(),
                 logger = get(),
+                gateway = get(),
             )
         }
     }
