@@ -70,7 +70,8 @@ class ArtifactDigestTest {
                 unboundBytesDiffer = true,
             )
         assertTrue(UpdateEvidenceAssessment.gaps(unboundEvidence).isEmpty())
-        assertTrue(UpdateVerdict.decide(unboundEvidence).isUpdateAvailable)
+        // Unbound bytes only say the install came from somewhere else, not that the release moved.
+        assertFalse(UpdateVerdict.decide(unboundEvidence).isUpdateAvailable)
 
         val boundEvidence =
             unboundEvidence.copy(
