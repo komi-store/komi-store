@@ -11,6 +11,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -86,7 +87,8 @@ class StarredRepositoryImpl(
                     }
 
                     else -> {
-                        Result.failure(Exception("Failed to update star: ${response.status.description}"))
+                        val githubMessage = runCatching { response.body<GitHubErrorBody>().message }.getOrNull()
+                        Result.failure(Exception(starUpdateErrorMessage(response.status.value, githubMessage)))
                     }
                 }
             } catch (e: RateLimitException) {
@@ -413,5 +415,40 @@ internal fun String?.toEpochMillisecondsOrNull(): Long? {
     } catch (e: IllegalArgumentException) {
         Logger.w(e) { "Unparsable starred_at '$raw'; treating the entry as oldest" }
         null
+    }
+}
+
+@Serializable
+private data class GitHubErrorBody(
+    val message: String? = null,
+)
+
+/**
+ * The message shown when starring fails. HTTP/2 responses carry no reason phrase, so
+ * HttpStatusCode.description is often empty; use the status code and GitHub's own message.
+ */
+internal fun starUpdateErrorMessage(
+    status: Int,
+    githubMessage: String?,
+): String {
+    val detail =
+        githubMessage
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { ": $it" }
+            .orEmpty()
+    return when (status) {
+        HttpStatusCode.Forbidden.value -> {
+            "GitHub didn't allow this star change (HTTP 403$detail). " +
+                "Signing in again may grant the missing access."
+        }
+
+        HttpStatusCode.NotFound.value -> {
+            "GitHub couldn't find this repository for your account (HTTP 404$detail)."
+        }
+
+        else -> {
+            "Failed to update star (HTTP $status$detail)."
+        }
     }
 }
