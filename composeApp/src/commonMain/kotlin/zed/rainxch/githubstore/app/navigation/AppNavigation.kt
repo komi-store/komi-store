@@ -58,9 +58,12 @@ import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
 import zed.rainxch.core.presentation.locals.LocalSharedTransitionScope
 import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.details.presentation.DetailsRoot
+import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.AboutRoot
+import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerRoot
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
+import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
 import zed.rainxch.devprofile.presentation.DeveloperProfileRoot
 import zed.rainxch.favourites.presentation.FavouritesRoot
@@ -438,93 +441,118 @@ fun AppNavigation(
                                 ) {
                                     val args =
                                         backStackEntry.toRoute<GithubStoreGraph.DetailsScreen>()
-                                    DetailsRoot(
-                                        onNavigateBack = {
-                                            navController.navigateUp()
-                                        },
-                                        onOpenRepositoryInApp = { repoId ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DetailsScreen(
-                                                    repositoryId = repoId,
-                                                ),
+                                    val detailsViewModel: DetailsViewModel =
+                                        koinViewModel {
+                                            parametersOf(
+                                                args.repositoryId,
+                                                args.owner,
+                                                args.repo,
+                                                args.isComingFromUpdate,
+                                                args.sourceHost,
+                                                args.packageName,
                                             )
-                                        },
-                                        onNavigateToDeveloperProfile = { username ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DeveloperProfileScreen(
-                                                    username = username,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToAbout = { repoId, owner, repo, sourceHost, translateTo ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DetailsAboutScreen(
-                                                    repositoryId = repoId,
-                                                    owner = owner,
-                                                    repo = repo,
-                                                    sourceHost = sourceHost,
-                                                    translateTo = translateTo,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToWhatsNew = { repoId, owner, repo, sourceHost ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DetailsWhatsNewScreen(
-                                                    repositoryId = repoId,
-                                                    owner = owner,
-                                                    repo = repo,
-                                                    sourceHost = sourceHost,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToIssues = { owner, repo ->
-                                            navController.navigate(
-                                                GithubStoreGraph.RepoIssuesScreen(
-                                                    owner = owner,
-                                                    repo = repo,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToSecurity = { owner, repo ->
-                                            navController.navigate(
-                                                GithubStoreGraph.RepoSecurityScreen(
-                                                    owner = owner,
-                                                    repo = repo,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToReviews = { owner, repo, sourceHost, openComposer, composerRating, version, appLabel ->
-                                            navController.navigate(
-                                                GithubStoreGraph.ReviewsScreen(
-                                                    owner = owner,
-                                                    repo = repo,
-                                                    sourceHost = sourceHost,
-                                                    openComposer = openComposer,
-                                                    composerRating = composerRating,
-                                                    version = version,
-                                                    appLabel = appLabel,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToMarkdownViewer = { url ->
-                                            navController.navigate(
-                                                GithubStoreGraph.MarkdownViewerScreen(
-                                                    url,
-                                                ),
-                                            )
-                                        },
-                                        viewModel =
-                                            koinViewModel {
-                                                parametersOf(
-                                                    args.repositoryId,
-                                                    args.owner,
-                                                    args.repo,
-                                                    args.isComingFromUpdate,
-                                                    args.sourceHost,
-                                                    args.packageName,
+                                        }
+                                    ProvideSceneTicket(
+                                        sceneRegistry = sceneRegistry,
+                                        ticket = detailsViewModel.sceneTicket,
+                                        onEnter = { detailsViewModel.onSceneEntered() },
+                                        onCancel = { detailsViewModel.cancelExclusiveReads() },
+                                        closeOnDispose = false,
+                                    ) {
+                                        DetailsRoot(
+                                            onNavigateBack = {
+                                                navController.navigateUp()
+                                            },
+                                            onOpenRepositoryInApp = { repoId ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DetailsScreen(
+                                                        repositoryId = repoId,
+                                                    ),
                                                 )
                                             },
-                                    )
+                                            onNavigateToDeveloperProfile = { username ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DeveloperProfileScreen(
+                                                        username = username,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToAbout = { repoId, owner, repo, sourceHost, translateTo ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DetailsAboutScreen(
+                                                        repositoryId = repoId,
+                                                        owner = owner,
+                                                        repo = repo,
+                                                        sourceHost = sourceHost,
+                                                        translateTo = translateTo,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToWhatsNew = { repoId, owner, repo, sourceHost ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DetailsWhatsNewScreen(
+                                                        repositoryId = repoId,
+                                                        owner = owner,
+                                                        repo = repo,
+                                                        sourceHost = sourceHost,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToIssues = { owner, repo ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.RepoIssuesScreen(
+                                                        owner = owner,
+                                                        repo = repo,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToSecurity = { owner, repo ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.RepoSecurityScreen(
+                                                        owner = owner,
+                                                        repo = repo,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToReviews = {
+                                                owner,
+                                                repo,
+                                                sourceHost,
+                                                openComposer,
+                                                composerRating,
+                                                version,
+                                                appLabel,
+                                                ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.ReviewsScreen(
+                                                        owner = owner,
+                                                        repo = repo,
+                                                        sourceHost = sourceHost,
+                                                        openComposer = openComposer,
+                                                        composerRating = composerRating,
+                                                        version = version,
+                                                        appLabel = appLabel,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToMarkdownViewer = { url ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.MarkdownViewerScreen(
+                                                        url,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToAuthentication = {
+                                                navController.navigate(
+                                                    GithubStoreGraph.AuthenticationScreen,
+                                                )
+                                            },
+                                            onOpenRoutingSettings = {
+                                                navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                            },
+                                            viewModel = detailsViewModel,
+                                        )
+                                    }
                                 }
                             }
 
@@ -556,21 +584,33 @@ fun AppNavigation(
                             ) { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.DetailsAboutScreen>()
-                                AboutRoot(
-                                    repositoryId = args.repositoryId,
-                                    owner = args.owner,
-                                    repo = args.repo,
-                                    sourceHost = args.sourceHost,
-                                    translateTo = args.translateTo,
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToMarkdownViewer = { url ->
-                                        navController.navigate(
-                                            GithubStoreGraph.MarkdownViewerScreen(
-                                                url,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val aboutViewModel: DetailsAboutViewModel =
+                                    koinViewModel {
+                                        parametersOf(args.repositoryId, args.owner, args.repo, args.sourceHost)
+                                    }
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = aboutViewModel.sceneTicket,
+                                    onEnter = { aboutViewModel.onSceneEntered() },
+                                    onCancel = { aboutViewModel.cancelExclusiveReads() },
+                                ) {
+                                    AboutRoot(
+                                        repositoryId = args.repositoryId,
+                                        owner = args.owner,
+                                        repo = args.repo,
+                                        sourceHost = args.sourceHost,
+                                        translateTo = args.translateTo,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToMarkdownViewer = { url ->
+                                            navController.navigate(
+                                                GithubStoreGraph.MarkdownViewerScreen(
+                                                    url,
+                                                ),
+                                            )
+                                        },
+                                        viewModel = aboutViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.DetailsWhatsNewScreen>(
@@ -601,13 +641,25 @@ fun AppNavigation(
                             ) { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.DetailsWhatsNewScreen>()
-                                WhatsNewRoot(
-                                    repositoryId = args.repositoryId,
-                                    owner = args.owner,
-                                    repo = args.repo,
-                                    sourceHost = args.sourceHost,
-                                    onNavigateBack = { navController.navigateUp() },
-                                )
+                                val whatsNewScreenViewModel: DetailsWhatsNewViewModel =
+                                    koinViewModel {
+                                        parametersOf(args.repositoryId, args.owner, args.repo, args.sourceHost)
+                                    }
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = whatsNewScreenViewModel.sceneTicket,
+                                    onEnter = { whatsNewScreenViewModel.onSceneEntered() },
+                                    onCancel = { whatsNewScreenViewModel.cancelExclusiveReads() },
+                                ) {
+                                    WhatsNewRoot(
+                                        repositoryId = args.repositoryId,
+                                        owner = args.owner,
+                                        repo = args.repo,
+                                        sourceHost = args.sourceHost,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        viewModel = whatsNewScreenViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.ReviewsScreen> { backStackEntry ->
@@ -734,19 +786,19 @@ fun AppNavigation(
                             composable<GithubStoreGraph.MarkdownViewerScreen> { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.MarkdownViewerScreen>()
-
-                                MarkdownViewerRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToMarkdownViewer = { url ->
-                                        navController.navigate(
-                                            GithubStoreGraph.MarkdownViewerScreen(url),
-                                        )
-                                    },
-                                    viewModel =
-                                        koinViewModel<MarkdownViewerViewModel> {
-                                            parametersOf(args.url)
+                                val markdownViewerViewModel: MarkdownViewerViewModel =
+                                    koinViewModel { parametersOf(args.url) }
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = markdownViewerViewModel.sceneTicket) {
+                                    MarkdownViewerRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToMarkdownViewer = { url ->
+                                            navController.navigate(
+                                                GithubStoreGraph.MarkdownViewerScreen(url),
+                                            )
                                         },
-                                )
+                                        viewModel = markdownViewerViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.DeveloperProfileScreen> { backStackEntry ->

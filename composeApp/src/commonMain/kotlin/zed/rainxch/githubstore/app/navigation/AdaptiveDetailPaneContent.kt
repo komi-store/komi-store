@@ -11,13 +11,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.details.presentation.DetailsRoot
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.AboutRoot
+import zed.rainxch.details.presentation.about.DetailsAboutViewModel
+import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
 
 private sealed interface DetailPaneRoute {
@@ -95,47 +100,67 @@ fun AdaptiveDetailPaneContent(
                 is DetailPaneRoute.About -> {
                     val aboutKey =
                         "about|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
-                    AboutRoot(
-                        repositoryId = current.repositoryId,
-                        owner = current.owner,
-                        repo = current.repo,
-                        sourceHost = current.sourceHost,
-                        translateTo = current.translateTo,
-                        onNavigateBack = { route = DetailPaneRoute.Main },
-                        onNavigateToMarkdownViewer = { url ->
-                            navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
-                        },
-                        viewModel =
-                            koinViewModel(key = aboutKey) {
-                                parametersOf(
-                                    current.repositoryId,
-                                    current.owner,
-                                    current.repo,
-                                    current.sourceHost,
-                                )
+                    val aboutViewModel: DetailsAboutViewModel =
+                        koinViewModel(key = aboutKey) {
+                            parametersOf(
+                                current.repositoryId,
+                                current.owner,
+                                current.repo,
+                                current.sourceHost,
+                            )
+                        }
+                    val sceneRegistry: SceneRegistry = koinInject()
+                    ProvideSceneTicket(
+                        sceneRegistry = sceneRegistry,
+                        ticket = aboutViewModel.sceneTicket,
+                        onEnter = { aboutViewModel.onSceneEntered() },
+                        onCancel = { aboutViewModel.cancelExclusiveReads() },
+                        closeOnDispose = true,
+                    ) {
+                        AboutRoot(
+                            repositoryId = current.repositoryId,
+                            owner = current.owner,
+                            repo = current.repo,
+                            sourceHost = current.sourceHost,
+                            translateTo = current.translateTo,
+                            onNavigateBack = { route = DetailPaneRoute.Main },
+                            onNavigateToMarkdownViewer = { url ->
+                                navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
                             },
-                    )
+                            viewModel = aboutViewModel,
+                        )
+                    }
                 }
 
                 is DetailPaneRoute.WhatsNew -> {
                     val whatsNewKey =
                         "whatsnew|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
-                    WhatsNewRoot(
-                        repositoryId = current.repositoryId,
-                        owner = current.owner,
-                        repo = current.repo,
-                        sourceHost = current.sourceHost,
-                        onNavigateBack = { route = DetailPaneRoute.Main },
-                        viewModel =
-                            koinViewModel(key = whatsNewKey) {
-                                parametersOf(
-                                    current.repositoryId,
-                                    current.owner,
-                                    current.repo,
-                                    current.sourceHost,
-                                )
-                            },
-                    )
+                    val whatsNewViewModel: DetailsWhatsNewViewModel =
+                        koinViewModel(key = whatsNewKey) {
+                            parametersOf(
+                                current.repositoryId,
+                                current.owner,
+                                current.repo,
+                                current.sourceHost,
+                            )
+                        }
+                    val sceneRegistry: SceneRegistry = koinInject()
+                    ProvideSceneTicket(
+                        sceneRegistry = sceneRegistry,
+                        ticket = whatsNewViewModel.sceneTicket,
+                        onEnter = { whatsNewViewModel.onSceneEntered() },
+                        onCancel = { whatsNewViewModel.cancelExclusiveReads() },
+                        closeOnDispose = true,
+                    ) {
+                        WhatsNewRoot(
+                            repositoryId = current.repositoryId,
+                            owner = current.owner,
+                            repo = current.repo,
+                            sourceHost = current.sourceHost,
+                            onNavigateBack = { route = DetailPaneRoute.Main },
+                            viewModel = whatsNewViewModel,
+                        )
+                    }
                 }
             }
         }
@@ -174,40 +199,55 @@ private fun MainDetailPane(
                 args.packageName,
             )
         }
-    DetailsRoot(
-        onNavigateBack = onClearPane,
-        onOpenRepositoryInApp = { repoId ->
-            onCrossNavToRepo(AdaptiveDetailArgs(repositoryId = repoId))
-        },
-        onNavigateToDeveloperProfile = { username ->
-            navController.navigate(
-                GithubStoreGraph.DeveloperProfileScreen(username = username),
-            )
-        },
-        onNavigateToAbout = onOpenAbout,
-        onNavigateToWhatsNew = onOpenWhatsNew,
-        onNavigateToIssues = { owner, repo ->
-            navController.navigate(GithubStoreGraph.RepoIssuesScreen(owner = owner, repo = repo))
-        },
-        onNavigateToSecurity = { owner, repo ->
-            navController.navigate(GithubStoreGraph.RepoSecurityScreen(owner = owner, repo = repo))
-        },
-        onNavigateToMarkdownViewer = { url ->
-            navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
-        },
-        onNavigateToReviews = { owner, repo, sourceHost, openComposer, composerRating, version, appLabel ->
-            navController.navigate(
-                GithubStoreGraph.ReviewsScreen(
-                    owner = owner,
-                    repo = repo,
-                    sourceHost = sourceHost,
-                    openComposer = openComposer,
-                    composerRating = composerRating,
-                    version = version,
-                    appLabel = appLabel,
-                ),
-            )
-        },
-        viewModel = viewModel,
-    )
+    val sceneRegistry: SceneRegistry = koinInject()
+    ProvideSceneTicket(
+        sceneRegistry = sceneRegistry,
+        ticket = viewModel.sceneTicket,
+        onEnter = { viewModel.onSceneEntered() },
+        onCancel = { viewModel.cancelExclusiveReads() },
+        closeOnDispose = true,
+    ) {
+        DetailsRoot(
+            onNavigateBack = onClearPane,
+            onOpenRepositoryInApp = { repoId ->
+                onCrossNavToRepo(AdaptiveDetailArgs(repositoryId = repoId))
+            },
+            onNavigateToDeveloperProfile = { username ->
+                navController.navigate(
+                    GithubStoreGraph.DeveloperProfileScreen(username = username),
+                )
+            },
+            onNavigateToAbout = onOpenAbout,
+            onNavigateToWhatsNew = onOpenWhatsNew,
+            onNavigateToIssues = { owner, repo ->
+                navController.navigate(GithubStoreGraph.RepoIssuesScreen(owner = owner, repo = repo))
+            },
+            onNavigateToSecurity = { owner, repo ->
+                navController.navigate(GithubStoreGraph.RepoSecurityScreen(owner = owner, repo = repo))
+            },
+            onNavigateToMarkdownViewer = { url ->
+                navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
+            },
+            onNavigateToReviews = { owner, repo, sourceHost, openComposer, composerRating, version, appLabel ->
+                navController.navigate(
+                    GithubStoreGraph.ReviewsScreen(
+                        owner = owner,
+                        repo = repo,
+                        sourceHost = sourceHost,
+                        openComposer = openComposer,
+                        composerRating = composerRating,
+                        version = version,
+                        appLabel = appLabel,
+                    ),
+                )
+            },
+            onNavigateToAuthentication = {
+                navController.navigate(GithubStoreGraph.AuthenticationScreen)
+            },
+            onOpenRoutingSettings = {
+                navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+            },
+            viewModel = viewModel,
+        )
+    }
 }
