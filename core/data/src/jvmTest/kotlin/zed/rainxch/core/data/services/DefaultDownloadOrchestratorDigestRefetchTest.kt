@@ -9,18 +9,28 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.DownloadDiagnostics
+import zed.rainxch.core.data.download.DownloadFailureKind
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
+import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.InstallOutcome
@@ -30,8 +40,11 @@ import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import java.io.File
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DefaultDownloadOrchestratorDigestRefetchTest {
@@ -63,17 +76,19 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
         multi: MultiSourceDownloader,
         verifier: DigestVerifier,
         scope: CoroutineScope,
+        diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     ) = DefaultDownloadOrchestrator(
         downloader = downloader,
         multiSourceDownloader = multi,
         assetSourceRefetcher = StubAssetSourceRefetcher,
         digestVerifier = verifier,
         installer = StubInstaller,
-        installedAppsRepository = StubInstalledAppsRepository(),
+        installedAppsRepository = FakeInstalledAppsRepository(),
         pendingInstallNotifier = StubNotifier,
         appScope = scope,
         systemInstallSerializer = StubInstallSerializer,
         tokenStore = StubTokenStore,
+        diagnosticReporter = diagnosticReporter,
     )
 
     @Test
@@ -123,6 +138,49 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
             assertEquals("Checksum mismatch — file may have been tampered with", entry.errorMessage)
         }
 
+    @Test
+    fun disallowed_direct_refetch_on_digest_mismatch_deletes_corrupt_file_and_reports_error() =
+        runBlocking {
+            val saved = ProxyManager.captureTestSnapshot()
+            val dir = Files.createTempDirectory("komi-digest-no-direct").toFile()
+            try {
+                ProxyManager.setRoutePlan(RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top")))
+                val corruptFile = File(dir, "laurent22_joplin_joplin-3.4.1.apk").apply { writeText("bad-bytes") }
+                val downloader =
+                    object : TrackingDownloader() {
+                        override suspend fun getDownloadedFilePath(fileName: String): String? =
+                            corruptFile.takeIf { it.exists() }?.absolutePath
+                    }
+                val multi = TrackingMultiSource()
+                val verifier = HandedVerifier("Digest mismatch (mirror bytes)")
+                val reporter = RecordingDiagnosticReporter()
+
+                val orchestrator = orchestrator(downloader, multi, verifier, scope = this, diagnosticReporter = reporter)
+                orchestrator.enqueue(spec())
+
+                val entry =
+                    withTimeout(AWAIT_MS) {
+                        orchestrator.downloads.first {
+                            it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                        }
+                    }["net.cozic.joplin"]!!
+
+                assertEquals(DownloadStage.Failed, entry.stage)
+                assertEquals(0, downloader.calls.size, "Must not fall back to Direct when direct is disallowed")
+                assertFalse(corruptFile.exists(), "Corrupt file must be deleted before failing")
+                val errors =
+                    reporter.events
+                        .filterIsInstance<SchedulingFallbackEvent>()
+                        .filter { it.fallbackKind == DownloadDiagnostics.KIND_TRANSFER_FAILED }
+                assertEquals(1, errors.size)
+                assertEquals(DownloadFailureKind.DigestMismatch.wireName, errors.single().detailCode)
+                assertEquals(DiagnosticSeverity.ERROR, errors.single().severity)
+            } finally {
+                ProxyManager.restoreTestSnapshot(saved)
+                dir.deleteRecursively()
+            }
+        }
+
     private object StubAssetSourceRefetcher : AssetSourceRefetcher {
         override suspend fun refetch(spec: DownloadSpec): DownloadSpec? = null
     }
@@ -131,7 +189,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
         const val AWAIT_MS = 10_000L
     }
 
-    private class TrackingDownloader : Downloader {
+    private open class TrackingDownloader : Downloader {
         data class Call(
             val url: String,
             val bypassMirror: Boolean,
@@ -157,7 +215,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
             suggestedFileName: String?,
         ): String = error("saveToFile is not part of this path")
 
-        override suspend fun getDownloadedFilePath(fileName: String): String = "/tmp/komi-refetch-test/$fileName"
+        override suspend fun getDownloadedFilePath(fileName: String): String? = "/tmp/komi-refetch-test/$fileName"
 
         override suspend fun cancelDownload(fileName: String): Boolean = false
 
@@ -243,145 +301,6 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
 
     private object NoOpExtractor : InstallerInfoExtractor {
         override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo? = null
-    }
-
-    private class StubInstalledAppsRepository : InstalledAppsRepository {
-        override suspend fun checkForUpdatesWithReleases(
-            packageName: String,
-            releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
-        ): Boolean = false
-
-        override suspend fun resolveTrackedRelease(packageName: String): zed.rainxch.core.domain.utils.ResolvedRelease? = null
-
-        override suspend fun setPendingInstallFilePath(
-            packageName: String,
-            path: String?,
-            version: String?,
-            assetName: String?,
-        ) = Unit
-
-        override suspend fun markAwaitingInstall(
-            packageName: String,
-            path: String,
-            version: String?,
-            assetName: String?,
-            releaseId: Long?,
-            assetId: Long?,
-            releasePublishedAt: String?,
-            assetDigest: String?,
-        ) = Unit
-
-        override suspend fun discardParkedInstall(
-            packageName: String,
-            expectedPath: String?,
-        ) = ParkedInstallDisposal.Discarded
-
-        override fun getAllInstalledApps(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getUpdateCount(): Flow<Int> = flowOf(0)
-
-        override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
-
-        override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = null
-
-        override fun getAppByRepoIdAsFlow(repoId: Long): Flow<InstalledApp?> = flowOf(null)
-
-        override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = emptyList()
-
-        override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun isAppInstalled(repoId: Long): Boolean = false
-
-        override suspend fun saveInstalledApp(app: InstalledApp) = Unit
-
-        override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
-
-        override suspend fun clearInstallBinding(packageName: String) = Unit
-
-        override suspend fun updateApp(app: InstalledApp) = Unit
-
-        override suspend fun updateInstalledVersion(
-            packageName: String,
-            installedVersion: String,
-            installedVersionName: String?,
-            installedVersionCode: Long,
-            isUpdateAvailable: Boolean,
-        ) = Unit
-
-        override suspend fun updateSigningFingerprint(
-            packageName: String,
-            signingFingerprint: String,
-        ) = Unit
-
-        override suspend fun updatePendingStatus(
-            packageName: String,
-            isPending: Boolean,
-        ) = Unit
-
-        override suspend fun setIncludePreReleases(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setUpdateCheckEnabled(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setAssetFilter(
-            packageName: String,
-            regex: String?,
-            fallbackToOlderReleases: Boolean,
-        ) = Unit
-
-        override suspend fun setPreferredVariant(
-            packageName: String,
-            variant: String?,
-            tokens: String?,
-            glob: String?,
-            pickedIndex: Int?,
-            siblingCount: Int?,
-        ) = Unit
-
-        override suspend fun clearPreferredVariant(packageName: String) = Unit
-
-        override suspend fun setSkippedReleaseTag(
-            packageName: String,
-            tag: String?,
-        ) = Unit
-
-        override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun previewMatchingAssets(
-            owner: String,
-            repo: String,
-            regex: String?,
-            includePreReleases: Boolean,
-            fallbackToOlderReleases: Boolean,
-        ): MatchingPreview = error("previewMatchingAssets is not part of this path")
-
-        override suspend fun <R> executeInTransaction(block: suspend () -> R): R = block()
     }
 
     private object StubNotifier : PendingInstallNotifier {

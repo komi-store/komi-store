@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
@@ -28,13 +29,16 @@ import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.normalizeInstalledTag
+import zed.rainxch.core.domain.model.installation.parkedBytesMatch
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
+import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.githubstore.app.di.initKoin
@@ -270,6 +274,7 @@ class GithubStoreApp : Application() {
                         installedVersionName = versionName,
                         installedVersionCode = versionCode,
                         signingFingerprint = SELF_SHA256_FINGERPRINT,
+                        boundAt = systemInfo.lastUpdateTime,
                     )
 
                 repo.saveInstalledApp(selfApp)
@@ -315,19 +320,42 @@ class GithubStoreApp : Application() {
         try {
             val packageMonitor = get<PackageMonitor>()
             val systemInfo = packageMonitor.getInstalledPackageInfo(packageName)
-            when (val resolution = existing.pendingInstallResolution(systemInfo)) {
+            val initialResolution = existing.pendingInstallResolution(systemInfo)
+            val resolution =
+                if (initialResolution is PendingInstallResolution.Keep &&
+                    systemInfo != null &&
+                    selfApkMatchesParkedBytes(existing, systemInfo)
+                ) {
+                    PendingInstallResolution.Reached(
+                        resolvedTag =
+                            existing.pendingInstallVersion
+                                ?: existing.latestVersion
+                                ?: systemInfo.versionName,
+                        versionName = systemInfo.versionName,
+                        versionCode = systemInfo.versionCode,
+                        installedAt = systemInfo.lastUpdateTime,
+                    )
+                } else {
+                    initialResolution
+                }
+            when (resolution) {
                 PendingInstallResolution.Keep -> {
                     Logger.i { "Kept parked self-update (target not proven)" }
                 }
 
                 is PendingInstallResolution.Reached -> {
-                    repo.updateApp(existing.settleInstallFromSystem(resolution))
+                    repo.settlePendingInstall(
+                        packageName = packageName,
+                        reached = resolution,
+                        at = systemInfo?.lastUpdateTime ?: System.currentTimeMillis(),
+                    )
                     try {
                         val disposal =
                             repo.discardParkedInstall(packageName, existing.pendingInstallFilePath)
                         if (disposal == ParkedInstallDisposal.Discarded) {
                             Logger.i {
-                                "Resolved self-update pending install: ${resolution.versionName} (code=${resolution.versionCode}, tag=${resolution.resolvedTag})"
+                                "Resolved self-update pending install: ${resolution.versionName} " +
+                                    "(code=${resolution.versionCode}, tag=${resolution.resolvedTag})"
                             }
                         } else {
                             Logger.w { "Parked self-update is not gone yet; the next sync will retry" }
@@ -345,6 +373,46 @@ class GithubStoreApp : Application() {
             Logger.e(e) { "Failed to resolve self-update pending install" }
         }
     }
+
+    @Suppress("ReturnCount")
+    private suspend fun selfApkMatchesParkedBytes(
+        existing: InstalledApp,
+        systemInfo: SystemPackageInfo,
+    ): Boolean {
+        val apkPath = systemInfo.apkPath?.takeIf { it.isNotBlank() } ?: return false
+        val targetCode = existing.pendingInstallVersionCode
+        if (targetCode != null && systemInfo.versionCode != targetCode) return false
+        val parkedPath = existing.pendingInstallFilePath?.takeIf { it.isNotBlank() }
+        if (existing.pendingInstallAssetDigest == null && parkedPath == null) return false
+        return withContext(Dispatchers.IO) {
+            val verifier = get<DigestVerifier>()
+            val installedHash = computeSelfSha256OrNull(verifier, apkPath)
+            val parkedFileHash =
+                if (existing.pendingInstallAssetDigest == null && parkedPath != null) {
+                    computeSelfSha256OrNull(verifier, parkedPath)
+                } else {
+                    null
+                }
+            parkedBytesMatch(
+                installedHash = installedHash,
+                parkedDigest = existing.pendingInstallAssetDigest,
+                parkedFileHash = parkedFileHash,
+                releaseDigest = null,
+            )
+        }
+    }
+
+    private suspend fun computeSelfSha256OrNull(
+        verifier: DigestVerifier,
+        path: String,
+    ): String? =
+        try {
+            verifier.computeSha256(path)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
     companion object {
         private const val SELF_REPO_ID = 1101281251L

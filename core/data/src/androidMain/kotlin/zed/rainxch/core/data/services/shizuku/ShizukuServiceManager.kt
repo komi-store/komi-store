@@ -17,7 +17,7 @@ import rikka.shizuku.Shizuku
 import zed.rainxch.core.data.services.shizuku.model.ShizukuStatus
 import kotlin.coroutines.resume
 
-class ShizukuServiceManager(
+open class ShizukuServiceManager(
     private val context: Context,
 ) {
     private val _status = MutableStateFlow(ShizukuStatus.NOT_INSTALLED)
@@ -68,6 +68,11 @@ class ShizukuServiceManager(
         _status.value = computeStatus()
     }
 
+    open suspend fun awaitReady(timeoutMs: Long = DEFAULT_READY_TIMEOUT_MS): Boolean {
+        refreshStatus()
+        return _status.value == ShizukuStatus.READY
+    }
+
     private fun computeStatus(): ShizukuStatus =
         try {
             val binderAlive = Shizuku.pingBinder()
@@ -115,7 +120,7 @@ class ShizukuServiceManager(
         }
     }
 
-    suspend fun getService(): IShizukuInstallerService? {
+    open suspend fun getService(): IShizukuInstallerService? {
         Logger.d(TAG) { "getService() — current status=${_status.value}" }
         if (_status.value != ShizukuStatus.READY) {
             Logger.w(TAG) { "getService() — Shizuku not READY (status=${_status.value}), returning null" }
@@ -219,5 +224,6 @@ class ShizukuServiceManager(
         private const val SUI_PACKAGE = "com.sui"
         private const val BIND_TIMEOUT_MS = 15_000L
         const val SHIZUKU_PERMISSION_REQUEST_CODE = 1001
+        const val DEFAULT_READY_TIMEOUT_MS = 5_000L
     }
 }

@@ -20,7 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.services.dhizuku.model.DhizukuStatus
 import kotlin.coroutines.resume
 
-class DhizukuServiceManager(
+open class DhizukuServiceManager(
     private val context: Context,
 ) {
     private val _status = MutableStateFlow(DhizukuStatus.NOT_INSTALLED)
@@ -41,6 +41,11 @@ class DhizukuServiceManager(
 
     fun refreshStatus() {
         _status.value = computeStatus()
+    }
+
+    open suspend fun awaitReady(timeoutMs: Long = DEFAULT_READY_TIMEOUT_MS): Boolean {
+        refreshStatus()
+        return _status.value == DhizukuStatus.READY
     }
 
     private fun computeStatus(): DhizukuStatus =
@@ -117,7 +122,7 @@ class DhizukuServiceManager(
         }
     }
 
-    suspend fun getService(): IDhizukuInstallerService? {
+    open suspend fun getService(): IDhizukuInstallerService? {
         Logger.d(TAG) { "getService() — current status=${_status.value}" }
         if (_status.value != DhizukuStatus.READY) {
             Logger.w(TAG) { "getService() — Dhizuku not READY (status=${_status.value}), returning null" }
@@ -214,5 +219,6 @@ class DhizukuServiceManager(
         private const val TAG = "DhizukuServiceManager"
         private const val DHIZUKU_PACKAGE = "com.rosan.dhizuku"
         private const val BIND_TIMEOUT_MS = 15_000L
+        const val DEFAULT_READY_TIMEOUT_MS = 5_000L
     }
 }
