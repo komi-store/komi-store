@@ -4,9 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import okhttp3.Credentials
 import zed.rainxch.core.domain.model.settings.ProxyConfig
-import java.net.Authenticator
 import java.net.InetSocketAddress
-import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.ProxySelector
 
@@ -17,8 +15,6 @@ actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient =
                 buildOsTrustChainOrNull()?.let { chain ->
                     sslSocketFactory(chain.socketFactory, chain.trustManager)
                 }
-
-                Authenticator.setDefault(null)
 
                 when (proxyConfig) {
                     is ProxyConfig.None -> {
@@ -32,9 +28,12 @@ actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient =
                     is ProxyConfig.Http -> {
                         proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(proxyConfig.host, proxyConfig.port)))
                         val username = proxyConfig.username
-                        val password = proxyConfig.password
-                        if (!username.isNullOrEmpty() && !password.isNullOrEmpty()) {
+                        if (!username.isNullOrEmpty()) {
+                            val password = proxyConfig.password.orEmpty()
                             proxyAuthenticator { _, response ->
+                                if (response.request.header("Proxy-Authorization") != null) {
+                                    return@proxyAuthenticator null
+                                }
                                 response.request
                                     .newBuilder()
                                     .header(
@@ -46,26 +45,19 @@ actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient =
                     }
 
                     is ProxyConfig.Socks -> {
-                        proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(proxyConfig.host, proxyConfig.port)))
                         val username = proxyConfig.username
-                        val password = proxyConfig.password
-                        val proxyHost = proxyConfig.host
-                        val proxyPort = proxyConfig.port
-                        if (!username.isNullOrEmpty() && !password.isNullOrEmpty()) {
-                            Authenticator.setDefault(
-                                object : Authenticator() {
-                                    override fun getPasswordAuthentication(): PasswordAuthentication? {
-                                        val hostMatches =
-                                            requestingHost.equals(proxyHost, ignoreCase = true)
-                                        val portMatches = requestingPort == proxyPort
-                                        return if (hostMatches && portMatches) {
-                                            PasswordAuthentication(username, password.toCharArray())
-                                        } else {
-                                            null
-                                        }
-                                    }
-                                },
+                        if (!username.isNullOrEmpty()) {
+                            proxy(Proxy.NO_PROXY)
+                            socketFactory(
+                                Socks5AuthSocketFactory(
+                                    proxyHost = proxyConfig.host,
+                                    proxyPort = proxyConfig.port,
+                                    username = username,
+                                    password = proxyConfig.password,
+                                ),
                             )
+                        } else {
+                            proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(proxyConfig.host, proxyConfig.port)))
                         }
                     }
                 }

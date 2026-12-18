@@ -344,7 +344,7 @@ class SyncInstalledAppsUseCaseParkTest {
 
         override fun info(message: String) = Unit
 
-        override fun warn(message: String) = Unit
+        override fun warn(message: String, throwable: Throwable?) = Unit
 
         override fun error(message: String, throwable: Throwable?) = Unit
     }
