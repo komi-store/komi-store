@@ -3,12 +3,14 @@ package zed.rainxch.core.data.network
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -157,13 +159,18 @@ object ProxyManager {
     }
 
     internal fun setRoutePlan(snapshot: RoutePlanSnapshot) {
-        routePlanSeededState.value = true
         val previous = _routePlanFlow.value
-        if (previous == snapshot) return
+        if (previous == snapshot) {
+            routePlanSeededState.value = true
+            return
+        }
         val routingChanged = previous.routingSignature() != snapshot.routingSignature()
         _routePlanFlow.value = snapshot
         if (routingChanged) {
             stickyRouteByKind.clear()
+        }
+        routePlanSeededState.value = true
+        if (routingChanged) {
             bumpNetworkChangeSignal(REASON_MIRROR_CHANGED)
         }
     }
@@ -224,7 +231,9 @@ object ProxyManager {
                         measuredLatencies = measuredLatencies,
                     )
                 }.collect { plan ->
-                    setRoutePlan(plan)
+                    if (currentCoroutineContext().isActive) {
+                        setRoutePlan(plan)
+                    }
                 }
             }
         mirrorCollectorJob = job
