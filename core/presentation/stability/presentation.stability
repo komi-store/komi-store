@@ -14,6 +14,27 @@ internal fun zed.rainxch.core.presentation.components.FallbackAppIcon(appName: k
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+public fun zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, modifier: androidx.compose.ui.Modifier, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettingsClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
+    - modifier: STABLE (marked @Stable or @Immutable)
+    - onSignInClick: STABLE (function type)
+    - onRetryClick: STABLE (function type)
+    - onOpenRoutingSettingsClick: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.GatewayNoticeActionButton(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, remainingSeconds: kotlin.Int, onSignInClick: kotlin.Function0<kotlin.Unit>?, onRetryClick: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
+    - remainingSeconds: STABLE (primitive type)
+    - onSignInClick: STABLE (function type)
+    - onRetryClick: STABLE (function type)
+
+@Composable
 public fun zed.rainxch.core.presentation.components.GitHubStoreImage(imageModel: kotlin.Function0<kotlin.Any?>, modifier: androidx.compose.ui.Modifier, colorFilter: androidx.compose.ui.graphics.ColorFilter?, showLoadingIndicator: kotlin.Boolean, contentScale: androidx.compose.ui.layout.ContentScale, contentDescription: kotlin.String?): kotlin.Unit
   skippable: true
   restartable: true
@@ -35,6 +56,15 @@ public fun zed.rainxch.core.presentation.components.InstalledAppIcon(packageName
     - modifier: STABLE (marked @Stable or @Immutable)
     - apkFilePath: STABLE (class with no mutable properties)
     - avatarFallbackUrl: STABLE (class with no mutable properties)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.NoticeCopyColumn(title: kotlin.String, message: kotlin.String, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - title: STABLE (String is immutable)
+    - message: STABLE (String is immutable)
+    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.ScrollbarContainer(listState: androidx.compose.foundation.lazy.LazyListState, enabled: kotlin.Boolean, modifier: androidx.compose.ui.Modifier, content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
@@ -1068,7 +1098,7 @@ public fun zed.rainxch.core.presentation.components.icon.KomiIcon(painter: andro
     - tint: STABLE (marked @Stable or @Immutable)
 
 @Composable
-internal fun zed.rainxch.core.presentation.components.inputs.ClassicTextField(personality: zed.rainxch.core.presentation.personality.ClassicPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, onClear: kotlin.Function0<kotlin.Unit>?, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, enabled: kotlin.Boolean, password: kotlin.Boolean, onCommit: kotlin.Function0<kotlin.Unit>?, keyboardType: androidx.compose.ui.text.input.KeyboardType, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+internal fun zed.rainxch.core.presentation.components.inputs.ClassicTextField(personality: zed.rainxch.core.presentation.personality.ClassicPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, onClear: kotlin.Function0<kotlin.Unit>?, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, enabled: kotlin.Boolean, password: kotlin.Boolean, onCommit: kotlin.Function0<kotlin.Unit>?, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>, keyboardType: androidx.compose.ui.text.input.KeyboardType, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1088,6 +1118,7 @@ internal fun zed.rainxch.core.presentation.components.inputs.ClassicTextField(pe
     - enabled: STABLE (primitive type)
     - password: STABLE (primitive type)
     - onCommit: STABLE (function type)
+    - onPreviewKeyEvent: STABLE (function type)
     - keyboardType: RUNTIME (requires runtime check)
     - modifier: STABLE (marked @Stable or @Immutable)
 
@@ -1163,7 +1194,7 @@ public fun zed.rainxch.core.presentation.components.inputs.KomiSwitch(checked: k
     - enabled: STABLE (primitive type)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.inputs.KomiTextField(value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, clearable: kotlin.Boolean, onClear: kotlin.Function0<kotlin.Unit>?, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, size: zed.rainxch.core.presentation.components.inputs.KomiTextFieldSize, enabled: kotlin.Boolean, password: kotlin.Boolean, keyboardType: androidx.compose.ui.text.input.KeyboardType, onCommit: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+public fun zed.rainxch.core.presentation.components.inputs.KomiTextField(value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, clearable: kotlin.Boolean, onClear: kotlin.Function0<kotlin.Unit>?, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, size: zed.rainxch.core.presentation.components.inputs.KomiTextFieldSize, enabled: kotlin.Boolean, password: kotlin.Boolean, keyboardType: androidx.compose.ui.text.input.KeyboardType, onCommit: kotlin.Function0<kotlin.Unit>?, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1186,6 +1217,7 @@ public fun zed.rainxch.core.presentation.components.inputs.KomiTextField(value: 
     - password: STABLE (primitive type)
     - keyboardType: RUNTIME (requires runtime check)
     - onCommit: STABLE (function type)
+    - onPreviewKeyEvent: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.inputs.MangaSwitch(personality: zed.rainxch.core.presentation.personality.MangaPersonality, checked: kotlin.Boolean, onCheckedChange: kotlin.Function1<kotlin.Boolean, kotlin.Unit>?, modifier: androidx.compose.ui.Modifier, enabled: kotlin.Boolean): kotlin.Unit
@@ -1199,7 +1231,7 @@ private fun zed.rainxch.core.presentation.components.inputs.MangaSwitch(personal
     - enabled: STABLE (primitive type)
 
 @Composable
-private fun zed.rainxch.core.presentation.components.inputs.MangaTextField(personality: zed.rainxch.core.presentation.personality.MangaPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, clearable: kotlin.Boolean, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, size: zed.rainxch.core.presentation.components.inputs.KomiTextFieldSize, enabled: kotlin.Boolean, password: kotlin.Boolean, keyboardType: androidx.compose.ui.text.input.KeyboardType, onCommit: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
+private fun zed.rainxch.core.presentation.components.inputs.MangaTextField(personality: zed.rainxch.core.presentation.personality.MangaPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, clearable: kotlin.Boolean, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, size: zed.rainxch.core.presentation.components.inputs.KomiTextFieldSize, enabled: kotlin.Boolean, password: kotlin.Boolean, keyboardType: androidx.compose.ui.text.input.KeyboardType, onCommit: kotlin.Function0<kotlin.Unit>?, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1222,6 +1254,7 @@ private fun zed.rainxch.core.presentation.components.inputs.MangaTextField(perso
     - password: STABLE (primitive type)
     - keyboardType: RUNTIME (requires runtime check)
     - onCommit: STABLE (function type)
+    - onPreviewKeyEvent: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.inputs.PasswordButton(visible: kotlin.Boolean, onToggle: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -1368,6 +1401,22 @@ public fun zed.rainxch.core.presentation.components.markdown.MarkdownImageTransf
   restartable: false
   params:
     - link: STABLE (String is immutable)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.markdown.MarkdownImageWall(items: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.presentation.components.markdown.MarkdownWallItem>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - items: STABLE (known stable type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.markdown.MarkdownWallTile(item: zed.rainxch.core.presentation.components.markdown.MarkdownWallItem, uriHandler: androidx.compose.ui.platform.UriHandler): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - item: STABLE (marked @Stable or @Immutable)
+    - uriHandler: UNKNOWN (interface or non-final class; concrete implementation unknown)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.markdown.SyntaxHighlightedCode(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, isDark: kotlin.Boolean): kotlin.Unit
@@ -1797,6 +1846,14 @@ public fun zed.rainxch.core.presentation.components.refresh.drivesPullToRefresh(
   params:
 
 @Composable
+private fun zed.rainxch.core.presentation.components.resolveNoticeText(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi, remainingSeconds: kotlin.Int): kotlin.Pair<kotlin.String, kotlin.String>
+  skippable: false
+  restartable: false
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
+    - remainingSeconds: STABLE (primitive type)
+
+@Composable
 private fun zed.rainxch.core.presentation.components.reviews.AverageBadge(average: kotlin.Double?, playEntrance: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
@@ -2191,6 +2248,18 @@ public fun zed.rainxch.core.presentation.layout.withoutBottom(): androidx.compos
   skippable: false
   restartable: false
   params:
+
+@Composable
+public fun zed.rainxch.core.presentation.locals.ProvideSceneTicket(sceneRegistry: zed.rainxch.core.domain.scheduling.SceneRegistry?, ticket: zed.rainxch.core.domain.scheduling.SceneTicket, onEnter: kotlin.Function0<kotlin.Unit>, onCancel: kotlin.Function0<kotlin.Unit>, closeOnDispose: kotlin.Boolean, content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - sceneRegistry: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - ticket: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - onEnter: STABLE (function type)
+    - onCancel: STABLE (function type)
+    - closeOnDispose: STABLE (primitive type)
+    - content: STABLE (composable function type)
 
 @Composable
 public fun zed.rainxch.core.presentation.locals.appLocale(): androidx.compose.ui.text.intl.Locale

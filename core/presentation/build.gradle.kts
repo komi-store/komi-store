@@ -15,6 +15,8 @@ kotlin {
                 implementation(libs.coil3.compose)
                 implementation(libs.coil3.network.ktor)
                 implementation(libs.coil3.svg)
+                implementation(libs.ktor.client.core)
+                implementation(libs.coil3.svg)
 
                 implementation(libs.jetbrains.lifecycle.compose)
 
@@ -37,6 +39,8 @@ kotlin {
         jvmTest {
             dependencies {
                 implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.ktor.client.mock)
             }
         }
     }

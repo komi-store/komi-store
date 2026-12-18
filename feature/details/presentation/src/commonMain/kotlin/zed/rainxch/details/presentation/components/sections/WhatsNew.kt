@@ -155,7 +155,7 @@ private fun ExpandableMarkdownContent(
         qualifier = org.koin.core.qualifier.named("test"),
     )
     val imageTransformer = remember(probeClient) {
-        MarkdownImageTransformer(probeClient)
+        MarkdownImageTransformer()
     }
     val components = remember(isDark, imageTransformer) {
         githubStoreMarkdownComponents(imageTransformer, isDark)

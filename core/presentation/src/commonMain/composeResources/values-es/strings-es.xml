@@ -1611,4 +1611,38 @@
     <string name="reviews_moderation_dismissed_done">Reportes descartados</string>
     <string name="reviews_moderation_deleted_done">Reseña eliminada</string>
     <string name="reviews_moderation_banned_done">Autor bloqueado en las reseñas</string>
+    <string name="gateway_auth_required_title">Inicia sesión con GitHub para continuar</string>
+    <string name="gateway_auth_required_message">Las solicitudes directas a GitHub requieren una cuenta con sesión iniciada para evitar los límites anónimos.</string>
+    <string name="gateway_auth_required_action">Iniciar sesión</string>
+    <string name="gateway_cooldown_active_title">Pausa temporal activa</string>
+    <string name="gateway_cooldown_active_message">Las solicitudes se pausaron brevemente por límites de velocidad. Inténtalo de nuevo en %1$d s.</string>
+    <string name="gateway_cooldown_active_message_short">Las solicitudes se pausaron brevemente por límites de velocidad. Vuelve a intentarlo en unos momentos.</string>
+    <string name="gateway_notice_retry">Reintentar</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README y notas de versión</string>
+    <string name="tweaks_detail_auto_load_sections_description">Se cargan automáticamente al abrir una página de detalles. Si está desactivado, se obtienen y analizan solo al pulsar Cargar contenido.</string>
+    <string name="details_sections_deferred_title">README y notas de versión</string>
+    <string name="details_sections_deferred_body">Aún no se han cargado. Cargar contenido los obtiene y los muestra para este repositorio.</string>
+    <string name="details_sections_deferred_load">Cargar contenido</string>
+    <string name="tweaks_connection_max_threads_title">Hilos máximos de solicitudes simultáneas</string>
+    <string name="tweaks_connection_max_threads_description">Total de solicitudes de red en paralelo permitidas entre todas las fuentes (1-32). Los límites de seguridad por sitio siguen vigentes.</string>
+
+    <string name="mirror_mode_direct_only">Solo directo</string>
+    <string name="mirror_mode_auto_pool">Grupo auto</string>
+    <string name="mirror_mode_pinned_single">Fijado</string>
+    <string name="mirror_mode_direct_only_desc">Conecta directamente a GitHub. No se envia trafico a mirrors de terceros.</string>
+    <string name="mirror_mode_auto_pool_desc">Elige las rutas permitidas. Se mantiene la ruta activa mientras funcione y solo cambia si falla. Las rutas desmarcadas nunca se contactan.</string>
+    <string name="mirror_mode_pinned_single_desc">Fija las transferencias a una sola ruta sin respaldo automatico.</string>
+    <string name="mirror_pool_min_release_hint">Manten activa al menos una ruta de descarga de lanzamientos.</string>
+    <string name="mirror_raw_only_badge">Solo archivos (no para instaladores)</string>
+    <string name="mirror_raw_only_pinned_hint">Solo archivos - usalo en Grupo auto junto con una ruta de descarga</string>
+    <string name="mirror_custom_configured">Configurado: %1$s</string>
+    <string name="mirror_custom_not_configured">Configurar plantilla de URL de mirror personalizado</string>
+    <string name="mirror_custom_validation_invalid">Usa https:// con {url} una vez o {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Borrar</string>
+    <string name="mirror_open_connectivity_settings">Proxy y ajustes de conexion</string>
+    <string name="mirror_measure_active">Medir rutas activas</string>
+    <string name="mirror_measure_active_sub">Solo comprueba las rutas permitidas por el modo actual</string>
+
+    <string name="gateway_escape_connection_settings">Rutas y conexion</string>
 </resources>

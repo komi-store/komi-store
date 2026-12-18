@@ -4,6 +4,7 @@ import org.koin.core.module.Module
 import zed.rainxch.core.data.download.AtomicFileFinalizer
 import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
+import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.ProxyManager
@@ -122,6 +123,14 @@ internal fun Module.registerSchedulingGateway() {
 }
 
 private fun Module.registerSceneAndMediaPolicies() {
+    single {
+        CoilHttpClientProvider(
+            proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            gateway = get(),
+            appScope = get(),
+        )
+    }
+
     single<SceneRegistry> {
         val clock = get<MonotonicClock>()
         DefaultSceneRegistry(nowMonotonicMs = { clock.nowMs() })

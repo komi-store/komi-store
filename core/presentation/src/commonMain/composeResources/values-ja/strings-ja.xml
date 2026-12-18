@@ -1597,4 +1597,38 @@
     <string name="reviews_moderation_dismissed_done">報告を却下しました</string>
     <string name="reviews_moderation_deleted_done">レビューを削除しました</string>
     <string name="reviews_moderation_banned_done">投稿者をレビューから利用停止にしました</string>
+    <string name="gateway_auth_required_title">続けるには GitHub でサインインしてください</string>
+    <string name="gateway_auth_required_message">匿名リクエストのレート制限を避けるため、GitHub への直接リクエストにはサインインが必要です。</string>
+    <string name="gateway_auth_required_action">サインイン</string>
+    <string name="gateway_cooldown_active_title">一時的にクールダウン中</string>
+    <string name="gateway_cooldown_active_message">レート制限のためリクエストを一時停止しています。%1$d 秒後に再試行してください。</string>
+    <string name="gateway_cooldown_active_message_short">レート制限のためリクエストを一時停止しています。しばらくしてから再試行してください。</string>
+    <string name="gateway_notice_retry">再試行</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README とリリースノート</string>
+    <string name="tweaks_detail_auto_load_sections_description">詳細ページを開くと自動的に読み込みます。オフの場合、コンテンツを読み込むを押した後にのみ取得と解析を行います。</string>
+    <string name="details_sections_deferred_title">README とリリースノート</string>
+    <string name="details_sections_deferred_body">まだ読み込まれていません。コンテンツを読み込むと、このリポジトリの内容を取得して表示します。</string>
+    <string name="details_sections_deferred_load">コンテンツを読み込む</string>
+    <string name="tweaks_connection_max_threads_title">最大同時リクエストスレッド数</string>
+    <string name="tweaks_connection_max_threads_description">すべてのソース全体で許可される並列ネットワークリクエストの合計数 (1-32)。サイトごとの安全上限は引き続き適用されます。</string>
+
+    <string name="mirror_mode_direct_only">直接のみ</string>
+    <string name="mirror_mode_auto_pool">自動プール</string>
+    <string name="mirror_mode_pinned_single">単一固定</string>
+    <string name="mirror_mode_direct_only_desc">常に GitHub へ直接接続します。サードパーティミラーへは一切通信しません。</string>
+    <string name="mirror_mode_auto_pool_desc">使用する経路を選択します。正常時は切り替えず、失敗時のみ次の候補へ切り替えます。未選択の経路には接続しません。</string>
+    <string name="mirror_mode_pinned_single_desc">単一の経路に固定し、自動フォールバックを行いません。</string>
+    <string name="mirror_pool_min_release_hint">リリース取得に対応した経路を少なくとも 1 つ有効にしてください。</string>
+    <string name="mirror_raw_only_badge">テキストのみ (リリース取得非対応)</string>
+    <string name="mirror_raw_only_pinned_hint">テキストのみ - 自動プールでリリース対応経路と併用してください</string>
+    <string name="mirror_custom_configured">設定済み: %1$s</string>
+    <string name="mirror_custom_not_configured">カスタムミラー URL テンプレートを設定</string>
+    <string name="mirror_custom_validation_invalid">https:// で {url} を 1 回、または {owner}/{repo}/{ref}/{path} を指定してください</string>
+    <string name="mirror_custom_clear">クリア</string>
+    <string name="mirror_open_connectivity_settings">プロキシと接続設定</string>
+    <string name="mirror_measure_active">有効な経路の遅延を計測</string>
+    <string name="mirror_measure_active_sub">現在のモードで許可された経路のみ計測します</string>
+
+    <string name="gateway_escape_connection_settings">経路と接続設定</string>
 </resources>

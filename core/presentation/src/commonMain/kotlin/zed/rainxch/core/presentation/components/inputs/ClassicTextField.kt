@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +86,7 @@ internal fun ClassicTextField(
     enabled: Boolean,
     password: Boolean,
     onCommit: (() -> Unit)?,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     keyboardType: KeyboardType,
     modifier: Modifier = Modifier,
 ) {
@@ -106,7 +109,11 @@ internal fun ClassicTextField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().defaultMinSize(minHeight = TextFieldDefaults.MinHeight),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = TextFieldDefaults.MinHeight)
+                .onPreviewKeyEvent(onPreviewKeyEvent),
         enabled = enabled,
         textStyle = personality.type.reading.copy(color = if (enabled) colors.onSurface else colors.disabledContent),
         cursorBrush = SolidColor(if (hasError) colors.error else colors.primary),
