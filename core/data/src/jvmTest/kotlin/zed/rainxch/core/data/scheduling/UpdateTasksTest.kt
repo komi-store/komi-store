@@ -1104,7 +1104,10 @@ class UpdateTasksTest {
             val firstRun = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
             withTimeout(1_000L) { gateEntered.await() }
             synchronized(packages) { packages += PackageTarget(PKG_B) }
-            val joinedRun = scope.async { tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true) }
+            val joinedRun =
+                scope.async(start = CoroutineStart.UNDISPATCHED) {
+                    tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+                }
             gateRelease.complete(Unit)
 
             val firstSummary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(2_000L) { firstRun.await() }).value
