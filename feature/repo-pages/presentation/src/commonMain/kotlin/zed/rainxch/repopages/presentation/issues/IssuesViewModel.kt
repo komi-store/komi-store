@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.utils.toUserMessage
@@ -32,6 +37,9 @@ class IssuesViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "issues:$owner/$repo:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val writeRunner: WriteSubmissionRunner by lazy {
         writeSubmissionRunner ?: WriteSubmissionRunner()
     }
@@ -47,7 +55,7 @@ class IssuesViewModel(
 
     init {
         load(IssueState.OPEN)
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update { it.copy(isLoggedIn = userSessionRepository.isCurrentlyUserLoggedIn()) }
         }
     }
@@ -104,7 +112,7 @@ class IssuesViewModel(
     }
 
     private fun openNewIssue() {
-        viewModelScope.launch {
+        sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_sign_in)))
                 return@launch
@@ -193,7 +201,7 @@ class IssuesViewModel(
         append: Boolean,
         generation: Int,
     ): Job =
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update {
                 if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true, errorMessage = null)
             }

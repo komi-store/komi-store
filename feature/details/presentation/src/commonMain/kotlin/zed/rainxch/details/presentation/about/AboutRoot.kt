@@ -25,24 +25,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.compose.Markdown
-import io.ktor.client.HttpClient
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
-import org.koin.core.qualifier.named
+import zed.rainxch.core.domain.utils.applyThemeAwareImages
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
-import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
-import zed.rainxch.core.presentation.components.text.KomiText
-import zed.rainxch.core.presentation.components.text.KomiTextRole
-import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
+import zed.rainxch.core.presentation.components.markdown.MarkdownImageWall
+import zed.rainxch.core.presentation.components.markdown.MarkdownRenderBlock
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownColors
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownTypography
+import zed.rainxch.core.presentation.components.markdown.splitMarkdownIntoRenderBlocks
+import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
+import zed.rainxch.core.presentation.components.text.KomiText
+import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.components.LanguagePicker
 import zed.rainxch.details.presentation.components.TranslationCard
 import zed.rainxch.details.presentation.utils.ProvideLanguageLinkInterceptor
@@ -99,23 +102,26 @@ private fun AboutScreen(
     onNavigateToMarkdownViewer: (String) -> Unit,
 ) {
     val isDark = isSystemInDarkTheme()
-    val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-    val imageTransformer = remember(probeClient) { MarkdownImageTransformer(probeClient) }
+    val imageTransformer = remember { MarkdownImageTransformer() }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()
-    val components = remember(isDark, imageTransformer) {
-        githubStoreMarkdownComponents(imageTransformer, isDark)
-    }
+    val components =
+        remember(isDark, imageTransformer) {
+            githubStoreMarkdownComponents(imageTransformer, isDark)
+        }
     val personalityColors = LocalPersonality.current.colors
 
-    var markdownBlocks by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(state.displayedMarkdown) {
+    var markdownBlocks by remember { mutableStateOf<ImmutableList<MarkdownRenderBlock>>(persistentListOf()) }
+    LaunchedEffect(state.displayedMarkdown, isDark) {
         val markdown = state.displayedMarkdown
         markdownBlocks =
             if (markdown.isBlank()) {
-                emptyList()
+                persistentListOf()
             } else {
-                withContext(Dispatchers.Default) { splitMarkdownIntoBlocks(markdown) }
+                withContext(Dispatchers.Default) {
+                    val themed = applyThemeAwareImages(markdown, isDark = isDark)
+                    splitMarkdownIntoRenderBlocks(themed)
+                }
             }
     }
     val blocks = markdownBlocks
@@ -211,14 +217,25 @@ private fun AboutScreen(
                             onClearTranslation = onClearTranslation,
                             onOpenInternalMarkdown = onNavigateToMarkdownViewer,
                         ) {
-                            Markdown(
-                                content = block,
-                                colors = colors,
-                                typography = typography,
-                                imageTransformer = imageTransformer,
-                                components = components,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            when (block) {
+                                is MarkdownRenderBlock.ImageWall -> {
+                                    MarkdownImageWall(
+                                        items = block.items,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+
+                                is MarkdownRenderBlock.MarkdownText -> {
+                                    Markdown(
+                                        content = block.content,
+                                        colors = colors,
+                                        typography = typography,
+                                        imageTransformer = imageTransformer,
+                                        components = components,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

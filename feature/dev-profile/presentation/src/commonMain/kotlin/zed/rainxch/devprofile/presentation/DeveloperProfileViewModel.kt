@@ -5,6 +5,7 @@ package zed.rainxch.devprofile.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +23,8 @@ import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -63,7 +66,9 @@ class DeveloperProfileViewModel(
     private var accessNoticeCreatedGen: Long = 0L
 
     private val jobLock = Any()
-    private val sceneTicket = SceneTicket(SceneSlot.DeveloperProfile, "dev:$username:${hashCode()}")
+    val sceneTicket = SceneTicket(SceneSlot.DeveloperProfile, "dev:$username:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private var sceneRegistration: SceneCancelRegistration? = null
 
     private val _state = MutableStateFlow(DeveloperProfileState(username = username))
@@ -83,7 +88,7 @@ class DeveloperProfileViewModel(
 
     private fun observeGatewayStatus() {
         val observer = gatewayStatusObserver ?: return
-        viewModelScope.launch {
+        sceneScope.launch {
             observer.statusFlow.collect { status ->
                 val currentNotice = _state.value.accessNotice ?: return@collect
                 if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
@@ -102,7 +107,7 @@ class DeveloperProfileViewModel(
             synchronized(jobLock) {
                 if (loadJob?.isInFlight == true) return
                 val created =
-                    viewModelScope.launch(start = CoroutineStart.LAZY) {
+                    sceneScope.launch(start = CoroutineStart.LAZY) {
                         try {
                             _state.update {
                                 it.copy(
@@ -213,7 +218,7 @@ class DeveloperProfileViewModel(
             synchronized(jobLock) {
                 previous = contributionsJob
                 val created =
-                    viewModelScope.launch(start = CoroutineStart.LAZY) {
+                    sceneScope.launch(start = CoroutineStart.LAZY) {
                         repository
                             .getContributionCalendar(username)
                             .onSuccess { cal ->
@@ -241,7 +246,7 @@ class DeveloperProfileViewModel(
             synchronized(jobLock) {
                 previous = filterJob
                 val created =
-                    viewModelScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+                    sceneScope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
                         val currentState = _state.value
                         var filtered = currentState.repositories
 
@@ -326,7 +331,7 @@ class DeveloperProfileViewModel(
             }
 
             is DeveloperProfileAction.OnToggleFavorite -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repository
 
                     val favoriteRepo =

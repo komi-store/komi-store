@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import zed.rainxch.core.data.network.GatewayNetworkRunner
@@ -22,6 +23,8 @@ import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.time.TimeSource
 
@@ -90,12 +93,14 @@ class MirrorLatencyProbeImpl(
                 source = NetworkSource.Browse,
                 sourceKey = "mirror:$host",
             )
+        val residency = currentCoroutineContext()[RequestResidencyElement]?.residency ?: RequestResidency.BackgroundResident
         val context =
             NetworkAttemptContext(
                 operationId = "mirror-probe:$host",
                 owner = "MirrorLatencyProbe",
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = userInitiated,
+                residency = residency,
             )
         val exec =
             executor.execute(

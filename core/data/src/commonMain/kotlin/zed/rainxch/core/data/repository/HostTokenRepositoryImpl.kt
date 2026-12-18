@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,8 @@ import zed.rainxch.core.domain.model.account.HostToken
 import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.error.TokenValidationException
 import zed.rainxch.core.domain.repository.HostTokenRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import kotlin.concurrent.Volatile
@@ -276,12 +279,14 @@ private suspend fun runValidationRequest(
             source = NetworkSource.Auth,
             sourceKey = targetHost,
         )
+    val residency = currentCoroutineContext()[RequestResidencyElement]?.residency ?: RequestResidency.BackgroundResident
     val context =
         NetworkAttemptContext(
             operationId = "host-token-validate:$key",
             owner = "HostTokenRepository",
             demand = TaskDemand.ForegroundNeeded,
             userInitiated = true,
+            residency = residency,
         )
     return when (
         val exec =

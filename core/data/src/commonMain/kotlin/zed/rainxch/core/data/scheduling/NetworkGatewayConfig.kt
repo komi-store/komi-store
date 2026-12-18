@@ -8,6 +8,7 @@ data class NetworkGatewayConfig(
     val credentialGroupMaxConcurrent: Int = DEFAULT_CREDENTIAL_GROUP_MAX,
     val sourceMaxConcurrent: Int = DEFAULT_SOURCE_MAX,
     val mediaHostMaxConcurrent: Int = DEFAULT_MEDIA_HOST_MAX,
+    val staticMediaPoolMaxConcurrent: Int = DEFAULT_STATIC_MEDIA_POOL_MAX,
     val hostOverrides: Map<String, Int> = emptyMap(),
     val credentialGroupOverrides: Map<String, Int> = emptyMap(),
     val trafficClassOverrides: Map<NetworkTrafficClass, Int> = emptyMap(),
@@ -34,6 +35,7 @@ data class NetworkGatewayConfig(
                 credentialGroupMaxConcurrent,
                 sourceMaxConcurrent,
                 mediaHostMaxConcurrent,
+                staticMediaPoolMaxConcurrent,
             )
         val validControl = controlPoolMaxConcurrent in 1..MAX_CONTROL_POOL_CAP
         val validGlobal = globalMaxConcurrent in 1..MAX_GLOBAL_CONCURRENCY_CAP
@@ -69,7 +71,8 @@ data class NetworkGatewayConfig(
         const val DEFAULT_HOST_MAX = 3
         const val DEFAULT_CREDENTIAL_GROUP_MAX = 4
         const val DEFAULT_SOURCE_MAX = 4
-        const val DEFAULT_MEDIA_HOST_MAX = 6
+        const val DEFAULT_MEDIA_HOST_MAX = 16
+        const val DEFAULT_STATIC_MEDIA_POOL_MAX = 24
         const val DEFAULT_MAX_QUEUE_CAPACITY = 128
         const val DEFAULT_SPARE_SHED_WATERMARK = 0.75
         const val DEFAULT_REQUESTS_PER_WINDOW = 60

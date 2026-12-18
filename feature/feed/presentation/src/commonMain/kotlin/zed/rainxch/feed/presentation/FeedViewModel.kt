@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,8 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -68,7 +71,9 @@ class FeedViewModel(
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var pageJob: Job? = null
-    private val sceneTicket = SceneTicket(SceneSlot.ExploreTab, "explore")
+    val sceneTicket = SceneTicket(SceneSlot.ExploreTab, "explore")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private var sceneRegistration: SceneCancelRegistration? = null
     private var isSceneVisible = true
     private var pendingPlatformDirty = false
@@ -159,7 +164,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnShareClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     runCatching {
                         shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
                     }.onFailure { t ->
@@ -174,7 +179,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnHideRepository -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         hiddenReposRepository.hide(
@@ -192,7 +197,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnMarkAsSeen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         seenReposRepository.markAsSeen(
@@ -213,7 +218,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnMarkAsUnseen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.removeFromHistory(action.repoId)
                     } catch (e: CancellationException) {
@@ -235,7 +240,7 @@ class FeedViewModel(
         loadJob?.cancel()
         pageJob?.cancel()
         loadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 _state.update {
                     it.copy(
                         isRefreshing = isRefresh,
@@ -252,7 +257,7 @@ class FeedViewModel(
         if (!hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
         pageJob?.cancel()
         pageJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 loadPage(page = nextPage, replace = false, forceRefresh = false)
             }
     }
@@ -352,7 +357,7 @@ class FeedViewModel(
         )
 
     private fun observeBrowseFilter() {
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
                     selectedPlatform = p
@@ -367,7 +372,7 @@ class FeedViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.category.collect { c ->
                 if (c != selectedCategory) {
                     selectedCategory = c
@@ -380,7 +385,7 @@ class FeedViewModel(
     }
 
     private fun observeGatewayStatus() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
                 if (!loggedIn) return@collect
                 _state.update { current ->
@@ -393,7 +398,7 @@ class FeedViewModel(
             }
         }
         val observer = gatewayStatusObserver ?: return
-        viewModelScope.launch {
+        sceneScope.launch {
             observer.statusFlow.collect { status ->
                 val currentNotice = _state.value.accessNotice ?: return@collect
                 if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
@@ -416,7 +421,7 @@ class FeedViewModel(
         }
 
     private fun observeInstalledApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             installedAppsRepository.getAllInstalledApps().collect { apps ->
                 installedById = apps.groupBy { it.repoId }
                 rebuild()
@@ -425,7 +430,7 @@ class FeedViewModel(
     }
 
     private fun observeFavourites() {
-        viewModelScope.launch {
+        sceneScope.launch {
             favouritesRepository.getAllFavorites().collect { favourites ->
                 favouriteIds = favourites.map { it.repoId }.toSet()
                 rebuild()
@@ -434,7 +439,7 @@ class FeedViewModel(
     }
 
     private fun observeStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             starredRepository.getAllStarred().collect { starred ->
                 starredIds = starred.map { it.repoId }.toSet()
                 rebuild()
@@ -443,7 +448,7 @@ class FeedViewModel(
     }
 
     private fun observeSeenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             seenReposRepository.getAllSeenRepoIds().collect { ids ->
                 seenIds = ids
                 rebuild()
@@ -452,7 +457,7 @@ class FeedViewModel(
     }
 
     private fun observeHiddenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             hiddenReposRepository.getAllHiddenRepoIds().collect { ids ->
                 hiddenIds = ids
                 rebuild()
@@ -461,7 +466,7 @@ class FeedViewModel(
     }
 
     private fun observeFeedLayout() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -469,7 +474,7 @@ class FeedViewModel(
     }
 
     private fun observeHideSeenEnabled() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getHideSeenEnabled().collect { enabled ->
                 isHideSeenEnabled = enabled
                 rebuild()
@@ -478,7 +483,7 @@ class FeedViewModel(
     }
 
     private fun observeCurrentUser() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.getUser().collect { user ->
                 currentUserLogin = user?.username
                 rebuild()

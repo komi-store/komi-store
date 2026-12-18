@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,10 @@ import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.starred.presentation.mappers.toStarredRepositoryUi
@@ -43,6 +48,9 @@ class StarredReposViewModel(
     }
 
     private var hasLoadedInitialData = false
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "starred:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private var hasLoadedPageMetadata = false
     private var syncJob: Job? = null
     private var loadMoreJob: Job? = null
@@ -100,7 +108,7 @@ class StarredReposViewModel(
     }
 
     private fun checkAuthAndLoad() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val isAuthenticated = userSessionRepository.isCurrentlyUserLoggedIn()
 
             _state.update { it.copy(isAuthenticated = isAuthenticated) }
@@ -113,7 +121,7 @@ class StarredReposViewModel(
     }
 
     private fun loadStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             combine(
                 starredRepository.getAllStarred(),
                 favouritesRepository.getAllFavorites(),
@@ -175,7 +183,7 @@ class StarredReposViewModel(
         }
 
     private fun syncIfNeeded() {
-        viewModelScope.launch {
+        sceneScope.launch {
             if (starredRepository.needsSync()) {
                 syncStarredRepos()
             } else {
@@ -189,7 +197,7 @@ class StarredReposViewModel(
     private fun syncStarredRepos(forceRefresh: Boolean = false) {
         if (syncJob?.isActive == true) return
         syncJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 updateState { it.copy(isSyncing = true, errorMessage = null, lastSyncSubtitle = null) }
 
                 val result = starredRepository.syncStarredPage(page = 1, forceRefresh = forceRefresh)
@@ -230,7 +238,7 @@ class StarredReposViewModel(
         if (loadMoreJob?.isActive == true) return
         val nextPage = (current.currentPage + 1).coerceAtLeast(2)
         loadMoreJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
                 val result = starredRepository.syncStarredPage(page = nextPage, forceRefresh = false)
                 result
@@ -297,7 +305,7 @@ class StarredReposViewModel(
             }
 
             is StarredReposAction.OnSortRuleSelected -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         tweaksRepository.setStarredSortRule(action.sortRule.name)
                     } catch (e: CancellationException) {
@@ -308,7 +316,7 @@ class StarredReposViewModel(
             }
 
             is StarredReposAction.OnToggleFavorite -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repository
 
                     val favoriteRepo =

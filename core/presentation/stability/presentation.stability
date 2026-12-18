@@ -1403,6 +1403,22 @@ public fun zed.rainxch.core.presentation.components.markdown.MarkdownImageTransf
     - link: STABLE (String is immutable)
 
 @Composable
+public fun zed.rainxch.core.presentation.components.markdown.MarkdownImageWall(items: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.presentation.components.markdown.MarkdownWallItem>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - items: STABLE (known stable type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.markdown.MarkdownWallTile(item: zed.rainxch.core.presentation.components.markdown.MarkdownWallItem, uriHandler: androidx.compose.ui.platform.UriHandler): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - item: STABLE (marked @Stable or @Immutable)
+    - uriHandler: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
 public fun zed.rainxch.core.presentation.components.markdown.SyntaxHighlightedCode(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, isDark: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
@@ -2232,6 +2248,18 @@ public fun zed.rainxch.core.presentation.layout.withoutBottom(): androidx.compos
   skippable: false
   restartable: false
   params:
+
+@Composable
+public fun zed.rainxch.core.presentation.locals.ProvideSceneTicket(sceneRegistry: zed.rainxch.core.domain.scheduling.SceneRegistry?, ticket: zed.rainxch.core.domain.scheduling.SceneTicket, onEnter: kotlin.Function0<kotlin.Unit>, onCancel: kotlin.Function0<kotlin.Unit>, closeOnDispose: kotlin.Boolean, content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - sceneRegistry: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - ticket: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - onEnter: STABLE (function type)
+    - onCancel: STABLE (function type)
+    - closeOnDispose: STABLE (primitive type)
+    - content: STABLE (composable function type)
 
 @Composable
 public fun zed.rainxch.core.presentation.locals.appLocale(): androidx.compose.ui.text.intl.Locale

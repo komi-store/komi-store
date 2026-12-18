@@ -1,6 +1,5 @@
 package zed.rainxch.core.data.di
 
-import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,6 +8,7 @@ import org.koin.dsl.module
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.data_source.impl.DefaultTokenStore
+import zed.rainxch.core.data.di.registerScheduling
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.download.DefaultAssetSourceRefetcher
 import zed.rainxch.core.data.download.MultiSourceDownloaderImpl
@@ -387,10 +387,6 @@ val networkModule =
                 httpClientProvider = { get<DiscoveryAuxClientProvider>().client },
                 gatewayProvider = { get<NetworkGateway>() },
             )
-        }
-
-        factory<HttpClient>(qualifier = named("test")) {
-            get<DiscoveryAuxClientProvider>().client
         }
     }
 

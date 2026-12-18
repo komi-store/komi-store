@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,7 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.layout.withoutBottom
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
 import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.personality.usesDecor
 import zed.rainxch.core.presentation.testing.KomiTestTags
@@ -86,21 +88,23 @@ fun FeedRoot(
         }
     }
 
-    FeedScreen(
-        state = state,
-        toastState = toastState,
-        listState = listState,
-        onNavigateToAuthentication = onNavigateToAuthentication,
-        onOpenRoutingSettings = onOpenRoutingSettings,
-        onAction = { action ->
-            when (action) {
-                FeedAction.OnSearchClick -> onNavigateToSearch()
-                FeedAction.OnProfileClick -> onNavigateToProfile()
-                is FeedAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
-                else -> viewModel.onAction(action)
-            }
-        },
-    )
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        FeedScreen(
+            state = state,
+            toastState = toastState,
+            listState = listState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    FeedAction.OnSearchClick -> onNavigateToSearch()
+                    FeedAction.OnProfileClick -> onNavigateToProfile()
+                    is FeedAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
+                    else -> viewModel.onAction(action)
+                }
+            },
+        )
+    }
 }
 
 @Composable

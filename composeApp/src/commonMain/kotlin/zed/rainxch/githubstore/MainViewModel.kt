@@ -21,6 +21,8 @@ import zed.rainxch.core.domain.model.appearance.MangaPaperId
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.githubstore.utils.STARTUP_PREFERENCE_TIMEOUT_MS
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -35,7 +37,7 @@ class MainViewModel(
     val state = _state.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             try {
                 userSessionRepository.primeSession()
             } catch (e: CancellationException) {
@@ -50,7 +52,7 @@ class MainViewModel(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             userSessionRepository
                 .isUserLoggedIn()
                 .collect { isLoggedIn ->

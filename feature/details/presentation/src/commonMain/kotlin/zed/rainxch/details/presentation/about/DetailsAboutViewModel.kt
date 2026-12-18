@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.model.SupportedLanguages
@@ -27,6 +31,13 @@ class DetailsAboutViewModel(
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket =
+        SceneTicket(
+            slot = SceneSlot.DetailPane,
+            contentKey = "about|$repositoryId|$owner|$repo|${sourceHost.orEmpty()}",
+        )
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state =
         MutableStateFlow(
             DetailsAboutState(deviceLanguageCode = translationRepository.getDeviceLanguageCode()),
@@ -43,7 +54,7 @@ class DetailsAboutViewModel(
     fun retry() {
         loadJob?.cancel()
         loadJob =
-            viewModelScope.launchAboutLoad(
+            sceneScope.launchAboutLoad(
                 repositoryId = repositoryId,
                 owner = owner,
                 repo = repo,
@@ -95,7 +106,7 @@ class DetailsAboutViewModel(
             )
         }
         translateJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     val result = translationRepository.translate(markdown, targetLanguageCode)
                     _state.update {

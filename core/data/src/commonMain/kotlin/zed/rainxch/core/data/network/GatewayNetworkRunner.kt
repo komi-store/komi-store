@@ -28,6 +28,8 @@ import zed.rainxch.core.domain.model.reviews.ReviewException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 class GatewayRefusedException(
@@ -66,6 +68,15 @@ class GatewayNetworkRunner(
 
     fun currentMonotonicMs(): Long = gateway?.currentMonotonicMs() ?: 0L
 
+    private suspend fun resolveAttemptContext(context: NetworkAttemptContext): NetworkAttemptContext {
+        if (context.residency != RequestResidency.Unspecified) return context
+        val ctx = currentCoroutineContext()
+        val resolved =
+            ctx[RequestResidencyElement]?.residency
+                ?: if (ctx.isBackgroundRequestActive()) RequestResidency.BackgroundResident else RequestResidency.Unspecified
+        return if (resolved == RequestResidency.Unspecified) context else context.copy(residency = resolved)
+    }
+
     @Suppress("ThrowsCount")
     suspend fun <T> execute(
         egress: NetworkEgress,
@@ -75,13 +86,14 @@ class GatewayNetworkRunner(
         block: suspend () -> T,
     ): T {
         val activeGateway = gateway ?: return block()
+        val effectiveContext = resolveAttemptContext(context)
         var granted = false
         var signal: AdapterSignal = AdapterSignal.Ok
         val outcome =
             try {
                 activeGateway.withLease(
                     egress = egress,
-                    context = context,
+                    context = effectiveContext,
                     onGranted = { granted = true },
                 ) {
                     val value = block()
@@ -94,7 +106,7 @@ class GatewayNetworkRunner(
                         activeGateway.reportSignal(
                             egress = egress,
                             signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                            context = context,
+                            context = effectiveContext,
                         )
                     }
                 }
@@ -103,7 +115,7 @@ class GatewayNetworkRunner(
                 if (granted) {
                     val errorSignal = classifyError(e)
                     withContext(NonCancellable) {
-                        activeGateway.reportSignal(egress = egress, signal = errorSignal, context = context)
+                        activeGateway.reportSignal(egress = egress, signal = errorSignal, context = effectiveContext)
                     }
                 }
                 throw e
@@ -114,7 +126,7 @@ class GatewayNetworkRunner(
             }
 
             is NetworkGateway.LeaseOutcome.Executed -> {
-                activeGateway.reportSignal(egress = egress, signal = signal, context = context)
+                activeGateway.reportSignal(egress = egress, signal = signal, context = effectiveContext)
                 outcome.value
             }
         }

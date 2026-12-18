@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -120,6 +121,7 @@ import zed.rainxch.githubstore.core.presentation.res.search_repositories_hint
 import zed.rainxch.githubstore.core.presentation.res.search_results_hidden_by_seen_filter
 import zed.rainxch.githubstore.core.presentation.res.searching_for_unseen_repos
 import zed.rainxch.githubstore.core.presentation.res.show_all_results
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
 import zed.rainxch.search.presentation.components.LanguageFilterBottomSheet
 import zed.rainxch.search.presentation.components.SearchFiltersSheet
 import zed.rainxch.search.presentation.components.SearchHistorySection
@@ -166,36 +168,38 @@ fun SearchRoot(
         }
     }
 
-    SearchScreen(
-        state = state,
-        toastState = toastState,
-        onNavigateToAuthentication = onNavigateToAuthentication,
-        onOpenRoutingSettings = onOpenRoutingSettings,
-        onAction = { action ->
-            when (action) {
-                is SearchAction.OnRepositoryClick -> {
-                    onNavigateToDetails(
-                        action.repository.id,
-                        action.repository.owner.login,
-                        action.repository.name,
-                        action.repository.sourceHost,
-                    )
-                }
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        SearchScreen(
+            state = state,
+            toastState = toastState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    is SearchAction.OnRepositoryClick -> {
+                        onNavigateToDetails(
+                            action.repository.id,
+                            action.repository.owner.login,
+                            action.repository.name,
+                            action.repository.sourceHost,
+                        )
+                    }
 
-                SearchAction.OnNavigateBackClick -> {
-                    onNavigateBack()
-                }
+                    SearchAction.OnNavigateBackClick -> {
+                        onNavigateBack()
+                    }
 
-                is SearchAction.OnRepositoryDeveloperClick -> {
-                    onNavigateToDeveloperProfile(action.username)
-                }
+                    is SearchAction.OnRepositoryDeveloperClick -> {
+                        onNavigateToDeveloperProfile(action.username)
+                    }
 
-                else -> {
-                    viewModel.onAction(action)
+                    else -> {
+                        viewModel.onAction(action)
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 
     if (state.isFiltersSheetVisible) {
         SearchFiltersSheet(

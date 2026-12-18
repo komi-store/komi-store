@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,10 @@ import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.model.reviews.ReviewVote
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.components.reviews.toUi
@@ -64,6 +69,9 @@ class ReviewsViewModel(
         writeSubmissionRunner ?: WriteSubmissionRunner()
     }
     private val target = ReviewTarget(owner = owner, name = repo, host = sourceHost)
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "reviews:$owner/$repo:${sourceHost.orEmpty()}:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
 
     private val _state = MutableStateFlow(ReviewsUiState())
     val state = _state.asStateFlow()
@@ -101,7 +109,7 @@ class ReviewsViewModel(
 
     init {
         load()
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository
                 .isUserLoggedIn()
                 .distinctUntilChanged()
@@ -257,7 +265,7 @@ class ReviewsViewModel(
         generation: Int,
     ): Job {
         val append = page > 1
-        return viewModelScope.launch {
+        return sceneScope.launch {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val current = _state.value
             val response = repository.getReviews(target, current.sort, current.ratingFilter, page)
@@ -436,7 +444,7 @@ class ReviewsViewModel(
     private fun deleteMine() {
         _state.update { it.copy(isConfirmingDelete = false) }
         val previous = mine
-        viewModelScope.launch {
+        sceneScope.launch {
             repository
                 .deleteMine(target)
                 .onSuccess {
@@ -482,7 +490,7 @@ class ReviewsViewModel(
             val tap = (voteTaps[reviewId] ?: 0) + 1
             voteTaps[reviewId] = tap
             val lock = voteLocks.getOrPut(reviewId) { Mutex() }
-            viewModelScope.launch {
+            sceneScope.launch {
                 lock.withLock {
                     repository
                         .setVote(reviewId, next)
@@ -590,7 +598,7 @@ class ReviewsViewModel(
     }
 
     private fun deleteReply(reviewId: String) {
-        viewModelScope.launch {
+        sceneScope.launch {
             repository
                 .deleteReply(reviewId)
                 .onSuccess {
@@ -607,14 +615,14 @@ class ReviewsViewModel(
 
     private fun requireSignIn(block: () -> Unit) {
         if (!signedIn) {
-            viewModelScope.launch { _events.send(ReviewsEvent.OnNavigateToAuthentication) }
+            sceneScope.launch { _events.send(ReviewsEvent.OnNavigateToAuthentication) }
             return
         }
         block()
     }
 
     private fun message(resource: StringResource) {
-        viewModelScope.launch { _events.send(ReviewsEvent.OnMessage(getString(resource))) }
+        sceneScope.launch { _events.send(ReviewsEvent.OnMessage(getString(resource))) }
     }
 
     private suspend fun emitMessage(resource: StringResource) {

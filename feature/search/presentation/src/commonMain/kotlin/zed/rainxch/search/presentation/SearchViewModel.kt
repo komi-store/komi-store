@@ -6,6 +6,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,8 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -87,7 +90,9 @@ class SearchViewModel(
     private var hasLoadedInitialData = false
     private var currentSearchJob: Job? = null
     private var exploreJob: Job? = null
-    private val sceneTicket = SceneTicket(SceneSlot.SearchTab, "search")
+    val sceneTicket = SceneTicket(SceneSlot.SearchTab, "search")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private var sceneRegistration: SceneCancelRegistration? = null
     private var isSceneVisible = true
     private var pendingPlatformDirty = false
@@ -171,7 +176,7 @@ class SearchViewModel(
     }
 
     private fun observeBrowseFilter() {
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p == _state.value.selectedSearchPlatform) return@collect
                 if (isSceneVisible) {
@@ -186,7 +191,7 @@ class SearchViewModel(
     }
 
     private fun observeSeenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             seenReposRepository.getAllSeenRepoIds().collect { ids ->
                 _state.update { current ->
                     current.copy(
@@ -203,7 +208,7 @@ class SearchViewModel(
     }
 
     private fun observeRepoGridLayout() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -211,7 +216,7 @@ class SearchViewModel(
     }
 
     private fun observeHideSeenEnabled() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getHideSeenEnabled().collect { enabled ->
                 _state.update { it.copy(isHideSeenEnabled = enabled) }
             }
@@ -219,7 +224,7 @@ class SearchViewModel(
     }
 
     private fun observeCustomForgeHosts() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getCustomForgeHosts().collect { hosts ->
                 val base = listOf(SearchSourceUi.GitHub, SearchSourceUi.Codeberg)
                 val extra =
@@ -240,7 +245,7 @@ class SearchViewModel(
     }
 
     private fun observeHiddenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             hiddenReposRepository.getAllHiddenRepoIds().collect { ids ->
                 _state.update { it.copy(hiddenRepoIds = ids) }
             }
@@ -248,7 +253,7 @@ class SearchViewModel(
     }
 
     private fun observeCurrentUser() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.getUser().collect { user ->
                 currentUserLogin = user?.username
                 val login = user?.username
@@ -276,7 +281,7 @@ class SearchViewModel(
     val events = _events.receiveAsFlow()
 
     private fun syncSystemState() {
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 val result = syncInstalledAppsUseCase()
                 if (result.isFailure) {
@@ -291,7 +296,7 @@ class SearchViewModel(
     }
 
     private fun observeClipboardSetting() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getAutoDetectClipboardLinks().collect { enabled ->
                 _state.update { current ->
                     current.copy(
@@ -306,7 +311,7 @@ class SearchViewModel(
     }
 
     private fun checkClipboardForLinks() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val enabled = tweaksRepository.getAutoDetectClipboardLinks().first()
             if (!enabled) return@launch
 
@@ -330,7 +335,7 @@ class SearchViewModel(
     }
 
     private fun observeSearchHistory() {
-        viewModelScope.launch {
+        sceneScope.launch {
             searchHistoryRepository.getRecentSearches().collect { searches ->
                 _state.update {
                     it.copy(recentSearches = searches.toImmutableList())
@@ -342,13 +347,13 @@ class SearchViewModel(
     private fun saveSearchToHistory(query: String) {
         val trimmed = query.trim()
         if (trimmed.length < MIN_QUERY_LENGTH) return
-        viewModelScope.launch {
+        sceneScope.launch {
             searchHistoryRepository.addSearch(trimmed)
         }
     }
 
     private fun observeInstalledApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             installedAppsRepository
                 .getAllInstalledApps()
                 .collect { installedApps ->
@@ -371,7 +376,7 @@ class SearchViewModel(
     }
 
     private fun observeFavouriteApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             favouritesRepository.getAllFavorites().collect { favoriteRepos ->
                 val installedMap = favoriteRepos.associateBy { it.repoId }
                 _state.update { current ->
@@ -391,7 +396,7 @@ class SearchViewModel(
     }
 
     private fun observeStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             starredRepository.getAllStarred().collect { starredRepos ->
                 val installedMap = starredRepos.associateBy { it.repoId }
                 _state.update { current ->
@@ -443,7 +448,7 @@ class SearchViewModel(
         }
 
         currentSearchJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 _state.update {
                     it.copy(
                         isLoading = isInitial,
@@ -686,7 +691,7 @@ class SearchViewModel(
             SearchAction.OnSearchImeClick -> {
                 if (_state.value.detectedLinks.isNotEmpty() && isEntirelyGithubUrls(_state.value.query)) {
                     val link = _state.value.detectedLinks.first()
-                    viewModelScope.launch {
+                    sceneScope.launch {
                         _events.send(SearchEvent.NavigateToRepo(link.owner, link.repo))
                     }
                     return
@@ -698,7 +703,7 @@ class SearchViewModel(
             }
 
             is SearchAction.OnShareClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     runCatching {
                         shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
                     }.onFailure { t ->
@@ -777,13 +782,13 @@ class SearchViewModel(
             }
 
             is SearchAction.OpenGithubLink -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(SearchEvent.NavigateToRepo(action.owner, action.repo))
                 }
             }
 
             SearchAction.OnFabClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         val clipText = clipboardHelper.getText()
                         if (clipText.isNullOrBlank()) {
@@ -850,13 +855,13 @@ class SearchViewModel(
             }
 
             is SearchAction.OnRemoveHistoryItem -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     searchHistoryRepository.removeSearch(action.query)
                 }
             }
 
             SearchAction.OnClearAllHistory -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     searchHistoryRepository.clearAll()
                 }
             }
@@ -866,14 +871,14 @@ class SearchViewModel(
             }
 
             SearchAction.OnDisableHideSeenForResults -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     tweaksRepository.setHideSeenEnabled(false)
                 }
             }
 
             is SearchAction.OnHideRepository -> {
                 val repo = action.repo
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         hiddenReposRepository.hide(
                             repoId = repo.id,
@@ -890,7 +895,7 @@ class SearchViewModel(
             }
 
             is SearchAction.OnUndoHideRepository -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         hiddenReposRepository.unhide(action.repoId)
                     } catch (e: CancellationException) {
@@ -903,7 +908,7 @@ class SearchViewModel(
 
             is SearchAction.OnMarkAsSeen -> {
                 val repo = action.repo
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.markAsSeen(
                             repoId = repo.id,
@@ -923,7 +928,7 @@ class SearchViewModel(
             }
 
             is SearchAction.OnMarkAsUnseen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.removeFromHistory(action.repoId)
                     } catch (e: CancellationException) {
@@ -963,7 +968,7 @@ class SearchViewModel(
         }
 
         exploreJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 _state.update {
                     it.copy(
                         exploreStatus = SearchState.ExploreStatus.LOADING,
@@ -1065,7 +1070,7 @@ class SearchViewModel(
     }
 
     private fun observeGatewayStatus() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
                 if (!loggedIn) return@collect
                 _state.update { current ->
@@ -1078,7 +1083,7 @@ class SearchViewModel(
             }
         }
         val observer = gatewayStatusObserver ?: return
-        viewModelScope.launch {
+        sceneScope.launch {
             observer.statusFlow.collect { status ->
                 val currentNotice = _state.value.accessNotice ?: return@collect
                 if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect

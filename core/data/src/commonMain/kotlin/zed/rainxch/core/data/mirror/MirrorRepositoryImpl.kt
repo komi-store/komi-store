@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -44,6 +46,8 @@ import zed.rainxch.core.domain.model.mirror.MirrorType
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
 import zed.rainxch.core.domain.repository.MirrorRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 @Suppress("TooManyFunctions")
@@ -115,28 +119,30 @@ class MirrorRepositoryImpl(
     override suspend fun refreshCatalog(): Result<Unit> = refreshCatalog(userInitiated = false)
 
     override suspend fun refreshCatalog(userInitiated: Boolean): Result<Unit> =
-        networkRunner
-            .runBackendResult(
-                owner = "MirrorRepository",
-                operationId = "mirrors-list",
-                source = NetworkSource.Browse,
-                trafficClass = NetworkTrafficClass.InteractiveUi,
-                demand = TaskDemand.NormalProgress,
-                userInitiated = userInitiated,
-            ) {
-                apiClient.fetchList()
-            }.onSuccess { response ->
-                val activeMirrors = response.mirrors.filterNot { it.id in DEPRECATED_MIRROR_IDS }
-                val configs = activeMirrors.map { it.toDomain() }.withBundledDirect()
-                val previousCatalog = _catalog.value
-                _catalog.value = configs
-                ksafe.safePut(
-                    K_CACHED_JSON,
-                    json.encodeToString(MirrorListResponse.serializer(), response.copy(mirrors = activeMirrors))
-                )
-                ksafe.safePut(K_CACHED_AT, Clock.System.now().toEpochMilliseconds())
-                checkSelectedMirrorStillExists(fresh = configs, previous = previousCatalog)
-            }.map { }
+        withContext(currentCoroutineContext()[RequestResidencyElement] ?: RequestResidencyElement(RequestResidency.BackgroundResident)) {
+            networkRunner
+                .runBackendResult(
+                    owner = "MirrorRepository",
+                    operationId = "mirrors-list",
+                    source = NetworkSource.Browse,
+                    trafficClass = NetworkTrafficClass.InteractiveUi,
+                    demand = TaskDemand.NormalProgress,
+                    userInitiated = userInitiated,
+                ) {
+                    apiClient.fetchList()
+                }.onSuccess { response ->
+                    val activeMirrors = response.mirrors.filterNot { it.id in DEPRECATED_MIRROR_IDS }
+                    val configs = activeMirrors.map { it.toDomain() }.withBundledDirect()
+                    val previousCatalog = _catalog.value
+                    _catalog.value = configs
+                    ksafe.safePut(
+                        K_CACHED_JSON,
+                        json.encodeToString(MirrorListResponse.serializer(), response.copy(mirrors = activeMirrors)),
+                    )
+                    ksafe.safePut(K_CACHED_AT, Clock.System.now().toEpochMilliseconds())
+                    checkSelectedMirrorStillExists(fresh = configs, previous = previousCatalog)
+                }.map { }
+        }
 
     override fun observePreference(): Flow<MirrorPreference> =
         flow {

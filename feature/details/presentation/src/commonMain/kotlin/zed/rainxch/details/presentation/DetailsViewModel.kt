@@ -64,6 +64,10 @@ import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
@@ -179,6 +183,14 @@ class DetailsViewModel(
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket =
+        SceneTicket(
+            slot = SceneSlot.DetailPane,
+            contentKey =
+                "main:$repositoryId|$ownerParam|$repoParam|${sourceHostParam.orEmpty()}|${packageNameParam.orEmpty()}",
+        )
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val writeRunner: WriteSubmissionRunner =
         writeSubmissionRunner ?: WriteSubmissionRunner(scope = appScope)
     private var hasLoadedInitialData = false
@@ -261,7 +273,7 @@ class DetailsViewModel(
     }
 
     private fun observeReviewChanges() {
-        viewModelScope.launch {
+        sceneScope.launch {
             reviewsRepository.changes.collect { target ->
                 val repo = _state.value.repository ?: return@collect
                 if (target == repo.reviewTarget()) loadReviewsPreview(repo)
@@ -273,7 +285,7 @@ class DetailsViewModel(
     private fun loadReviewsPreview(repo: GithubRepoSummary) {
         reviewsJob?.cancel()
         reviewsJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 reviewsRepository.getReviews(repo.reviewTarget()).onSuccess { page ->
                     _state.update {
                         it.copy(reviewSummary = page.summary, topReviews = page.reviews.take(PREVIEW_REVIEW_COUNT))
@@ -285,7 +297,7 @@ class DetailsViewModel(
     private fun GithubRepoSummary.reviewTarget() = ReviewTarget(owner = owner.login, name = name, host = sourceHost)
 
     private fun observeAutoTranslateSetting() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository
                 .getAutoTranslateEnabled()
                 .distinctUntilChanged()
@@ -314,7 +326,7 @@ class DetailsViewModel(
         _state.update { it.copy(showUninstallConfirmation = false) }
         val installedApp = _state.value.installedApp ?: return
         logger.debug("Uninstalling app (confirmed): ${installedApp.packageName}")
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 installer.uninstall(installedApp.packageName)
             } catch (e: CancellationException) {
@@ -335,7 +347,7 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp ?: return
         val packageName = installedApp.packageName
         logger.debug("Removing app from library (stop tracking): $packageName")
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 currentDownloadJob?.cancel()
                 try {
@@ -403,7 +415,7 @@ class DetailsViewModel(
                 val warning = _state.value.downgradeWarning ?: return
                 dismissDowngradeWarning()
                 val installedApp = _state.value.installedApp
-                viewModelScope.launch {
+                sceneScope.launch {
                     val consentStillApplies =
                         _state.value.selectedRelease?.tagName == warning.targetVersion
                     if (consentStillApplies &&
@@ -778,7 +790,7 @@ class DetailsViewModel(
             }
 
             is DetailsAction.OnToggleShowAllPlatforms -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         tweaksRepository.setShowAllPlatforms(action.enabled)
                     } catch (e: CancellationException) {
@@ -815,7 +827,7 @@ class DetailsViewModel(
         }
         apkInspectJob?.cancel()
         apkInspectJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val inspection =
                     if (packageName != null && !isPending) {
                         apkInspector.inspectInstalled(packageName)
@@ -842,7 +854,7 @@ class DetailsViewModel(
     private fun acknowledgeApkInspectCoachmark() {
         if (!_state.value.isApkInspectCoachmarkPending) return
         _state.update { it.copy(isApkInspectCoachmarkPending = false) }
-        viewModelScope.launch {
+        sceneScope.launch {
             runCatching { tweaksRepository.setApkInspectCoachmarkShown(true) }
                 .onFailure { t ->
                     logger.warn("Failed to persist APK inspect coachmark flag: ${t.message}")
@@ -852,7 +864,7 @@ class DetailsViewModel(
 
     private fun acknowledgeChannelChipCoachmark() {
         _state.update { it.copy(isChannelChipCoachmarkPending = false) }
-        viewModelScope.launch {
+        sceneScope.launch {
             runCatching { tweaksRepository.setChannelChipCoachmarkShown(true) }
                 .onFailure { t ->
                     logger.warn("Failed to persist channel chip coachmark flag: ${t.message}")
@@ -926,7 +938,7 @@ class DetailsViewModel(
     private fun toggleIncludeBetas() {
         val app = _state.value.installedApp ?: return
         val newValue = !app.includePreReleases
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 installedAppsRepository.setIncludePreReleases(
                     packageName = app.packageName,
@@ -998,7 +1010,7 @@ class DetailsViewModel(
         val shouldSave = !isSameFingerprint || installedApp.preferredVariantStale
         if (!shouldSave) return
 
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 installedAppsRepository.setPreferredVariant(
                     packageName = installedApp.packageName,
@@ -1034,7 +1046,7 @@ class DetailsViewModel(
 
     private fun unpinPreferredVariant() {
         val installedApp = _state.value.installedApp ?: return
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 installedAppsRepository.clearPreferredVariant(installedApp.packageName)
                 _events.send(
@@ -1052,7 +1064,7 @@ class DetailsViewModel(
     }
 
     private fun observeCurrentUserForBadge() {
-        viewModelScope.launch {
+        sceneScope.launch {
             combine(
                 userSessionRepository.getUser(),
                 _state
@@ -1068,7 +1080,7 @@ class DetailsViewModel(
     }
 
     private fun observeApkInspectCoachmark() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val alreadyShown =
                 runCatching { tweaksRepository.getApkInspectCoachmarkShown().first() }
                     .getOrDefault(true)
@@ -1083,7 +1095,7 @@ class DetailsViewModel(
     }
 
     private fun observeShowAllPlatforms() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getShowAllPlatforms().collect { enabled ->
                 _state.update { it.copy(showAllPlatforms = enabled) }
             }
@@ -1091,7 +1103,7 @@ class DetailsViewModel(
     }
 
     private fun observeChannelChipCoachmark() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val alreadyShown =
                 runCatching { tweaksRepository.getChannelChipCoachmarkShown().first() }
                     .getOrDefault(true)
@@ -1138,7 +1150,7 @@ class DetailsViewModel(
         revalidateReleasesJob?.cancel()
         retryReleasesJob?.cancel()
         val job =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val prevCategory = _state.value.selectedReleaseCategory
                 _state.update { it.copy(isRetryingReleases = true, releasesLoadFailed = false) }
                 try {
@@ -1162,7 +1174,7 @@ class DetailsViewModel(
                     if (!releaseWindowGate.isActive(lease)) return@launch
                     releaseWindowGate.release(lease)
                     logger.warn("Retry failed to load releases: ${t.message}")
-                    viewModelScope.launch {
+                    sceneScope.launch {
                         _events.send(DetailsEvent.OnMessage(getString(Res.string.releases_unavailable_temporarily)))
                     }
                     _state.update { it.copy(isRetryingReleases = false, releasesLoadFailed = true) }
@@ -1380,7 +1392,7 @@ class DetailsViewModel(
     private fun observeInstalledApp(repoId: Long) {
         observeInstalledAppJob?.cancel()
         observeInstalledAppJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 installedAppsRepository
                     .getAppsByRepoIdAsFlow(repoId)
                     .distinctUntilChanged()
@@ -1454,7 +1466,7 @@ class DetailsViewModel(
         // Downloads run in appScope via DownloadOrchestrator so leaving Details never cuts them;
         // only this UI observer cancels when the ViewModel is cleared.
         currentDownloadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     downloadOrchestrator.enqueue(spec)
                     observeExternalHandoffEntry(
@@ -1594,7 +1606,7 @@ class DetailsViewModel(
                 installer.openInAppManager(
                     filePath = filePath,
                     onOpenInstaller = {
-                        viewModelScope.launch {
+                        sceneScope.launch {
                             _events.send(DetailsEvent.OnOpenRepositoryInApp(APP_MANAGER_REPO_ID))
                         }
                     },
@@ -1749,7 +1761,7 @@ class DetailsViewModel(
                 repoOwner = it,
                 repoName = repo.name,
                 onOpenInstaller = {
-                    viewModelScope.launch {
+                    sceneScope.launch {
                         _events.send(
                             DetailsEvent.OnOpenRepositoryInApp(OBTAINIUM_REPO_ID),
                         )
@@ -1763,7 +1775,7 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp ?: return
         val launched = installer.openApp(installedApp.packageName)
         if (!launched) {
-            viewModelScope.launch {
+            sceneScope.launch {
                 _events.send(
                     DetailsEvent.OnMessage(
                         getString(
@@ -1803,7 +1815,7 @@ class DetailsViewModel(
     }
 
     private fun share() {
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.value.repository?.let { repo ->
                 runCatching {
                     shareManager.shareText("https://github-store.org/app?repo=${repo.fullName}")
@@ -1825,7 +1837,7 @@ class DetailsViewModel(
     private fun toggleFavourite() {
         val repo = _state.value.repository ?: return
         favouriteTouched = true
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 val selectedRelease = _state.value.selectedRelease
 
@@ -1875,7 +1887,7 @@ class DetailsViewModel(
         val repo = _state.value.repository ?: return
         val opKey = "star:${repo.owner.login}/${repo.name}"
         if (writeRunner.isInFlight(opKey) || !starTogglePending.compareAndSet(false, true)) return
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                     _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
@@ -1940,7 +1952,7 @@ class DetailsViewModel(
 
     private fun pauseCurrentDownload() {
         val packageKey = orchestratorKey()
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 downloadOrchestrator.cancel(packageKey)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1953,7 +1965,7 @@ class DetailsViewModel(
 
     private fun resumeCurrentDownload() {
         val packageKey = orchestratorKey()
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 downloadOrchestrator.resume(packageKey)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1969,7 +1981,7 @@ class DetailsViewModel(
         currentDownloadJob = null
 
         val packageKey = orchestratorKey()
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 downloadOrchestrator.discard(packageKey)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -2007,7 +2019,7 @@ class DetailsViewModel(
 
     private fun uninstallPackage(packageName: String) {
         logger.debug("Uninstalling app: $packageName")
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 installer.uninstall(packageName)
             } catch (e: CancellationException) {
@@ -2074,7 +2086,7 @@ class DetailsViewModel(
         dismissDowngradeWarning()
         currentDownloadJob?.cancel()
         currentDownloadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 _state.update { it.copy(signingKeyWarning = null, downloadStage = DownloadStage.INSTALLING) }
                 try {
                     val ext = warning.pendingAssetName.substringAfterLast('.', "").lowercase()
@@ -2141,7 +2153,7 @@ class DetailsViewModel(
         if (parkedFilePath != null) {
             logger.debug("Reusing parked file for $releaseTag / $assetName")
             currentDownloadJob =
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         appendLog(
                             assetName = assetName,
@@ -2191,7 +2203,7 @@ class DetailsViewModel(
         )
 
         currentDownloadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     val installerType =
                         try {
@@ -2297,7 +2309,7 @@ class DetailsViewModel(
     }
 
     private fun observeOrchestratorForDisplay() {
-        viewModelScope.launch {
+        sceneScope.launch {
             combine(
                 downloadOrchestrator.downloads,
                 _state.map { orchestratorKey(it) }.distinctUntilChanged(),
@@ -2642,7 +2654,7 @@ class DetailsViewModel(
             installer.install(filePath, ext)
             launchAttestationCheck(filePath)
             if (platform != Platform.ANDROID) {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(DetailsEvent.OnMessage(getString(Res.string.installer_saved_downloads)))
                 }
             }
@@ -2670,7 +2682,7 @@ class DetailsViewModel(
 
         _state.update { it.copy(attestationStatus = AttestationStatus.CHECKING) }
 
-        viewModelScope.launch {
+        sceneScope.launch {
             val result = attestationVerifier.verify(owner, repoName, filePath)
             _state.update {
                 it.copy(
@@ -3036,7 +3048,7 @@ class DetailsViewModel(
             )
 
         currentDownloadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     downloadOrchestrator.enqueue(
                         DownloadSpec(
@@ -3370,7 +3382,7 @@ class DetailsViewModel(
     ) {
         latestPreviewJob?.cancel()
         latestPreviewJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val preview =
                     try {
                         detailsRepository.getLatestPublishedRelease(
@@ -3426,7 +3438,7 @@ class DetailsViewModel(
     private fun launchBackgroundInstalledAppSync() {
         installedAppSyncJob?.cancel()
         installedAppSyncJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     val syncResult = syncInstalledAppsUseCase()
                     if (syncResult.isFailure) {
@@ -3586,7 +3598,7 @@ class DetailsViewModel(
 
         val repo = fetchRepositorySummary()
         if (!releaseWindowGate.isActive(lease)) return
-        viewModelScope.launch { seenReposRepository.markAsSeen(repo) }
+        sceneScope.launch { seenReposRepository.markAsSeen(repo) }
         launchBackgroundInstalledAppSync()
 
         // Paint header immediately once repository metadata arrives; slow sections fill in behind it.
@@ -3678,7 +3690,7 @@ class DetailsViewModel(
     ) {
         secondaryFieldsJob?.cancel()
         secondaryFieldsJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val owner = repo.owner.login
                 val name = repo.name
                 launch {
@@ -3750,7 +3762,7 @@ class DetailsViewModel(
         initialLoadCompleted = false
         val lease = releaseWindowGate.tryAcquire(ReleaseWindowOwner.Initial) ?: return
         val job =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     executeInitialLoad(lease)
                 } catch (e: GatewayAccessDeniedException) {
@@ -3807,7 +3819,7 @@ class DetailsViewModel(
             )
         }
         val job =
-            viewModelScope.launch {
+            sceneScope.launch {
                 executeDeferredSectionsLoad(repo = repo, lease = lease, readmeToken = readmeToken)
             }
         deferredSectionsJob = job
@@ -3960,7 +3972,7 @@ class DetailsViewModel(
         val repo = _state.value.repository ?: return
         revalidateReleasesJob?.cancel()
         val job =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     val cached =
                         detailsRepository.getCachedReleases(
@@ -4103,7 +4115,7 @@ class DetailsViewModel(
 
         _state.update { it.copy(isRefreshing = true) }
         val job =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     executeRefresh(
                         repo = repo,
@@ -4248,7 +4260,7 @@ class DetailsViewModel(
     }
 
     private fun observeGatewayStatus() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
                 if (!loggedIn) return@collect
                 _state.update { current ->
@@ -4261,7 +4273,7 @@ class DetailsViewModel(
             }
         }
         val observer = gatewayStatusObserver ?: return
-        viewModelScope.launch {
+        sceneScope.launch {
             observer.statusFlow.collect { status ->
                 _state.update { current ->
                     val shouldClear =
@@ -4339,7 +4351,7 @@ class DetailsViewModel(
         if (readmeBody.isNullOrBlank() && releaseDescription.isNullOrBlank()) return
         autoTranslateJob?.cancel()
         autoTranslateJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val target = autoTranslateTarget() ?: return@launch
                 val sourceLanguage = _state.value.readmeLanguage
 
@@ -4413,7 +4425,7 @@ class DetailsViewModel(
         getCurrentState: () -> TranslationState,
         notifyFailure: Boolean = true,
     ): Job =
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 updateState(
                     getCurrentState().copy(

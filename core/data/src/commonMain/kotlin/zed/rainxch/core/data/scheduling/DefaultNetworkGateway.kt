@@ -27,6 +27,8 @@ import zed.rainxch.core.domain.scheduling.DynamicSourceProfile
 import zed.rainxch.core.domain.scheduling.DynamicSourceRegistrationResult
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import kotlin.concurrent.Volatile
 
@@ -42,6 +44,7 @@ internal class DefaultNetworkGateway(
     private val connectivityJudge: ConnectivityJudge = ConnectivityJudge { ConnectivityJudge.Verdict.Online },
     initialConfig: NetworkGatewayConfig = NetworkGatewayConfig(),
     internal val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
+    internal val sceneRegistry: SceneRegistry? = null,
 ) : NetworkGateway {
     internal val mutex = Mutex()
     internal val configState = MutableStateFlow(initialConfig.validated() ?: NetworkGatewayConfig())
@@ -62,6 +65,7 @@ internal class DefaultNetworkGateway(
     private var timerJob: Job? = null
     private var scheduledWakeAtMs: Long? = null
     private var anonymousDirectRestricted = false
+    private val warnedUnboundUiKeys = HashSet<String>()
 
     init {
         val credGenFlow = cooldownSource.credentialChangeGeneration
@@ -114,6 +118,14 @@ internal class DefaultNetworkGateway(
     internal fun pendingWaiterCountForTest(): Int = waitQueue.pendingWaiterCount()
 
     internal fun wakeNextWaitersLocked() = waitQueue.pumpLocked(monotonicClock.nowMs())
+
+    internal fun recordPoolProgressLocked(
+        isStaticMediaMux: Boolean,
+        nowMs: Long,
+    ) = waitQueue.recordPoolProgressLocked(isStaticMediaMux, nowMs)
+
+    internal fun isStaticMediaMuxCandidateLocked(egress: NetworkEgress): Boolean =
+        ledger.isStaticMediaMuxCandidate(egress, configState.value, channelGate.hasEntry(egress.host))
 
     internal fun reportChannelBanTripped(host: String) = NetworkGatewayDiagnostics.reportChannelBanTripped(reporter, host, networkGen)
 
@@ -302,6 +314,9 @@ internal class DefaultNetworkGateway(
                 NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, pool, it, true, null, invalid.second)
             }
         }
+        if (egress.trafficClass != NetworkTrafficClass.AuthControl) {
+            checkSceneResidencyLocked(egress, context, pool)?.let { return it }
+        }
         return when (egress.trafficClass) {
             NetworkTrafficClass.AuthControl -> {
                 ledger.reserveControlPool(egress, context, configState.value, holderJob).also {
@@ -317,6 +332,36 @@ internal class DefaultNetworkGateway(
                 tryAdmitBusinessLocked(egress, context, nowMs, holderJob, recordWait)
             }
         }
+    }
+
+    private fun checkSceneResidencyLocked(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        pool: String,
+    ): Admission? {
+        val registry = sceneRegistry ?: return null
+        val residency = context.residency
+        var refusal: Admission? = null
+        if (residency is RequestResidency.SceneBound && registry.isDeactivated(residency.ticket)) {
+            refusal =
+                Admission.FailFast(FailureCode.Unexpected, reason = "sceneDeactivated").also {
+                    NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, pool, it, true)
+                }
+        } else if (residency == RequestResidency.Unspecified && warnedUnboundUiKeys.add("${context.owner}|${egress.source.name}")) {
+            NetworkGatewayDiagnostics.reportFallback(
+                reporter = reporter,
+                fallbackKind = "UnboundUiRequestDetected",
+                severity = DiagnosticSeverity.WARN,
+                outcome = "unbound",
+                host = egress.host,
+                detailCode = "missingResidency",
+                operationId = context.operationId,
+                parentOperationId = context.parentOperationId,
+                stage = "network-admission",
+                extraData = mapOf("owner" to context.owner, "source" to egress.source.name),
+            )
+        }
+        return refusal
     }
 
     @Suppress("ReturnCount")
@@ -344,6 +389,8 @@ internal class DefaultNetworkGateway(
         val decision =
             ledger.tryAdmitMediaLease(egress, context, cfg, cfg.hostCap(egress.host), channelGate.hasEntry(egress.host), nowMs, holderJob)
         if (decision is Admission.Grant) {
+            val isStatic = ledger.activeLease(decision.lease.id)?.isStaticMediaMux == true
+            waitQueue.recordPoolProgressLocked(isStaticMediaMux = isStatic, nowMs = nowMs)
             if (offlineBreak) connectivity.consumeOfflineIceBreak(context, OFFLINE_ICE_BREAK_KEY)
             if (cd.bypassedSoftCooldown) connectivity.markIceBreakUsed(context, egress.host)
         } else {
@@ -378,6 +425,7 @@ internal class DefaultNetworkGateway(
         val decision =
             ledger.tryAdmitBusinessLease(egress, context, pool, cfg, profile, gateAllow.effectiveHostCap, frozen, nowMs, holderJob)
         if (decision is Admission.Grant) {
+            waitQueue.recordPoolProgressLocked(isStaticMediaMux = false, nowMs = nowMs)
             channelGate.touchEntry(egress.host, nowMs)
             if (gateAllow.brokeIce) {
                 channelGate.applyIceBreak(egress.host, nowMs)
@@ -510,7 +558,7 @@ internal class DefaultNetworkGateway(
         val chWake = channelGate.earliestAttentionAtMs(nowMs, channelGate.isProbeInFlight(), hostCooldown)
         val nextMs =
             listOfNotNull(
-                waitQueue.earliestDeadlineAtMs(),
+                waitQueue.earliestDeadlineAtMs(nowMs),
                 cooldownAndFreeze.earliestDeadlineAtMs(nowMs),
                 chWake,
                 connectivity.earliestOfflineRejudgeAtMs(nowMs, hasDemand),
@@ -616,7 +664,8 @@ internal class DefaultNetworkGateway(
         const val OFFLINE_REJUDGE_FIRST_INTERVAL_MS = 5_000L
         const val OFFLINE_REJUDGE_RETRY_INTERVAL_MS = 15_000L
         const val AUTH_FREEZE_BUCKET_ID = "fence:authFreeze"
-        const val MAX_MEDIA_QUEUE = GatewayWaitQueue.MAX_MEDIA_QUEUE
+        const val NON_SCENE_MEDIA_QUEUE_CAP = GatewayWaitQueue.NON_SCENE_MEDIA_QUEUE_CAP
+        const val SCENE_ORPHAN_GRACE_MS = GatewayWaitQueue.SCENE_ORPHAN_GRACE_MS
         const val AGING_THRESHOLD_MS = GatewayWaitQueue.AGING_THRESHOLD_MS
         const val BUSINESS_QUEUE_WAIT_TIMEOUT_MS = GatewayWaitQueue.BUSINESS_QUEUE_WAIT_TIMEOUT_MS
         const val MEDIA_QUEUE_WAIT_TIMEOUT_MS = GatewayWaitQueue.MEDIA_QUEUE_WAIT_TIMEOUT_MS

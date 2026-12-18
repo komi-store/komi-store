@@ -29,6 +29,7 @@ import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.presentation.ProfileAvatarSpec
 import zed.rainxch.core.presentation.components.createKomiImageLoader
+import zed.rainxch.core.presentation.locals.applyBackgroundResidentMedia
 import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.mangaPersonality
@@ -100,6 +101,7 @@ fun App(
                         .Builder(imageContext)
                         .data(it)
                         .size(avatarSizePx)
+                        .applyBackgroundResidentMedia()
                         .build(),
                 )
             }

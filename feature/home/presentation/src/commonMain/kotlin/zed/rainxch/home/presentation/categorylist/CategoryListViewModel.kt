@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -26,6 +31,9 @@ class CategoryListViewModel(
     private val homeRepository: HomeRepository,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "category:${category.name}:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(CategoryListState(category = category))
     val state = _state.asStateFlow()
 
@@ -38,7 +46,7 @@ class CategoryListViewModel(
 
     init {
         loadPage(initial = true, forceRefresh = false)
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -68,7 +76,7 @@ class CategoryListViewModel(
             }
 
             is CategoryListAction.OnRepoClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(CategoryListEvent.NavigateToDetails(action.repoId))
                 }
             }
@@ -96,7 +104,7 @@ class CategoryListViewModel(
         }
         val pageToLoad = nextPage
         val launched =
-            viewModelScope.launch {
+            sceneScope.launch {
                 _state.update {
                     if (initial) it.copy(isLoading = true, isLoadingMore = false) else it.copy(isLoadingMore = true)
                 }

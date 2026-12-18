@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
@@ -19,6 +20,10 @@ import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.favourites.presentation.res.import_stars_load_more_failed
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -31,6 +36,9 @@ class ImportStarsViewModel(
     private val starredRepository: StarredRepository,
     private val favouritesRepository: FavouritesRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "import-stars:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(ImportStarsState())
     val state = _state.asStateFlow()
 
@@ -66,7 +74,7 @@ class ImportStarsViewModel(
     fun onAction(action: ImportStarsAction) {
         when (action) {
             ImportStarsAction.OnNavigateBack -> {
-                viewModelScope.launch { _events.send(ImportStarsEvent.NavigateBack) }
+                sceneScope.launch { _events.send(ImportStarsEvent.NavigateBack) }
             }
 
             is ImportStarsAction.OnUsernameQueryChange -> {
@@ -119,7 +127,7 @@ class ImportStarsViewModel(
             }
 
             is ImportStarsAction.OnCandidateClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(
                         ImportStarsEvent.NavigateToDetails(
                             repoId = action.candidate.repoId,
@@ -139,7 +147,7 @@ class ImportStarsViewModel(
         if (current.isImporting || current.isLoadingMore || !current.hasMore) return
         if (loadMoreJob?.isActive == true) return
         loadMoreJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
                 val result =
                     runCatching {
@@ -206,7 +214,7 @@ class ImportStarsViewModel(
         loadMoreJob?.cancel()
         loadMoreJob = null
         importJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 updateState {
                     it.copy(
                         isImporting = true,
@@ -272,7 +280,7 @@ class ImportStarsViewModel(
     }
 
     private fun toggleFavourite(candidate: ImportCandidateUi) {
-        viewModelScope.launch {
+        sceneScope.launch {
             val now = Clock.System.now().toEpochMilliseconds()
             val favourite =
                 FavoriteRepo(
@@ -307,7 +315,7 @@ class ImportStarsViewModel(
     }
 
     private fun addAll() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val pending = _state.value.candidates.filter { !it.isAlreadyFavourited }
 
             if (pending.isEmpty()) return@launch

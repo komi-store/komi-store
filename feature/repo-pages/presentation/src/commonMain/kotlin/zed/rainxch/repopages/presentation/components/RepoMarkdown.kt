@@ -8,9 +8,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.model.NoOpImageTransformerImpl
-import io.ktor.client.HttpClient
-import org.koin.compose.koinInject
-import org.koin.core.qualifier.named
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownColors
@@ -26,8 +23,7 @@ fun RepoMarkdown(
         if (LocalInspectionMode.current) {
             remember { NoOpImageTransformerImpl() }
         } else {
-            val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-            remember(probeClient) { MarkdownImageTransformer(probeClient) }
+            remember { MarkdownImageTransformer() }
         }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()

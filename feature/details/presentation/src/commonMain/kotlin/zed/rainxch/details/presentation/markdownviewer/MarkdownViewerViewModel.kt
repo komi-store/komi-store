@@ -2,8 +2,10 @@ package zed.rainxch.details.presentation.markdownviewer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -12,10 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
-import org.intellij.markdown.parser.CancellationToken
-import org.intellij.markdown.parser.MarkdownParser
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.presentation.components.markdown.splitMarkdownIntoRenderBlocks
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.model.SupportedLanguages
@@ -31,6 +35,9 @@ class MarkdownViewerViewModel(
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "markdown:$url:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state =
         MutableStateFlow(
             MarkdownViewerState(
@@ -70,7 +77,7 @@ class MarkdownViewerViewModel(
             )
         }
         translateJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     val result = translationRepository.translate(markdown, targetLanguageCode)
                     _state.update {
@@ -152,7 +159,7 @@ class MarkdownViewerViewModel(
     private fun load() {
         loadJob?.cancel()
         loadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 _state.update { it.copy(isLoading = true, errorMessage = null) }
                 try {
                     val rawMarkdown = detailsRepository.fetchRawMarkdown(url)
@@ -185,7 +192,7 @@ class MarkdownViewerViewModel(
     private fun recompose() {
         renderJob?.cancel()
         renderJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val translation = _state.value.translation
                 val displayed =
                     if (translation.isShowingTranslation && translation.translatedText != null) {
@@ -195,12 +202,12 @@ class MarkdownViewerViewModel(
                     }
                 val chunks =
                     if (displayed.isEmpty()) {
-                        emptyList()
+                        persistentListOf()
                     } else {
-                        withContext(Dispatchers.Default) { chunkMarkdown(displayed) }
+                        withContext(Dispatchers.Default) { splitMarkdownIntoRenderBlocks(displayed) }
                     }
                 _state.update {
-                    it.copy(markdownChunks = chunks.toImmutableList(), isReadyToRender = false)
+                    it.copy(markdownChunks = chunks, isReadyToRender = false)
                 }
                 if (displayed.isNotEmpty()) {
                     delay(RENDER_ENTER_DELAY_MS)
@@ -208,16 +215,4 @@ class MarkdownViewerViewModel(
                 }
             }
     }
-}
-
-private fun chunkMarkdown(markdown: String): List<String> {
-    val flavour = GFMFlavourDescriptor()
-    // Typed as CharSequence: the String overload is deprecated.
-    val text: CharSequence = markdown
-    val parsedTree =
-        MarkdownParser(flavour, cancellationToken = CancellationToken.NonCancellable)
-            .buildMarkdownTreeFromString(text)
-    return parsedTree.children
-        .map { node -> markdown.substring(node.startOffset, node.endOffset) }
-        .filter { it.isNotBlank() }
 }

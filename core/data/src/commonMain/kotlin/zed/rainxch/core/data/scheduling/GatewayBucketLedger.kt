@@ -28,6 +28,9 @@ internal class GatewayBucketLedger(
     var activeDataTotal: Int = 0
         private set
 
+    var activeStaticMediaTotal: Int = 0
+        private set
+
     var activeControlCount: Int = 0
         private set
 
@@ -75,6 +78,43 @@ internal class GatewayBucketLedger(
         return NetworkGateway.Admission.Grant(lease)
     }
 
+    fun isStaticMediaMuxCandidate(
+        egress: NetworkEgress,
+        config: NetworkGatewayConfig,
+        channelGateHasEntry: Boolean,
+    ): Boolean {
+        val slots = hostCounts[egress.host]
+        val apiActive = (slots?.apiUi ?: 0) + (slots?.apiNonUi ?: 0)
+        return egress.trafficClass == NetworkTrafficClass.MediaProbe &&
+            egress.host in STATIC_H2_MEDIA_CDN_HOSTS &&
+            !config.hostOverrides.containsKey(egress.host) &&
+            apiActive == 0 &&
+            !channelGateHasEntry
+    }
+
+    fun effectiveStaticMediaCap(config: NetworkGatewayConfig): Int =
+        if (config.globalMaxConcurrent < STATIC_MEDIA_NARROW_GLOBAL_THRESHOLD) {
+            minOf(config.staticMediaPoolMaxConcurrent, maxOf(config.globalMaxConcurrent, config.globalMaxConcurrent * 2))
+        } else {
+            config.staticMediaPoolMaxConcurrent
+        }
+
+    @Suppress("ReturnCount")
+    private fun checkStaticMediaCapacity(
+        egress: NetworkEgress,
+        config: NetworkGatewayConfig,
+    ): BlockedBucket? {
+        val staticCap = effectiveStaticMediaCap(config)
+        if (activeStaticMediaTotal >= staticCap) {
+            return BlockedBucket(STATIC_MEDIA_POOL_BUCKET_ID, activeStaticMediaTotal, staticCap)
+        }
+        val media = hostCounts[egress.host]?.media ?: 0
+        if (media >= config.mediaHostMaxConcurrent) {
+            return BlockedBucket("host:${egress.host}", media, config.mediaHostMaxConcurrent)
+        }
+        return checkOverrideCaps(egress, config)
+    }
+
     @Suppress("ReturnCount", "LongParameterList")
     fun checkMediaCapacity(
         egress: NetworkEgress,
@@ -82,6 +122,9 @@ internal class GatewayBucketLedger(
         effectiveApiHostCap: Int,
         channelGateHasEntry: Boolean,
     ): BlockedBucket? {
+        if (isStaticMediaMuxCandidate(egress, config, channelGateHasEntry)) {
+            return checkStaticMediaCapacity(egress, config)
+        }
         val budgets = GatewayPoolLedger.resolveBudgets(config)
         GatewayPoolLedger
             .checkPoolAdmission(
@@ -90,28 +133,44 @@ internal class GatewayBucketLedger(
                 budgets = budgets,
                 activeByPool = ::activePoolCount,
             )?.let { return BlockedBucket(it.bucketId, it.active, it.cap) }
+        return checkMediaHostCapacity(egress, config, effectiveApiHostCap, channelGateHasEntry)
+            ?: checkOverrideCaps(egress, config)
+    }
 
+    @Suppress("ReturnCount")
+    private fun checkMediaHostCapacity(
+        egress: NetworkEgress,
+        config: NetworkGatewayConfig,
+        effectiveApiHostCap: Int,
+        channelGateHasEntry: Boolean,
+    ): BlockedBucket? {
         val slots = hostCounts[egress.host]
         val apiUi = slots?.apiUi ?: 0
         val apiNonUi = slots?.apiNonUi ?: 0
         val media = slots?.media ?: 0
-        val hasExplicitHostCap = config.hostOverrides.containsKey(egress.host)
-        val isSharedHost = hasExplicitHostCap || (apiUi + apiNonUi > 0) || channelGateHasEntry
+        val isSharedHost = config.hostOverrides.containsKey(egress.host) || (apiUi + apiNonUi > 0) || channelGateHasEntry
         if (!isSharedHost) {
-            if (media >= config.mediaHostMaxConcurrent) {
-                return BlockedBucket("host:${egress.host}", media, config.mediaHostMaxConcurrent)
-            }
-        } else {
-            val totalHostCap = config.hostOverrides[egress.host] ?: maxOf(effectiveApiHostCap, config.mediaHostMaxConcurrent)
-            val total = apiUi + apiNonUi + media
-            if (total >= totalHostCap) {
-                return BlockedBucket("host:${egress.host}", total, totalHostCap)
-            }
-            if (totalHostCap >= 2 && apiUi == 0 && (apiNonUi + media) >= totalHostCap - 1) {
-                return BlockedBucket("host:${egress.host}", apiNonUi + media, totalHostCap - 1)
+            return if (media >= config.mediaHostMaxConcurrent) {
+                BlockedBucket("host:${egress.host}", media, config.mediaHostMaxConcurrent)
+            } else {
+                null
             }
         }
-        return checkOverrideCaps(egress, config)
+        val totalHostCap = config.hostOverrides[egress.host] ?: maxOf(effectiveApiHostCap, config.mediaHostMaxConcurrent)
+        val total = apiUi + apiNonUi + media
+        return when {
+            total >= totalHostCap -> {
+                BlockedBucket("host:${egress.host}", total, totalHostCap)
+            }
+
+            totalHostCap >= 2 && apiUi == 0 && (apiNonUi + media) >= totalHostCap - 1 -> {
+                BlockedBucket("host:${egress.host}", apiNonUi + media, totalHostCap - 1)
+            }
+
+            else -> {
+                null
+            }
+        }
     }
 
     @Suppress("ReturnCount", "LongParameterList")
@@ -223,22 +282,62 @@ internal class GatewayBucketLedger(
         nowMs: Long,
         holderJob: Job?,
     ): NetworkGateway.Admission {
-        val blocked = checkMediaCapacity(egress, config, effectiveApiHostCap, channelGateHasEntry)
+        val useStaticMux = isStaticMediaMuxCandidate(egress, config, channelGateHasEntry)
+        val blocked =
+            if (useStaticMux) {
+                checkStaticMediaCapacity(egress, config)
+            } else {
+                checkMediaCapacity(egress, config, effectiveApiHostCap, channelGateHasEntry)
+            }
         if (blocked != null) {
             return NetworkGateway.Admission.WaitSignal(blocked.wireName, "${blocked.wireName}:${blocked.active}/${blocked.cap}")
         }
         val lease =
-            commitDataLease(
-                egress = egress,
-                pool = DataPoolKind.MediaProbe,
-                context = context,
-                windowKey = null,
-                requestWindowMs = config.requestWindowMs,
-                nowMs = nowMs,
-                holderJob = holderJob,
-                onLeak = onLeak,
-            )
+            if (useStaticMux) {
+                commitStaticMediaLease(
+                    egress = egress,
+                    context = context,
+                    holderJob = holderJob,
+                    onLeak = onLeak,
+                )
+            } else {
+                commitDataLease(
+                    egress = egress,
+                    pool = DataPoolKind.MediaProbe,
+                    context = context,
+                    windowKey = null,
+                    requestWindowMs = config.requestWindowMs,
+                    nowMs = nowMs,
+                    holderJob = holderJob,
+                    onLeak = onLeak,
+                )
+            }
         return NetworkGateway.Admission.Grant(lease)
+    }
+
+    private fun commitStaticMediaLease(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        holderJob: Job?,
+        onLeak: (Long) -> Unit,
+    ): NetworkGateway.Lease {
+        activeStaticMediaTotal += 1
+        val slots = hostCounts.getOrPut(egress.host) { HostSlots() }
+        slots.media += 1
+        trafficClassCounts[egress.trafficClass.ordinal] += 1
+        sourceCounts[egress.source.ordinal] += 1
+        val nextSourceKey = (sourceKeyCounts[egress.sourceKey] ?: 0) + 1
+        sourceKeyCounts[egress.sourceKey] = nextSourceKey
+        sourceKeyActiveSnapshot.value = sourceKeyActiveSnapshot.value + (egress.sourceKey to nextSourceKey)
+        return registerLease(
+            egress = egress,
+            context = context,
+            isControlPool = false,
+            pool = DataPoolKind.MediaProbe,
+            holderJob = holderJob,
+            onLeak = onLeak,
+            isStaticMediaMux = true,
+        )
     }
 
     @Suppress("ReturnCount", "LongParameterList")
@@ -345,6 +444,13 @@ internal class GatewayBucketLedger(
         if (record.isControlPool) {
             activeControlCount = (activeControlCount - 1).coerceAtLeast(0)
             refreshForegroundSnapshot()
+        } else if (record.isStaticMediaMux) {
+            activeStaticMediaTotal = (activeStaticMediaTotal - 1).coerceAtLeast(0)
+            decrementHostSlot(record.host, DataPoolKind.MediaProbe)
+            trafficClassCounts[record.trafficClass.ordinal] =
+                (trafficClassCounts[record.trafficClass.ordinal] - 1).coerceAtLeast(0)
+            sourceCounts[record.source.ordinal] = (sourceCounts[record.source.ordinal] - 1).coerceAtLeast(0)
+            decrementSourceKey(record.sourceKey)
         } else {
             val pool = record.pool
             if (pool != null) {
@@ -419,6 +525,7 @@ internal class GatewayBucketLedger(
         pool: DataPoolKind?,
         holderJob: Job?,
         onLeak: (Long) -> Unit,
+        isStaticMediaMux: Boolean = false,
     ): NetworkGateway.Lease {
         val leaseId = nextLeaseId++
         val record =
@@ -433,6 +540,7 @@ internal class GatewayBucketLedger(
                 isControlPool = isControlPool,
                 pool = pool,
                 trafficClass = egress.trafficClass,
+                isStaticMediaMux = isStaticMediaMux,
             )
         activeLeases[leaseId] = record
         // Hardware-bind lease cleanup to the holding coroutine Job so forgotten releases never leak slots.
@@ -485,7 +593,23 @@ internal class GatewayBucketLedger(
         val isControlPool: Boolean,
         val pool: DataPoolKind?,
         val trafficClass: NetworkTrafficClass,
+        val isStaticMediaMux: Boolean = false,
         var isZombie: Boolean = false,
         var completionHandle: DisposableHandle? = null,
     )
+
+    companion object {
+        const val STATIC_MEDIA_POOL_BUCKET_ID = "pool:staticMedia"
+        private const val STATIC_MEDIA_NARROW_GLOBAL_THRESHOLD = 4
+        val STATIC_H2_MEDIA_CDN_HOSTS: Set<String> =
+            setOf(
+                "avatars.githubusercontent.com",
+                "raw.githubusercontent.com",
+                "user-images.githubusercontent.com",
+                "private-user-images.githubusercontent.com",
+                "camo.githubusercontent.com",
+                "opengraph.githubassets.com",
+                "cdn.simpleicons.org",
+            )
+    }
 }

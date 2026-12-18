@@ -18,6 +18,7 @@ import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 class WebAuthApi(
@@ -115,6 +116,7 @@ class WebAuthApi(
                 owner = "WebAuthApi",
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = true,
+                residency = RequestResidency.BackgroundResident,
             )
         return when (
             val exec =

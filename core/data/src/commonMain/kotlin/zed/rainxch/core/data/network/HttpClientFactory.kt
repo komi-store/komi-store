@@ -22,7 +22,11 @@ import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import kotlin.coroutines.cancellation.CancellationException
 
-expect fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient
+expect fun createPlatformHttpClient(
+    proxyConfig: ProxyConfig,
+    maxRequests: Int? = null,
+    maxRequestsPerHost: Int? = null,
+): HttpClient
 
 internal const val DEFAULT_USER_AGENT = "GithubStore/1.0 (KMP)"
 internal const val GITHUB_API_VERSION_HEADER = "X-GitHub-Api-Version"

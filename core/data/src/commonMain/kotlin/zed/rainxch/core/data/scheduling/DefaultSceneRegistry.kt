@@ -8,11 +8,14 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 
 @Suppress("TooManyFunctions")
-class DefaultSceneRegistry : SceneRegistry {
+class DefaultSceneRegistry(
+    private val nowMonotonicMs: () -> Long = { System.nanoTime() / NANOS_PER_MS },
+) : SceneRegistry {
     private val lock = Any()
     private val activeBySlot = mutableMapOf<SceneSlot, SceneTicket>()
     private val stages = mutableMapOf<SceneTicket, SceneLifecycleStage>()
     private val cancellations = mutableMapOf<SceneTicket, LinkedHashMap<Long, () -> Unit>>()
+    private val inactiveSince = LinkedHashMap<SceneTicket, Long>()
     private val dirtySlots = mutableSetOf<SceneSlot>()
     private var nextRegistrationId = 1L
 
@@ -23,6 +26,7 @@ class DefaultSceneRegistry : SceneRegistry {
                 val displaced =
                     if (previous != null && previous != ticket) {
                         stages.remove(previous)
+                        recordInactiveLocked(previous)
                         cancellations
                             .remove(previous)
                             ?.values
@@ -31,6 +35,7 @@ class DefaultSceneRegistry : SceneRegistry {
                     } else {
                         emptyList()
                     }
+                inactiveSince.remove(ticket)
                 activeBySlot[ticket.slot] = ticket
                 stages[ticket] = SceneLifecycleStage.Visible
                 displaced
@@ -41,11 +46,15 @@ class DefaultSceneRegistry : SceneRegistry {
     override fun markInvisibleBackable(ticket: SceneTicket) {
         val toCancel =
             synchronized(lock) {
+                if (activeBySlot[ticket.slot] == ticket) {
+                    activeBySlot.remove(ticket.slot)
+                }
                 val current = stages[ticket]
                 if (current == null || current == SceneLifecycleStage.Closed || current == SceneLifecycleStage.Parked) {
                     emptyList()
                 } else {
                     stages[ticket] = SceneLifecycleStage.InvisibleBackable
+                    recordInactiveLocked(ticket)
                     cancellations
                         .remove(ticket)
                         ?.values
@@ -65,6 +74,7 @@ class DefaultSceneRegistry : SceneRegistry {
                 if (stages[ticket] != null) {
                     stages[ticket] = SceneLifecycleStage.Parked
                 }
+                recordInactiveLocked(ticket)
                 cancellations
                     .remove(ticket)
                     ?.values
@@ -81,6 +91,7 @@ class DefaultSceneRegistry : SceneRegistry {
                     activeBySlot.remove(ticket.slot)
                 }
                 stages.remove(ticket)
+                recordInactiveLocked(ticket)
                 cancellations
                     .remove(ticket)
                     ?.values
@@ -130,6 +141,23 @@ class DefaultSceneRegistry : SceneRegistry {
             activeBySlot[slot]
         }
 
+    override fun invisibleSinceMonotonicMs(ticket: SceneTicket): Long? =
+        synchronized(lock) {
+            inactiveSince[ticket]
+        }
+
+    private fun recordInactiveLocked(ticket: SceneTicket) {
+        inactiveSince.remove(ticket)
+        inactiveSince[ticket] = nowMonotonicMs()
+        if (inactiveSince.size > MAX_INACTIVE_TRACKED) {
+            val iterator = inactiveSince.entries.iterator()
+            if (iterator.hasNext()) {
+                iterator.next()
+                iterator.remove()
+            }
+        }
+    }
+
     override fun markDirty(slot: SceneSlot) {
         synchronized(lock) {
             dirtySlots += slot
@@ -160,6 +188,8 @@ class DefaultSceneRegistry : SceneRegistry {
     }
 
     private companion object {
+        const val NANOS_PER_MS = 1_000_000L
+        const val MAX_INACTIVE_TRACKED = 256
         val NO_OP_REGISTRATION = SceneCancelRegistration {}
     }
 }

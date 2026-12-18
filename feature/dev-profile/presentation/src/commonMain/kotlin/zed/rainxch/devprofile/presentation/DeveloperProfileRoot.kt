@@ -25,6 +25,7 @@ import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
 import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
 import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
@@ -76,39 +78,41 @@ fun DeveloperProfileRoot(
         onDispose { viewModel.onSceneParked() }
     }
 
-    DeveloperProfileScreen(
-        state = state,
-        onNavigateToAuthentication = onNavigateToAuthentication,
-        onOpenRoutingSettings = onOpenRoutingSettings,
-        onAction = { action ->
-            when (action) {
-                DeveloperProfileAction.OnNavigateBackClick -> {
-                    onNavigateBack()
-                }
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        DeveloperProfileScreen(
+            state = state,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    DeveloperProfileAction.OnNavigateBackClick -> {
+                        onNavigateBack()
+                    }
 
-                is DeveloperProfileAction.OnRepositoryClick -> {
-                    onNavigateToDetails(action.repoId)
-                }
+                    is DeveloperProfileAction.OnRepositoryClick -> {
+                        onNavigateToDetails(action.repoId)
+                    }
 
-                is DeveloperProfileAction.OnOpenLink -> {
-                    val url = action.url.trim()
-                    val allowed = url.startsWith("https://") || url.startsWith("http://")
-                    if (allowed) uriHandler.openUri(url)
-                }
+                    is DeveloperProfileAction.OnOpenLink -> {
+                        val url = action.url.trim()
+                        val allowed = url.startsWith("https://") || url.startsWith("http://")
+                        if (allowed) uriHandler.openUri(url)
+                    }
 
-                is DeveloperProfileAction.OnNavigateToUser -> {
-                    val username = action.username.trim().removePrefix("@")
-                    if (username.isNotBlank() && username != state.username) {
-                        onNavigateToUser(username)
+                    is DeveloperProfileAction.OnNavigateToUser -> {
+                        val username = action.username.trim().removePrefix("@")
+                        if (username.isNotBlank() && username != state.username) {
+                            onNavigateToUser(username)
+                        }
+                    }
+
+                    else -> {
+                        viewModel.onAction(action)
                     }
                 }
-
-                else -> {
-                    viewModel.onAction(action)
-                }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 @Composable

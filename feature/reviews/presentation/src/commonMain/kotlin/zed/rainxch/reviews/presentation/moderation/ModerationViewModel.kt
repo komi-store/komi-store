@@ -6,6 +6,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,10 @@ import zed.rainxch.core.domain.model.reviews.ModerationDecision
 import zed.rainxch.core.domain.model.reviews.ModerationItem
 import zed.rainxch.core.domain.model.reviews.ModerationStatus
 import zed.rainxch.core.domain.repository.ReviewsRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.components.reviews.toUi
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.reviews_load_failed
@@ -32,6 +37,9 @@ import zed.rainxch.reviews.presentation.utils.reviewMessage
 class ModerationViewModel(
     private val repository: ReviewsRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "moderation:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(ModerationUiState())
     val state = _state.asStateFlow()
 
@@ -117,7 +125,7 @@ class ModerationViewModel(
         generation: Int,
         append: Boolean,
     ): Job =
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val response = repository.getModerationQueue(_state.value.status, page)
             response
@@ -174,7 +182,7 @@ class ModerationViewModel(
     ) {
         if (reviewId in _state.value.busyIds) return
         setBusy(reviewId, true)
-        viewModelScope.launch {
+        sceneScope.launch {
             repository
                 .moderate(reviewId, decision)
                 .onSuccess {
@@ -190,7 +198,7 @@ class ModerationViewModel(
     private fun ban(confirm: ModerationConfirm.Ban) {
         if (confirm.reviewId in _state.value.busyIds) return
         setBusy(confirm.reviewId, true)
-        viewModelScope.launch {
+        sceneScope.launch {
             repository
                 .setBanned(confirm.authorId, banned = true)
                 .onSuccess { message(Res.string.reviews_moderation_banned_done) }
@@ -209,7 +217,7 @@ class ModerationViewModel(
     }
 
     private fun message(resource: StringResource) {
-        viewModelScope.launch { _events.send(ModerationEvent.OnMessage(getString(resource))) }
+        sceneScope.launch { _events.send(ModerationEvent.OnMessage(getString(resource))) }
     }
 
     private fun ModerationDecision.doneMessage(): StringResource =

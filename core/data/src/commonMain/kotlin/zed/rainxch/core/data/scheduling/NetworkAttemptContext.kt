@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
+import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 data class NetworkAttemptContext(
@@ -12,6 +13,7 @@ data class NetworkAttemptContext(
     val hasNextHop: Boolean = false,
     val demandProvider: (() -> TaskDemand)? = null,
     val userInitiatedProvider: (() -> Boolean)? = null,
+    val residency: RequestResidency = RequestResidency.Unspecified,
 ) {
     val isComplete: Boolean
         get() = operationId.isNotBlank() && owner.isNotBlank()

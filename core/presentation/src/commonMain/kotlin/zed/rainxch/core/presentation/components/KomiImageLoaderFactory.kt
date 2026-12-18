@@ -9,7 +9,7 @@ import coil3.svg.SvgDecoder
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
 
-private const val MAX_COIL_DECODE_PARALLELISM = 3
+private const val MAX_COIL_DECODE_PARALLELISM = 6
 private const val MAX_COIL_BITMAP_SIDE_PX = 2048
 
 fun createKomiImageLoader(

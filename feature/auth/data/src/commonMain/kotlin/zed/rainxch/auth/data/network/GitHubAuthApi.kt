@@ -40,6 +40,7 @@ import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 private const val HEADER_REQUEST_ID = "X-Request-ID"
@@ -413,6 +414,7 @@ class GitHubAuthApi(
                 owner = "GitHubAuthApi",
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = true,
+                residency = RequestResidency.BackgroundResident,
             )
         return when (
             val exec =

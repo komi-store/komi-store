@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,8 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -83,7 +86,9 @@ class HomeViewModel(
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
-    private val sceneTicket = SceneTicket(SceneSlot.ChartsTab, "charts")
+    val sceneTicket = SceneTicket(SceneSlot.ChartsTab, "charts")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private var sceneRegistration: SceneCancelRegistration? = null
     private var isSceneVisible = true
     private var pendingPlatformDirty = false
@@ -170,7 +175,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnShareClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     runCatching {
                         shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
                     }.onFailure { t ->
@@ -186,7 +191,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnHideRepository -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         hiddenReposRepository.hide(
@@ -204,7 +209,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnMarkAsSeen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         seenReposRepository.markAsSeen(
@@ -225,7 +230,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnMarkAsUnseen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.removeFromHistory(action.repoId)
                     } catch (e: CancellationException) {
@@ -244,7 +249,7 @@ class HomeViewModel(
         if (chart == selectedChart) return
         selectedChart = chart
         rebuild()
-        viewModelScope.launch { _events.send(HomeEvent.OnScrollToListTop) }
+        sceneScope.launch { _events.send(HomeEvent.OnScrollToListTop) }
         if (!cache.getValue(chart).loaded) {
             loadChart(chart, isRefresh = false)
         }
@@ -257,7 +262,7 @@ class HomeViewModel(
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val c = cache.getValue(tab)
                 c.nextPage = 1
                 c.hasMore = true
@@ -285,7 +290,7 @@ class HomeViewModel(
         if (!c.hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
         _state.update { it.copy(isLoadingMore = true) }
         loadMoreJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 fetchPage(selectedChart, page = c.nextPage, replace = false, forceRefresh = false)
             }
     }
@@ -414,7 +419,7 @@ class HomeViewModel(
     }
 
     private fun syncSystemState() {
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 val result = syncInstalledAppsUseCase()
                 if (result.isFailure) {
@@ -429,7 +434,7 @@ class HomeViewModel(
     }
 
     private fun observeInstalledApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             installedAppsRepository.getAllInstalledApps().collect { apps ->
                 installedById = apps.groupBy { it.repoId }
                 rebuild()
@@ -438,7 +443,7 @@ class HomeViewModel(
     }
 
     private fun observeBrowseFilter() {
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.platform.collect { next ->
                 _state.update { it.copy(selectedPlatform = next) }
                 if (next != selectedPlatform) {
@@ -456,7 +461,7 @@ class HomeViewModel(
     }
 
     private fun observeSeenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             seenReposRepository.getAllSeenRepoIds().collect { ids ->
                 seenIds = ids
                 rebuild()
@@ -465,7 +470,7 @@ class HomeViewModel(
     }
 
     private fun observeHiddenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             hiddenReposRepository.getAllHiddenRepoIds().collect { ids ->
                 hiddenIds = ids
                 rebuild()
@@ -474,7 +479,7 @@ class HomeViewModel(
     }
 
     private fun observeRepoGridLayout() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -482,7 +487,7 @@ class HomeViewModel(
     }
 
     private fun observeHideSeenEnabled() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getHideSeenEnabled().collect { enabled ->
                 isHideSeenEnabled = enabled
                 rebuild()
@@ -491,7 +496,7 @@ class HomeViewModel(
     }
 
     private fun observeCurrentUser() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.getUser().collect { user ->
                 currentUserLogin = user?.username
                 rebuild()
@@ -500,7 +505,7 @@ class HomeViewModel(
     }
 
     private fun observeFavourites() {
-        viewModelScope.launch {
+        sceneScope.launch {
             favouritesRepository.getAllFavorites().collect { favourites ->
                 favouriteIds = favourites.map { it.repoId }.toSet()
                 rebuild()
@@ -509,7 +514,7 @@ class HomeViewModel(
     }
 
     private fun observeStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             starredRepository.getAllStarred().collect { starred ->
                 starredIds = starred.map { it.repoId }.toSet()
                 rebuild()
@@ -518,7 +523,7 @@ class HomeViewModel(
     }
 
     private fun observeGatewayStatus() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
                 if (!loggedIn) return@collect
                 _state.update { current ->
@@ -531,7 +536,7 @@ class HomeViewModel(
             }
         }
         val observer = gatewayStatusObserver ?: return
-        viewModelScope.launch {
+        sceneScope.launch {
             observer.statusFlow.collect { status ->
                 val currentNotice = _state.value.accessNotice ?: return@collect
                 if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect

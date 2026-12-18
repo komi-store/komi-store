@@ -12,6 +12,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
@@ -31,6 +35,13 @@ class DetailsWhatsNewViewModel(
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket =
+        SceneTicket(
+            slot = SceneSlot.DetailPane,
+            contentKey = "whatsnew|$repositoryId|$owner|$repo|${sourceHost.orEmpty()}",
+        )
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state =
         MutableStateFlow(
             DetailsWhatsNewState(deviceLanguageCode = translationRepository.getDeviceLanguageCode()),
@@ -49,7 +60,7 @@ class DetailsWhatsNewViewModel(
     fun retry() {
         loadJob?.cancel()
         loadJob =
-            viewModelScope.launchWhatsNewLoad(
+            sceneScope.launchWhatsNewLoad(
                 repositoryId = repositoryId,
                 owner = owner,
                 repo = repo,
@@ -106,7 +117,7 @@ class DetailsWhatsNewViewModel(
             )
         }
         translateJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 try {
                     val result = translationRepository.translate(body, targetLanguageCode)
                     _state.update {

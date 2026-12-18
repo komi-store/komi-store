@@ -17,6 +17,7 @@ import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.BufferedOutputStream
 import java.io.File
@@ -639,6 +640,7 @@ internal object DownloadHopPolicy {
             demand = demand,
             userInitiated = !isBackground,
             hasNextHop = hop.isMirrorHop,
+            residency = RequestResidency.BackgroundResident,
         )
     }
 

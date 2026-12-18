@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,10 @@ import zed.rainxch.apps.domain.repository.AppsRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.sync_starred_failed
@@ -27,6 +32,9 @@ class StarredPickerViewModel(
     private val installedAppsRepository: InstalledAppsRepository,
     @Suppress("UNUSED_PARAMETER") appsRepository: AppsRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "starred-picker:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(StarredPickerState())
     val state = _state.asStateFlow()
 
@@ -71,7 +79,7 @@ class StarredPickerViewModel(
     private fun observeStarredBackfill() {
         backfillJob?.cancel()
         backfillJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 starredRepository.getAllStarred().collect { starred ->
                     applyStarredBackfill(starred)
                 }
@@ -111,7 +119,7 @@ class StarredPickerViewModel(
     fun onAction(action: StarredPickerAction) {
         when (action) {
             StarredPickerAction.OnNavigateBack -> {
-                viewModelScope.launch { _events.send(StarredPickerEvent.NavigateBack) }
+                sceneScope.launch { _events.send(StarredPickerEvent.NavigateBack) }
             }
 
             StarredPickerAction.OnRetry -> {
@@ -139,7 +147,7 @@ class StarredPickerViewModel(
             }
 
             is StarredPickerAction.OnCandidateClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(
                         StarredPickerEvent.NavigateToDetails(
                             repoId = action.candidate.repoId,
@@ -155,7 +163,7 @@ class StarredPickerViewModel(
     private fun bootstrap() {
         scanJob?.cancel()
         scanJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val isAuthenticated = userSessionRepository.isCurrentlyUserLoggedIn()
                 updateState {
                     it.copy(
@@ -222,7 +230,7 @@ class StarredPickerViewModel(
         }
         scanJob?.cancel()
         scanJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
                 val result =
                     runCatching {

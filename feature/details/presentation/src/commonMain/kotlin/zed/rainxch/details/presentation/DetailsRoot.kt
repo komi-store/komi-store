@@ -2,6 +2,7 @@ package zed.rainxch.details.presentation
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,16 +53,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.utils.applyThemeAwareImages
 import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.components.markdown.MarkdownRenderBlock
+import zed.rainxch.core.presentation.components.markdown.splitMarkdownIntoRenderBlocks
 import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
@@ -617,6 +624,22 @@ fun DetailsScreen(
         val isScrollbarEnabled = LocalScrollbarEnabled.current
         val contentWidthDp = contentWidthCap()
         val pullEnabled = remember { isPullToRefreshSupported() }
+        val isDark = isSystemInDarkTheme()
+        var readmeBlocks by remember(state.readmeMarkdown, isDark) {
+            mutableStateOf<ImmutableList<MarkdownRenderBlock>?>(null)
+        }
+        LaunchedEffect(state.readmeMarkdown, isDark) {
+            val raw = state.readmeMarkdown
+            readmeBlocks =
+                if (raw.isNullOrBlank()) {
+                    null
+                } else {
+                    withContext(Dispatchers.Default) {
+                        val themed = applyThemeAwareImages(raw, isDark = isDark)
+                        splitMarkdownIntoRenderBlocks(themed)
+                    }
+                }
+        }
 
         val isDesktop = remember { isDesktop() }
         Box(
@@ -737,10 +760,11 @@ fun DetailsScreen(
                                 }
                             }
 
-                            state.readmeMarkdown?.let {
+                            state.readmeMarkdown?.let { rawReadme ->
                                 about(
-                                    readmeMarkdown = state.readmeMarkdown,
+                                    readmeBlocks = readmeBlocks,
                                     readmeLanguage = state.readmeLanguage,
+                                    readmeKey = rawReadme,
                                     onTranslateLanguage = onTranslateLanguage,
                                 )
                             }

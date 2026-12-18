@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +36,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.layout.withoutBottom
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
 import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -79,20 +81,22 @@ fun HomeRoot(
         }
     }
 
-    HomeScreen(
-        state = state,
-        toastState = toastState,
-        listState = listState,
-        onNavigateToAuthentication = onNavigateToAuthentication,
-        onOpenRoutingSettings = onOpenRoutingSettings,
-        onAction = { action ->
-            when (action) {
-                HomeAction.OnSearchClick -> onNavigateToSearch()
-                is HomeAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
-                else -> viewModel.onAction(action)
-            }
-        },
-    )
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        HomeScreen(
+            state = state,
+            toastState = toastState,
+            listState = listState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    HomeAction.OnSearchClick -> onNavigateToSearch()
+                    is HomeAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
+                    else -> viewModel.onAction(action)
+                }
+            },
+        )
+    }
 }
 
 @Composable

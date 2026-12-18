@@ -3,7 +3,9 @@ package zed.rainxch.core.data.scheduling
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.NetworkAdmissionOutcome
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 
 // Centralized structured diagnostic reporting for DefaultNetworkGateway and GatewayWaitQueue.
@@ -187,6 +189,67 @@ internal object NetworkGatewayDiagnostics {
             stage = stage,
             extraData = extraData,
         )
+    }
+
+    @Suppress("LongParameterList")
+    fun reportAndRefuseQueue(
+        reporter: DiagnosticReporter,
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        fallbackKind: String,
+        severity: DiagnosticSeverity,
+        outcome: String,
+        stage: String,
+        reason: String,
+        extraData: Map<String, String>,
+    ): NetworkGateway.Admission {
+        reportQueueFallback(reporter, fallbackKind, severity, outcome, egress, context, stage, extraData = extraData)
+        return NetworkGateway.Admission.FailFast(FailureCode.ResourceStuck, reason = reason)
+    }
+
+    fun reportOrphanedSceneWaiterReaped(
+        reporter: DiagnosticReporter,
+        node: WaiterNode,
+        originTicket: SceneTicket,
+        activeSlotTicket: SceneTicket?,
+    ) {
+        reportQueueFallback(
+            reporter = reporter,
+            fallbackKind = "OrphanedSceneWaiterReaped",
+            severity = DiagnosticSeverity.WARN,
+            outcome = "reaped",
+            egress = node.egress,
+            context = node.context,
+            stage = if (node.isMedia) "media-queue" else "network-queue",
+            detailCode = "orphanedSceneWaiter",
+            extraData =
+                mapOf(
+                    "owner" to node.context.owner,
+                    "source" to node.egress.source.name,
+                    "originTicket" to "${originTicket.slot.name}|${originTicket.contentKey}",
+                    "activeSlotTicket" to (activeSlotTicket?.let { "${it.slot.name}|${it.contentKey}" } ?: "none"),
+                ),
+        )
+    }
+
+    fun reportWaiterStallTimeout(
+        reporter: DiagnosticReporter,
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        isMedia: Boolean,
+    ): String {
+        val reason = if (isMedia) "mediaQueueTimeout" else "queueWaitTimeout"
+        reportQueueFallback(
+            reporter = reporter,
+            fallbackKind = if (isMedia) "MediaQueueStallTimeout" else "QueueStallTimeout",
+            severity = DiagnosticSeverity.WARN,
+            outcome = "timedOut",
+            egress = egress,
+            context = context,
+            stage = if (isMedia) "media-queue" else "network-queue",
+            detailCode = reason,
+        )
+        return reason
     }
 
     fun reportConfigRejected(

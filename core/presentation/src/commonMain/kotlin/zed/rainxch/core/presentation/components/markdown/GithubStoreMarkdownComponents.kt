@@ -2,7 +2,6 @@ package zed.rainxch.core.presentation.components.markdown
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -60,7 +59,7 @@ private fun LinkAwareMarkdownImage(
     val outerHref = findEnclosingLinkDestination(node, content)
     val imageData = imageTransformer.transform(imageSrc) ?: return
 
-    val blockModifier = Modifier.fillMaxWidth()
+    val blockModifier = imageData.modifier
 
     if (outerHref != null) {
         val uriHandler = LocalUriHandler.current

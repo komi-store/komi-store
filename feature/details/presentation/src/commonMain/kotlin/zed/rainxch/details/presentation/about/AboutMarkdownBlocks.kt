@@ -4,12 +4,7 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.MarkdownParser
 
-/**
- * Splits [markdown] into its top-level Markdown blocks (headings, paragraphs, image
- * paragraphs, code fences, lists, ...) so the About screen can mount each block as its
- * own LazyColumn item. Off-screen blocks are never composed, so their images never
- * enter the image probe queue when the page opens.
- */
+// Splits markdown into top-level GFM AST blocks so LazyColumn only composes on-screen blocks.
 internal fun splitMarkdownIntoBlocks(markdown: String): List<String> {
     if (markdown.isBlank()) return emptyList()
     val flavour = GFMFlavourDescriptor()

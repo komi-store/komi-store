@@ -19,6 +19,7 @@ import zed.rainxch.core.data.scheduling.EgressCooldownSource
 import zed.rainxch.core.data.scheduling.GatewayAuthFreezeController
 import zed.rainxch.core.data.scheduling.GatewayNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
+import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.PackageTarget
 import zed.rainxch.core.data.scheduling.TokenFreeChannelProber
@@ -91,6 +92,7 @@ internal fun Module.registerSchedulingGateway() {
             scope = get(),
             channelProber = get(),
             connectivityJudge = get(),
+            sceneRegistry = get(),
         )
     }
 
@@ -130,7 +132,8 @@ private fun Module.registerSceneAndMediaPolicies() {
     }
 
     single<SceneRegistry> {
-        DefaultSceneRegistry()
+        val clock = get<MonotonicClock>()
+        DefaultSceneRegistry(nowMonotonicMs = { clock.nowMs() })
     }
 
     single {

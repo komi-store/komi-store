@@ -39,6 +39,7 @@ import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.PackageMonitor
@@ -124,6 +125,7 @@ internal class InstalledAppsWindowCheckRunner(
                 userInitiated = request.userInitiated,
                 demandProvider = request.demandProvider,
                 userInitiatedProvider = request.userInitiatedProvider,
+                residency = RequestResidency.BackgroundResident,
             )
         val recheckEnabled: suspend () -> Boolean = {
             installedAppsDao.getAppByPackage(request.packageName)?.updateCheckEnabled == true

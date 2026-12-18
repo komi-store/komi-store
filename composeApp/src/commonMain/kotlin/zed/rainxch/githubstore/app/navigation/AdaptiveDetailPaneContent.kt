@@ -5,7 +5,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -16,10 +15,9 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import zed.rainxch.core.domain.scheduling.SceneRegistry
-import zed.rainxch.core.domain.scheduling.SceneSlot
-import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.details.presentation.DetailsRoot
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.AboutRoot
@@ -112,32 +110,26 @@ fun AdaptiveDetailPaneContent(
                             )
                         }
                     val sceneRegistry: SceneRegistry = koinInject()
-                    DisposableEffect(sceneRegistry, aboutKey, aboutViewModel) {
-                        val ticket = SceneTicket(SceneSlot.DetailPane, aboutKey)
-                        sceneRegistry.enterVisible(ticket)
-                        val registration =
-                            sceneRegistry.registerCancellation(ticket) {
-                                aboutViewModel.cancelExclusiveReads()
-                            }
-                        aboutViewModel.onSceneEntered()
-                        onDispose {
-                            registration.unregister()
-                            sceneRegistry.close(ticket)
-                            aboutViewModel.cancelExclusiveReads()
-                        }
+                    ProvideSceneTicket(
+                        sceneRegistry = sceneRegistry,
+                        ticket = aboutViewModel.sceneTicket,
+                        onEnter = { aboutViewModel.onSceneEntered() },
+                        onCancel = { aboutViewModel.cancelExclusiveReads() },
+                        closeOnDispose = true,
+                    ) {
+                        AboutRoot(
+                            repositoryId = current.repositoryId,
+                            owner = current.owner,
+                            repo = current.repo,
+                            sourceHost = current.sourceHost,
+                            translateTo = current.translateTo,
+                            onNavigateBack = { route = DetailPaneRoute.Main },
+                            onNavigateToMarkdownViewer = { url ->
+                                navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
+                            },
+                            viewModel = aboutViewModel,
+                        )
                     }
-                    AboutRoot(
-                        repositoryId = current.repositoryId,
-                        owner = current.owner,
-                        repo = current.repo,
-                        sourceHost = current.sourceHost,
-                        translateTo = current.translateTo,
-                        onNavigateBack = { route = DetailPaneRoute.Main },
-                        onNavigateToMarkdownViewer = { url ->
-                            navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
-                        },
-                        viewModel = aboutViewModel,
-                    )
                 }
 
                 is DetailPaneRoute.WhatsNew -> {
@@ -153,28 +145,22 @@ fun AdaptiveDetailPaneContent(
                             )
                         }
                     val sceneRegistry: SceneRegistry = koinInject()
-                    DisposableEffect(sceneRegistry, whatsNewKey, whatsNewViewModel) {
-                        val ticket = SceneTicket(SceneSlot.DetailPane, whatsNewKey)
-                        sceneRegistry.enterVisible(ticket)
-                        val registration =
-                            sceneRegistry.registerCancellation(ticket) {
-                                whatsNewViewModel.cancelExclusiveReads()
-                            }
-                        whatsNewViewModel.onSceneEntered()
-                        onDispose {
-                            registration.unregister()
-                            sceneRegistry.close(ticket)
-                            whatsNewViewModel.cancelExclusiveReads()
-                        }
+                    ProvideSceneTicket(
+                        sceneRegistry = sceneRegistry,
+                        ticket = whatsNewViewModel.sceneTicket,
+                        onEnter = { whatsNewViewModel.onSceneEntered() },
+                        onCancel = { whatsNewViewModel.cancelExclusiveReads() },
+                        closeOnDispose = true,
+                    ) {
+                        WhatsNewRoot(
+                            repositoryId = current.repositoryId,
+                            owner = current.owner,
+                            repo = current.repo,
+                            sourceHost = current.sourceHost,
+                            onNavigateBack = { route = DetailPaneRoute.Main },
+                            viewModel = whatsNewViewModel,
+                        )
                     }
-                    WhatsNewRoot(
-                        repositoryId = current.repositoryId,
-                        owner = current.owner,
-                        repo = current.repo,
-                        sourceHost = current.sourceHost,
-                        onNavigateBack = { route = DetailPaneRoute.Main },
-                        viewModel = whatsNewViewModel,
-                    )
                 }
             }
         }
@@ -214,60 +200,54 @@ private fun MainDetailPane(
             )
         }
     val sceneRegistry: SceneRegistry = koinInject()
-    DisposableEffect(sceneRegistry, vmKey, viewModel) {
-        val ticket = SceneTicket(SceneSlot.DetailPane, "main:$vmKey")
-        sceneRegistry.enterVisible(ticket)
-        val registration =
-            sceneRegistry.registerCancellation(ticket) {
-                viewModel.cancelExclusiveReads()
-            }
-        viewModel.onSceneEntered()
-        onDispose {
-            registration.unregister()
-            sceneRegistry.close(ticket)
-            viewModel.cancelExclusiveReads()
-        }
+    ProvideSceneTicket(
+        sceneRegistry = sceneRegistry,
+        ticket = viewModel.sceneTicket,
+        onEnter = { viewModel.onSceneEntered() },
+        onCancel = { viewModel.cancelExclusiveReads() },
+        closeOnDispose = true,
+    ) {
+        DetailsRoot(
+            onNavigateBack = onClearPane,
+            onOpenRepositoryInApp = { repoId ->
+                onCrossNavToRepo(AdaptiveDetailArgs(repositoryId = repoId))
+            },
+            onNavigateToDeveloperProfile = { username ->
+                navController.navigate(
+                    GithubStoreGraph.DeveloperProfileScreen(username = username),
+                )
+            },
+            onNavigateToAbout = onOpenAbout,
+            onNavigateToWhatsNew = onOpenWhatsNew,
+            onNavigateToIssues = { owner, repo ->
+                navController.navigate(GithubStoreGraph.RepoIssuesScreen(owner = owner, repo = repo))
+            },
+            onNavigateToSecurity = { owner, repo ->
+                navController.navigate(GithubStoreGraph.RepoSecurityScreen(owner = owner, repo = repo))
+            },
+            onNavigateToMarkdownViewer = { url ->
+                navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
+            },
+            onNavigateToReviews = { owner, repo, sourceHost, openComposer, composerRating, version, appLabel ->
+                navController.navigate(
+                    GithubStoreGraph.ReviewsScreen(
+                        owner = owner,
+                        repo = repo,
+                        sourceHost = sourceHost,
+                        openComposer = openComposer,
+                        composerRating = composerRating,
+                        version = version,
+                        appLabel = appLabel,
+                    ),
+                )
+            },
+            onNavigateToAuthentication = {
+                navController.navigate(GithubStoreGraph.AuthenticationScreen)
+            },
+            onOpenRoutingSettings = {
+                navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+            },
+            viewModel = viewModel,
+        )
     }
-    DetailsRoot(
-        onNavigateBack = onClearPane,
-        onOpenRepositoryInApp = { repoId ->
-            onCrossNavToRepo(AdaptiveDetailArgs(repositoryId = repoId))
-        },
-        onNavigateToDeveloperProfile = { username ->
-            navController.navigate(
-                GithubStoreGraph.DeveloperProfileScreen(username = username),
-            )
-        },
-        onNavigateToAbout = onOpenAbout,
-        onNavigateToWhatsNew = onOpenWhatsNew,
-        onNavigateToIssues = { owner, repo ->
-            navController.navigate(GithubStoreGraph.RepoIssuesScreen(owner = owner, repo = repo))
-        },
-        onNavigateToSecurity = { owner, repo ->
-            navController.navigate(GithubStoreGraph.RepoSecurityScreen(owner = owner, repo = repo))
-        },
-        onNavigateToMarkdownViewer = { url ->
-            navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
-        },
-        onNavigateToReviews = { owner, repo, sourceHost, openComposer, composerRating, version, appLabel ->
-            navController.navigate(
-                GithubStoreGraph.ReviewsScreen(
-                    owner = owner,
-                    repo = repo,
-                    sourceHost = sourceHost,
-                    openComposer = openComposer,
-                    composerRating = composerRating,
-                    version = version,
-                    appLabel = appLabel,
-                ),
-            )
-        },
-        onNavigateToAuthentication = {
-            navController.navigate(GithubStoreGraph.AuthenticationScreen)
-        },
-        onOpenRoutingSettings = {
-            navController.navigate(GithubStoreGraph.MirrorPickerScreen)
-        },
-        viewModel = viewModel,
-    )
 }

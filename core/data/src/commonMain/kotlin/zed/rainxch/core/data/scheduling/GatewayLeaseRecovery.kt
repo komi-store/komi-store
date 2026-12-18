@@ -13,6 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun DefaultNetworkGateway.releaseActiveLeaseLocked(lease: NetworkGateway.Lease) {
     val record = ledger.releaseLease(lease.id, disposeHandle = true) ?: return
     val nowMs = monotonicClock.nowMs()
+    if (!record.isControlPool) {
+        recordPoolProgressLocked(record.isStaticMediaMux, nowMs)
+    }
     if (record.isZombie && record.trafficClass != NetworkTrafficClass.MediaProbe) {
         channelGate.onZombieChanged(record.host, delta = -1, crashed = false, nowMs = nowMs)
     }
@@ -101,6 +104,7 @@ internal fun DefaultNetworkGateway.monitorZombieLeaseLocked(leaseId: Long) {
     val isMedia = record.trafficClass == NetworkTrafficClass.MediaProbe
     if (isMedia) {
         ledger.reclaimZombieLease(leaseId)
+        recordPoolProgressLocked(record.isStaticMediaMux, nowMs)
     } else {
         channelGate.onZombieChanged(record.host, delta = 1, crashed = false, nowMs = nowMs)
     }
@@ -128,6 +132,9 @@ internal fun DefaultNetworkGateway.monitorZombieLeaseLocked(leaseId: Long) {
 internal fun DefaultNetworkGateway.recoverLeakedLeaseLocked(leaseId: Long) {
     val record = ledger.releaseLease(leaseId, disposeHandle = false) ?: return
     val nowMs = monotonicClock.nowMs()
+    if (!record.isControlPool) {
+        recordPoolProgressLocked(record.isStaticMediaMux, nowMs)
+    }
     if (record.isZombie && record.trafficClass != NetworkTrafficClass.MediaProbe) {
         val wasSuspended =
             channelGate.readOnlyHealth(record.host, nowMs).state == ChannelGate.HealthState.Suspended

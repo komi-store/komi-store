@@ -70,6 +70,8 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.UpdateTasks
@@ -406,7 +408,7 @@ class AppsViewModel(
         ratingsFailedAt = null
         ratingsJob?.cancel()
         ratingsJob =
-            viewModelScope.launch {
+            viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident)) {
                 reviewsRepository
                     .getSummaries(wanted.toList())
                     .onSuccess { byTarget ->
@@ -692,7 +694,7 @@ class AppsViewModel(
                 val sessionStatus =
                     runCatching { externalImportRepository.matchSession.value.status }.getOrNull()
                 if (sessionStatus == ExternalMatchSessionStatus.WAITING_FOR_NETWORK) {
-                    viewModelScope.launch {
+                    viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident)) {
                         _state.update {
                             it.copy(
                                 linkSearchLoading = true,
@@ -2287,7 +2289,7 @@ class AppsViewModel(
             )
         }
         smartMatchJob =
-            viewModelScope.launch {
+            viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident)) {
                 try {
                     val candidate =
                         zed.rainxch.core.domain.system.ExternalAppCandidate(
