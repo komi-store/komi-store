@@ -111,7 +111,7 @@ class DigestSovereigntyReplayTest {
     }
 
     @Test
-    fun unbound_same_tag_size_mismatch_reports_update_with_zero_hashing() {
+    fun unbound_same_tag_size_mismatch_stays_quiet_with_zero_hashing() {
         val verifier = FakeDigestVerifier(digest = DIGEST_A)
         val monitor =
             FakePackageMonitor(
@@ -134,9 +134,10 @@ class DigestSovereigntyReplayTest {
 
             val hasUpdate = repo.checkForUpdatesWithReleases(PKG, listOf(release))
 
-            assertTrue(hasUpdate)
+            // Different bytes on an unbound row only say the install came from elsewhere.
+            assertFalse(hasUpdate)
             assertTrue(verifier.computed.isEmpty(), "O(1) stat size mismatch must skip disk SHA-256")
-            assertTrue(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).isUpdateAvailable)
+            assertFalse(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).isUpdateAvailable)
         }
     }
 
@@ -192,7 +193,7 @@ class DigestSovereigntyReplayTest {
     }
 
     @Test
-    fun unbound_same_tag_same_size_different_digest_caches_local_digest_and_skips_second_hash() {
+    fun unbound_same_tag_same_size_different_digest_caches_local_digest_stays_quiet_and_skips_second_hash() {
         val verifier = FakeDigestVerifier(digest = DIGEST_LOCAL)
         val monitor =
             FakePackageMonitor(
@@ -215,17 +216,17 @@ class DigestSovereigntyReplayTest {
 
             val firstCheck = repo.checkForUpdatesWithReleases(PKG, listOf(release))
 
-            assertTrue(firstCheck)
+            assertFalse(firstCheck)
             assertEquals(1, verifier.computed.size)
             val afterFirst = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
-            assertTrue(afterFirst.isUpdateAvailable)
+            assertFalse(afterFirst.isUpdateAvailable)
             assertNull(afterFirst.installedAssetId)
             assertEquals(DIGEST_LOCAL, afterFirst.installedAssetDigest)
             assertEquals(60_000L, afterFirst.boundAt)
 
             val secondCheck = repo.checkForUpdatesWithReleases(PKG, listOf(release))
 
-            assertTrue(secondCheck)
+            assertFalse(secondCheck, "the cached local digest is not a release binding")
             assertEquals(1, verifier.computed.size, "Cached local digest must prevent repeated disk SHA-256")
         }
     }
