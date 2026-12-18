@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package zed.rainxch.apps.data.repository
 
 import io.ktor.client.HttpClient
@@ -103,7 +105,7 @@ class AppsRepositoryImpl(
                     ?.toDomain()
             },
             onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
+                if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = false)) return null
                 logger.warn(
                     "Backend releases for $owner/$repo failed after " +
                         "${backendStart.elapsedNow().inWholeMilliseconds} ms (${error.message}), asking GitHub directly",
@@ -184,7 +186,7 @@ class AppsRepositoryImpl(
                 )
             },
             onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
+                if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = false)) return null
             },
         )
 
@@ -236,7 +238,7 @@ class AppsRepositoryImpl(
                     ?.tagName
             },
             onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
+                if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = false)) return null
             },
         )
 

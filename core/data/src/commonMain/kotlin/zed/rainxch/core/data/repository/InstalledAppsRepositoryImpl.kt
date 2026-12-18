@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package zed.rainxch.core.data.repository
 
 import androidx.room.immediateTransaction

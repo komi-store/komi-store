@@ -2,12 +2,20 @@ package zed.rainxch.core.data.di
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import kotlinx.coroutines.CoroutineScope
 import org.koin.dsl.module
+import zed.rainxch.core.data.diagnostics.DesktopDiagnosticSessionController
+import zed.rainxch.core.data.diagnostics.JvmDiagnosticSink
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
-import zed.rainxch.core.data.local.db.initDatabase
+import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
+import zed.rainxch.core.data.local.db.createDatabaseBootstrap
 import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.data.scheduling.ConnectivityJudge
+import zed.rainxch.core.data.scheduling.DesktopConnectivityJudge
+import zed.rainxch.core.data.scheduling.DesktopMonotonicClock
+import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.services.DesktopApkInspector
 import zed.rainxch.core.data.services.DesktopDownloadProgressNotifier
 import zed.rainxch.core.data.services.DesktopDownloader
@@ -27,8 +35,10 @@ import zed.rainxch.core.data.utils.DesktopAppLauncher
 import zed.rainxch.core.data.utils.DesktopBrowserHelper
 import zed.rainxch.core.data.utils.DesktopClipboardHelper
 import zed.rainxch.core.data.utils.DesktopShareManager
+import zed.rainxch.core.domain.diagnostics.DiagnosticManagement
+import zed.rainxch.core.domain.diagnostics.DiagnosticRecorder
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
-import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticSessionController
 import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
@@ -37,6 +47,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.system.ApkInspector
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.Installer
@@ -92,8 +103,27 @@ actual val corePlatformModule =
             DesktopLocalizationManager()
         }
 
+        single { JvmDiagnosticSink() }
+
+        single {
+            DiagnosticRecorder(
+                sink = get<JvmDiagnosticSink>(),
+                scope = get<CoroutineScope>(),
+            )
+        }
+
+        single<DiagnosticReporter> { get<DiagnosticRecorder>() }
+
+        single<DiagnosticManagement> { get<DiagnosticRecorder>() }
+
+        single { createDatabaseBootstrap(get()) }
+
+        single<DatabaseRecoverySource> {
+            get<DatabaseBootstrap>()
+        }
+
         single<AppDatabase> {
-            initDatabase()
+            get<DatabaseBootstrap>().openBlocking()
         }
 
         single<DataStore<Preferences>> {
@@ -171,7 +201,10 @@ actual val corePlatformModule =
         }
 
         single<DiagnosticSessionController> {
-            NoOpDiagnosticSessionController
+            DesktopDiagnosticSessionController(
+                recorder = get(),
+                appVersionInfo = get(),
+            )
         }
 
         single<InstallerStatusProvider> {
@@ -188,5 +221,13 @@ actual val corePlatformModule =
 
         single<DownloadProgressNotifier> {
             DesktopDownloadProgressNotifier()
+        }
+
+        single<MonotonicClock> {
+            DesktopMonotonicClock()
+        }
+
+        single<ConnectivityJudge> {
+            DesktopConnectivityJudge()
         }
     }
