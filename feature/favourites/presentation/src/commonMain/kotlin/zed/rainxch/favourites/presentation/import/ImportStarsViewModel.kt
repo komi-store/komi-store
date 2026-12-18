@@ -7,44 +7,50 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.favourites.presentation.res.import_stars_load_more_failed
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.sync_starred_failed
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import zed.rainxch.favourites.presentation.res.Res as FavouritesRes
 
 class ImportStarsViewModel(
     private val starredRepository: StarredRepository,
     private val favouritesRepository: FavouritesRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "import-stars:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(ImportStarsState())
-    val state =
-        _state
-            .map { it.withDerived() }
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = ImportStarsState(),
-            )
+    val state = _state.asStateFlow()
 
     private val _events = Channel<ImportStarsEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
     private var importJob: Job? = null
+    private var loadMoreJob: Job? = null
+
+    private fun updateState(transform: (ImportStarsState) -> ImportStarsState) {
+        _state.update { current -> transform(current).withDerived() }
+    }
 
     private fun ImportStarsState.withDerived(): ImportStarsState {
         val query = searchQuery.trim().lowercase()
@@ -68,11 +74,11 @@ class ImportStarsViewModel(
     fun onAction(action: ImportStarsAction) {
         when (action) {
             ImportStarsAction.OnNavigateBack -> {
-                viewModelScope.launch { _events.send(ImportStarsEvent.NavigateBack) }
+                sceneScope.launch { _events.send(ImportStarsEvent.NavigateBack) }
             }
 
             is ImportStarsAction.OnUsernameQueryChange -> {
-                _state.update { it.copy(usernameQuery = action.query, errorMessage = null) }
+                updateState { it.copy(usernameQuery = action.query, errorMessage = null) }
             }
 
             ImportStarsAction.OnImportClick -> {
@@ -81,25 +87,35 @@ class ImportStarsViewModel(
 
             ImportStarsAction.OnResetImport -> {
                 importJob?.cancel()
-                _state.update {
-                    it.copy(
-                        phase = ImportStarsState.Phase.UsernameInput,
-                        candidates = persistentListOf(),
-                        importedUsername = null,
-                        searchQuery = "",
-                        errorMessage = null,
-                        isImporting = false,
-                        isBulkAdding = false,
-                    )
-                }
+                loadMoreJob?.cancel()
+                loadMoreJob = null
+                _state.value =
+                    _state.value
+                        .copy(
+                            phase = ImportStarsState.Phase.UsernameInput,
+                            candidates = persistentListOf(),
+                            importedUsername = null,
+                            searchQuery = "",
+                            errorMessage = null,
+                            isImporting = false,
+                            isBulkAdding = false,
+                            currentPage = 1,
+                            hasMore = false,
+                            isLoadingMore = false,
+                            loadMoreErrorMessage = null,
+                        ).withDerived()
+            }
+
+            ImportStarsAction.OnLoadMore -> {
+                loadMore()
             }
 
             is ImportStarsAction.OnSearchChange -> {
-                _state.update { it.copy(searchQuery = action.query) }
+                updateState { it.copy(searchQuery = action.query) }
             }
 
             ImportStarsAction.OnClearSearch -> {
-                _state.update { it.copy(searchQuery = "") }
+                updateState { it.copy(searchQuery = "") }
             }
 
             is ImportStarsAction.OnToggleFavourite -> {
@@ -111,7 +127,7 @@ class ImportStarsViewModel(
             }
 
             is ImportStarsAction.OnCandidateClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(
                         ImportStarsEvent.NavigateToDetails(
                             repoId = action.candidate.repoId,
@@ -124,6 +140,69 @@ class ImportStarsViewModel(
         }
     }
 
+    @Suppress("LongMethod", "ReturnCount")
+    private fun loadMore() {
+        val current = _state.value
+        val username = current.importedUsername ?: return
+        if (current.isImporting || current.isLoadingMore || !current.hasMore) return
+        if (loadMoreJob?.isActive == true) return
+        loadMoreJob =
+            sceneScope.launch {
+                updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
+                val result =
+                    runCatching {
+                        starredRepository.fetchStarredPageForUsername(username, current.currentPage + 1)
+                    }.getOrElse { Result.failure(it) }
+                ensureActive()
+                result.fold(
+                    onSuccess = { page ->
+                        val favouritedIds =
+                            favouritesRepository
+                                .getAllFavorites()
+                                .first()
+                                .map { it.repoId }
+                                .toSet()
+                        updateState { latest ->
+                            val existingIds = latest.candidates.map { it.repoId }.toSet()
+                            val appended =
+                                page.repositories
+                                    .filterNot { it.repoId in existingIds }
+                                    .map { repo ->
+                                        ImportCandidateUi(
+                                            repoId = repo.repoId,
+                                            owner = repo.repoOwner,
+                                            name = repo.repoName,
+                                            ownerAvatarUrl = repo.repoOwnerAvatarUrl,
+                                            description = repo.repoDescription,
+                                            primaryLanguage = repo.primaryLanguage,
+                                            repoUrl = repo.repoUrl,
+                                            stargazersCount = repo.stargazersCount,
+                                            isAlreadyFavourited = repo.repoId in favouritedIds,
+                                        )
+                                    }
+                            latest.copy(
+                                candidates = (latest.candidates + appended).toImmutableList(),
+                                currentPage = page.page.coerceAtLeast(current.currentPage + 1),
+                                hasMore = page.hasMore,
+                                isLoadingMore = false,
+                                loadMoreErrorMessage = null,
+                            )
+                        }
+                    },
+                    onFailure = { error ->
+                        if (error is CancellationException) throw error
+                        val message = error.toUserMessage(FavouritesRes.string.import_stars_load_more_failed)
+                        updateState {
+                            it.copy(
+                                isLoadingMore = false,
+                                loadMoreErrorMessage = message,
+                            )
+                        }
+                    },
+                )
+            }
+    }
+
     private fun importByUsername() {
         val username =
             _state.value.usernameQuery
@@ -132,9 +211,11 @@ class ImportStarsViewModel(
         if (username.isEmpty()) return
 
         importJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         importJob =
-            viewModelScope.launch {
-                _state.update {
+            sceneScope.launch {
+                updateState {
                     it.copy(
                         isImporting = true,
                         errorMessage = null,
@@ -150,15 +231,15 @@ class ImportStarsViewModel(
 
                 val result =
                     runCatching {
-                        starredRepository.fetchStarredForUsername(username)
+                        starredRepository.fetchStarredPageForUsername(username, page = 1)
                     }.getOrElse { Result.failure(it) }
 
                 ensureActive()
 
                 result.fold(
-                    onSuccess = { repos ->
+                    onSuccess = { page ->
                         val candidates =
-                            repos.map { repo ->
+                            page.repositories.map { repo ->
                                 ImportCandidateUi(
                                     repoId = repo.repoId,
                                     owner = repo.repoOwner,
@@ -171,21 +252,26 @@ class ImportStarsViewModel(
                                     isAlreadyFavourited = repo.repoId in favouritedIds,
                                 )
                             }
-                        _state.update {
+                        updateState {
                             it.copy(
                                 isImporting = false,
                                 importedUsername = username,
                                 candidates = candidates.toImmutableList(),
                                 phase = ImportStarsState.Phase.Results,
+                                currentPage = page.page.coerceAtLeast(1),
+                                hasMore = page.hasMore,
+                                isLoadingMore = false,
+                                loadMoreErrorMessage = null,
                             )
                         }
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
-                        _state.update {
+                        val message = error.toUserMessage(Res.string.sync_starred_failed)
+                        updateState {
                             it.copy(
                                 isImporting = false,
-                                errorMessage = error.message ?: "Failed to import stars",
+                                errorMessage = message,
                             )
                         }
                     },
@@ -194,7 +280,7 @@ class ImportStarsViewModel(
     }
 
     private fun toggleFavourite(candidate: ImportCandidateUi) {
-        viewModelScope.launch {
+        sceneScope.launch {
             val now = Clock.System.now().toEpochMilliseconds()
             val favourite =
                 FavoriteRepo(
@@ -214,7 +300,7 @@ class ImportStarsViewModel(
             val toggled = runCatching { favouritesRepository.toggleFavorite(favourite) }.isSuccess
             if (!toggled) return@launch
 
-            _state.update { current ->
+            updateState { current ->
                 val updated =
                     current.candidates.map { candidateUi ->
                         if (candidateUi.repoId == candidate.repoId) {
@@ -229,12 +315,12 @@ class ImportStarsViewModel(
     }
 
     private fun addAll() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val pending = _state.value.candidates.filter { !it.isAlreadyFavourited }
 
             if (pending.isEmpty()) return@launch
 
-            _state.update { it.copy(isBulkAdding = true) }
+            updateState { it.copy(isBulkAdding = true) }
 
             val now = Clock.System.now().toEpochMilliseconds()
             val addedIds = mutableSetOf<Long>()
@@ -259,7 +345,7 @@ class ImportStarsViewModel(
                     .onSuccess { addedIds += candidate.repoId }
             }
 
-            _state.update { current ->
+            updateState { current ->
                 val updated =
                     current.candidates.map { candidateUi ->
                         if (candidateUi.repoId in addedIds) {

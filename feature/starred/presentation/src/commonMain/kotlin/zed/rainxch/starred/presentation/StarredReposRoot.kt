@@ -62,6 +62,8 @@ import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.starred.presentation.components.StarredRepositoryItem
 import zed.rainxch.starred.presentation.model.StarredSortRule
+import zed.rainxch.starred.presentation.res.Res as StarredRes
+import zed.rainxch.starred.presentation.res.starred_load_more
 
 @Composable
 fun StarredReposRoot(
@@ -217,6 +219,64 @@ fun StarredReposScreen(
                                             },
                                             modifier = Modifier.animateItem(),
                                         )
+                                    }
+                                    if (state.isLoadingMore) {
+                                        item(
+                                            key = "load_more_progress",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                KomiCircularProgress(modifier = Modifier.size(24.dp))
+                                            }
+                                        }
+                                    } else if (state.loadMoreErrorMessage != null) {
+                                        item(
+                                            key = "load_more_error",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                KomiText(
+                                                    text = state.loadMoreErrorMessage,
+                                                    role = KomiTextRole.Body,
+                                                    color = LocalPersonality.current.colors.error,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                                KomiButton(
+                                                    onClick = {
+                                                        onAction(StarredReposAction.OnLoadMore)
+                                                    },
+                                                    label = stringResource(Res.string.retry),
+                                                    variant = KomiButtonVariant.Text,
+                                                    size = KomiButtonSize.Sm,
+                                                )
+                                            }
+                                        }
+                                    } else if (state.hasMore) {
+                                        item(
+                                            key = "load_more",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                KomiButton(
+                                                    onClick = {
+                                                        onAction(StarredReposAction.OnLoadMore)
+                                                    },
+                                                    label = stringResource(StarredRes.string.starred_load_more),
+                                                    variant = KomiButtonVariant.Tonal,
+                                                    size = KomiButtonSize.Sm,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
