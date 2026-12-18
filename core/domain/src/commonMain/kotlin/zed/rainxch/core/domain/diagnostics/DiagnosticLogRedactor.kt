@@ -19,6 +19,8 @@ object DiagnosticLogRedactor {
     // GitHub tokens carry their own prefix, so they're caught even without a header or parameter name.
     private val githubToken = Regex("""\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})""")
 
+    private val urlUserInfoPassword = Regex("""(?i)\b([a-z][a-z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@""")
+
     fun redact(text: String): String {
         if (text.isEmpty()) return text
         var result = text
@@ -36,6 +38,10 @@ object DiagnosticLogRedactor {
                 "${match.groupValues[1]}=$REDACTED"
             }
         result = githubToken.replace(result, REDACTED)
+        result =
+            urlUserInfoPassword.replace(result) { match ->
+                "${match.groupValues[1]}${match.groupValues[2]}:[REDACTED]@"
+            }
         return result
     }
 }

@@ -36,7 +36,6 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.githubstore.app.di.initKoin
-import zed.rainxch.githubstore.app.diagnostics.DiagnosticSession
 import zed.rainxch.githubstore.app.diagnostics.diagnosticSessionModule
 
 class GithubStoreApp : Application() {
@@ -48,8 +47,6 @@ class GithubStoreApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLogs.install(this)
-
-        DiagnosticSession.install(this)
 
         initKoin {
             androidContext(this@GithubStoreApp)
