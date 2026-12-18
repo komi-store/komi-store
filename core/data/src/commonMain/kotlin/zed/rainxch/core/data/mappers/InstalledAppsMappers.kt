@@ -62,6 +62,10 @@ fun InstalledApp.toEntity(): InstalledAppEntity =
         pendingInstallReleasePublishedAt = pendingInstallReleasePublishedAt,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        boundAt = boundAt,
+        pendingInstallVersionCode = pendingInstallVersionCode,
+        pendingInstallStartedAt = pendingInstallStartedAt,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
     )
 
 fun InstalledAppEntity.toDomain(): InstalledApp =
@@ -123,4 +127,8 @@ fun InstalledAppEntity.toDomain(): InstalledApp =
         pendingInstallReleasePublishedAt = pendingInstallReleasePublishedAt,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        boundAt = boundAt,
+        pendingInstallVersionCode = pendingInstallVersionCode,
+        pendingInstallStartedAt = pendingInstallStartedAt,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
     )

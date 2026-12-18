@@ -1,5 +1,6 @@
 package zed.rainxch.core.domain.utils
 
+import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import kotlin.time.Instant
 
 object VersionMath {
@@ -185,13 +186,13 @@ object VersionMath {
         return trimmed.takeIf { it.isNotEmpty() && parsePublishedAtToInstant(it) != null }
     }
 
-    internal fun isPublishedAtAfter(
+    fun isPublishedAtAfter(
         candidate: String?,
         baseline: String?,
     ): Boolean {
-        val candidateInstant = parsePublishedAtToInstant(candidate) ?: return false
-        val baselineInstant = parsePublishedAtToInstant(baseline) ?: return false
-        return candidateInstant > baselineInstant
+        val candidateInstant = parsePublishedAtToInstant(candidate)
+        val baselineInstant = parsePublishedAtToInstant(baseline)
+        return candidateInstant != null && baselineInstant != null && candidateInstant > baselineInstant
     }
 
     fun assetBuildChanged(
@@ -204,7 +205,11 @@ object VersionMath {
         storedDigest: String?,
         storedSize: Long?,
     ): Boolean {
-        if (matchedDigest != null && storedDigest != null) return matchedDigest != storedDigest
+        val matchedNormalized = ArtifactDigest.normalize(matchedDigest)
+        val storedNormalized = ArtifactDigest.normalize(storedDigest)
+        if (matchedNormalized != null && storedNormalized != null) {
+            return matchedNormalized != storedNormalized
+        }
         return releaseObjectChanged(
             matchedReleaseId = matchedReleaseId,
             matchedAssetId = matchedAssetId,
@@ -240,7 +245,11 @@ object VersionMath {
         storedDigest: String?,
         storedSize: Long?,
     ): Boolean {
-        if (matchedDigest != null && storedDigest != null) return matchedDigest != storedDigest
+        val matchedNormalized = ArtifactDigest.normalize(matchedDigest)
+        val storedNormalized = ArtifactDigest.normalize(storedDigest)
+        if (matchedNormalized != null && storedNormalized != null) {
+            return matchedNormalized != storedNormalized
+        }
         if (matchedSize != null && storedSize != null) return matchedSize != storedSize
         return false
     }
@@ -493,6 +502,38 @@ object VersionMath {
         if (COMMIT_HASH_PATTERN.matchEntire(cleaned) != null) return Scheme.CommitHash
         return Scheme.Unknown
     }
+
+    // The version an asset filename carries. Two names of one release can be ordered by it, but it
+    // never overrides the bytes or the asset identity they disagree with.
+    fun assetVersionInName(assetName: String?): String? {
+        val fileName = assetName?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return AssetDottedVersion.find(stripAssetExtension(fileName))?.groupValues?.get(1)
+    }
+
+    // Missing trailing components count as zero, so 1.0 and 1.0.0 compare equal.
+    fun compareAssetVersions(
+        a: String,
+        b: String,
+    ): Int {
+        val aParts = a.split('.')
+        val bParts = b.split('.')
+        for (index in 0 until maxOf(aParts.size, bParts.size)) {
+            val aPart = aParts.getOrNull(index)?.toLongOrNull() ?: 0L
+            val bPart = bParts.getOrNull(index)?.toLongOrNull() ?: 0L
+            if (aPart != bPart) return aPart.compareTo(bPart)
+        }
+        return 0
+    }
+
+    // A numeric last segment is part of the version, not an extension.
+    private fun stripAssetExtension(fileName: String): String {
+        val dot = fileName.lastIndexOf('.')
+        if (dot <= 0 || dot == fileName.length - 1) return fileName
+        val extension = fileName.substring(dot + 1)
+        return if (extension.any { it.isDigit() }) fileName else fileName.substring(0, dot)
+    }
+
+    private val AssetDottedVersion = Regex("""(?<![0-9A-Za-z])(?:[vV])?(\d+(?:\.\d+)+)""")
 
     enum class Scheme {
         SemVer,
