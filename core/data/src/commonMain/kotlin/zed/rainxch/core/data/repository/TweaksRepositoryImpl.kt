@@ -8,23 +8,28 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import eu.anifantakis.lib.ksafe.KSafe
+import eu.anifantakis.lib.ksafe.KSafeWriteMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import zed.rainxch.core.data.download.DownloadDirectoryFallbackKeys
 import zed.rainxch.core.data.secure.MigrationEntry
 import zed.rainxch.core.data.secure.migrateDataStoreToKSafe
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safeGetFlow
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -36,16 +41,23 @@ import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.AppLanguages
 import zed.rainxch.core.domain.model.settings.TranslationProvider
+import zed.rainxch.core.domain.repository.DEFAULT_MAX_CONCURRENT_REQUESTS
+import zed.rainxch.core.domain.repository.MAX_CONCURRENT_REQUESTS
+import zed.rainxch.core.domain.repository.MIN_CONCURRENT_REQUESTS
 import zed.rainxch.core.domain.repository.SYSTEM_DEFAULT_DISPLAY_MODE_ID
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.system.FileLocationsProvider
 
 class TweaksRepositoryImpl(
     private val ksafe: KSafe,
     private val legacyDataStore: DataStore<Preferences>,
+    private val fileLocationsProvider: FileLocationsProvider? = null,
 ) : TweaksRepository {
     private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val migrationDeferred = CompletableDeferred<Unit>()
     private val rmwLock = Mutex()
+    private val customDownloadDirectoryState = MutableStateFlow(getCustomDownloadDirectoryValue())
+    private val internalDownloadFallbackState = MutableStateFlow(readInternalDownloadFallback())
 
     init {
         migrationScope.launch {
@@ -407,6 +419,13 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_SHOW_ALL_PLATFORMS, enabled)
     }
 
+    override fun getDetailAutoLoadSections(): Flow<Boolean> = gatedGetFlow(K_DETAIL_AUTO_LOAD_SECTIONS, true)
+
+    override suspend fun setDetailAutoLoadSections(enabled: Boolean) {
+        migrationDeferred.await()
+        ksafe.safePut(K_DETAIL_AUTO_LOAD_SECTIONS, enabled)
+    }
+
     override fun getRepoGridLayout(): Flow<Boolean> = gatedGetFlow(K_REPO_GRID_LAYOUT, false)
 
     override suspend fun setRepoGridLayout(enabled: Boolean) {
@@ -482,6 +501,42 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_ANNOUNCEMENTS_LAST_FETCHED_AT, epochMillis)
     }
 
+    override fun getDiagnosticVisibleLevels(): Flow<Set<DiagnosticSeverity>> =
+        gatedGetFlow(K_DIAG_VISIBLE_LEVELS, "").map { stored ->
+            when {
+                stored.isBlank() -> {
+                    DEFAULT_DIAGNOSTIC_VISIBLE_LEVELS
+                }
+
+                stored == DIAGNOSTIC_VISIBLE_NONE -> {
+                    emptySet()
+                }
+
+                else -> {
+                    stored
+                        .split(',')
+                        .mapNotNull { name -> DiagnosticSeverity.entries.firstOrNull { it.name == name } }
+                        .toSet()
+                }
+            }
+        }
+
+    override suspend fun setDiagnosticVisibleLevels(levels: Set<DiagnosticSeverity>) {
+        migrationDeferred.await()
+        ksafe.safePut(
+            K_DIAG_VISIBLE_LEVELS,
+            if (levels.isEmpty()) DIAGNOSTIC_VISIBLE_NONE else levels.joinToString(",") { it.name },
+        )
+    }
+
+    override fun getDiagnosticCapacityMiB(): Flow<Long> =
+        gatedGetFlow(K_DIAG_CAPACITY_MIB, 0L).map { if (it >= MIN_DIAGNOSTIC_CAPACITY_MIB) it else DEFAULT_DIAGNOSTIC_CAPACITY_MIB }
+
+    override suspend fun setDiagnosticCapacityMiB(mebibytes: Long) {
+        migrationDeferred.await()
+        ksafe.safePut(K_DIAG_CAPACITY_MIB, mebibytes)
+    }
+
     override fun getAppsSortRule(): Flow<String?> = gatedGetFlow<String?>(K_APPS_SORT_RULE, null)
 
     override suspend fun setAppsSortRule(name: String) {
@@ -501,6 +556,66 @@ class TweaksRepositoryImpl(
     override suspend fun setFavouritesSortRule(name: String) {
         migrationDeferred.await()
         ksafe.safePut(K_FAVOURITES_SORT_RULE, name)
+    }
+
+    override fun getInternalDownloadFallbackActive(): Flow<Boolean> = internalDownloadFallbackState.asStateFlow()
+
+    override suspend fun setInternalDownloadFallbackActive(active: Boolean) {
+        migrationDeferred.await()
+        // Plaintext is intentional: this is non-sensitive routing state, and it must remain
+        // readable even when the keystore-backed store is temporarily unavailable.
+        runCatching {
+            ksafe.putDirect(K_INTERNAL_DOWNLOAD_FALLBACK, active, KSafeWriteMode.Plain)
+        }
+        internalDownloadFallbackState.value = active
+        runCatching {
+            fileLocationsProvider?.setInternalDownloadFallbackActive(active)
+        }
+    }
+
+    private fun readInternalDownloadFallback(): Boolean =
+        runCatching {
+            ksafe.getDirect(K_INTERNAL_DOWNLOAD_FALLBACK, false)
+        }.getOrDefault(false)
+
+    override fun getCustomDownloadDirectory(): Flow<String?> = customDownloadDirectoryState.asStateFlow()
+
+    override fun getCustomDownloadDirectoryValue(): String? =
+        runCatching {
+            ksafe.getDirect(K_CUSTOM_DOWNLOAD_DIRECTORY, "")
+        }.getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    override suspend fun setCustomDownloadDirectory(path: String?) {
+        migrationDeferred.await()
+        val normalized = path?.trim()?.takeIf { it.isNotEmpty() }
+        // Non-sensitive routing state, kept plaintext for the same reason as the sticky fallback.
+        runCatching {
+            if (normalized == null) {
+                ksafe.deleteDirect(K_CUSTOM_DOWNLOAD_DIRECTORY)
+            } else {
+                ksafe.putDirect(
+                    K_CUSTOM_DOWNLOAD_DIRECTORY,
+                    normalized,
+                    KSafeWriteMode.Plain,
+                )
+            }
+        }
+        customDownloadDirectoryState.value = normalized
+    }
+
+    override suspend fun resetDownloadDirectoryToDefault() {
+        setCustomDownloadDirectory(null)
+    }
+
+    override fun getMaxConcurrentRequests(): Flow<Int> =
+        gatedGetFlow(K_MAX_CONCURRENT_REQUESTS, DEFAULT_MAX_CONCURRENT_REQUESTS)
+            .map { it.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS) }
+
+    override suspend fun setMaxConcurrentRequests(count: Int) {
+        migrationDeferred.await()
+        ksafe.safePut(K_MAX_CONCURRENT_REQUESTS, count.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS))
     }
 
     private fun legacyEntries(): List<MigrationEntry> =
@@ -608,6 +723,7 @@ class TweaksRepositoryImpl(
         private const val K_APK_INSPECT_COACHMARK_SHOWN = "apk_inspect_coachmark_shown"
         private const val K_CHANNEL_CHIP_COACHMARK_SHOWN = "channel_chip_coachmark_shown"
         private const val K_SHOW_ALL_PLATFORMS = "show_all_platforms"
+        private const val K_DETAIL_AUTO_LOAD_SECTIONS = "detail_auto_load_sections"
         private const val K_REPO_GRID_LAYOUT = "repo_grid_layout"
         private const val K_BATTERY_OPT_PROMPT_DISMISSED = "battery_opt_prompt_dismissed"
         private const val K_LAST_SEEN_WHATS_NEW_VERSION_CODE = "last_seen_whats_new_version_code"
@@ -616,10 +732,20 @@ class TweaksRepositoryImpl(
         private const val K_ANNOUNCEMENTS_ACKNOWLEDGED_IDS = "announcements_acknowledged_ids"
         private const val K_ANNOUNCEMENTS_MUTED_CATEGORIES = "announcements_muted_categories"
         private const val K_ANNOUNCEMENTS_LAST_FETCHED_AT = "announcements_last_fetched_at"
+        private const val K_DIAG_VISIBLE_LEVELS = "diagnostic_visible_levels"
+        private const val K_DIAG_CAPACITY_MIB = "diagnostic_capacity_mib"
+        private const val DIAGNOSTIC_VISIBLE_NONE = "NONE"
+        private const val MIN_DIAGNOSTIC_CAPACITY_MIB = 4L
+        private const val DEFAULT_DIAGNOSTIC_CAPACITY_MIB = MIN_DIAGNOSTIC_CAPACITY_MIB
+        private val DEFAULT_DIAGNOSTIC_VISIBLE_LEVELS = setOf(DiagnosticSeverity.WARN, DiagnosticSeverity.ERROR)
         private const val K_APPS_SORT_RULE = "apps_sort_rule"
         private const val K_STARRED_SORT_RULE = "starred_sort_rule"
         private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"
+        private const val K_INTERNAL_DOWNLOAD_FALLBACK =
+            DownloadDirectoryFallbackKeys.INTERNAL_FALLBACK_ACTIVE
+        private const val K_CUSTOM_DOWNLOAD_DIRECTORY = "custom_download_directory"
         private const val K_CONTENT_WIDTH = "content_width"
         private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
+        private const val K_MAX_CONCURRENT_REQUESTS = "max_concurrent_requests"
     }
 }

@@ -2,446 +2,429 @@ package zed.rainxch.core.data.services
 
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import zed.rainxch.core.data.data_source.TokenStore
-import zed.rainxch.core.data.download.AssetSourceGoneException
-import zed.rainxch.core.data.download.ContentRange
-import zed.rainxch.core.data.download.FinishedFileReuse
-import zed.rainxch.core.data.download.OrphanPolicy
-import zed.rainxch.core.data.download.OrphanVerdict
-import zed.rainxch.core.data.download.PartialDisposal
-import zed.rainxch.core.data.download.PartialIdentity
+import zed.rainxch.core.data.download.AtomicFileFinalizer
+import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
+import zed.rainxch.core.data.download.DownloadAttemptSink
+import zed.rainxch.core.data.download.DownloadDirectoryFallback
+import zed.rainxch.core.data.download.DownloadDirectoryFallbackKinds
+import zed.rainxch.core.data.download.DownloadDirectorySupport
+import zed.rainxch.core.data.download.DownloadFailureException
+import zed.rainxch.core.data.download.DownloadFileKeyLock
+import zed.rainxch.core.data.download.DownloadGatewayExecutor
+import zed.rainxch.core.data.download.DownloadHttpCall
+import zed.rainxch.core.data.download.DownloadHttpRequest
+import zed.rainxch.core.data.download.DownloadStallWatchdog
+import zed.rainxch.core.data.download.DownloadStoragePreflight
+import zed.rainxch.core.data.download.DownloadTransferRequest
+import zed.rainxch.core.data.download.NoOpDownloadStoragePreflight
 import zed.rainxch.core.data.download.PartialNaming
-import zed.rainxch.core.data.download.PartialOwnership
-import zed.rainxch.core.data.download.PartialRetry
-import zed.rainxch.core.data.download.PartialReuse
-import zed.rainxch.core.data.download.ProgressThrottle
-import zed.rainxch.core.data.download.RangeDecision
-import zed.rainxch.core.data.download.RangeRequest
+import zed.rainxch.core.data.download.PartialOrphanScanner
+import zed.rainxch.core.data.download.RoutedAssetDownloader
 import zed.rainxch.core.data.network.GithubAssetAuth
+import zed.rainxch.core.data.network.OkHttpClientSupport
 import zed.rainxch.core.data.network.ProxyManager
-import zed.rainxch.core.data.network.resolveAndroidSystemProxy
+import zed.rainxch.core.data.scheduling.MonotonicClock
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadTargetResolver
+import zed.rainxch.core.domain.network.DownloadTargetSnapshot
 import zed.rainxch.core.domain.network.Downloader
-import java.io.BufferedOutputStream
+import zed.rainxch.core.domain.network.TargetDirectoryStatus
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
-import java.io.FileOutputStream
-import java.net.Authenticator
-import java.net.InetSocketAddress
-import java.net.PasswordAuthentication
-import java.net.Proxy
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.coroutineContext
+import java.util.concurrent.atomic.AtomicReference
 
+@Suppress("LongParameterList", "TooManyFunctions", "ReturnCount", "LongMethod")
 class AndroidDownloader(
     private val files: FileLocationsProvider,
     private val tokenStore: TokenStore,
     private val digestVerifier: DigestVerifier,
-) : Downloader {
-    private val activeDownloads = ConcurrentHashMap<String, Call>()
+    private val gateway: NetworkGateway? = null,
+    monotonicClock: MonotonicClock? = null,
+    private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    private val fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(diagnosticReporter),
+    private val targetResolver: DownloadTargetResolver? = null,
+    storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
+    atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(diagnosticReporter),
+    private val proxyConfigProvider: () -> ProxyConfig = {
+        ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
+    },
+    private val downloadClientFactory: ((ProxyConfig) -> OkHttpClient)? = null,
+) : Downloader,
+    RoutedAssetDownloader {
+    private val activeDownloads = ConcurrentHashMap<String, DownloadHttpCall>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
-
     private val cancelRequested = ConcurrentHashMap.newKeySet<String>()
-
-    private val nameLocks = ConcurrentHashMap<String, Mutex>()
 
     private val clientLock = Any()
     private var cachedConfig: ProxyConfig? = null
     private var cachedClient: OkHttpClient? = null
 
-    private fun downloadClient(): OkHttpClient {
-        val config = ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
-        if (!config.isCacheable()) return buildClient(config)
-        synchronized(clientLock) {
-            cachedClient?.takeIf { cachedConfig == config }?.let { return it }
-            cachedClient?.connectionPool?.evictAll()
-            return buildClient(config).also {
-                cachedConfig = config
-                cachedClient = it
+    private val directoryFallback =
+        object : DownloadDirectoryFallback {
+            override fun resolveDefaultDirectory(): File = File(files.appDownloadsDir())
+
+            override fun internalDirectory(): File = File(files.internalDownloadsDir())
+
+            override fun isInternalFallbackActive(): Boolean = files.isInternalDownloadFallbackActive()
+
+            override fun activateInternalFallback() {
+                files.activateInternalDownloadFallback()
             }
         }
-    }
 
-    private fun ProxyConfig.isCacheable(): Boolean =
-        when (this) {
-            ProxyConfig.None, is ProxyConfig.Http -> true
-            ProxyConfig.System -> false
-            is ProxyConfig.Socks -> username == null || password == null
+    private val stallWatchdog: DownloadStallWatchdog? =
+        monotonicClock?.let { clock ->
+            DownloadStallWatchdog(
+                clock = clock,
+                networkGenerationProvider = { gateway?.networkGeneration ?: 0L },
+            )
         }
 
-    private fun buildClient(config: ProxyConfig): OkHttpClient {
-        Authenticator.setDefault(null)
+    private val executor =
+        DownloadGatewayExecutor(
+            gateway = gateway,
+            fileKeyLock = fileKeyLock,
+            stallWatchdog = stallWatchdog,
+            digestVerifier = digestVerifier,
+            storagePreflight = storagePreflight,
+            atomicFileFinalizer = atomicFileFinalizer,
+            diagnosticReporter = diagnosticReporter,
+        )
 
-        return OkHttpClient
-            .Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .apply {
-                when (config) {
-                    is ProxyConfig.None -> {
-                        proxy(Proxy.NO_PROXY)
-                    }
-
-                    is ProxyConfig.System -> {
-                        proxy(resolveAndroidSystemProxy())
-                    }
-
-                    is ProxyConfig.Http -> {
-                        proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(config.host, config.port)))
-                        if (config.username != null && config.password != null) {
-                            proxyAuthenticator { _, response ->
-                                response.request
-                                    .newBuilder()
-                                    .header(
-                                        "Proxy-Authorization",
-                                        Credentials.basic(config.username!!, config.password!!),
-                                    ).build()
-                            }
-                        }
-                    }
-
-                    is ProxyConfig.Socks -> {
-                        proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(config.host, config.port)))
-                        if (config.username != null && config.password != null) {
-                            Authenticator.setDefault(
-                                object : Authenticator() {
-                                    override fun getPasswordAuthentication() =
-                                        PasswordAuthentication(
-                                            config.username,
-                                            config.password!!.toCharArray(),
-                                        )
-                                },
-                            )
-                        }
-                    }
-                }
-            }.build()
+    private fun downloadClientForFlow(systemClient: AtomicReference<OkHttpClient?>): OkHttpClient {
+        val config = proxyConfigProvider()
+        if (config == ProxyConfig.System) {
+            systemClient.get()?.let { return it }
+            val created = buildClient(config)
+            systemClient.set(created)
+            return created
+        }
+        systemClient.getAndSet(null)?.let(::closeClient)
+        return cachedDownloadClient(config)
     }
+
+    private fun cachedDownloadClient(config: ProxyConfig): OkHttpClient =
+        synchronized(clientLock) {
+            cachedClient?.takeIf { cachedConfig == config }?.let { return it }
+            val replacement = buildClient(config)
+            val previous = cachedClient
+            cachedConfig = config
+            cachedClient = replacement
+            previous?.let(::closeClient)
+            return replacement
+        }
+
+    private fun closeClient(client: OkHttpClient) = OkHttpClientSupport.closeClient(client)
+
+    private fun buildClient(config: ProxyConfig): OkHttpClient =
+        downloadClientFactory?.invoke(config)
+            ?: OkHttpClientSupport.configureDownloadBuilder(OkHttpClient.Builder(), config).build()
 
     override fun download(
         url: String,
         suggestedFileName: String?,
         bypassMirror: Boolean,
         identity: AssetIdentity?,
+    ): Flow<DownloadProgress> = download(url, suggestedFileName, bypassMirror, identity, targetDirSnapshot = null)
+
+    override fun download(
+        url: String,
+        suggestedFileName: String?,
+        bypassMirror: Boolean,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
     ): Flow<DownloadProgress> =
+        downloadRouted(
+            url = url,
+            suggestedFileName = suggestedFileName,
+            bypassMirror = bypassMirror,
+            identity = identity,
+            targetDirSnapshot = targetDirSnapshot,
+        )
 
+    override fun downloadRouted(
+        url: String,
+        suggestedFileName: String?,
+        bypassMirror: Boolean,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
+        isMirrorAttempt: Boolean,
+        forceCloseConnection: Boolean,
+        attemptSink: DownloadAttemptSink?,
+    ): Flow<DownloadProgress> =
         flow {
-            val client = downloadClient()
-
-            val dirPath = files.appDownloadsDir()
-            val dir = File(dirPath)
-            if (!dir.exists()) dir.mkdirs()
-
-            val rawName =
-                suggestedFileName?.takeIf { it.isNotBlank() }
-                    ?: url
-                        .substringAfterLast('/')
-                        .substringBefore('?')
-                        .substringBefore('#')
-                        .ifBlank { "asset-${UUID.randomUUID()}.apk" }
-            val safeName = rawName.substringAfterLast('/').substringAfterLast('\\')
-            require(safeName.isNotBlank() && safeName != "." && safeName != "..") {
-                "Invalid file name: $rawName"
+            val downloadId = UUID.randomUUID().toString()
+            val resolvedTarget = resolveWritableTargetDir(targetDirSnapshot, downloadId)
+            val safeName = resolveSafeName(url, suggestedFileName)
+            Logger.d {
+                "Starting download: $url (id=$downloadId, target=${resolvedTarget.dir.absolutePath}, " +
+                    "partial=${PartialNaming.part(safeName)})"
             }
 
-            val downloadId = UUID.randomUUID().toString()
-
-            val destination = File(dir, safeName)
-            val partFile = File(dir, PartialNaming.part(safeName))
-            val metaFile = File(dir, PartialNaming.meta(safeName))
-
-            Logger.d { "Starting download: $url (id=$downloadId, partial=${partFile.name})" }
-
-            val lock = nameLocks.computeIfAbsent(safeName) { Mutex() }
-            lock.withLock {
-                idsByName.computeIfAbsent(safeName) { ConcurrentHashMap.newKeySet() }.add(downloadId)
-                try {
-                    var attemptsMade = 0
-                    var restartsMade = 0
-                    while (true) {
-                        try {
-                            downloadAttempt(
-                                client = client,
-                                url = url,
-                                partFile = partFile,
-                                metaFile = metaFile,
-                                destination = destination,
-                                downloadId = downloadId,
-                                identity = identity,
-                                emit = { emit(it) },
-                            )
-                            break
-                        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-                            throw e
-                        } catch (e: PartialRestart) {
-                            if (restartsMade >= MAX_RESTARTS) {
-                                throw kotlinx.io.IOException(
-                                    "The bytes on disk could not be resumed for $safeName",
-                                )
-                            }
-                            restartsMade++
-                            Logger.d {
-                                "The partial cannot be resumed (server refused the range, or served a span we did not ask for); restarting from zero"
-                            }
-                        } catch (e: PartialAborted) {
-                            throw e.cause ?: e
-                        } catch (e: AssetSourceGoneException) {
-                            throw e
-                        } catch (e: Exception) {
-                            coroutineContext.ensureActive()
-                            if (!PartialRetry.hasAttemptsLeft(attemptsMade + 1)) {
-                                Logger.e(e) {
-                                    "Download failed after ${PartialRetry.MAX_ATTEMPTS} attempts"
-                                }
-                                throw e
-                            }
-                            val backoff = PartialRetry.backoffMillis(attemptsMade)
-                            Logger.w(e) {
-                                "Download attempt ${attemptsMade + 1} failed; retrying in ${backoff}ms"
-                            }
-                            delay(backoff)
-                            attemptsMade++
-                        }
-                    }
-                } finally {
-                    activeDownloads.remove(downloadId)
-                    cancelRequested.remove(downloadId)
-                    idsByName.computeIfPresent(safeName) { _, set ->
-                        set.remove(downloadId)
-                        if (set.isEmpty()) null else set
-                    }
+            idsByName.computeIfAbsent(safeName) { ConcurrentHashMap.newKeySet() }.add(downloadId)
+            val systemClient = AtomicReference<OkHttpClient?>(null)
+            val activeClient = AtomicReference<OkHttpClient?>(null)
+            try {
+                executor.executeDownload(
+                    request =
+                        DownloadTransferRequest(
+                            downloadId = downloadId,
+                            initialUrl = url,
+                            safeName = safeName,
+                            targetDir = resolvedTarget.dir,
+                            bypassMirror = bypassMirror,
+                            identity = identity,
+                            isMirrorAttempt = isMirrorAttempt,
+                            isDefaultTargetDir = resolvedTarget.isDefault,
+                            directoryFallback = if (resolvedTarget.isDefault) directoryFallback else null,
+                            forceCloseConnection = forceCloseConnection,
+                            attemptSink = attemptSink,
+                        ),
+                    isCancelled = { downloadId in cancelRequested },
+                    registerCall = { call ->
+                        activeDownloads[downloadId] = call
+                        if (downloadId in cancelRequested) call.cancel()
+                    },
+                    callFactory = { req ->
+                        val okRequest = buildRequest(req)
+                        val client = downloadClientForFlow(systemClient)
+                        activeClient.set(client)
+                        OkHttpClientSupport.wrapCall(client.newCall(okRequest))
+                    },
+                    emit = { progress -> emit(progress) },
+                    evictConnections = { activeClient.get()?.let(OkHttpClientSupport::evictClientConnections) },
+                )
+            } finally {
+                activeClient.set(null)
+                systemClient.getAndSet(null)?.let(::closeClient)
+                activeDownloads.remove(downloadId)
+                cancelRequested.remove(downloadId)
+                idsByName.computeIfPresent(safeName) { _, set ->
+                    set.remove(downloadId)
+                    if (set.isEmpty()) null else set
                 }
             }
         }.flowOn(Dispatchers.IO)
 
-    private suspend fun downloadAttempt(
-        client: OkHttpClient,
-        url: String,
-        partFile: File,
-        metaFile: File,
-        destination: File,
+    private suspend fun resolveWritableTargetDir(
+        targetDirSnapshot: String?,
         downloadId: String,
-        identity: AssetIdentity?,
-        emit: suspend (DownloadProgress) -> Unit,
-    ) {
-        val stored = readIdentity(metaFile)
-        val reusable =
-            PartialOwnership.decideReuse(
-                partExists = partFile.exists(),
-                partLength = if (partFile.exists()) partFile.length() else 0L,
-                meta = stored,
-                incoming = identity,
-            ) == PartialReuse.REUSE
+    ): ResolvedDownloadsTarget {
+        val snapshot =
+            when {
+                targetDirSnapshot != null -> {
+                    DownloadTargetSnapshot(
+                        directoryPath = targetDirSnapshot,
+                        isCustomDirectory = !isDefaultDownloadPath(targetDirSnapshot),
+                    )
+                }
 
-        if (!reusable) {
-            partFile.delete()
-            metaFile.delete()
-            if (partFile.exists()) {
-                val truncated =
-                    runCatching { FileOutputStream(partFile, false).close() }
-                        .isSuccess && partFile.length() == 0L
-                if (!truncated) {
-                    throw kotlinx.io.IOException(
-                        "Cannot discard a partial that failed its ownership check: ${partFile.absolutePath}",
+                targetResolver != null -> {
+                    targetResolver.resolveForNewDownload()
+                }
+
+                else -> {
+                    DownloadTargetSnapshot(
+                        directoryPath = files.appDownloadsDir(),
+                        isCustomDirectory = false,
                     )
                 }
             }
-        }
-        val resumeFrom = if (partFile.exists()) partFile.length() else 0L
 
-        val expectedDigest =
-            FinishedFileReuse.digestToVerify(
-                destinationExists = destination.exists(),
-                destinationLength = destination.length(),
-                expectedDigest = identity?.digest,
-                expectedSize = identity?.size ?: -1L,
+        if (!snapshot.isCustomDirectory || isDefaultDownloadPath(snapshot.directoryPath)) {
+            return ResolvedDownloadsTarget(
+                dir = resolveDefaultTargetDir(downloadId),
+                isDefault = true,
             )
-        if (expectedDigest != null &&
-            digestVerifier.verify(destination.absolutePath, expectedDigest) == null
-        ) {
-            partFile.delete()
-            metaFile.delete()
-            val length = destination.length()
-            Logger.d { "Reusing completed file: ${destination.absolutePath} ($length bytes)" }
-            emit(DownloadProgress(length, length, 100))
-            return
         }
 
-        val request = buildRequest(url, RangeRequest.headerValue(resumeFrom))
-        val call = client.newCall(request)
-        activeDownloads[downloadId] = call
-        if (cancelRequested.remove(downloadId)) call.cancel()
-        val cancellationHandle =
-            coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
-                if (cause is kotlin.coroutines.cancellation.CancellationException) call.cancel()
-            }
-        try {
-            call.execute().use { response ->
-                val contentRange = ContentRange.parse(response.header("Content-Range"))
-                val decision = RangeRequest.decide(response.code, resumeFrom, contentRange)
-                if (decision == RangeDecision.RESTART) {
-                    partFile.delete()
-                    metaFile.delete()
-                    throw PartialRestart()
-                }
-                if (decision == RangeDecision.UNEXPECTED) {
-                    if (PartialDisposal.shouldDiscardPartial(response.code, explicitDiscard = false)) {
-                        partFile.delete()
-                        metaFile.delete()
-                        throw AssetSourceGoneException(response.code)
-                    }
-                    throw kotlinx.io.IOException("Unexpected code ${response.code}")
-                }
-
-                val total = totalBytes(response, resumeFrom, contentRange)
-                if (decision == RangeDecision.APPEND &&
-                    resumeFrom > 0L &&
-                    stored != null &&
-                    stored.size > 0L &&
-                    total != null &&
-                    stored.size != total
-                ) {
-                    partFile.delete()
-                    metaFile.delete()
-                    throw PartialRestart()
-                }
-
-                writeIdentity(
-                    metaFile,
-                    identity?.let {
-                        PartialIdentity(
-                            assetId = it.assetId,
-                            digest = it.digest,
-                            size = if (it.size > 0L) it.size else (total ?: resumeFrom),
-                        )
-                    } ?: PartialIdentity(assetId = 0L, digest = null, size = total ?: resumeFrom),
-                )
-
-                val append = decision == RangeDecision.APPEND
-                if (!append) partFile.delete()
-                val base = if (append) resumeFrom else 0L
-
-                response.body.byteStream().use { input ->
-                    BufferedOutputStream(FileOutputStream(partFile, append), BUFFER_SIZE).use { output ->
-                        val buffer = ByteArray(BUFFER_SIZE)
-                        val throttle = ProgressThrottle()
-                        var downloaded = base
-                        var bytesRead: Int
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
-                            downloaded += bytesRead
-                            val percent =
-                                total?.takeIf { it > 0L }?.let {
-                                    ((downloaded * 100L) / it).toInt()
-                                }
-                            val progress = DownloadProgress(downloaded, total, percent)
-                            if (throttle.shouldEmit(progress)) emit(progress)
-                        }
-                    }
-                }
-
-                val finalLength = partFile.length()
-                if (finalLength <= 0L) {
-                    throw IllegalStateException(
-                        "Download produced empty file: ${partFile.absolutePath}",
-                    )
-                }
-                if (total != null && total > 0L && finalLength != total) {
-                    throw kotlinx.io.IOException(
-                        "Incomplete download: got $finalLength of $total bytes",
-                    )
-                }
-
-                moveAtomic(partFile, destination)
-                metaFile.delete()
-
-                Logger.d { "Download complete: ${destination.absolutePath}" }
-                val finalPercent =
-                    total?.takeIf { it > 0L }?.let { ((finalLength * 100L) / it).toInt() } ?: 100
-                emit(DownloadProgress(finalLength, total, finalPercent))
-            }
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (call.isCanceled()) {
-                coroutineContext.ensureActive()
-                throw PartialAborted(e)
-            }
-            throw e
-        } finally {
-            cancellationHandle?.dispose()
+        val status =
+            targetResolver?.verifyWritable(snapshot)
+                ?: DefaultDownloadTargetResolver.defaultDirectoryProbe(File(snapshot.directoryPath))
+        if (status is TargetDirectoryStatus.Unavailable) {
+            // Never silently fall back to another volume when the resolved target is unavailable.
+            diagnosticReporter.report(
+                SchedulingFallbackEvent(
+                    fallbackKind = FALLBACK_TARGET_UNAVAILABLE,
+                    severity = DiagnosticSeverity.WARN,
+                    outcome = "failed",
+                    detailCode = FailureCode.InsufficientStorage.wireName,
+                    operationId = "dl:$downloadId",
+                    stage = "download-target-resolve",
+                    extraData =
+                        mapOf(
+                            "targetDir" to snapshot.directoryPath,
+                            "isCustomDirectory" to snapshot.isCustomDirectory.toString(),
+                            "reason" to status.reason,
+                        ),
+                ),
+            )
+            diagnosticReporter.report(
+                SchedulingFallbackEvent(
+                    fallbackKind = DownloadDirectoryFallbackKinds.LOCAL_DIR_UNAVAILABLE,
+                    severity = DiagnosticSeverity.WARN,
+                    outcome = "failed",
+                    detailCode = FailureCode.InsufficientStorage.wireName,
+                    operationId = "dl:$downloadId",
+                    stage = "download-local-dir-unavailable",
+                    extraData =
+                        mapOf(
+                            "targetDir" to snapshot.directoryPath,
+                            "reason" to status.reason,
+                        ),
+                ),
+            )
+            throw DownloadFailureException(
+                failureCode = FailureCode.InsufficientStorage,
+                targetDirectoryUnavailable = true,
+                message = "Download target directory unavailable (${snapshot.directoryPath}): ${status.reason}",
+            )
         }
+        return ResolvedDownloadsTarget(dir = File(snapshot.directoryPath), isDefault = false)
     }
 
-    private suspend fun buildRequest(
-        url: String,
-        rangeHeader: String?,
-    ): Request =
-        Request
-            .Builder()
-            .url(url)
-            .apply {
-                val token = githubToken()
-                if (token != null && GithubAssetAuth.isGithubHost(url)) {
-                    header("Authorization", "Bearer $token")
-                    if (GithubAssetAuth.isGithubApiHost(url)) {
-                        header("Accept", "application/octet-stream")
-                    }
-                }
-                if (rangeHeader != null) header("Range", rangeHeader)
-            }.build()
+    private fun resolveDefaultTargetDir(downloadId: String): File {
+        val internal = directoryFallback.internalDirectory()
+        var dir =
+            if (directoryFallback.isInternalFallbackActive()) {
+                internal
+            } else {
+                directoryFallback.resolveDefaultDirectory()
+            }
 
-    private fun readIdentity(metaFile: File): PartialIdentity? =
-        try {
-            if (metaFile.exists()) PartialIdentity.parse(metaFile.readText()) else null
-        } catch (e: Exception) {
-            Logger.w(e) { "Unreadable sidecar ${metaFile.name}; treating the partial as unattributable" }
-            null
+        if (!directoryFallback.isInternalFallbackActive() && dir.absolutePath == internal.absolutePath) {
+            activateExternalDirectoryFallback(
+                downloadId = downloadId,
+                fromDir = dir,
+                reason = "external_unavailable",
+            )
+            dir = internal
+        }
+        if (DownloadDirectorySupport.ensureWritableDirectory(dir)) return dir
+
+        if (!directoryFallback.isInternalFallbackActive()) {
+            activateExternalDirectoryFallback(
+                downloadId = downloadId,
+                fromDir = dir,
+                reason = "external_unwritable",
+            )
+            if (DownloadDirectorySupport.ensureWritableDirectory(internal)) return internal
+            reportLocalDirectoryUnavailable(downloadId, internal, null)
+            throw localDirectoryFailure(internal, null)
         }
 
-    private fun writeIdentity(
-        metaFile: File,
-        identity: PartialIdentity,
+        reportLocalDirectoryUnavailable(downloadId, dir, null)
+        throw localDirectoryFailure(dir, null)
+    }
+
+    private fun activateExternalDirectoryFallback(
+        downloadId: String,
+        fromDir: File,
+        reason: String,
     ) {
-        try {
-            metaFile.writeText(identity.serialize())
-        } catch (e: Exception) {
-            Logger.w(e) { "Failed to persist sidecar ${metaFile.name}" }
-        }
+        if (files.isInternalDownloadFallbackActive()) return
+        files.activateInternalDownloadFallback()
+        diagnosticReporter.report(
+            SchedulingFallbackEvent(
+                fallbackKind = DownloadDirectoryFallbackKinds.EXTERNAL_DIR_FALLBACK,
+                severity = DiagnosticSeverity.WARN,
+                outcome = "recovered",
+                detailCode = FailureCode.InsufficientStorage.wireName,
+                operationId = "dl:$downloadId",
+                stage = "download-local-dir-fallback",
+                extraData =
+                    mapOf(
+                        "fromDir" to fromDir.absolutePath,
+                        "toDir" to directoryFallback.internalDirectory().absolutePath,
+                        "reason" to reason,
+                    ),
+            ),
+        )
     }
 
-    private fun totalBytes(
-        response: Response,
-        resumeFrom: Long,
-        contentRange: ContentRange?,
-    ): Long? {
-        val declared = contentRange?.total
-        if (declared != null && declared > 0L) return declared
-        val contentLength = response.body.contentLength()
-        if (contentLength > 0L) return if (response.code == 206) resumeFrom + contentLength else contentLength
-        return null
+    private fun reportLocalDirectoryUnavailable(
+        downloadId: String,
+        targetDir: File,
+        error: Throwable?,
+    ) {
+        diagnosticReporter.report(
+            SchedulingFallbackEvent(
+                fallbackKind = DownloadDirectoryFallbackKinds.LOCAL_DIR_UNAVAILABLE,
+                severity = DiagnosticSeverity.WARN,
+                outcome = "failed",
+                detailCode = FailureCode.InsufficientStorage.wireName,
+                operationId = "dl:$downloadId",
+                stage = "download-local-dir-unavailable",
+                extraData =
+                    buildMap {
+                        put("targetDir", targetDir.absolutePath)
+                        error?.let { put("error", it.message ?: it::class.simpleName.orEmpty()) }
+                    },
+            ),
+        )
+    }
+
+    private fun localDirectoryFailure(
+        targetDir: File,
+        cause: Throwable?,
+    ): DownloadFailureException =
+        DownloadFailureException(
+            failureCode = FailureCode.InsufficientStorage,
+            targetDirectoryUnavailable = true,
+            message = "Download local directory unavailable: ${targetDir.absolutePath}",
+            cause = cause,
+        )
+
+    private fun isDefaultDownloadPath(path: String?): Boolean {
+        if (path.isNullOrBlank()) return true
+        val normalized = File(path).absolutePath
+        return listOf(
+            files.appDownloadsDir(),
+            files.externalDownloadsDir(),
+            files.internalDownloadsDir(),
+        ).any { File(it).absolutePath == normalized }
+    }
+
+    private fun resolveSafeName(
+        url: String,
+        suggestedFileName: String?,
+    ): String {
+        val rawName =
+            suggestedFileName?.takeIf { it.isNotBlank() }
+                ?: url
+                    .substringAfterLast('/')
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .ifBlank { "asset-${UUID.randomUUID()}.apk" }
+        val safeName = rawName.substringAfterLast('/').substringAfterLast('\\')
+        require(safeName.isNotBlank() && safeName != "." && safeName != "..") {
+            "Invalid file name: $rawName"
+        }
+        return safeName
+    }
+
+    private suspend fun buildRequest(req: DownloadHttpRequest): Request {
+        val token = if (req.includeAuth && GithubAssetAuth.isGithubHost(req.url)) githubToken() else null
+        return OkHttpClientSupport.buildDownloadRequest(req, token)
     }
 
     private suspend fun githubToken(): String? =
@@ -457,108 +440,41 @@ class AndroidDownloader(
             null
         }
 
-    private fun moveAtomic(
-        source: File,
-        target: File,
-    ) {
-        try {
-            Files.move(
-                source.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
     override suspend fun reclaimOrphanedPartials(claimedNames: Set<String>): Int =
         withContext(Dispatchers.IO) {
-            val dir = File(files.appDownloadsDir())
-            if (!dir.exists()) return@withContext 0
-
-            val names = dir.list()?.toList().orEmpty()
             val liveNames = claimedNames + idsByName.keys
-            val legacyPartNames = names.filter { PartialNaming.isLegacyPartFile(it) }
-            val metaNames = names.filter { PartialNaming.isMetaFile(it) }
-            val assetNames =
-                (
-                    legacyPartNames.mapNotNull { PartialNaming.assetNameOfPart(it) } +
-                        metaNames.mapNotNull { PartialNaming.assetNameOfMeta(it) }
-                ).toSet()
-
             var removed = 0
-            for (assetName in assetNames) {
-                val part = File(dir, PartialNaming.part(assetName))
-                val meta = File(dir, PartialNaming.meta(assetName))
-
-                val verdict =
-                    OrphanPolicy.classify(
-                        partExists = part.exists(),
-                        metaExists = meta.exists(),
-                        isClaimed = assetName in liveNames,
-                    )
-                removed += applyVerdict(verdict, part, meta)
-
-                if (assetName in liveNames) continue
-                legacyPartNames
-                    .filter { PartialNaming.assetNameOfPart(it) == assetName && it != part.name }
-                    .map { File(dir, it) }
-                    .forEach { if (it.delete()) removed++ }
+            for (dir in defaultDownloadDirectories()) {
+                removed += PartialOrphanScanner.reclaimOrphans(dir, liveNames)
             }
             if (removed > 0) Logger.d { "Reclaimed $removed orphaned partial file(s)" }
             removed
         }
-
-    private fun applyVerdict(
-        verdict: OrphanVerdict,
-        part: File,
-        meta: File,
-    ): Int {
-        var removed = 0
-        when (verdict) {
-            OrphanVerdict.KEEP -> Unit
-            OrphanVerdict.DROP_PART_ONLY -> if (part.delete()) removed++
-            OrphanVerdict.DROP_META_ONLY -> if (meta.delete()) removed++
-        }
-        return removed
-    }
 
     override suspend fun saveToFile(
         url: String,
         suggestedFileName: String?,
     ): String =
         withContext(Dispatchers.IO) {
-            val rawName =
-                suggestedFileName?.takeIf { it.isNotBlank() }
-                    ?: url
-                        .substringAfterLast('/')
-                        .substringBefore('?')
-                        .substringBefore('#')
-                        .ifBlank { "asset-${UUID.randomUUID()}.apk" }
-            val safeName = rawName.substringAfterLast('/').substringAfterLast('\\')
-            require(safeName.isNotBlank() && safeName != "." && safeName != "..") {
-                "Invalid file name: $rawName"
-            }
-
-            val file = File(files.appDownloadsDir(), safeName)
-
+            val safeName = resolveSafeName(url, suggestedFileName)
             Logger.d { "saveToFile downloading file..." }
             download(url, suggestedFileName).collect { }
-
-            file.absolutePath
+            getDownloadedFilePath(safeName)
+                ?: File(files.appDownloadsDir(), safeName).absolutePath
         }
 
-    override suspend fun getDownloadedFilePath(fileName: String): String? =
-        withContext(Dispatchers.IO) {
-            val file = File(files.appDownloadsDir(), fileName)
+    override suspend fun getDownloadedFilePath(fileName: String): String? = getDownloadedFilePath(fileName, targetDirSnapshot = null)
 
-            if (file.exists() && file.length() > 0) {
-                file.absolutePath
-            } else {
-                null
-            }
+    override suspend fun getDownloadedFilePath(
+        fileName: String,
+        targetDirSnapshot: String?,
+    ): String? =
+        withContext(Dispatchers.IO) {
+            candidateDownloadDirectories(targetDirSnapshot)
+                .asSequence()
+                .map { File(it, fileName) }
+                .firstOrNull { it.exists() && it.length() > 0 }
+                ?.absolutePath
         }
 
     override suspend fun cancelDownload(fileName: String): Boolean =
@@ -570,22 +486,46 @@ class AndroidDownloader(
                 cancelRequested.add(id)
                 activeDownloads.remove(id)?.takeIf { !it.isCanceled() }?.cancel()
             }
-
             true
         }
 
-    override suspend fun discardPartial(fileName: String): Boolean =
+    override suspend fun discardPartial(fileName: String): Boolean = discardPartial(fileName, targetDirSnapshot = null)
+
+    override suspend fun discardPartial(
+        fileName: String,
+        targetDirSnapshot: String?,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             cancelDownload(fileName)
-
-            val dir = File(files.appDownloadsDir())
-            val lock = nameLocks[fileName]
-            if (lock == null) {
-                deletePartialPair(dir, fileName)
-            } else {
-                lock.withLock { deletePartialPair(dir, fileName) }
+            var removed = false
+            for (dir in candidateDownloadDirectories(targetDirSnapshot)) {
+                val fileKey = "${dir.absolutePath}|$fileName"
+                fileKeyLock.withFileKeyLock(fileKey = fileKey) {
+                    if (deletePartialPair(dir, fileName)) removed = true
+                }
             }
+            removed
         }
+
+    private fun defaultDownloadDirectories(): List<File> =
+        buildList {
+            add(File(files.appDownloadsDir()))
+            add(File(files.internalDownloadsDir()))
+            runCatching { add(File(files.externalDownloadsDir())) }
+        }.distinctBy { it.absolutePath }
+
+    private fun candidateDownloadDirectories(targetDirSnapshot: String?): List<File> {
+        val snapshot = targetDirSnapshot?.takeIf { it.isNotBlank() }
+        if (snapshot != null && !isDefaultDownloadPath(snapshot)) {
+            return listOf(File(snapshot))
+        }
+        return buildList {
+            add(File(files.appDownloadsDir()))
+            if (snapshot != null) add(File(snapshot))
+            add(File(files.internalDownloadsDir()))
+            runCatching { add(File(files.externalDownloadsDir())) }
+        }.distinctBy { it.absolutePath }
+    }
 
     private fun deletePartialPair(
         dir: File,
@@ -596,14 +536,12 @@ class AndroidDownloader(
         return partRemoved || metaRemoved
     }
 
-    private class PartialRestart : Exception()
-
-    private class PartialAborted(
-        cause: Throwable,
-    ) : Exception(cause)
+    private data class ResolvedDownloadsTarget(
+        val dir: File,
+        val isDefault: Boolean,
+    )
 
     private companion object {
-        private const val BUFFER_SIZE = 64 * 1024
-        private const val MAX_RESTARTS = 2
+        private const val FALLBACK_TARGET_UNAVAILABLE = "DownloadTargetUnavailable"
     }
 }

@@ -36,24 +36,6 @@ object BundledMirrors {
                 template = "https://gh-proxy.com/{url}",
                 type = MirrorType.COMMUNITY,
             ),
-            entry(
-                id = "moeyy_xyz",
-                name = "github.moeyy.xyz",
-                template = "https://github.moeyy.xyz/{url}",
-                type = MirrorType.COMMUNITY,
-            ),
-            entry(
-                id = "ghps_cc",
-                name = "ghps.cc",
-                template = "https://ghps.cc/{url}",
-                type = MirrorType.COMMUNITY,
-            ),
-            entry(
-                id = "gh_99988866_xyz",
-                name = "gh.api.99988866.xyz",
-                template = "https://gh.api.99988866.xyz/{url}",
-                type = MirrorType.COMMUNITY,
-            ),
         )
 
     private fun entry(

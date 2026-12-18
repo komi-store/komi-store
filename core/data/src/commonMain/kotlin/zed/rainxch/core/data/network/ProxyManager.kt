@@ -1,44 +1,67 @@
 package zed.rainxch.core.data.network
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import zed.rainxch.core.domain.model.mirror.MirrorPreference
+import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.data.mirror.BundledMirrors
+import zed.rainxch.core.data.mirror.ResolvedRoute
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
+import zed.rainxch.core.data.mirror.RouteSelector
+import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.repository.MirrorRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.Volatile
 
 @Suppress("TooManyFunctions")
 object ProxyManager {
+    const val REASON_PROXY_CHANGED = "proxyChanged"
     const val REASON_MIRROR_CHANGED = "mirrorChanged"
+    const val REASON_PROXY_BOOTSTRAP = "proxyBootstrap"
+    private const val DEFAULT_ROUTE_PLAN_READY_TIMEOUT_MS = 3_000L
 
     private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig>> =
         ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig>(ProxyConfig.System) }
 
-    private val _mirrorFlow = MutableStateFlow<MirrorActive?>(null)
-    val mirrorFlow: StateFlow<MirrorActive?> = _mirrorFlow.asStateFlow()
+    private val _routePlanFlow = MutableStateFlow(RoutePlanSnapshot())
+    val routePlanFlow: StateFlow<RoutePlanSnapshot> = _routePlanFlow.asStateFlow()
+    private val routePlanSeededState = MutableStateFlow(false)
+
+    private val stickyRouteByKind = ConcurrentHashMap<TrafficKind, String>()
+
     private val networkChangeSignalState = MutableStateFlow(0L)
     internal val networkChangeSignal: StateFlow<Long> = networkChangeSignalState.asStateFlow()
 
     @Volatile
-    private var networkChangeReason: String = "proxyOrMirrorChanged"
+    private var networkChangeReason: String = REASON_PROXY_CHANGED
     internal val lastNetworkChangeReason: String get() = networkChangeReason
+
+    @Volatile
     private var mirrorCollectorJob: Job? = null
 
     private val seedMutex = Mutex()
 
     @Volatile private var seedJob: Job? = null
+
+    data class TestSnapshot(
+        val proxyConfigs: Map<ProxyScope, ProxyConfig>,
+        val routePlan: RoutePlanSnapshot,
+    )
 
     fun configFlow(scope: ProxyScope): StateFlow<ProxyConfig> = flows.getValue(scope).asStateFlow()
 
@@ -65,7 +88,7 @@ object ProxyManager {
                                 changed = true
                             }
                         }
-                        if (changed) bumpNetworkChangeSignal("proxyBootstrap")
+                        if (changed) bumpNetworkChangeSignal(REASON_PROXY_BOOTSTRAP)
                     }
                 seedJob = job
                 job.invokeOnCompletion { if (seedJob === job) seedJob = null }
@@ -82,20 +105,95 @@ object ProxyManager {
         val flow = flows.getValue(scope)
         if (flow.value == config) return
         flow.value = config
-        bumpNetworkChangeSignal()
+        bumpNetworkChangeSignal(REASON_PROXY_CHANGED)
     }
 
-    fun currentMirror(): MirrorActive? = _mirrorFlow.value
+    fun currentRoutePlanSnapshot(): RoutePlanSnapshot = _routePlanFlow.value
 
-    fun currentMirrorTemplate(): String? = _mirrorFlow.value?.template
+    fun allowedRoutes(
+        kind: TrafficKind,
+        gateway: NetworkGateway? = null,
+    ): List<ResolvedRoute> =
+        RouteSelector.compileAllowedRoutes(
+            snapshot = _routePlanFlow.value,
+            kind = kind,
+            gateway = gateway,
+            stickyRouteId = stickyRouteByKind[kind],
+        )
 
-    internal fun setMirror(active: MirrorActive?) {
-        if (_mirrorFlow.value == active) return
-        _mirrorFlow.value = active
-        bumpNetworkChangeSignal()
+    fun isDirectAllowed(
+        kind: TrafficKind,
+        gateway: NetworkGateway? = null,
+    ): Boolean = allowedRoutes(kind, gateway).any { it.isDirect }
+
+    fun hasActiveMirrorRoute(
+        kind: TrafficKind,
+        gateway: NetworkGateway? = null,
+    ): Boolean = allowedRoutes(kind, gateway).any { it.isMirror }
+
+    fun markRouteSucceeded(
+        kind: TrafficKind,
+        routeId: String,
+    ) {
+        stickyRouteByKind[kind] = routeId
     }
 
-    private fun bumpNetworkChangeSignal(reason: String = "proxyOrMirrorChanged") {
+    fun clearStickyRoute(
+        kind: TrafficKind,
+        expectedRouteId: String? = null,
+    ) {
+        if (expectedRouteId == null) {
+            stickyRouteByKind.remove(kind)
+        } else {
+            stickyRouteByKind.remove(kind, expectedRouteId)
+        }
+    }
+
+    internal fun stickyRouteId(kind: TrafficKind): String? = stickyRouteByKind[kind]
+
+    suspend fun awaitRoutePlanReady(timeoutMs: Long = DEFAULT_ROUTE_PLAN_READY_TIMEOUT_MS) {
+        if (routePlanSeededState.value || mirrorCollectorJob?.isActive != true) return
+        withTimeoutOrNull(timeoutMs) {
+            routePlanSeededState.first { it }
+        }
+    }
+
+    internal fun setRoutePlan(snapshot: RoutePlanSnapshot) {
+        val previous = _routePlanFlow.value
+        if (previous == snapshot) {
+            routePlanSeededState.value = true
+            return
+        }
+        val routingChanged = previous.routingSignature() != snapshot.routingSignature()
+        _routePlanFlow.value = snapshot
+        if (routingChanged) {
+            stickyRouteByKind.clear()
+        }
+        routePlanSeededState.value = true
+        if (routingChanged) {
+            bumpNetworkChangeSignal(REASON_MIRROR_CHANGED)
+        }
+    }
+
+    internal fun captureTestSnapshot(): TestSnapshot =
+        TestSnapshot(
+            proxyConfigs = ProxyScope.entries.associateWith { currentConfig(it) },
+            routePlan = _routePlanFlow.value,
+        )
+
+    internal fun restoreTestSnapshot(snapshot: TestSnapshot) {
+        mirrorCollectorJob?.cancel()
+        mirrorCollectorJob = null
+        routePlanSeededState.value = false
+        ProxyScope.entries.forEach { scope ->
+            val target = snapshot.proxyConfigs[scope] ?: ProxyConfig.System
+            flows.getValue(scope).value = target
+        }
+        _routePlanFlow.value = snapshot.routePlan
+        stickyRouteByKind.clear()
+    }
+
+    private fun bumpNetworkChangeSignal(reason: String) {
         networkChangeReason = reason
         networkChangeSignalState.update { it + 1L }
     }
@@ -117,38 +215,35 @@ object ProxyManager {
         scope: CoroutineScope,
     ) {
         if (mirrorCollectorJob?.isActive == true) return
-        mirrorCollectorJob =
-            scope.launch {
+        routePlanSeededState.value = false
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
                 combine(
                     repository.observePreference(),
                     repository.observeCatalog(),
-                ) { pref, catalog ->
-                    when (pref) {
-                        MirrorPreference.Direct -> {
-                            null
-                        }
-
-                        is MirrorPreference.Custom -> {
-                            MirrorActive(
-                                template = pref.template,
-                                trafficKinds = setOf(TrafficKind.RELEASE_ASSET, TrafficKind.RAW_FILE),
-                            )
-                        }
-
-                        is MirrorPreference.Selected -> {
-                            val cfg = catalog.firstOrNull { it.id == pref.id }
-                            val template = cfg?.urlTemplate
-                            if (cfg == null || template == null) {
-                                null
-                            } else {
-                                MirrorActive(template = template, trafficKinds = cfg.trafficKinds)
-                            }
-                        }
+                    repository.observeCustomTemplate(),
+                    repository.observeMeasuredLatencies(),
+                ) { pref, catalog, customTemplate, measuredLatencies ->
+                    RoutePlanSnapshot(
+                        preference = pref,
+                        catalog = catalog.ifEmpty { BundledMirrors.ALL },
+                        customTemplate = customTemplate,
+                        measuredLatencies = measuredLatencies,
+                    )
+                }.collect { plan ->
+                    if (currentCoroutineContext().isActive) {
+                        setRoutePlan(plan)
                     }
-                }.collect { active ->
-                    setMirror(active)
                 }
             }
+        mirrorCollectorJob = job
+        job.invokeOnCompletion {
+            if (mirrorCollectorJob === job) {
+                mirrorCollectorJob = null
+                routePlanSeededState.value = true
+            }
+        }
+        job.start()
     }
 
     fun bootstrapMirror(

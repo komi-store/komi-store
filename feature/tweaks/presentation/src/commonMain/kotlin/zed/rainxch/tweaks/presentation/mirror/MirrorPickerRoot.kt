@@ -206,7 +206,7 @@ fun MirrorPickerRoot(
                     onClick = { viewModel.onAction(MirrorPickerAction.OnCustomMirrorClicked) },
                     trailing = {
                         KomiRadioButton(
-                            selected = state.preference is MirrorPreference.Custom,
+                            selected = (state.preference as? MirrorPreference.PinnedSingle)?.id == MirrorConfig.CUSTOM_ID,
                             onClick = null
                         )
                     },
@@ -305,7 +305,7 @@ private fun isMirrorSelected(
     pref: MirrorPreference,
 ): Boolean =
     when (pref) {
-        MirrorPreference.Direct -> mirror.id == "direct"
-        is MirrorPreference.Selected -> mirror.id == pref.id
-        is MirrorPreference.Custom -> false
+        MirrorPreference.DirectOnly -> mirror.id == MirrorConfig.DIRECT_ID
+        is MirrorPreference.PinnedSingle -> mirror.id == pref.id
+        is MirrorPreference.AutoPool -> mirror.id in pref.enabledIds
     }

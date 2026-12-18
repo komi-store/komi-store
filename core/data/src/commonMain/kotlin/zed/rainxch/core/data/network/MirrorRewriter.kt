@@ -3,6 +3,12 @@ package zed.rainxch.core.data.network
 import io.ktor.http.Url
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 
+enum class CustomTemplateValidationError {
+    MUST_USE_HTTPS,
+    INVALID_TEMPLATE,
+}
+
+@Suppress("TooManyFunctions")
 object MirrorRewriter {
     private val rewriteHosts =
         setOf(
@@ -10,6 +16,12 @@ object MirrorRewriter {
             "raw.githubusercontent.com",
             "objects.githubusercontent.com",
         )
+
+    private const val PLACEHOLDER_URL = "{url}"
+    private const val PLACEHOLDER_OWNER = "{owner}"
+    private const val PLACEHOLDER_REPO = "{repo}"
+    private const val PLACEHOLDER_REF = "{ref}"
+    private const val PLACEHOLDER_PATH = "{path}"
 
     fun shouldRewrite(url: String): Boolean =
         runCatching {
@@ -31,13 +43,70 @@ object MirrorRewriter {
             }
         }.getOrNull()
 
+    @Suppress("ReturnCount")
+    fun validateCustomTemplate(template: String): CustomTemplateValidationError? {
+        val trimmed = template.trim()
+        if (!trimmed.startsWith("https://")) {
+            return CustomTemplateValidationError.MUST_USE_HTTPS
+        }
+        if (trimmed.any { it.isWhitespace() } || !hasValidPlaceholders(trimmed)) {
+            return CustomTemplateValidationError.INVALID_TEMPLATE
+        }
+        val probed = applyTemplate(trimmed, PROBE_URL) ?: return CustomTemplateValidationError.INVALID_TEMPLATE
+        val parsed = runCatching { Url(probed) }.getOrNull() ?: return CustomTemplateValidationError.INVALID_TEMPLATE
+        if (parsed.protocol.name != "https" || parsed.host.isBlank()) {
+            return CustomTemplateValidationError.INVALID_TEMPLATE
+        }
+        return null
+    }
+
+    private fun hasValidPlaceholders(trimmed: String): Boolean {
+        val urlPlaceholderCount = trimmed.split(PLACEHOLDER_URL).size - 1
+        val decomposedTokens = listOf(PLACEHOLDER_OWNER, PLACEHOLDER_REPO, PLACEHOLDER_REF, PLACEHOLDER_PATH)
+        val hasDecomposedAny = decomposedTokens.any { it in trimmed }
+        val hasDecomposedAll = decomposedTokens.all { it in trimmed }
+        return (urlPlaceholderCount == 1 && !hasDecomposedAny) || (urlPlaceholderCount == 0 && hasDecomposedAll)
+    }
+
+    fun supportedTrafficKinds(template: String): Set<TrafficKind> {
+        if (validateCustomTemplate(template) != null) return emptySet()
+        return if (PLACEHOLDER_URL in template) {
+            setOf(TrafficKind.RELEASE_ASSET, TrafficKind.RAW_FILE)
+        } else {
+            setOf(TrafficKind.RAW_FILE)
+        }
+    }
+
+    fun extractHost(
+        templateOrUrl: String,
+        fallback: String = "unknown",
+    ): String {
+        val sample =
+            templateOrUrl
+                .trim()
+                .replace(PLACEHOLDER_URL, PROBE_URL)
+                .replace(PLACEHOLDER_OWNER, "octocat")
+                .replace(PLACEHOLDER_REPO, "Hello-World")
+                .replace(PLACEHOLDER_REF, "master")
+                .replace(PLACEHOLDER_PATH, "README")
+        return runCatching { Url(sample).host.lowercase() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: fallback
+    }
+
+    fun rewrite(
+        originalUrl: String,
+        template: String,
+    ): String? = applyTemplate(template, originalUrl)
+
     fun applyTemplate(
         template: String,
         githubUrl: String,
     ): String? =
         when {
-            "{url}" in template -> template.replace("{url}", githubUrl)
-            "{owner}" in template -> applyDecomposedTemplate(template, githubUrl)
+            PLACEHOLDER_URL in template -> template.replace(PLACEHOLDER_URL, githubUrl)
+            PLACEHOLDER_OWNER in template -> applyDecomposedTemplate(template, githubUrl)
             else -> null
         }
 

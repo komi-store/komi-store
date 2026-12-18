@@ -375,6 +375,7 @@ class DefaultDownloadOrchestrator(
             InstallPolicy.AlwaysInstall -> runInstall(effectiveSpec, filePath)
             InstallPolicy.InstallWhileForeground -> parkForUser(effectiveSpec, filePath, notify = false)
             InstallPolicy.DeferUntilUserAction -> parkForUser(effectiveSpec, filePath, notify = true)
+            InstallPolicy.ExternalHandoff -> parkForUser(effectiveSpec, filePath, notify = true)
         }
     }
 
@@ -972,4 +973,5 @@ private val InstallPolicy.priority: Int
             InstallPolicy.DeferUntilUserAction -> 0
             InstallPolicy.InstallWhileForeground -> 1
             InstallPolicy.AlwaysInstall -> 2
+            InstallPolicy.ExternalHandoff -> 2
         }

@@ -120,10 +120,10 @@ class MirrorPickerViewModel(
     }
 
     private fun preferenceFor(mirror: MirrorConfig): MirrorPreference =
-        if (mirror.id == "direct") {
-            MirrorPreference.Direct
+        if (mirror.id == MirrorConfig.DIRECT_ID) {
+            MirrorPreference.DirectOnly
         } else {
-            MirrorPreference.Selected(mirror.id)
+            MirrorPreference.PinnedSingle(mirror.id)
         }
 
     private fun updateDraft(value: String) {
@@ -142,7 +142,8 @@ class MirrorPickerViewModel(
         val error = state.value.customDraftError
         if (draft.isBlank() || error != null) return
         viewModelScope.launch {
-            mirrorRepository.setPreference(MirrorPreference.Custom(draft))
+            mirrorRepository.setCustomTemplate(draft)
+            mirrorRepository.setPreference(MirrorPreference.PinnedSingle(MirrorConfig.CUSTOM_ID))
             _state.update {
                 it.copy(
                     isCustomDialogVisible = false,
@@ -188,17 +189,19 @@ class MirrorPickerViewModel(
             _state.update { it.copy(isTesting = true, testResult = null) }
             val template =
                 when (val pref = state.value.preference) {
-                    MirrorPreference.Direct -> {
+                    MirrorPreference.DirectOnly -> {
                         null
                     }
 
-                    is MirrorPreference.Custom -> {
-                        pref.template
-                    }
-
-                    is MirrorPreference.Selected -> {
+                    is MirrorPreference.PinnedSingle -> {
                         state.value.mirrors
                             .firstOrNull { it.id == pref.id }
+                            ?.urlTemplate
+                    }
+
+                    is MirrorPreference.AutoPool -> {
+                        state.value.mirrors
+                            .firstOrNull { it.id in pref.enabledIds }
                             ?.urlTemplate
                     }
                 }

@@ -1,13 +1,13 @@
 package zed.rainxch.core.domain.model.mirror
 
 sealed interface MirrorPreference {
-    data object Direct : MirrorPreference
+    data object DirectOnly : MirrorPreference
 
-    data class Selected(
-        val id: String,
+    data class AutoPool(
+        val enabledIds: Set<String>,
     ) : MirrorPreference
 
-    data class Custom(
-        val template: String,
+    data class PinnedSingle(
+        val id: String,
     ) : MirrorPreference
 }

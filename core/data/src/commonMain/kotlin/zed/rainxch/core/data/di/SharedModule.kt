@@ -89,6 +89,7 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.system.AppVersionInfo
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalAppScanner
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
@@ -168,6 +169,7 @@ val coreModule =
             TweaksRepositoryImpl(
                 ksafe = get(qualifier = named("prefs")),
                 legacyDataStore = get(),
+                fileLocationsProvider = get(),
             )
         }
 
@@ -259,7 +261,7 @@ val coreModule =
 
         single<CacheManager> {
             CacheManager(
-                cacheDao = get(),
+                cacheDaoProvider = { get() },
                 appScope = get(),
             )
         }
@@ -314,6 +316,7 @@ val coreModule =
             DefaultAssetSourceRefetcher(
                 clientProvider = get(),
                 logger = get(),
+                gateway = get(),
             )
         }
 
