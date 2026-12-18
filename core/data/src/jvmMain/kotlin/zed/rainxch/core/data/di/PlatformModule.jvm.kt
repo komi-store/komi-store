@@ -53,6 +53,7 @@ actual val corePlatformModule =
                 files = get(),
                 tokenStore = get(),
                 digestVerifier = get(),
+                hostTokenRepository = get(),
             )
         }
 
