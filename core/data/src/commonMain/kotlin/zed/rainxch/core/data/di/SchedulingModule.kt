@@ -1,0 +1,128 @@
+package zed.rainxch.core.data.di
+
+import org.koin.core.module.Module
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
+import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.ChannelGate
+import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
+import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
+import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
+import zed.rainxch.core.data.scheduling.DefaultSceneRegistry
+import zed.rainxch.core.data.scheduling.EgressCooldownSource
+import zed.rainxch.core.data.scheduling.GatewayAuthFreezeController
+import zed.rainxch.core.data.scheduling.GatewayNetworkGenerationBridge
+import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
+import zed.rainxch.core.data.scheduling.MonotonicClock
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.TokenFreeChannelProber
+import zed.rainxch.core.data.scheduling.UpdateEgress
+import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
+import zed.rainxch.core.domain.model.settings.ProxyScope
+import zed.rainxch.core.domain.scheduling.AuthFreezeController
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+
+private fun Module.registerSchedulingProber() {
+    single<ChannelGate.Prober> {
+        TokenFreeChannelProber(
+            proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            appScope = get(),
+        )
+    }
+}
+
+private fun Module.registerNetworkGenerationBridge() {
+    single(createdAtStart = true) {
+        GatewayNetworkGenerationBridge(
+            gateway = get(),
+            scope = get(),
+            logger = get(),
+            tweaksRepository = get(),
+        )
+    }
+}
+
+internal fun Module.registerSchedulingGateway() {
+    registerSchedulingProber()
+    registerNetworkGenerationBridge()
+
+    single {
+        DiscoveryAuxClientProvider(
+            proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            appScope = get(),
+        )
+    }
+
+    single {
+        CredentialGenerationTracker(
+            tokenStore = get(),
+            hostTokenRepository = get(),
+            scope = get(),
+        )
+    }
+
+    single<EgressCooldownSource> {
+        DefaultEgressCooldownSource(
+            rateLimitRepository = get(),
+            credentialTracker = get(),
+            monotonicClock = get(),
+            scope = get(),
+        )
+    }
+
+    single<NetworkGateway> {
+        DefaultNetworkGateway(
+            cooldownSource = get(),
+            monotonicClock = get(),
+            reporter = get(),
+            scope = get(),
+            channelProber = get(),
+            connectivityJudge = get(),
+            sceneRegistry = get(),
+        )
+    }
+
+    single<GatewayStatusObserver> {
+        get<NetworkGateway>()
+    }
+
+    single<AuthFreezeController> {
+        GatewayAuthFreezeController(
+            gateway = get(),
+        )
+    }
+
+    single<UpdateWindowFetcher> {
+        val clientProvider = get<GitHubClientProvider>()
+        GatewayWindowFetcher(
+            backendApiClient = get(),
+            githubClient = { clientProvider.client },
+            forgejoClientRegistry = get(),
+            gateway = get(),
+            updateEgress = UpdateEgress(get()),
+            logger = get(),
+            smartOverflowEnabled = true,
+        )
+    }
+
+    registerSceneAndMediaPolicies()
+}
+
+private fun Module.registerSceneAndMediaPolicies() {
+    single<SceneRegistry> {
+        val clock = get<MonotonicClock>()
+        DefaultSceneRegistry(nowMonotonicMs = { clock.nowMs() })
+    }
+
+    single {
+        WriteSubmissionRunner(
+            scope = get(),
+        )
+    }
+}
+
+internal fun Module.registerScheduling() {
+    registerSchedulingGateway()
+}

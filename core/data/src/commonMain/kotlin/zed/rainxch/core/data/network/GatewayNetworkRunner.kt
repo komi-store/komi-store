@@ -506,8 +506,9 @@ class GatewayNetworkRunner(
         fun classifyBackendThrowableSignal(
             error: Throwable,
             hasNextHop: Boolean,
+            isSignedIn: Boolean = true,
         ): AdapterSignal =
-            if (hasNextHop && httpStatusCodeOf(error) == HTTP_NOT_FOUND) {
+            if (isSignedIn && hasNextHop && httpStatusCodeOf(error) == HTTP_NOT_FOUND) {
                 AdapterSignal.SoftGlitch("hopMissFallbackable")
             } else {
                 classifyThrowableSignal(error)

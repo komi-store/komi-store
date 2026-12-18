@@ -5,10 +5,14 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.HttpStatusException
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 
 // Enforces the single-attempt gateway contract: 1 attempt = 1 lease -> immediate release in
 // finally -> 1 Narrow Gate 1 signal, always rethrowing CancellationException.
@@ -30,6 +34,15 @@ class GatewayHttpExecutor(
         ) : Execution<Nothing>
     }
 
+    private suspend fun resolveAttemptContext(context: NetworkAttemptContext): NetworkAttemptContext {
+        if (context.residency != RequestResidency.Unspecified) return context
+        val ctx = currentCoroutineContext()
+        val resolved =
+            ctx[RequestResidencyElement]?.residency
+                ?: if (ctx.isBackgroundRequestActive()) RequestResidency.BackgroundResident else RequestResidency.Unspecified
+        return if (resolved == RequestResidency.Unspecified) context else context.copy(residency = resolved)
+    }
+
     @Suppress("TooGenericExceptionCaught")
     suspend fun <T> execute(
         egress: NetworkEgress,
@@ -38,9 +51,10 @@ class GatewayHttpExecutor(
         classifyError: (Throwable) -> Pair<AdapterSignal, FailureCode> = ::defaultClassifyError,
         block: suspend () -> T,
     ): Execution<T> {
-        val deferred = executeDeferred(egress, context, classifyError, block)
+        val effectiveContext = resolveAttemptContext(context)
+        val deferred = executeDeferred(egress, effectiveContext, classifyError, block)
         if (deferred is Execution.Completed) {
-            gateway.reportSignal(egress = egress, signal = classifyResult(deferred.value), context = context)
+            gateway.reportSignal(egress = egress, signal = classifyResult(deferred.value), context = effectiveContext)
         }
         return deferred
     }
@@ -54,12 +68,13 @@ class GatewayHttpExecutor(
         classifyError: (Throwable) -> Pair<AdapterSignal, FailureCode> = ::defaultClassifyError,
         block: suspend () -> T,
     ): Execution<T> {
+        val effectiveContext = resolveAttemptContext(context)
         var granted = false
         val result =
             try {
                 gateway.withLease(
                     egress = egress,
-                    context = context,
+                    context = effectiveContext,
                     onGranted = { granted = true },
                 ) { block() }
             } catch (e: CancellationException) {
@@ -68,14 +83,14 @@ class GatewayHttpExecutor(
                         gateway.reportSignal(
                             egress = egress,
                             signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                            context = context,
+                            context = effectiveContext,
                         )
                     }
                 }
                 throw e
             } catch (e: Exception) {
                 val (signal, code) = classifyError(e)
-                gateway.reportSignal(egress = egress, signal = signal, context = context)
+                gateway.reportSignal(egress = egress, signal = signal, context = effectiveContext)
                 return Execution.Failed(e, code)
             }
         return when (result) {

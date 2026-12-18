@@ -1,9 +1,8 @@
 package zed.rainxch.core.data.network
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.HttpRedirect
-import io.ktor.client.plugins.HttpRequestRetry
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -13,7 +12,6 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.url
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.dto.ForgejoRepoNetworkModel
 import zed.rainxch.core.data.dto.ForgejoSearchResponse
@@ -22,44 +20,20 @@ import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.network.interceptor.HostTokenInterceptor
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
-import java.io.IOException
+import zed.rainxch.core.domain.repository.RateLimitRepository
 
-class ForgejoApiClient(
-    host: String,
-    proxyConfig: ProxyConfig = ProxyConfig.System,
-    hostTokenRepository: HostTokenRepository,
+class ForgejoApiClient private constructor(
+    private val baseUrl: String,
+    private val client: HttpClient,
 ) {
-    private val baseUrl: String = "https://$host/api/v1"
-
-    private val client: HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
-            install(ContentNegotiation) {
-                json(JSON)
-            }
-            install(HttpTimeout) {
-                requestTimeoutMillis = 60_000
-                connectTimeoutMillis = 30_000
-                socketTimeoutMillis = 30_000
-            }
-            install(HttpRequestRetry) {
-                maxRetries = 3
-                retryIf { _, response -> response.status.value in 500..<600 }
-                retryOnExceptionIf { _, cause ->
-                    cause is HttpRequestTimeoutException ||
-                        cause is UnresolvedAddressException ||
-                        cause is IOException
-                }
-                exponentialDelay()
-            }
-            install(HttpRedirect) { checkHttpMethod = false }
-            install(HostTokenInterceptor) { repository = hostTokenRepository }
-            expectSuccess = false
-            defaultRequest {
-                url(baseUrl)
-                header(HttpHeaders.Accept, "application/json")
-                header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")
-            }
-        }
+    constructor(
+        host: String,
+        proxyConfig: ProxyConfig = ProxyConfig.System,
+        hostTokenRepository: HostTokenRepository,
+    ) : this(
+        baseUrl = baseUrlFor(host),
+        client = buildForgejoClient(baseUrlFor(host), proxyConfig, hostTokenRepository),
+    )
 
     suspend fun getRepository(
         owner: String,
@@ -136,5 +110,57 @@ class ForgejoApiClient(
                 ignoreUnknownKeys = true
                 isLenient = true
             }
+
+        private fun baseUrlFor(host: String): String = "https://$host/api/v1"
+
+        private fun buildForgejoClient(
+            baseUrl: String,
+            proxyConfig: ProxyConfig,
+            hostTokenRepository: HostTokenRepository,
+        ): HttpClient =
+            createPlatformHttpClient(proxyConfig).config {
+                configureForgejoClient(baseUrl, hostTokenRepository)
+            }
+
+        internal fun createForTesting(
+            host: String,
+            baseClient: HttpClient,
+            hostTokenRepository: HostTokenRepository,
+            @Suppress("UNUSED_PARAMETER") rateLimitRepository: RateLimitRepository? = null,
+        ): ForgejoApiClient {
+            val baseUrl = baseUrlFor(host)
+            val configured =
+                baseClient.config {
+                    configureForgejoClient(baseUrl, hostTokenRepository)
+                }
+            return ForgejoApiClient(baseUrl = baseUrl, client = configured)
+        }
+
+        // No Ktor-level retry: gateway routing owns all re-admission and re-attempts.
+        private fun HttpClientConfig<*>.configureForgejoClient(
+            baseUrl: String,
+            hostTokenRepository: HostTokenRepository,
+        ) {
+            install(ContentNegotiation) {
+                json(JSON)
+            }
+            install(HttpTimeout) {
+                requestTimeoutMillis = REQUEST_TIMEOUT_MS
+                connectTimeoutMillis = CONNECT_TIMEOUT_MS
+                socketTimeoutMillis = SOCKET_TIMEOUT_MS
+            }
+            install(HttpRedirect) { checkHttpMethod = false }
+            install(HostTokenInterceptor) { repository = hostTokenRepository }
+            expectSuccess = false
+            defaultRequest {
+                url(baseUrl)
+                header(HttpHeaders.Accept, "application/json")
+                header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")
+            }
+        }
+
+        private const val REQUEST_TIMEOUT_MS = 60_000L
+        private const val CONNECT_TIMEOUT_MS = 30_000L
+        private const val SOCKET_TIMEOUT_MS = 30_000L
     }
 }

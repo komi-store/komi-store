@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package zed.rainxch.devprofile.data.repository
 
 import io.ktor.client.HttpClient
@@ -54,7 +56,7 @@ class DeveloperProfileRepositoryImpl(
             backendResult.fold(
                 onSuccess = { return@withContext Result.success(it.toDeveloperProfile()) },
                 onFailure = { error ->
-                    if (!shouldFallbackToGithubOrRethrow(error)) return@withContext Result.failure(error)
+                    if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = false)) return@withContext Result.failure(error)
                 },
             )
 
@@ -132,7 +134,7 @@ class DeveloperProfileRepositoryImpl(
                                 backendResult.fold(
                                     onSuccess = { it.map { repo -> repo.toGitHubRepoResponse() } },
                                     onFailure = { error ->
-                                        if (!shouldFallbackToGithubOrRethrow(error)) {
+                                        if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = false)) {
                                             return@withContext Result.failure(error)
                                         }
                                         useBackend = false
@@ -275,7 +277,7 @@ class DeveloperProfileRepositoryImpl(
                 )
             },
             onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return ReleaseInfo.EMPTY
+                if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = false)) return ReleaseInfo.EMPTY
             },
         )
 

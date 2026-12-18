@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 @file:OptIn(ExperimentalTime::class)
 
 package zed.rainxch.core.data.repository
