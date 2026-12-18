@@ -8,7 +8,7 @@ data class MirrorPickerState(
     val mirrors: List<MirrorConfig> = emptyList(),
     val measuredLatencies: Map<String, Int> = emptyMap(),
     val isMeasuringLatencies: Boolean = false,
-    val preference: MirrorPreference = MirrorPreference.Direct,
+    val preference: MirrorPreference = MirrorPreference.DirectOnly,
     val isCustomDialogVisible: Boolean = false,
     val customDraft: String = "",
     val customDraftError: StringResource? = null,

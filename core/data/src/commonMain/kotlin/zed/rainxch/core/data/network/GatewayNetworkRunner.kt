@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.mirror.RouteSelector
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -27,6 +28,8 @@ import zed.rainxch.core.domain.model.reviews.ReviewException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 class GatewayRefusedException(
@@ -65,6 +68,15 @@ class GatewayNetworkRunner(
 
     fun currentMonotonicMs(): Long = gateway?.currentMonotonicMs() ?: 0L
 
+    private suspend fun resolveAttemptContext(context: NetworkAttemptContext): NetworkAttemptContext {
+        if (context.residency != RequestResidency.Unspecified) return context
+        val ctx = currentCoroutineContext()
+        val resolved =
+            ctx[RequestResidencyElement]?.residency
+                ?: if (ctx.isBackgroundRequestActive()) RequestResidency.BackgroundResident else RequestResidency.Unspecified
+        return if (resolved == RequestResidency.Unspecified) context else context.copy(residency = resolved)
+    }
+
     @Suppress("ThrowsCount")
     suspend fun <T> execute(
         egress: NetworkEgress,
@@ -74,13 +86,14 @@ class GatewayNetworkRunner(
         block: suspend () -> T,
     ): T {
         val activeGateway = gateway ?: return block()
+        val effectiveContext = resolveAttemptContext(context)
         var granted = false
         var signal: AdapterSignal = AdapterSignal.Ok
         val outcome =
             try {
                 activeGateway.withLease(
                     egress = egress,
-                    context = context,
+                    context = effectiveContext,
                     onGranted = { granted = true },
                 ) {
                     val value = block()
@@ -93,15 +106,17 @@ class GatewayNetworkRunner(
                         activeGateway.reportSignal(
                             egress = egress,
                             signal = AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.CleanCancelled),
-                            context = context,
+                            context = effectiveContext,
                         )
                     }
                 }
                 throw e
             } catch (e: Exception) {
-                val errorSignal = classifyError(e)
-                withContext(NonCancellable) {
-                    activeGateway.reportSignal(egress = egress, signal = errorSignal, context = context)
+                if (granted) {
+                    val errorSignal = classifyError(e)
+                    withContext(NonCancellable) {
+                        activeGateway.reportSignal(egress = egress, signal = errorSignal, context = effectiveContext)
+                    }
                 }
                 throw e
             }
@@ -111,7 +126,7 @@ class GatewayNetworkRunner(
             }
 
             is NetworkGateway.LeaseOutcome.Executed -> {
-                activeGateway.reportSignal(egress = egress, signal = signal, context = context)
+                activeGateway.reportSignal(egress = egress, signal = signal, context = effectiveContext)
                 outcome.value
             }
         }
@@ -166,12 +181,13 @@ class GatewayNetworkRunner(
                 userInitiated = userInitiated,
                 hasNextHop = hasNextHop,
             )
+        val signedIn = isGithubSignedIn()
         return try {
             execute(
                 egress = egress,
                 context = context,
-                classifyResult = { result -> classifyBackendResultSignal(result, hasNextHop) },
-                classifyError = { error -> classifyBackendThrowableSignal(error, hasNextHop) },
+                classifyResult = { result -> classifyBackendResultSignal(result, hasNextHop, isSignedIn = signedIn) },
+                classifyError = { error -> classifyBackendThrowableSignal(error, hasNextHop, isSignedIn = signedIn) },
                 block = block,
             )
         } catch (e: CancellationException) {
@@ -294,6 +310,8 @@ class GatewayNetworkRunner(
             throw e
         } catch (e: GatewayAccessDeniedException) {
             Result.failure(e)
+        } catch (e: GatewaySwitchHopException) {
+            Result.failure(e)
         } catch (e: GatewayRefusedException) {
             Result.failure(e)
         }
@@ -328,6 +346,33 @@ class GatewayNetworkRunner(
                     demand = demand,
                     userInitiated = userInitiated,
                 ),
+            request = request,
+            decode = decode,
+        )
+
+    suspend fun <T> runRawGithubHttp(
+        rawUrl: String,
+        sourcePrefix: String,
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
+        demand: TaskDemand = defaultDemandFor(trafficClass),
+        userInitiated: Boolean = false,
+        request: suspend (String) -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T =
+        RouteSelector.executeRawGithubHttp(
+            runner = this,
+            gateway = gateway,
+            rawUrl = rawUrl,
+            sourcePrefix = sourcePrefix,
+            owner = owner,
+            operationId = operationId,
+            source = source,
+            trafficClass = trafficClass,
+            demand = demand,
+            userInitiated = userInitiated,
             request = request,
             decode = decode,
         )
@@ -493,6 +538,7 @@ class GatewayNetworkRunner(
         fun classifyBackendResultSignal(
             result: Result<*>,
             hasNextHop: Boolean,
+            isSignedIn: Boolean = true,
         ): AdapterSignal =
             if (result.isSuccess) {
                 AdapterSignal.Ok
@@ -500,6 +546,7 @@ class GatewayNetworkRunner(
                 classifyBackendThrowableSignal(
                     error = result.exceptionOrNull() ?: IllegalStateException("unknown"),
                     hasNextHop = hasNextHop,
+                    isSignedIn = isSignedIn,
                 )
             }
 
@@ -655,7 +702,7 @@ class GatewayNetworkRunner(
                 }
             }
 
-        private fun classifyHttpStatusCode(code: Int): AdapterSignal =
+        fun classifyHttpStatusCode(code: Int): AdapterSignal =
             when (code) {
                 HTTP_UNAUTHORIZED -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Unauthorized)
                 HTTP_FORBIDDEN -> AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.Forbidden)

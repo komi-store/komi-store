@@ -23,4 +23,6 @@ interface DownloadOrchestrator {
     suspend fun installPending(packageName: String): InstallOutcome?
 
     fun dismiss(packageName: String)
+
+    fun hasActiveUserDownload(): Boolean = false
 }

@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 import zed.rainxch.core.data.diagnostics.AndroidDiagnosticSink
+import zed.rainxch.core.data.download.AndroidDownloadStoragePreflight
+import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
+import zed.rainxch.core.data.download.DownloadStoragePreflight
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
@@ -18,6 +21,7 @@ import zed.rainxch.core.data.scheduling.AndroidNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.ConnectivityJudge
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.services.AndroidApkInspector
+import zed.rainxch.core.data.services.AndroidDownloadArchiveExporter
 import zed.rainxch.core.data.services.AndroidDownloadProgressNotifier
 import zed.rainxch.core.data.services.AndroidDownloader
 import zed.rainxch.core.data.services.AndroidFileLocationsProvider
@@ -29,7 +33,6 @@ import zed.rainxch.core.data.services.AndroidPendingInstallNotifier
 import zed.rainxch.core.data.services.AndroidUpdateScheduleManager
 import zed.rainxch.core.data.services.DownloadForegroundController
 import zed.rainxch.core.data.services.DownloadNotificationObserver
-import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.data.services.dhizuku.DhizukuServiceManager
 import zed.rainxch.core.data.services.external.AndroidExternalAppScanner
@@ -52,13 +55,17 @@ import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.network.DigestVerifier
+import zed.rainxch.core.domain.network.DownloadArchiveExporter
+import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 import zed.rainxch.core.domain.system.ExternalAppScanner
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.PackageMonitor
@@ -68,11 +75,41 @@ import zed.rainxch.core.domain.system.UpdateScheduleManager
 actual val corePlatformModule =
     module {
 
+        single<DownloadTargetResolver> {
+            val files = get<FileLocationsProvider>()
+            val tweaks = get<TweaksRepository>()
+            DefaultDownloadTargetResolver(
+                defaultDirProvider = { files.appDownloadsDir() },
+                customDirProvider = { tweaks.getCustomDownloadDirectoryValue() },
+                customDirectoryAllowed = { path -> files.isAllowedCustomDownloadDirectory(path) },
+                diagnosticReporter = get(),
+                internalFallbackActiveProvider = { files.isInternalDownloadFallbackActive() },
+            )
+        }
+
+        single<DownloadArchiveExporter> {
+            AndroidDownloadArchiveExporter(context = androidContext())
+        }
+
+        single<DownloadStoragePreflight> {
+            AndroidDownloadStoragePreflight(
+                context = androidContext(),
+                reporter = get(),
+            )
+        }
+
         single<Downloader> {
             AndroidDownloader(
                 files = get(),
                 tokenStore = get(),
                 digestVerifier = get(),
+                gateway = get(),
+                monotonicClock = get(),
+                diagnosticReporter = get(),
+                fileKeyLock = get(),
+                targetResolver = get(),
+                storagePreflight = get(),
+                atomicFileFinalizer = get(),
             )
         }
 
@@ -130,7 +167,15 @@ actual val corePlatformModule =
         }
 
         single<FileLocationsProvider> {
-            AndroidFileLocationsProvider(context = get())
+            AndroidFileLocationsProvider(
+                context = get(),
+                ksafe =
+                    get(
+                        qualifier =
+                            org.koin.core.qualifier
+                                .named("prefs"),
+                    ),
+            )
         }
 
         single<zed.rainxch.core.domain.system.AggressiveOemDetector> {

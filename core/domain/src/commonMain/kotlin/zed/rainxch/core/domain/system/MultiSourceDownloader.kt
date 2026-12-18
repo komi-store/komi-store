@@ -10,4 +10,11 @@ interface MultiSourceDownloader {
         suggestedFileName: String? = null,
         identity: AssetIdentity? = null,
     ): Flow<DownloadProgress>
+
+    fun download(
+        githubUrl: String,
+        suggestedFileName: String?,
+        identity: AssetIdentity?,
+        targetDirSnapshot: String?,
+    ): Flow<DownloadProgress> = download(githubUrl, suggestedFileName, identity)
 }

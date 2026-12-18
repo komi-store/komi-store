@@ -1,14 +1,35 @@
 package zed.rainxch.core.data.cache
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.dao.CacheDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CacheManagerTest {
+    @Test
+    fun construction_does_not_resolve_the_cache_dao_until_a_real_read() =
+        runBlocking {
+            var providerCalls = 0
+            val dao = FakeCacheDao()
+            val cache =
+                CacheManager(
+                    cacheDaoProvider = {
+                        providerCalls += 1
+                        dao
+                    },
+                )
+
+            assertEquals(0, providerCalls, "constructing CacheManager must stay lazy over the DAO")
+            assertNull(cache.get<List<String>>("not-yet-cached"))
+            assertEquals(1, providerCalls)
+        }
+
     @Test
     fun a_row_that_cannot_be_read_is_a_miss_and_is_dropped() =
         runBlocking {
@@ -46,6 +67,53 @@ class CacheManagerTest {
             assertEquals(setOf("details:releases:small"), dao.rows.keys)
         }
 
+    @Test
+    fun memory_cache_is_lru_bounded_and_large_values_are_not_retained() =
+        runBlocking {
+            val dao = FakeCacheDao()
+            val cache = CacheManager(dao)
+
+            repeat(CacheManager.MAX_MEMORY_ENTRIES + 1) { index ->
+                cache.put("k$index", listOf("v$index"), CacheManager.RELEASES)
+            }
+            assertEquals(CacheManager.MAX_MEMORY_ENTRIES, cache.memoryCache.size)
+            assertFalse(cache.memoryCache.containsKey("k0"))
+            assertTrue(cache.memoryCache.containsKey("k1"))
+
+            cache.get<List<String>>("k1")
+            cache.put("next", listOf("next"), CacheManager.RELEASES)
+            assertTrue(cache.memoryCache.containsKey("k1"))
+            assertFalse(cache.memoryCache.containsKey("k2"))
+
+            val oversized = "x".repeat(CacheManager.MAX_MEMORY_SINGLE_CHARS + 1)
+            cache.put("oversized", listOf(oversized), CacheManager.RELEASES)
+            assertFalse(cache.memoryCache.containsKey("oversized"))
+            assertFalse(dao.rows.containsKey("oversized"))
+        }
+
+    @Test
+    fun a_database_read_that_races_clear_does_not_repopulate_the_memory_cache() =
+        runBlocking {
+            val dao = PausedReadCacheDao()
+            val cache = CacheManager(dao)
+            val row =
+                CacheEntryEntity(
+                    key = "k",
+                    jsonData = "[\"value\"]",
+                    cachedAt = 1L,
+                    expiresAt = Long.MAX_VALUE,
+                )
+            dao.rows[row.key] = row
+
+            val inFlight = async { cache.get<List<String>>("k") }
+            dao.readStarted.await()
+            cache.clearAll()
+            dao.readMayFinish.complete(Unit)
+
+            assertEquals(listOf("value"), inFlight.await())
+            assertFalse(cache.memoryCache.containsKey("k"))
+        }
+
     private class FakeCacheDao(
         private val failReads: Boolean = false,
     ) : CacheDao {
@@ -75,6 +143,56 @@ class CacheManagerTest {
 
         override suspend fun delete(key: String) {
             deleted += key
+            rows.remove(key)
+        }
+
+        override suspend fun deleteIfMatches(
+            key: String,
+            cachedAt: Long,
+        ) {
+            if (rows[key]?.cachedAt == cachedAt) rows.remove(key)
+        }
+
+        override suspend fun deleteByPrefix(prefix: String) {
+            rows.keys.removeAll { it.startsWith(prefix) }
+        }
+
+        override suspend fun deleteExpired(now: Long) {
+            rows.values.removeAll { it.expiresAt <= now }
+        }
+
+        override suspend fun deleteAll() {
+            rows.clear()
+        }
+    }
+
+    private class PausedReadCacheDao : CacheDao {
+        val rows = mutableMapOf<String, CacheEntryEntity>()
+        val readStarted = CompletableDeferred<Unit>()
+        val readMayFinish = CompletableDeferred<Unit>()
+
+        override suspend fun getValid(
+            key: String,
+            now: Long,
+        ): CacheEntryEntity? {
+            val row = rows[key]
+            readStarted.complete(Unit)
+            readMayFinish.await()
+            return row
+        }
+
+        override suspend fun getAny(key: String): CacheEntryEntity? = rows[key]
+
+        override suspend fun getValidByPrefix(
+            prefix: String,
+            now: Long,
+        ): List<CacheEntryEntity> = emptyList()
+
+        override suspend fun put(entry: CacheEntryEntity) {
+            rows[entry.key] = entry
+        }
+
+        override suspend fun delete(key: String) {
             rows.remove(key)
         }
 

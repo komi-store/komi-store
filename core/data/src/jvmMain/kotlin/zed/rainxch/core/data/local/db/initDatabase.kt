@@ -63,11 +63,3 @@ internal fun buildDatabase(dbFile: File): AppDatabase =
         .addMigrations(*MIGRATIONS)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .build()
-
-// Temporary compatibility seam for the pre-final PlatformModule until the final DI layer.
-fun initDatabase(): AppDatabase {
-    DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-wal")
-    DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-shm")
-    DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db")
-    return buildDatabase(File(DesktopAppDataPaths.appDataDir(), "github_store.db"))
-}
