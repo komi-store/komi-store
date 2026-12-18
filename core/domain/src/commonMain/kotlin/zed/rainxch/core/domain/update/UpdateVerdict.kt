@@ -247,10 +247,13 @@ object UpdateVerdict {
                 installedBytesDiffer &&
                 sameInstalledRelease &&
                 (bound.bytesProvenDifferent || installedDigestDiffers || sameReleaseAssetAdvanced)
+        // A digest without an asset id is only what this device was seen running (a local cache of an
+        // install from elsewhere), not a release the store installed, so it cannot prove a rebuild.
         val unboundReleaseDigestRebuild =
             detectAssetRebuilds &&
                 sameTag &&
                 bound != null &&
+                bound.assetId != null &&
                 installed.releaseId == null &&
                 (bound.bytesProvenDifferent || installedDigestDiffers)
         val recreatedReleaseWithoutTimestamp =
@@ -317,10 +320,6 @@ object UpdateVerdict {
                 }
 
                 sameTagRebuild -> {
-                    true
-                }
-
-                (selfAttestedSameFile == false || (sameTag && evidence.unboundBytesDiffer)) && detectAssetRebuilds -> {
                     true
                 }
 

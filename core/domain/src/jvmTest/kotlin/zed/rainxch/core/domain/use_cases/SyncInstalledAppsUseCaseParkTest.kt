@@ -67,7 +67,41 @@ class SyncInstalledAppsUseCaseParkTest {
         assertEquals("2.0.0", settled.installedVersion)
     }
 
+    // xyz.nextalone.nagram: a park of build 1261 stayed while the device was updated outside the
+    // store to 1263. Android refuses the downgrade, so the park can never land and must go.
+    @Test
+    fun a_park_below_the_build_an_external_update_installed_is_discarded() = runBlocking {
+        val parked =
+            parked(
+                packageName = "xyz.nextalone.nagram",
+                installedVersion = "1261",
+                installedVersionName = "13.3.1",
+                installedVersionCode = 1263L,
+                latestVersion = "1261",
+                latestVersionCode = 1261L,
+                pendingFilePath = "/data/nagram-1261.apk",
+            ).copy(
+                pendingInstallVersion = "1261",
+                pendingInstallVersionCode = 1261L,
+                pendingInstallReleaseId = 463105646L,
+                pendingInstallAssetId = 811875213L,
+                pendingInstallAssetDigest = "sha256:0de68a4efc5d948f52a1e0fbe46a4c2257b9ac0d3703601dc39aa1560d38a6d5",
+                pendingInstallStartedAt = null,
+            )
+        val repo = RecordingInstalledAppsRepository(listOf(parked))
+        val monitor =
+            FakePackageMonitor(
+                packageName = parked.packageName,
+                systemInfo = systemInfo(parked.packageName, versionName = "13.3.1", versionCode = 1263L),
+                allPackageNames = (1..20).map { "com.example.filler$it" }.toSet() + parked.packageName,
+            )
 
+        SyncInstalledAppsUseCase(monitor, repo, Platform.ANDROID, NoOpLogger)()
+
+        assertEquals(listOf(DiscardCall(parked.packageName, "/data/nagram-1261.apk")), repo.discardCalls)
+        assertTrue(repo.deletedPackages.isEmpty(), "the row stays; only the park goes")
+        assertTrue(repo.updatedApps.isEmpty(), "the park must not be settled as if it had landed")
+    }
 
     @Test
     fun parkedUpdateSurvivesTheLibrarySyncWhileTheTargetIsNotOnTheSystem() = runBlocking {

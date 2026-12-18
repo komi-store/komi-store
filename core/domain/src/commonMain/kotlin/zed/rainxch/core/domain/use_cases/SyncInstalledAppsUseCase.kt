@@ -272,7 +272,7 @@ class SyncInstalledAppsUseCase(
                     reason = "resolved pending install",
                 )
             } else {
-                resolveUnreachedPending(app, parkedCleanups)
+                resolveUnreachedPending(app, systemInfo, parkedCleanups)
             }
         } catch (e: CancellationException) {
             throw e
@@ -283,12 +283,27 @@ class SyncInstalledAppsUseCase(
 
     private suspend fun resolveUnreachedPending(
         app: InstalledApp,
+        systemInfo: SystemPackageInfo?,
         parkedCleanups: MutableList<ParkedCleanup>,
     ) {
         val startedAt = app.pendingInstallStartedAt
         val abandoned =
             startedAt != null && System.currentTimeMillis() - startedAt > PENDING_INSTALL_TIMEOUT_MS
+        // Android refuses a downgrade, so a park below the build an external install put on the
+        // device can never land.
+        val targetCode = app.pendingInstallVersionCode ?: 0L
+        val superseded = targetCode > 0L && systemInfo != null && systemInfo.versionCode > targetCode
         when {
+            superseded -> {
+                parkedCleanups += ParkedCleanup(
+                    packageName = app.packageName,
+                    expectedPath = app.pendingInstallFilePath,
+                    deleteRow = false,
+                    reason = "park superseded by a newer build on the device",
+                )
+                logger.info("Dropped a park superseded by a newer build on the device: ${app.packageName}")
+            }
+
             abandoned -> {
                 installedAppsRepository.updatePendingStatus(app.packageName, false)
                 installedAppsRepository.setPendingInstallFilePath(app.packageName, null)
