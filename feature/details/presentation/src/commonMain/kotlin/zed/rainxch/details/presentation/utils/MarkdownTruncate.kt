@@ -18,38 +18,3 @@ fun truncateMarkdownPreview(
     }
     return window.trimEnd() + "…"
 }
-
-fun splitMarkdownIntoChunks(
-    content: String,
-    targetChunkChars: Int,
-): List<String> {
-    if (content.length <= targetChunkChars) return listOf(content)
-    val chunks = mutableListOf<String>()
-    val current = StringBuilder()
-    var inFence = false
-    val lines = content.split('\n')
-
-    fun flush() {
-        if (current.isNotEmpty()) {
-            chunks += current.toString()
-            current.clear()
-        }
-    }
-    for (line in lines) {
-        val trimmed = line.trimStart()
-
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            inFence = !inFence
-        }
-        if (current.isNotEmpty()) current.append('\n')
-        current.append(line)
-        if (!inFence &&
-            current.length >= targetChunkChars &&
-            line.isBlank()
-        ) {
-            flush()
-        }
-    }
-    flush()
-    return chunks
-}

@@ -14,6 +14,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.reviews.RatingSummary
 import zed.rainxch.core.domain.model.reviews.Review
 import zed.rainxch.core.domain.model.system.SystemArchitecture
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.RepoStats
 import zed.rainxch.details.presentation.model.AttestationStatus
@@ -26,10 +27,13 @@ import zed.rainxch.details.presentation.model.TranslationTarget
 
 internal data class RawDetailsState(
     val isLoading: Boolean = true,
+    // True from header first paint until full releases/sections settle, preventing false empty states.
+    val areSectionsPending: Boolean = true,
     val isCurrentUserOwner: Boolean = false,
     val isRefreshing: Boolean = false,
     val refreshCooldownUntilEpochMs: Long? = null,
     val errorMessage: String? = null,
+    val accessNotice: GatewayAccessNotice? = null,
     val userProfile: GithubUserProfile? = null,
     val repository: GithubRepoSummary? = null,
     val primaryAsset: GithubAsset? = null,
@@ -44,12 +48,11 @@ internal data class RawDetailsState(
     val stats: RepoStats? = null,
     val readmeMarkdown: String? = null,
     val readmeLanguage: String? = null,
+    val sectionsLoad: SectionsLoad = SectionsLoad(),
     val installLogs: List<InstallLogItem> = emptyList(),
-    val isDownloading: Boolean = false,
     val downloadProgressPercent: Int? = null,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
-    val isInstalling: Boolean = false,
     val downloadError: String? = null,
     val installError: String? = null,
     val downloadStage: DownloadStage = DownloadStage.IDLE,

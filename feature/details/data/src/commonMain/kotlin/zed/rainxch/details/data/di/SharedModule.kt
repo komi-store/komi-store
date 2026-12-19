@@ -21,6 +21,7 @@ val detailsModule =
                 cacheManager = get(),
                 forgejoClientRegistry = get(),
                 tokenStore = get(),
+                gateway = get(),
             )
         }
 
@@ -29,6 +30,7 @@ val detailsModule =
                 localizationManager = get(),
                 clientProvider = get(),
                 tweaksRepository = get(),
+                gateway = get(),
             )
         }
 
@@ -47,6 +49,7 @@ val detailsModule =
                 tweaksRepository = get(),
                 packageMonitor = get(),
                 logger = get(),
+                digestVerifier = get(),
             )
         }
     }

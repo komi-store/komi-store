@@ -68,10 +68,12 @@ internal fun RawDetailsState.toView(): DetailsState {
 
     return DetailsState(
         isLoading = isLoading,
+        areSectionsPending = areSectionsPending,
         isCurrentUserOwner = isCurrentUserOwner,
         isRefreshing = isRefreshing,
         refreshCooldownUntilEpochMs = refreshCooldownUntilEpochMs,
         errorMessage = errorMessage,
+        accessNotice = accessNotice,
         userProfile = userProfile,
         repository = repository,
         primaryAsset = primaryAsset,
@@ -86,12 +88,11 @@ internal fun RawDetailsState.toView(): DetailsState {
         stats = stats,
         readmeMarkdown = displayedReadme,
         readmeLanguage = displayedReadmeLanguage,
+        sectionsLoad = sectionsLoad,
         installLogs = installLogs.toImmutableList(),
-        isDownloading = isDownloading,
         downloadProgressPercent = downloadProgressPercent,
         downloadedBytes = downloadedBytes,
         totalBytes = totalBytes,
-        isInstalling = isInstalling,
         downloadError = downloadError,
         installError = installError,
         downloadStage = downloadStage,
@@ -170,6 +171,7 @@ private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease
 
 private fun RawDetailsState.computeIsPendingInstallReady(): Boolean {
     val app = installedApp ?: return false
+    if (!app.isPendingInstall) return false
     val parkedVersion = app.pendingInstallVersion ?: return false
     val parkedAsset = app.pendingInstallAssetName ?: return false
     if (app.pendingInstallFilePath.isNullOrBlank()) return false

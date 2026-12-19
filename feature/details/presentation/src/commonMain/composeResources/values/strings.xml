@@ -1,0 +1,8 @@
+<resources>
+    <string name="details_remove_from_library_menu">Remove from library / Stop tracking</string>
+    <string name="details_remove_from_library_dialog_title">Remove from library?</string>
+    <string name="details_remove_from_library_dialog_body">We'll stop tracking %1$s. The app stays on your device; pending downloads for it are discarded.</string>
+    <string name="details_remove_from_library_dialog_confirm">Remove from library</string>
+    <string name="details_remove_from_library_success">Removed from library. We'll stop tracking this app.</string>
+    <string name="details_remove_from_library_failure">Couldn't remove from library — try again.</string>
+</resources>
