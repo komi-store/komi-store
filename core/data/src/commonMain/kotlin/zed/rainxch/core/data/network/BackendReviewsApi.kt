@@ -225,14 +225,15 @@ class BackendReviewsApi(
     }
 
     private suspend inline fun <reified T> HttpResponse.bodyOrFailure(): Result<T> =
-        if (status.isSuccess()) Result.success(body()) else Result.failure(toReviewException())
+        if (status.isSuccess()) Result.success(body()) else failAfterDiscard(toReviewException())
 
     private suspend fun HttpResponse.emptyOrFailure(): Result<Unit> =
-        if (status.isSuccess()) Result.success(Unit) else Result.failure(toReviewException())
+        if (status.isSuccess()) Result.success(Unit) else failAfterDiscard(toReviewException())
 
     private suspend fun HttpResponse.toReviewException(): ReviewException {
         if (status == HttpStatusCode.TooManyRequests) {
-            return ReviewException(ReviewError.RATE_LIMITED, headers["Retry-After"]?.toLongOrNull())
+            val limited = toRateLimitedException()
+            return ReviewException(ReviewError.RATE_LIMITED, limited.retryAfterSeconds)
         }
         val kind =
             when (errorCode()) {

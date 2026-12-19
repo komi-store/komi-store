@@ -360,6 +360,92 @@ class SyncInstalledAppsUseCaseParkTest {
         assertTrue(repo.pendingStatusWrites.isEmpty())
     }
 
+    @Test
+    fun tabletSameVersionCodeUnhandedParkSurvivesForegroundResumeWithoutSettlementOrDeletion() = runBlocking {
+        val parkedSelfUpdate =
+            parked(
+                packageName = "zed.rainxch.githubstore",
+                installedVersion = "testbuild-all-prs-20261211",
+                installedVersionName = "1.9.4",
+                installedVersionCode = 23L,
+                latestVersion = "testbuild-all-prs-20261218",
+                latestVersionCode = 23L,
+                pendingFilePath = "/data/testbuild-20261218.apk",
+                isPendingInstall = true,
+            ).copy(
+                pendingInstallVersion = "testbuild-all-prs-20261218",
+                installedAssetDigest = "sha256:7d5181a337284df2f09cbdd577b891627b76020abf25a3f2f32ffb74d7df8607",
+                pendingInstallAssetId = 897592740L,
+                pendingInstallAssetDigest = "sha256:a87b590a317e864177479247689fe9082106e52d7e65dbb6b738f1d29432d7d4",
+                pendingInstallVersionCode = 23L,
+                pendingInstallStartedAt = null,
+            )
+        val repo = RecordingInstalledAppsRepository(listOf(parkedSelfUpdate))
+        val monitor =
+            FakePackageMonitor(
+                packageName = parkedSelfUpdate.packageName,
+                systemInfo =
+                    SystemPackageInfo(
+                        packageName = parkedSelfUpdate.packageName,
+                        versionName = "1.9.4",
+                        versionCode = 23L,
+                        isInstalled = true,
+                        signingFingerprint = "SHA",
+                        lastUpdateTime = 1_797_000_178_122L,
+                    ),
+                allPackageNames =
+                    setOf(parkedSelfUpdate.packageName) + (1..19).map { "com.example.filler$it" },
+            )
+
+        SyncInstalledAppsUseCase(monitor, repo, Platform.ANDROID, NoOpLogger)()
+
+        assertTrue(repo.updatedApps.isEmpty(), "unhanded same-versionCode park must not settle on resume")
+        assertTrue(repo.discardCalls.isEmpty(), "unhanded parked APK must never be deleted on resume")
+        assertTrue(repo.pendingStatusWrites.isEmpty())
+        val surviving = repo.apps.single()
+        assertEquals("testbuild-all-prs-20261211", surviving.installedVersion)
+        assertEquals("/data/testbuild-20261218.apk", surviving.pendingInstallFilePath)
+        assertTrue(surviving.isPendingInstall)
+    }
+
+    @Test
+    fun retainedSettledParkedFileOnSameVersionCodeIsCleanedUpOnNextSync() = runBlocking {
+        val retained =
+            parked(
+                packageName = "zed.rainxch.githubstore",
+                installedVersion = "testbuild-all-prs-20261218",
+                installedVersionName = "1.9.4",
+                installedVersionCode = 23L,
+                latestVersion = "testbuild-all-prs-20261218",
+                latestVersionCode = 23L,
+                pendingFilePath = "/data/testbuild-20261218.apk",
+                isPendingInstall = false,
+            ).copy(
+                pendingInstallVersion = "testbuild-all-prs-20261218",
+                boundAt = 2_000L,
+                pendingInstallReleaseId = null,
+                pendingInstallAssetId = null,
+                pendingInstallAssetDigest = null,
+                pendingInstallStartedAt = null,
+                pendingInstallVersionCode = null,
+            )
+        val repo = RecordingInstalledAppsRepository(listOf(retained))
+        val monitor =
+            FakePackageMonitor(
+                packageName = retained.packageName,
+                systemInfo = systemInfo(retained.packageName, versionName = "1.9.4", versionCode = 23L),
+                allPackageNames =
+                    setOf(retained.packageName) + (1..19).map { "com.example.filler$it" },
+            )
+
+        SyncInstalledAppsUseCase(monitor, repo, Platform.ANDROID, NoOpLogger)()
+
+        assertEquals(
+            listOf(DiscardCall(retained.packageName, "/data/testbuild-20261218.apk")),
+            repo.discardCalls,
+        )
+    }
+
     private fun parked(
         packageName: String = "com.example.app",
         installedVersion: String = "1.0.0",
