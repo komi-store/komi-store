@@ -337,7 +337,7 @@ class DefaultDownloadOrchestratorParkTest {
         val releasePublishedAt: String?,
     )
 
-    private class RecordingInstalledAppsRepository : InstalledAppsRepository {
+    private class RecordingInstalledAppsRepository : InstalledAppsRepository by FakeInstalledAppsRepository() {
         override suspend fun checkForUpdatesWithReleases(
             packageName: String,
             releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
@@ -352,7 +352,7 @@ class DefaultDownloadOrchestratorParkTest {
 
         val discardedParks = mutableListOf<String>()
 
-        override suspend fun markAwaitingInstall(
+        override suspend fun stageInstall(
             packageName: String,
             path: String,
             version: String?,
@@ -361,6 +361,7 @@ class DefaultDownloadOrchestratorParkTest {
             assetId: Long?,
             releasePublishedAt: String?,
             assetDigest: String?,
+            versionCode: Long?,
         ) {
             awaitingInstallWrites +=
                 ParkWrite(
@@ -417,25 +418,6 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
         override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
 
         override suspend fun clearInstallBinding(packageName: String) = Unit
 

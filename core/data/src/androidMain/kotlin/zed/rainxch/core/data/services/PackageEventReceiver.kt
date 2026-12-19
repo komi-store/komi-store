@@ -4,21 +4,32 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
+import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.externalInstallUpdateFlag
+import zed.rainxch.core.domain.model.installation.hasPendingIdentity
+import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.tagForObservedBuild
-import zed.rainxch.core.domain.model.installation.withSettledInstallIdentity
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.system.ExternalLinkState
@@ -26,6 +37,7 @@ import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.VersionVerdict
 import zed.rainxch.core.domain.utils.resolveExternalInstallVerdict
+import java.util.concurrent.ConcurrentHashMap
 
 class PackageEventReceiver() :
     BroadcastReceiver(),
@@ -43,6 +55,8 @@ class PackageEventReceiver() :
     private var explicitExternalLinkDao: ExternalLinkDao? = null
     private var explicitAppScope: CoroutineScope? = null
     private var explicitSystemInstallSerializer: SystemInstallSerializer? = null
+    private var explicitDiagnosticReporter: DiagnosticReporter? = null
+    private var backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -53,6 +67,8 @@ class PackageEventReceiver() :
         externalLinkDao: ExternalLinkDao,
         appScope: CoroutineScope,
         systemInstallSerializer: SystemInstallSerializer,
+        backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS,
+        diagnosticReporter: DiagnosticReporter? = null,
     ) : this() {
         this.explicitRepository = installedAppsRepository
         this.explicitMonitor = packageMonitor
@@ -60,6 +76,8 @@ class PackageEventReceiver() :
         this.explicitExternalLinkDao = externalLinkDao
         this.explicitAppScope = appScope
         this.explicitSystemInstallSerializer = systemInstallSerializer
+        this.backfillWaitMs = backfillWaitMs
+        this.explicitDiagnosticReporter = diagnosticReporter
     }
 
     private fun getRepository(): InstalledAppsRepository = explicitRepository ?: installedAppsRepositoryKoin
@@ -89,21 +107,96 @@ class PackageEventReceiver() :
 
         Logger.d { "PackageEventReceiver: ${intent?.action} for $packageName" }
 
-        try {
-            when (intent?.action) {
+        // Keep the process alive until the DB settlement finishes. Doing the work in a
+        // fire-and-forget launch lets Android kill the process as soon as onReceive returns.
+        val pendingResult = goAsync()
+        scope.launch {
+            try {
+                handlePackageEvent(intent?.action, packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e) { "PackageEventReceiver: Failed to handle ${intent?.action}" }
+            } finally {
+                try {
+                    flushDiagnostics()
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
+    }
+
+    private suspend fun flushDiagnostics() {
+        val reporter =
+            explicitDiagnosticReporter
+                ?: runCatching { getKoin().getOrNull<DiagnosticReporter>() }.getOrNull()
+                ?: return
+        withContext(NonCancellable) {
+            try {
+                reporter.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The receiver must still finish its goAsync result if diagnostics fail.
+            }
+        }
+    }
+
+    internal suspend fun handlePackageEvent(
+        action: String?,
+        packageName: String,
+    ) {
+        // Sample arrival before waiting on the per-package lock: a slow first backfill must not
+        // make a concurrent broadcast look newer than the dedup window when it finally runs.
+        val arrivedAtMs = SystemClock.elapsedRealtime()
+        lockFor(packageName).withLock {
+            if (isDuplicateEvent(action, packageName, arrivedAtMs)) {
+                Logger.d { "PackageEventReceiver: skipping duplicate $action for $packageName" }
+                return@withLock
+            }
+            when (action) {
                 Intent.ACTION_PACKAGE_ADDED,
                 Intent.ACTION_PACKAGE_REPLACED,
                 Intent.ACTION_MY_PACKAGE_REPLACED,
-                -> {
-                    scope.launch { onPackageInstalled(packageName) }
-                }
+                -> onPackageInstalled(packageName)
 
-                Intent.ACTION_PACKAGE_FULLY_REMOVED -> {
-                    scope.launch { onPackageRemoved(packageName) }
+                Intent.ACTION_PACKAGE_FULLY_REMOVED -> onPackageRemoved(packageName)
+            }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun isDuplicateEvent(
+        action: String?,
+        packageName: String,
+        arrivedAtMs: Long,
+    ): Boolean {
+        if (action == null) return false
+        val key = "$action|$packageName"
+        synchronized(eventDedupLock) {
+            val previous = recentEvents[key]
+            if (previous != null && arrivedAtMs - previous < EVENT_DEDUP_WINDOW_MS) return true
+            recentEvents[key] = arrivedAtMs
+            if (recentEvents.size > MAX_DEDUP_ENTRIES) {
+                val iterator = recentEvents.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (arrivedAtMs - entry.value >= EVENT_DEDUP_WINDOW_MS) iterator.remove()
                 }
             }
-        } catch (e: Exception) {
-            Logger.e { "PackageEventReceiver: Failed to handle ${intent?.action}: ${e.message}" }
+        }
+        return false
+    }
+
+    private suspend fun runBackfillBounded(block: suspend () -> Unit) {
+        val job = getBackstopScope().launch(BackgroundRequest()) { block() }
+        val joined = withTimeoutOrNull(backfillWaitMs) { job.join() }
+        if (joined == null) {
+            Logger.w {
+                "PackageEventReceiver: backfill still running after ${backfillWaitMs}ms; " +
+                    "continuing it in the app scope"
+            }
         }
     }
 
@@ -116,57 +209,7 @@ class PackageEventReceiver() :
             val app = repo.getAppByPackage(packageName)
 
             if (app != null) {
-                if (app.isPendingInstall) {
-                    val resolution =
-                        app.pendingInstallResolution(monitor.getInstalledPackageInfo(packageName))
-                    when (resolution) {
-                        PendingInstallResolution.Keep -> {
-                            Logger.i {
-                                "Kept parked install via broadcast (target not proven): $packageName"
-                            }
-                        }
-
-                        is PendingInstallResolution.Reached -> {
-                            val settled = app.withSettledInstallIdentity(resolution.versionCode)
-                            repo.updateAppVersion(
-                                packageName = packageName,
-                                newTag = resolution.resolvedTag,
-                                newReleaseId = settled.installedReleaseId,
-                                newAssetId = settled.installedAssetId,
-                                newAssetDigest = settled.installedAssetDigest,
-                                newReleasePublishedAt = settled.installedReleasePublishedAt,
-                                newAssetName = app.latestAssetName ?: "",
-                                newAssetUrl = app.latestAssetUrl ?: "",
-                                newVersionName = resolution.versionName,
-                                newVersionCode = resolution.versionCode,
-                                signingFingerprint = app.signingFingerprint,
-                                isPendingInstall = true,
-                            )
-                            try {
-                                val disposal =
-                                    repo.discardParkedInstall(packageName, app.pendingInstallFilePath)
-                                if (disposal == ParkedInstallDisposal.Retained) {
-                                    Logger.w {
-                                        "Parked install not fully discarded for $packageName; " +
-                                            "the next sync will retry"
-                                    }
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Logger.e(e) {
-                                    "Parked install not discarded for $packageName; the next sync will retry"
-                                }
-                            }
-                            Logger.i {
-                                "Update confirmed via broadcast: $packageName " +
-                                    "(v${resolution.versionName}, tag=${resolution.resolvedTag})"
-                            }
-                        }
-                    }
-                } else {
-                    handleExternalInstall(packageName, app, repo, monitor)
-                }
+                handleTrackedInstall(packageName, app, repo, monitor)
             }
         } catch (e: CancellationException) {
             throw e
@@ -174,7 +217,7 @@ class PackageEventReceiver() :
             Logger.e { "PackageEventReceiver error for $packageName: ${e.message}" }
         }
 
-        getBackstopScope().launch {
+        runBackfillBounded {
             runCatching {
                 val rescan = shouldRescan(packageName)
                 if (rescan) {
@@ -197,6 +240,71 @@ class PackageEventReceiver() :
             state != ExternalLinkState.NEVER_ASK.name
     }
 
+    private suspend fun handleTrackedInstall(
+        packageName: String,
+        app: InstalledApp,
+        repo: InstalledAppsRepository,
+        monitor: PackageMonitor,
+    ) {
+        if (!app.isPendingInstall && !app.hasPendingIdentity) {
+            handleExternalInstall(packageName, app, repo, monitor)
+            return
+        }
+        if (app.pendingInstallStartedAt == null) {
+            // A park that was never handed to an installer cannot be settled by an
+            // unrelated install event: treat that event as an external install instead.
+            handleExternalInstall(packageName, app, repo, monitor)
+            return
+        }
+        val systemInfo = monitor.getInstalledPackageInfo(packageName)
+        val resolution = app.pendingInstallResolution(systemInfo)
+        val tag =
+            when (resolution) {
+                is PendingInstallResolution.Reached -> {
+                    resolution.resolvedTag
+                }
+
+                // Keep means the parked target is not proven on the device. Never settle a
+                // park from an unrelated install; leave it for a real proof.
+                PendingInstallResolution.Keep -> {
+                    null
+                }
+            }
+        if (tag == null || systemInfo == null) {
+            Logger.i { "Kept parked install via broadcast (target not proven): $packageName" }
+        } else {
+            settlePendingFromEvent(packageName, app, repo, tag, systemInfo)
+        }
+    }
+
+    private suspend fun settlePendingFromEvent(
+        packageName: String,
+        app: InstalledApp,
+        repo: InstalledAppsRepository,
+        tag: String,
+        systemInfo: SystemPackageInfo,
+    ) {
+        repo.settleInstallFromEvent(
+            packageName = packageName,
+            tag = tag,
+            versionName = systemInfo.versionName,
+            versionCode = systemInfo.versionCode,
+        )
+        try {
+            val disposal = repo.discardParkedInstall(packageName, app.pendingInstallFilePath)
+            if (disposal == ParkedInstallDisposal.Retained) {
+                Logger.w { "Parked install not fully discarded for $packageName; the next sync will retry" }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e) { "Parked install not discarded for $packageName; the next sync will retry" }
+        }
+        Logger.i {
+            "Update settled via broadcast: $packageName (v${systemInfo.versionName}, tag=$tag)"
+        }
+    }
+
     private suspend fun handleExternalInstall(
         packageName: String,
         app: zed.rainxch.core.domain.model.installation.InstalledApp,
@@ -208,9 +316,7 @@ class PackageEventReceiver() :
             systemInfo.versionCode != app.installedVersionCode ||
                 systemInfo.versionName != app.installedVersionName
         if (!versionChanged) {
-            Logger.d {
-                "Broadcast touch with no version change: $packageName (v${systemInfo.versionName})"
-            }
+            handleUnchangedVersion(packageName, app, repo, systemInfo)
             return
         }
 
@@ -253,7 +359,7 @@ class PackageEventReceiver() :
                 "verdict=$verdict, updateAvailable=$newIsUpdateAvailable"
         }
 
-        getBackstopScope().launch {
+        runBackfillBounded {
             try {
                 repo.checkForUpdates(packageName)
                 val refreshed = repo.getAppByPackage(packageName)
@@ -277,6 +383,55 @@ class PackageEventReceiver() :
                 Logger.w {
                     "External-install re-validation failed for $packageName: ${e.message}"
                 }
+            }
+        }
+    }
+
+    // Android sends ADDED and REPLACED for the same install, and Shizuku/Dhizuku write the
+    // identity before the broadcast arrives. Only a system install timestamp newer than our
+    // recorded binding proves that somebody else installed over it.
+    private suspend fun handleUnchangedVersion(
+        packageName: String,
+        app: InstalledApp,
+        repo: InstalledAppsRepository,
+        systemInfo: SystemPackageInfo,
+    ) {
+        if (!app.isInstalledAfterBinding(systemInfo)) {
+            Logger.d {
+                "Broadcast touch with no version change: $packageName (v${systemInfo.versionName})"
+            }
+            return
+        }
+        // A same-version install happened after our binding: it is foreign, so the provenance
+        // claim must go. Also clear the stale update flag before the backstop check, otherwise
+        // the UI shows one forced update for an install that may already be the latest build.
+        val installedSigner = systemInfo.signingFingerprint
+        repo.executeInTransaction {
+            repo.updateInstalledVersion(
+                packageName = packageName,
+                installedVersion = app.tagForObservedBuild(systemInfo.versionName, systemInfo.versionCode),
+                installedVersionName = systemInfo.versionName,
+                installedVersionCode = systemInfo.versionCode,
+                isUpdateAvailable = false,
+            )
+            // AutoUpdateWorker checks the signer only when one is stored, so an unreadable
+            // signer (null) must never erase it.
+            if (installedSigner != null && !installedSigner.equals(app.signingFingerprint, ignoreCase = true)) {
+                repo.updateSigningFingerprint(packageName, installedSigner)
+            }
+            repo.clearInstallBinding(packageName)
+        }
+        Logger.i {
+            "Dropped the binding for $packageName: a same-version install happened " +
+                "after the recorded binding"
+        }
+        runBackfillBounded {
+            try {
+                repo.checkForUpdates(packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e) { "Backstop update check failed for $packageName" }
             }
         }
     }
@@ -345,6 +500,21 @@ class PackageEventReceiver() :
 
     companion object {
         private const val UNLINK_RETRY_DELAY_MS: Long = 1_000
+        private const val EVENT_DEDUP_WINDOW_MS: Long = 1_500L
+        private const val MAX_DEDUP_ENTRIES: Int = 128
+        private const val DEFAULT_BACKFILL_WAIT_MS: Long = 8_000L
+
+        // The manifest receiver and the dynamically registered one are separate instances in this
+        // process, so per-package serialization only holds when the locks are shared here.
+        private val eventLocks = ConcurrentHashMap<String, Mutex>()
+        private val eventDedupLock = Any()
+        private val recentEvents = HashMap<String, Long>()
+
+        private fun lockFor(packageName: String): Mutex = eventLocks.getOrPut(packageName) { Mutex() }
+
+        internal fun clearEventDedupForTests() {
+            synchronized(eventDedupLock) { recentEvents.clear() }
+        }
 
         fun createIntentFilter(): IntentFilter =
             IntentFilter().apply {

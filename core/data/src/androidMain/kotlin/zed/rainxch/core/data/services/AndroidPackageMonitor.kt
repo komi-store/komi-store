@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.system.PackageMonitor
+import java.io.File
 
 class AndroidPackageMonitor(
     context: Context,
@@ -53,13 +54,26 @@ class AndroidPackageMonitor(
 
                 val signingFingerprint = SigningFingerprint.fromPackageInfo(packageInfo)
 
+                val appInfo = packageInfo.applicationInfo
+                val apkPath = appInfo?.sourceDir
+                val isSplitApk = !appInfo?.splitSourceDirs.isNullOrEmpty()
+                val apkSizeBytes =
+                    if (!isSplitApk && !apkPath.isNullOrBlank()) {
+                        File(apkPath).length().takeIf { it > 0L }
+                    } else {
+                        null
+                    }
+
                 SystemPackageInfo(
                     packageName = packageInfo.packageName,
                     versionName = packageInfo.versionName ?: SystemPackageInfo.UNKNOWN_VERSION_NAME,
                     versionCode = versionCode,
                     isInstalled = true,
                     signingFingerprint = signingFingerprint,
-                    apkPath = packageInfo.applicationInfo?.sourceDir,
+                    lastUpdateTime = packageInfo.lastUpdateTime,
+                    apkPath = apkPath,
+                    apkSizeBytes = apkSizeBytes,
+                    isSplitApk = isSplitApk,
                 )
             }.getOrElse { e ->
                 // null means ONLY "positively not installed" (NameNotFoundException). Any other

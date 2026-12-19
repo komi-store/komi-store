@@ -12,12 +12,12 @@ class InstallBindingTest {
         signingFingerprint: String? = "AAAA",
         installedReleaseId: Long? = 9001L,
         installedAssetId: Long? = 9002L,
-        installedAssetDigest: String? = "sha256:old",
+        installedAssetDigest: String? = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
         latestVersion: String? = "2.0.0",
         latestVersionCode: Long? = 200L,
         latestReleaseId: Long? = 7001L,
         latestAssetId: Long? = 7002L,
-        latestAssetDigest: String? = "sha256:aaa",
+        latestAssetDigest: String? = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
     ): InstalledApp =
         InstalledApp(
             packageName = "com.example.app",
@@ -162,7 +162,7 @@ class InstallBindingTest {
                 tag = "2.0.0",
                 releaseId = 7001L,
                 assetId = 7002L,
-                assetDigest = "sha256:aaa",
+                assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
                 assetName = "app-2.0.0.apk",
                 assetUrl = "https://dl/app-2.0.0.apk",
                 versionName = "2.0.0",
@@ -172,7 +172,7 @@ class InstallBindingTest {
             )
         assertEquals(7001L, after.installedReleaseId)
         assertEquals(7002L, after.installedAssetId)
-        assertEquals("sha256:aaa", after.installedAssetDigest)
+        assertEquals("sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0", after.installedAssetDigest)
     }
 
     @Test
@@ -182,7 +182,7 @@ class InstallBindingTest {
                 tag = "2.0.0",
                 releaseId = 999L,
                 assetId = 998L,
-                assetDigest = "sha256:zzz",
+                assetDigest = "sha256:17f165d5a5ba695f27c023a83aa2b3463e23810e360b7517127e90161eebabda",
                 assetName = "app-2.0.0.apk",
                 assetUrl = "https://dl/app-2.0.0.apk",
                 versionName = "2.0.0",
@@ -192,7 +192,7 @@ class InstallBindingTest {
             )
         assertEquals(999L, after.installedReleaseId)
         assertEquals(998L, after.installedAssetId)
-        assertEquals("sha256:zzz", after.installedAssetDigest)
+        assertEquals("sha256:17f165d5a5ba695f27c023a83aa2b3463e23810e360b7517127e90161eebabda", after.installedAssetDigest)
     }
 
     @Test
@@ -213,29 +213,29 @@ class InstallBindingTest {
     }
 
     @Test
-    fun markPendingKeepsTheInstalledIdentityUntilTheBuildLands() {
+    fun stageInstallKeepsTheInstalledIdentityUntilTheBuildLands() {
         val after =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
-                assetDigest = "sha256:aaa",
+                assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
         assertEquals(9001L, after.installedReleaseId)
         assertEquals(9002L, after.installedAssetId)
-        assertEquals("sha256:old", after.installedAssetDigest)
+        assertEquals("sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", after.installedAssetDigest)
     }
 
     @Test
-    fun markPendingParksTheTargetIdentity() {
+    fun stageInstallParksTheTargetIdentity() {
         val after =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
-                assetDigest = "sha256:aaa",
+                assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
         assertEquals(7001L, after.pendingInstallReleaseId)
         assertEquals(7002L, after.pendingInstallAssetId)
-        assertEquals("sha256:aaa", after.pendingInstallAssetDigest)
+        assertEquals("sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0", after.pendingInstallAssetDigest)
     }
 
     @Test
@@ -255,11 +255,11 @@ class InstallBindingTest {
                 pendingInstallVersion = "2.0.0",
                 pendingInstallReleaseId = 7001L,
                 pendingInstallAssetId = 7002L,
-                pendingInstallAssetDigest = "sha256:aaa",
+                pendingInstallAssetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.0.0",
@@ -269,7 +269,7 @@ class InstallBindingTest {
 
         assertEquals(7001L, after.installedReleaseId)
         assertEquals(7002L, after.installedAssetId)
-        assertEquals("sha256:aaa", after.installedAssetDigest)
+        assertEquals("sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0", after.installedAssetDigest)
         assertEquals(null, after.pendingInstallReleaseId)
         assertEquals(null, after.pendingInstallAssetId)
         assertEquals(null, after.pendingInstallAssetDigest)
@@ -292,11 +292,11 @@ class InstallBindingTest {
                 pendingInstallVersion = "2.0.0",
                 pendingInstallReleaseId = 7001L,
                 pendingInstallAssetId = 7002L,
-                pendingInstallAssetDigest = "sha256:aaa",
+                pendingInstallAssetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "1.5.0",
@@ -315,14 +315,14 @@ class InstallBindingTest {
     @Test
     fun resolvePendingKeepsTheInstalledIdentityWhenTheInstallWasCancelled() {
         val parked =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
-                assetDigest = "sha256:aaa",
+                assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "1.0.0",
@@ -332,21 +332,21 @@ class InstallBindingTest {
 
         assertEquals(9001L, after.installedReleaseId)
         assertEquals(9002L, after.installedAssetId)
-        assertEquals("sha256:old", after.installedAssetDigest)
+        assertEquals("sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", after.installedAssetDigest)
         assertEquals(null, after.pendingInstallReleaseId)
     }
 
     @Test
     fun resolvePendingNeverPromotesAParkedIdentityWithoutAKnownTarget() {
         val parked =
-            app(latestVersionCode = null).markPending(
+            app(latestVersionCode = null).stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
-                assetDigest = "sha256:aaa",
+                assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
 
         val cancelled =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "1.0.0",
@@ -357,7 +357,7 @@ class InstallBindingTest {
         assertEquals(9002L, cancelled.installedAssetId)
 
         val moved =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "1.0.0",
                     versionName = "2.0.0",
@@ -372,14 +372,14 @@ class InstallBindingTest {
     @Test
     fun resolvePendingNeverBindsAParkedIdentityToADifferentBuild() {
         val parked =
-            app().markPending(
+            app().stageInstall(
                 releaseId = 7001L,
                 assetId = 7002L,
-                assetDigest = "sha256:aaa",
+                assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
 
         val after =
-            parked.resolvePendingFromSystem(
+            parked.settleInstallFromSystem(
                 PendingInstallResolution.Reached(
                     resolvedTag = "2.0.0",
                     versionName = "2.1.0",
@@ -396,19 +396,21 @@ class InstallBindingTest {
     fun confirmInstallDropsAParkedTargetIdentity() {
         val after =
             app()
-                .markPending(releaseId = 7001L, assetId = 7002L, assetDigest = "sha256:aaa")
-                .confirmInstall(
+                .stageInstall(
+                    releaseId = 7001L,
+                    assetId = 7002L,
+                    assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+                ).confirmInstall(
                     tag = "2.0.0",
                     releaseId = 8001L,
                     assetId = 8002L,
-                    assetDigest = "sha256:bbb",
+                    assetDigest = "sha256:3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
                     assetName = "app-2.0.0.apk",
                     assetUrl = "https://dl/app-2.0.0.apk",
                     versionName = "2.0.0",
                     versionCode = 200L,
                     signingFingerprint = "AAAA",
                     at = 3000L,
-                    isPending = true,
                 )
         assertEquals(8001L, after.installedReleaseId)
         assertEquals(null, after.pendingInstallReleaseId)
@@ -417,15 +419,15 @@ class InstallBindingTest {
     }
 
     @Test
-    fun clearPendingDropsTheParkedTargetIdentity() {
+    fun clearInstallDropsTheParkedTargetIdentity() {
         val parked =
             app().copy(
                 isPendingInstall = true,
                 pendingInstallReleaseId = 7001L,
                 pendingInstallAssetId = 7002L,
-                pendingInstallAssetDigest = "sha256:aaa",
+                pendingInstallAssetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
             )
-        val after = parked.clearPending()
+        val after = parked.clearInstall()
         assertEquals(null, after.pendingInstallReleaseId)
         assertEquals(null, after.pendingInstallAssetId)
         assertEquals(null, after.pendingInstallAssetDigest)

@@ -51,7 +51,6 @@ import zed.rainxch.core.data.repository.ExternalImportRepositoryImpl
 import zed.rainxch.core.data.repository.FavouritesRepositoryImpl
 import zed.rainxch.core.data.repository.HiddenReposRepositoryImpl
 import zed.rainxch.core.data.repository.HostTokenRepositoryImpl
-import zed.rainxch.core.data.repository.InstalledAppsRepositoryImpl
 import zed.rainxch.core.data.repository.ProxyRepositoryImpl
 import zed.rainxch.core.data.repository.RateLimitRepositoryImpl
 import zed.rainxch.core.data.repository.ReviewsRepositoryImpl
@@ -77,7 +76,6 @@ import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.HiddenReposRepository
 import zed.rainxch.core.domain.repository.HostTokenRepository
-import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.MirrorRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.repository.RateLimitRepository
@@ -136,20 +134,6 @@ val coreModule =
                 logger = get(),
                 fileLocationsProvider = get(),
                 cacheManager = get(),
-            )
-        }
-
-        single<InstalledAppsRepository> {
-            InstalledAppsRepositoryImpl(
-                database = get(),
-                installedAppsDao = get(),
-                historyDao = get(),
-                installer = get(),
-                clientProvider = get(),
-                backendApiClient = get(),
-                forgejoClientRegistry = get(),
-                packageMonitor = get(),
-                digestVerifier = get(),
             )
         }
 

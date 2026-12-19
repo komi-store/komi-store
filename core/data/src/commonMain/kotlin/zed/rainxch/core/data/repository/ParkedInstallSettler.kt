@@ -2,13 +2,15 @@ package zed.rainxch.core.data.repository
 
 import co.touchlab.kermit.Logger
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
+import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
-import zed.rainxch.core.domain.model.installation.clearPending
-import zed.rainxch.core.domain.model.installation.settlePendingFromSystem
+import zed.rainxch.core.domain.model.installation.clearInstall
+import zed.rainxch.core.domain.model.installation.parkedBytesMatch
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.PackageMonitor
 import kotlin.coroutines.cancellation.CancellationException
@@ -21,6 +23,10 @@ internal class ParkedInstallSettler(
     private val packageMonitor: PackageMonitor,
     private val digestVerifier: DigestVerifier,
     private val discard: suspend (String, String?) -> ParkedInstallDisposal,
+    // The transform runs on the row the store reads inside the transaction, so it sees the path
+    // the discard just cleared and never writes the settled snapshot's stale fields back.
+    private val rewriteRow: suspend (String, (InstalledAppEntity) -> InstalledAppEntity) -> Boolean,
+    private val historyDao: UpdateHistoryDao? = null,
 ) {
     suspend fun settleIfInstalled(app: InstalledAppEntity): InstalledAppEntity {
         if (!app.isPendingInstall) return app
@@ -41,13 +47,28 @@ internal class ParkedInstallSettler(
         }
     }
 
-    // A parked file that cannot be removed must not keep an installed build parked.
+    // Settle the row first so installed* and history are committed without clearing the path;
+    // then discard the APK so Retained files keep their path pointer for the next sync retry.
     @Suppress("TooGenericExceptionCaught")
     private suspend fun settleFinishedPark(
         app: InstalledAppEntity,
         parkedPath: String,
         system: SystemPackageInfo,
     ): InstalledAppEntity {
+        val settledAt = system.lastUpdateTime ?: System.currentTimeMillis()
+        settlePendingInstallRow(
+            packageName = app.packageName,
+            reached =
+                PendingInstallResolution.Reached(
+                    resolvedTag = app.pendingInstallVersion ?: app.latestVersion ?: system.versionName,
+                    versionName = system.versionName,
+                    versionCode = system.versionCode,
+                    installedAt = system.lastUpdateTime,
+                ),
+            at = settledAt,
+            rewriteRow = rewriteRow,
+            historyDao = historyDao,
+        )
         try {
             discard(app.packageName, parkedPath)
         } catch (e: CancellationException) {
@@ -55,15 +76,6 @@ internal class ParkedInstallSettler(
         } catch (e: Exception) {
             Logger.w(e) { "Updates: could not discard the parked file for ${app.packageName}" }
         }
-        dao.updateApp(
-            app
-                .toDomain()
-                .settlePendingFromSystem(
-                    versionName = system.versionName,
-                    versionCode = system.versionCode,
-                ).clearPending()
-                .toEntity(),
-        )
         Logger.i {
             "Updates: the parked build for ${app.packageName} is the installed one; settled"
         }
@@ -78,16 +90,20 @@ internal class ParkedInstallSettler(
         val installedHash = system.apkPath?.let { hashOrNull(it) }
         val parkedDigest = app.pendingInstallAssetDigest
         val parkedFileHash = if (parkedDigest == null) hashOrNull(parkedPath) else null
-        return zed.rainxch.core.data.repository.parkedBytesMatch(
+        val releaseDigest =
+            app.latestAssetDigest.takeIf {
+                app.pendingInstallVersion == null || app.pendingInstallVersion == app.latestVersion
+            }
+        return parkedBytesMatch(
             installedHash = installedHash,
             parkedDigest = parkedDigest,
             parkedFileHash = parkedFileHash,
-            releaseDigest = app.latestAssetDigest,
+            releaseDigest = releaseDigest,
         )
     }
 
     private suspend fun clearDeadPark(app: InstalledAppEntity): InstalledAppEntity {
-        dao.updateApp(app.toDomain().clearPending().toEntity())
+        rewriteRow(app.packageName) { current -> current.toDomain().clearInstall().toEntity() }
         return dao.getAppByPackage(app.packageName) ?: app
     }
 

@@ -399,7 +399,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
     private class RecordingInstalledAppsRepository(
         private val tracked: zed.rainxch.core.domain.utils.ResolvedRelease? = null,
-    ) : InstalledAppsRepository {
+    ) : InstalledAppsRepository by FakeInstalledAppsRepository() {
         var pendingPathVersion: String? = null
         val resolvedPackages = mutableListOf<String>()
 
@@ -413,7 +413,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
         ): Boolean = false
 
-        override suspend fun markAwaitingInstall(
+        override suspend fun stageInstall(
             packageName: String,
             path: String,
             version: String?,
@@ -422,6 +422,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             assetId: Long?,
             releasePublishedAt: String?,
             assetDigest: String?,
+            versionCode: Long?,
         ) {
             pendingPathVersion = version
         }
@@ -461,25 +462,6 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override suspend fun saveInstalledApp(app: InstalledApp) = Unit
 
         override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
 
         override suspend fun clearInstallBinding(packageName: String) = Unit
 
