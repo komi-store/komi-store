@@ -22,6 +22,7 @@ import org.jetbrains.compose.resources.getString
 import zed.rainxch.auth.domain.repository.AuthPath
 import zed.rainxch.auth.domain.repository.AuthenticationRepository
 import zed.rainxch.auth.domain.repository.DevicePollResult
+import zed.rainxch.auth.presentation.mapper.callbackErrorToAuthError
 import zed.rainxch.auth.presentation.mapper.toAuthError
 import zed.rainxch.auth.presentation.mapper.toPatError
 import zed.rainxch.auth.presentation.mapper.toUi
@@ -356,7 +357,7 @@ class AuthenticationViewModel(
             logger.debug("Ignoring web-auth error with no pending session")
             return
         }
-        if (expected != state) {
+        if (state.isNotEmpty() && expected != state) {
             logger.warn(
                 "Web-auth error state mismatch (ignored). " +
                     "expected=${expected.take(8)} got=${state.take(8)}",
@@ -369,7 +370,7 @@ class AuthenticationViewModel(
         _state.update {
             it.copy(
                 isWebAuthInFlight = false,
-                loginState = AuthLoginState.Error(AuthError.Unknown),
+                loginState = AuthLoginState.Error(callbackErrorToAuthError(reason)),
             )
         }
     }
