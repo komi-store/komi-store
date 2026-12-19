@@ -61,6 +61,8 @@ import zed.rainxch.core.domain.model.installation.InstallerCategory
 import zed.rainxch.core.domain.system.RepoMatchSource
 import zed.rainxch.core.domain.system.RepoMatchSuggestion
 import zed.rainxch.githubstore.core.presentation.res.*
+import zed.rainxch.apps.presentation.res.Res as AppsRes
+import zed.rainxch.apps.presentation.res.link_smart_search_waiting_for_network
 
 @Composable
 fun LinkAppBottomSheet(
@@ -95,6 +97,7 @@ fun LinkAppBottomSheet(
                 LinkStep.SmartMatch -> SmartMatchStep(
                     selectedApp = state.selectedDeviceApp,
                     loading = state.linkSearchLoading,
+                    waitingForNetwork = state.linkWaitingForNetwork,
                     suggestions = state.linkSuggestions,
                     error = state.linkSearchError,
                     isValidating = state.isValidatingRepo,
@@ -311,6 +314,7 @@ private fun DeviceAppItem(
 private fun SmartMatchStep(
     selectedApp: DeviceAppUi?,
     loading: Boolean,
+    waitingForNetwork: Boolean,
     suggestions: ImmutableList<RepoMatchSuggestion>,
     error: String?,
     isValidating: Boolean,
@@ -372,6 +376,25 @@ private fun SmartMatchStep(
 
         Spacer(Modifier.height(16.dp))
 
+        if (waitingForNetwork && !loading) {
+            KomiText(
+                text = stringResource(AppsRes.string.link_smart_search_waiting_for_network),
+                role = KomiTextRole.Body,
+                color = colors.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            KomiButton(
+                onClick = onRetry,
+                label = stringResource(Res.string.retry),
+                variant = KomiButtonVariant.Tonal,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(8.dp))
+        }
+
         when {
             loading -> {
                 Row(
@@ -417,7 +440,7 @@ private fun SmartMatchStep(
                 }
             }
 
-            error != null -> {
+            error != null && !waitingForNetwork -> {
                 KomiText(
                     text = stringResource(Res.string.link_smart_search_failed),
                     role = KomiTextRole.Body,
@@ -434,7 +457,7 @@ private fun SmartMatchStep(
                 )
             }
 
-            suggestions.isEmpty() -> {
+            suggestions.isEmpty() && !waitingForNetwork -> {
                 KomiText(
                     text = stringResource(Res.string.link_smart_search_no_matches),
                     role = KomiTextRole.Body,
@@ -934,4 +957,3 @@ private fun PickAssetStep(
         }
     }
 }
-
