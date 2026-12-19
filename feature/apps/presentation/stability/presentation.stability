@@ -546,15 +546,17 @@ public fun zed.rainxch.apps.presentation.import.components.EmptyStateScreen(isPe
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.apps.presentation.import.components.ImportProgressScreen(phase: zed.rainxch.apps.presentation.import.model.ImportPhase, totalCandidates: kotlin.Int, modifier: androidx.compose.ui.Modifier, canSkip: kotlin.Boolean, onSkip: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.apps.presentation.import.components.ImportProgressScreen(phase: zed.rainxch.apps.presentation.import.model.ImportPhase, totalCandidates: kotlin.Int, modifier: androidx.compose.ui.Modifier, isWaitingForNetwork: kotlin.Boolean, canSkip: kotlin.Boolean, onSkip: kotlin.Function0<kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - phase: STABLE (class with no mutable properties)
     - totalCandidates: STABLE (primitive type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - isWaitingForNetwork: STABLE (primitive type)
     - canSkip: STABLE (primitive type)
     - onSkip: STABLE (function type)
+    - onRetry: STABLE (function type)
 
 @Composable
 public fun zed.rainxch.apps.presentation.import.components.ImportProposalBanner(pendingCount: kotlin.Int, onReview: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit

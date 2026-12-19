@@ -41,6 +41,7 @@ import zed.rainxch.apps.presentation.AppsViewModel
 import zed.rainxch.apps.presentation.import.EXTERNAL_IMPORT_OPEN_LINK_SHEET_KEY
 import zed.rainxch.apps.presentation.import.ExternalImportRoot
 import zed.rainxch.apps.presentation.starred.StarredPickerRoot
+import zed.rainxch.apps.presentation.starred.StarredPickerViewModel
 import zed.rainxch.auth.presentation.AuthenticationRoot
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.appearance.ContentWidth
@@ -64,7 +65,9 @@ import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
 import zed.rainxch.devprofile.presentation.DeveloperProfileRoot
 import zed.rainxch.favourites.presentation.FavouritesRoot
+import zed.rainxch.favourites.presentation.FavouritesViewModel
 import zed.rainxch.favourites.presentation.import.ImportStarsRoot
+import zed.rainxch.favourites.presentation.import.ImportStarsViewModel
 import zed.rainxch.feed.presentation.FeedRoot
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.adaptive_pick_repo_subtitle
@@ -86,6 +89,7 @@ import zed.rainxch.reviews.presentation.moderation.ModerationRoot
 import zed.rainxch.search.presentation.SearchRoot
 import zed.rainxch.search.presentation.SearchViewModel
 import zed.rainxch.starred.presentation.StarredReposRoot
+import zed.rainxch.starred.presentation.StarredReposViewModel
 import zed.rainxch.tweaks.presentation.TweaksRoot
 import zed.rainxch.tweaks.presentation.appinfo.AppInfoRoot
 import zed.rainxch.tweaks.presentation.hidden.HiddenRepositoriesRoot
@@ -799,88 +803,104 @@ fun AppNavigation(
                             }
 
                             composable<GithubStoreGraph.FavouritesScreen> {
-                                FavouritesRoot(
-                                    onNavigateBack = {
-                                        navController.navigateUp()
-                                    },
-                                    onNavigateToDetails = { repoId, owner, repo, sourceHost ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                                owner = owner,
-                                                repo = repo,
-                                                sourceHost = sourceHost,
-                                            ),
-                                        )
-                                    },
-                                    onNavigateToDeveloperProfile = { username ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DeveloperProfileScreen(
-                                                username = username,
-                                            ),
-                                        )
-                                    },
-                                    onNavigateToImportStars = {
-                                        navController.navigate(GithubStoreGraph.ImportStarsScreen)
-                                    },
-                                )
+                                val favouritesViewModel: FavouritesViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = favouritesViewModel.sceneTicket) {
+                                    FavouritesRoot(
+                                        onNavigateBack = {
+                                            navController.navigateUp()
+                                        },
+                                        onNavigateToDetails = { repoId, owner, repo, sourceHost ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                    sourceHost = sourceHost,
+                                                ),
+                                            )
+                                        },
+                                        onNavigateToDeveloperProfile = { username ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DeveloperProfileScreen(
+                                                    username = username,
+                                                ),
+                                            )
+                                        },
+                                        onNavigateToImportStars = {
+                                            navController.navigate(GithubStoreGraph.ImportStarsScreen)
+                                        },
+                                        viewModel = favouritesViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.StarredReposScreen> {
-                                StarredReposRoot(
-                                    onNavigateBack = {
-                                        navController.navigateUp()
-                                    },
-                                    onNavigateToDetails = { repoId ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                            ),
-                                        )
-                                    },
-                                    onNavigateToAuthentication = {
-                                        navController.navigate(
-                                            GithubStoreGraph.AuthenticationScreen,
-                                        )
-                                    },
-                                    onNavigateToDeveloperProfile = { username ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DeveloperProfileScreen(
-                                                username = username,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val starredReposViewModel: StarredReposViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = starredReposViewModel.sceneTicket) {
+                                    StarredReposRoot(
+                                        onNavigateBack = {
+                                            navController.navigateUp()
+                                        },
+                                        onNavigateToDetails = { repoId ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                ),
+                                            )
+                                        },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(
+                                                GithubStoreGraph.AuthenticationScreen,
+                                            )
+                                        },
+                                        onNavigateToDeveloperProfile = { username ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DeveloperProfileScreen(
+                                                    username = username,
+                                                ),
+                                            )
+                                        },
+                                        viewModel = starredReposViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.StarredPickerScreen> {
-                                StarredPickerRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToDetails = { repoId, owner, repo ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                                owner = owner,
-                                                repo = repo,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val starredPickerViewModel: StarredPickerViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = starredPickerViewModel.sceneTicket) {
+                                    StarredPickerRoot(
+                                        viewModel = starredPickerViewModel,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToDetails = { repoId, owner, repo ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.ImportStarsScreen> {
-                                ImportStarsRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToDetails = { repoId, owner, repo ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                                owner = owner,
-                                                repo = repo,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val importStarsViewModel: ImportStarsViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = importStarsViewModel.sceneTicket) {
+                                    ImportStarsRoot(
+                                        viewModel = importStarsViewModel,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToDetails = { repoId, owner, repo ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
                             profileGraph(

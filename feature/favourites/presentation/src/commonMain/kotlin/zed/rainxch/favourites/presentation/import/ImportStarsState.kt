@@ -14,6 +14,10 @@ data class ImportStarsState(
     val searchQuery: String = "",
     val errorMessage: String? = null,
     val isBulkAdding: Boolean = false,
+    val currentPage: Int = 1,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val loadMoreErrorMessage: String? = null,
 ) {
     enum class Phase {
         UsernameInput,

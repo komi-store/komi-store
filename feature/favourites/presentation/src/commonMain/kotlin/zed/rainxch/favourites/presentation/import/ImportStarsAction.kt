@@ -23,6 +23,8 @@ sealed interface ImportStarsAction {
 
     data object OnAddAll : ImportStarsAction
 
+    data object OnLoadMore : ImportStarsAction
+
     data class OnCandidateClick(
         val candidate: ImportCandidateUi,
     ) : ImportStarsAction

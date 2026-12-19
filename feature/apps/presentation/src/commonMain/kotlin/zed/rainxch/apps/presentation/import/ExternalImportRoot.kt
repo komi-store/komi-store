@@ -134,11 +134,15 @@ fun ExternalImportRoot(
                         ImportProgressScreen(
                             phase = state.phase,
                             totalCandidates = state.totalCandidates,
+                            isWaitingForNetwork = state.isWaitingForNetwork,
                             canSkip = state.isSkipAvailable &&
                                     (state.phase == ImportPhase.Scanning ||
                                             state.phase == ImportPhase.AutoImporting),
                             onSkip = {
                                 viewModel.onAction(ExternalImportAction.OnSkipLongScan)
+                            },
+                            onRetry = {
+                                viewModel.onAction(ExternalImportAction.OnRetryMatchSession)
                             },
                         )
                     }

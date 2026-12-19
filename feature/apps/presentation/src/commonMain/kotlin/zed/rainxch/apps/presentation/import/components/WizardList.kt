@@ -81,7 +81,7 @@ fun WizardList(
         }
 
         items(
-            items = cards,
+            items = cards.distinctBy { it.packageName },
             key = { it.packageName },
         ) { card ->
             val expanded = card.packageName in expandedPackages
