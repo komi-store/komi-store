@@ -33,6 +33,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import zed.rainxch.apps.presentation.AppsRoot
@@ -44,6 +45,9 @@ import zed.rainxch.auth.presentation.AuthenticationRoot
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveListDetailScaffold
 import zed.rainxch.core.presentation.components.adaptive.rememberAdaptiveListDetailState
@@ -52,6 +56,7 @@ import zed.rainxch.core.presentation.locals.LocalContentWidth
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
 import zed.rainxch.core.presentation.locals.LocalSharedTransitionScope
+import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.details.presentation.DetailsRoot
 import zed.rainxch.details.presentation.about.AboutRoot
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerRoot
@@ -104,6 +109,7 @@ fun AppNavigation(
     val whatsNewViewModel = koinViewModel<WhatsNewViewModel>()
     val announcementsViewModel = koinViewModel<AnnouncementsViewModel>()
     val announcementsUnreadCount by announcementsViewModel.unreadCount.collectAsStateWithLifecycle()
+    val sceneRegistry: SceneRegistry = koinInject()
 
     CompositionLocalProvider(
         LocalScrollbarEnabled provides isScrollbarEnabled,
@@ -1018,44 +1024,49 @@ fun AppNavigation(
                                         emptyPaneTitle = pickRepoTitle,
                                         emptyPaneSubtitle = pickRepoSubtitle,
                                         list = { isExpanded ->
-                                            AppsRoot(
-                                                onNavigateBack = {
-                                                    navController.navigateUp()
-                                                },
-                                                onNavigateToRepo = { repoId, sourceHost, owner, repo, packageName ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(
-                                                                repositoryId = repoId,
-                                                                isComingFromUpdate = true,
-                                                                sourceHost = sourceHost,
-                                                                owner = owner,
-                                                                repo = repo,
-                                                                packageName = packageName,
-                                                            ),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                                isComingFromUpdate = true,
-                                                                sourceHost = sourceHost,
-                                                                owner = owner.orEmpty(),
-                                                                repo = repo.orEmpty(),
-                                                                packageName = packageName,
-                                                            ),
-                                                        )
-                                                    }
-                                                },
-                                                onNavigateToExternalImport = {
-                                                    navController.navigate(GithubStoreGraph.ExternalImportScreen)
-                                                },
-                                                onNavigateToStarredPicker = {
-                                                    navController.navigate(GithubStoreGraph.StarredPickerScreen)
-                                                },
-                                                viewModel = appsViewModel,
-                                                state = appsState,
-                                            )
+                                            ProvideSceneTicket(
+                                                sceneRegistry = sceneRegistry,
+                                                ticket = SceneTicket(SceneSlot.AppsTab, "apps"),
+                                            ) {
+                                                AppsRoot(
+                                                    onNavigateBack = {
+                                                        navController.navigateUp()
+                                                    },
+                                                    onNavigateToRepo = { repoId, sourceHost, owner, repo, packageName ->
+                                                        if (isExpanded) {
+                                                            listDetailState.select(
+                                                                AdaptiveDetailArgs(
+                                                                    repositoryId = repoId,
+                                                                    isComingFromUpdate = true,
+                                                                    sourceHost = sourceHost,
+                                                                    owner = owner,
+                                                                    repo = repo,
+                                                                    packageName = packageName,
+                                                                ),
+                                                            )
+                                                        } else {
+                                                            navController.navigate(
+                                                                GithubStoreGraph.DetailsScreen(
+                                                                    repositoryId = repoId,
+                                                                    isComingFromUpdate = true,
+                                                                    sourceHost = sourceHost,
+                                                                    owner = owner.orEmpty(),
+                                                                    repo = repo.orEmpty(),
+                                                                    packageName = packageName,
+                                                                ),
+                                                            )
+                                                        }
+                                                    },
+                                                    onNavigateToExternalImport = {
+                                                        navController.navigate(GithubStoreGraph.ExternalImportScreen)
+                                                    },
+                                                    onNavigateToStarredPicker = {
+                                                        navController.navigate(GithubStoreGraph.StarredPickerScreen)
+                                                    },
+                                                    viewModel = appsViewModel,
+                                                    state = appsState,
+                                                )
+                                            }
                                         },
                                         detail = { detailArgs ->
                                             AdaptiveDetailPaneContent(

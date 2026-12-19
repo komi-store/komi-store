@@ -22,11 +22,16 @@ import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.data.dto.UserProfileNetwork
 import zed.rainxch.core.data.mappers.toUserProfile
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.executeRequest
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.UserProfile
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -35,9 +40,11 @@ class UserSessionRepositoryImpl(
     private val tokenStore: TokenStore,
     private val cacheManager: CacheManager,
     private val httpClientProvider: () -> HttpClient,
-    private val logger: KomiStoreLogger
+    private val logger: KomiStoreLogger,
+    gateway: NetworkGateway? = null,
 ) : UserSessionRepository {
     private val httpClient: HttpClient get() = httpClientProvider()
+    private val networkRunner = GatewayNetworkRunner(gateway)
 
     private val _sessionExpiredEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val sessionExpiredEvent: SharedFlow<Unit> = _sessionExpiredEvent.asSharedFlow()
@@ -116,10 +123,19 @@ class UserSessionRepositoryImpl(
 
         try {
             val networkProfile =
-                httpClient
-                    .executeRequest<UserProfileNetwork> {
-                        get("/user") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                networkRunner
+                    .runGithubResult(
+                        owner = OWNER,
+                        operationId = "session-user",
+                        source = NetworkSource.Auth,
+                        trafficClass = NetworkTrafficClass.InteractiveUi,
+                        demand = TaskDemand.ForegroundNeeded,
+                        isSignedInOverride = true,
+                    ) {
+                        httpClient.executeRequest<UserProfileNetwork> {
+                            get("/user") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
 
@@ -225,6 +241,7 @@ class UserSessionRepositoryImpl(
     }
 
     private companion object {
+        const val OWNER = "UserSessionRepository"
         const val TAG = "AuthState"
         const val REQUIRED_CONSECUTIVE_FAILURES = 2
         const val FAILURE_WINDOW_MS = 60_000L

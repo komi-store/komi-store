@@ -27,6 +27,7 @@ fun NavBackStackEntry?.getCurrentScreen(): GithubStoreGraph? {
         route.contains("DeveloperProfileScreen") -> toRoute<GithubStoreGraph.DeveloperProfileScreen>()
         route.contains("ProfileScreen") -> GithubStoreGraph.ProfileGraph.ProfileScreen
         route.contains("TweaksScreen") -> GithubStoreGraph.TweaksScreen
+        route.contains("MirrorPickerScreen") -> GithubStoreGraph.MirrorPickerScreen
         route.contains("RecentlyViewedScreen") -> GithubStoreGraph.RecentlyViewedScreen
         route.contains("FavouritesScreen") -> GithubStoreGraph.FavouritesScreen
         route.contains("StarredReposScreen") -> GithubStoreGraph.StarredReposScreen

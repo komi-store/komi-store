@@ -110,6 +110,7 @@ val coreModule =
                 cacheManager = get(),
                 httpClientProvider = { get<GitHubClientProvider>().client },
                 logger = get(),
+                gateway = get(),
             )
         }
 
@@ -386,7 +387,8 @@ val networkModule =
         single<HostTokenRepository> {
             HostTokenRepositoryImpl(
                 ksafe = get(qualifier = named("tokens")),
-                httpClient = get<DiscoveryAuxClientProvider>().client,
+                httpClientProvider = { get<DiscoveryAuxClientProvider>().client },
+                gatewayProvider = { get<NetworkGateway>() },
             )
         }
     }
