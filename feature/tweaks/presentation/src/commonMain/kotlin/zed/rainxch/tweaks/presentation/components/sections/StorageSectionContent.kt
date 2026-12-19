@@ -4,6 +4,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
@@ -29,21 +32,28 @@ fun storageSectionContent(
     val sizeDisplay = state.cacheSize.ifBlank { emptySize }
     val isEmpty = sizeDisplay == emptySize
 
-    SettingsGroup(modifier = modifier) {
-        SettingsRow(
-            title = stringResource(Res.string.tweaks_storage_downloaded_apks_title),
-            subtitle = stringResource(Res.string.tweaks_storage_using_label, sizeDisplay),
-            last = true,
-            trailing = {
-                KomiButton(
-                    onClick = { onAction(TweaksAction.OnClearCacheClick) },
-                    label = stringResource(Res.string.tweaks_storage_downloaded_apks_clear),
-                    variant = KomiButtonVariant.Destructive,
-                    size = KomiButtonSize.Sm,
-                    enabled = !isEmpty,
-                    leadingIcon = Icons.Outlined.DeleteOutline,
-                )
-            },
+    Column(modifier = modifier) {
+        SettingsGroup {
+            SettingsRow(
+                title = stringResource(Res.string.tweaks_storage_downloaded_apks_title),
+                subtitle = stringResource(Res.string.tweaks_storage_using_label, sizeDisplay),
+                last = true,
+                trailing = {
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnClearCacheClick) },
+                        label = stringResource(Res.string.tweaks_storage_downloaded_apks_clear),
+                        variant = KomiButtonVariant.Destructive,
+                        size = KomiButtonSize.Sm,
+                        enabled = !isEmpty,
+                        leadingIcon = Icons.Outlined.DeleteOutline,
+                    )
+                },
+            )
+        }
+        DownloadDirectoryContent(
+            state = state,
+            onAction = onAction,
+            modifier = Modifier.padding(top = 12.dp),
         )
     }
 }

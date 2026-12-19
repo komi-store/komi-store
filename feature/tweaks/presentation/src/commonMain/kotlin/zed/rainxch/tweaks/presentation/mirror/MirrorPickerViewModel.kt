@@ -2,10 +2,10 @@ package zed.rainxch.tweaks.presentation.mirror
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,21 +14,27 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
+import zed.rainxch.core.data.mirror.RouteSelector
+import zed.rainxch.core.data.network.CustomTemplateValidationError
+import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.MirrorRewriter
+import zed.rainxch.core.data.network.NO_MIRROR_REWRITE
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorPreference
-import zed.rainxch.core.domain.model.mirror.fastestReleaseMirror
+import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.repository.MirrorRepository
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_validation_https
-import zed.rainxch.githubstore.core.presentation.res.mirror_custom_validation_template
+import zed.rainxch.githubstore.core.presentation.res.mirror_custom_validation_invalid
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+@Suppress("TooManyFunctions")
 class MirrorPickerViewModel(
     private val mirrorRepository: MirrorRepository,
-    private val testHttpClient: HttpClient,
+    private val auxClientProvider: DiscoveryAuxClientProvider,
     private val logger: KomiStoreLogger,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MirrorPickerState())
@@ -37,17 +43,45 @@ class MirrorPickerViewModel(
     private val _events = Channel<MirrorPickerEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    private var measureJob: Job? = null
+    private var testConnectionJob: Job? = null
+    private var refreshCatalogJob: Job? = null
+    private var lastAutoPoolIds: Set<String>? = null
+    private var lastPinnedId: String? = null
+
     init {
         viewModelScope.launch {
             combine(
                 mirrorRepository.observeCatalog(),
                 mirrorRepository.observePreference(),
+                mirrorRepository.observeCustomTemplate(),
                 mirrorRepository.observeMeasuredLatencies(),
-            ) { catalog, pref, latencies ->
-                Triple(catalog, pref, latencies)
-            }.collect { (catalog, pref, latencies) ->
+            ) { catalog, pref, customTemplate, latencies ->
+                ObservedMirrorState(
+                    catalog = RouteSelector.effectiveCatalog(catalog, customTemplate),
+                    pref = pref,
+                    customTemplate = customTemplate,
+                    latencies = latencies,
+                )
+            }.collect { observed ->
+                when (val pref = observed.pref) {
+                    is MirrorPreference.AutoPool -> {
+                        lastAutoPoolIds = pref.enabledIds
+                    }
+
+                    is MirrorPreference.PinnedSingle -> {
+                        lastPinnedId = pref.id
+                    }
+
+                    MirrorPreference.DirectOnly -> {}
+                }
                 _state.update {
-                    it.copy(mirrors = catalog, preference = pref, measuredLatencies = latencies)
+                    it.copy(
+                        mirrors = observed.catalog,
+                        preference = observed.pref,
+                        customTemplate = observed.customTemplate,
+                        measuredLatencies = observed.latencies,
+                    )
                 }
             }
         }
@@ -56,23 +90,33 @@ class MirrorPickerViewModel(
                 _events.send(MirrorPickerEvent.MirrorRemovedNotice(notice.displayName))
             }
         }
-        measureLatencies()
+        refreshCatalogInBackground()
     }
 
+    @Suppress("CyclomaticComplexMethod")
     fun onAction(action: MirrorPickerAction) {
         when (action) {
             MirrorPickerAction.OnNavigateBack -> {}
 
-            is MirrorPickerAction.OnSelectMirror -> {
-                selectMirror(action.mirror)
+            is MirrorPickerAction.OnSelectMode -> {
+                selectMode(action.mode)
+            }
+
+            is MirrorPickerAction.OnTogglePoolMirror -> {
+                togglePoolMirror(action.mirrorId)
+            }
+
+            is MirrorPickerAction.OnPinMirror -> {
+                pinMirror(action.mirrorId)
             }
 
             MirrorPickerAction.OnCustomMirrorClicked -> {
+                val existing = state.value.customTemplate
                 _state.update {
                     it.copy(
                         isCustomDialogVisible = true,
-                        customDraft = "",
-                        customDraftError = null,
+                        customDraft = existing,
+                        customDraftError = validationErrorFor(existing),
                     )
                 }
             }
@@ -85,16 +129,16 @@ class MirrorPickerViewModel(
                 confirmCustom()
             }
 
+            MirrorPickerAction.OnCustomMirrorClear -> {
+                clearCustom()
+            }
+
             MirrorPickerAction.OnCustomMirrorDismiss -> {
                 _state.update { it.copy(isCustomDialogVisible = false) }
             }
 
             MirrorPickerAction.OnMeasureLatencies -> {
-                measureLatencies(force = true)
-            }
-
-            MirrorPickerAction.OnAutoPickFastest -> {
-                pickFastest()
+                measureLatencies()
             }
 
             MirrorPickerAction.OnTestConnection -> {
@@ -113,37 +157,111 @@ class MirrorPickerViewModel(
         }
     }
 
-    private fun selectMirror(mirror: MirrorConfig) {
+    private fun selectMode(mode: MirrorRoutingMode) {
+        val current = state.value
+        val nextPref =
+            when (mode) {
+                MirrorRoutingMode.DIRECT_ONLY -> {
+                    MirrorPreference.DirectOnly
+                }
+
+                MirrorRoutingMode.AUTO_POOL -> {
+                    val saved =
+                        lastAutoPoolIds?.takeIf { ids ->
+                            RouteSelector.hasValidReleaseAssetRoute(
+                                MirrorPreference.AutoPool(ids),
+                                current.mirrors,
+                                current.customTemplate,
+                            )
+                        }
+                    MirrorPreference.AutoPool(
+                        saved ?: RouteSelector.defaultAutoPoolIds(current.mirrors, current.customTemplate),
+                    )
+                }
+
+                MirrorRoutingMode.PINNED_SINGLE -> {
+                    val targetId = resolveDefaultPinnedId(current)
+                    MirrorPreference.PinnedSingle(targetId)
+                }
+            }
         viewModelScope.launch {
-            mirrorRepository.setPreference(preferenceFor(mirror))
+            mirrorRepository.setPreference(nextPref)
         }
     }
 
-    private fun preferenceFor(mirror: MirrorConfig): MirrorPreference =
-        if (mirror.id == MirrorConfig.DIRECT_ID) {
-            MirrorPreference.DirectOnly
-        } else {
-            MirrorPreference.PinnedSingle(mirror.id)
+    private fun resolveDefaultPinnedId(current: MirrorPickerState): String {
+        val candidate =
+            lastPinnedId?.takeIf { id ->
+                RouteSelector.hasValidReleaseAssetRoute(
+                    MirrorPreference.PinnedSingle(id),
+                    current.mirrors,
+                    current.customTemplate,
+                )
+            }
+        if (candidate != null) return candidate
+        val firstMirror =
+            current.mirrors.firstOrNull {
+                it.id != MirrorConfig.DIRECT_ID && TrafficKind.RELEASE_ASSET in it.trafficKinds
+            }
+        return firstMirror?.id ?: MirrorConfig.DIRECT_ID
+    }
+
+    private fun togglePoolMirror(mirrorId: String) {
+        val current = state.value
+        val pool = current.preference as? MirrorPreference.AutoPool ?: return
+        val nextIds =
+            if (mirrorId in pool.enabledIds) {
+                pool.enabledIds - mirrorId
+            } else {
+                pool.enabledIds + mirrorId
+            }
+        if (!RouteSelector.hasValidReleaseAssetRoute(
+                MirrorPreference.AutoPool(nextIds),
+                current.mirrors,
+                current.customTemplate,
+            )
+        ) {
+            viewModelScope.launch {
+                _events.send(MirrorPickerEvent.MinimumReleaseRouteRequired)
+            }
+            return
         }
+        viewModelScope.launch {
+            mirrorRepository.setPreference(MirrorPreference.AutoPool(nextIds))
+        }
+    }
+
+    private fun pinMirror(mirrorId: String) {
+        val current = state.value
+        val next = MirrorPreference.PinnedSingle(mirrorId)
+        if (!RouteSelector.hasValidReleaseAssetRoute(next, current.mirrors, current.customTemplate)) return
+        viewModelScope.launch {
+            mirrorRepository.setPreference(next)
+        }
+    }
 
     private fun updateDraft(value: String) {
-        val error =
-            when {
-                value.isBlank() -> null
-                !value.startsWith("https://") -> Res.string.mirror_custom_validation_https
-                value.split("{url}").size - 1 != 1 -> Res.string.mirror_custom_validation_template
-                else -> null
-            }
-        _state.update { it.copy(customDraft = value, customDraftError = error) }
+        _state.update { it.copy(customDraft = value, customDraftError = validationErrorFor(value)) }
+    }
+
+    private fun validationErrorFor(value: String): org.jetbrains.compose.resources.StringResource? {
+        if (value.isBlank()) return null
+        return when (MirrorRewriter.validateCustomTemplate(value)) {
+            null -> null
+            CustomTemplateValidationError.MUST_USE_HTTPS -> Res.string.mirror_custom_validation_https
+            CustomTemplateValidationError.INVALID_TEMPLATE -> Res.string.mirror_custom_validation_invalid
+        }
     }
 
     private fun confirmCustom() {
-        val draft = state.value.customDraft
-        val error = state.value.customDraftError
-        if (draft.isBlank() || error != null) return
+        val draft = state.value.customDraft.trim()
+        if (draft.isBlank() || MirrorRewriter.validateCustomTemplate(draft) != null) return
+        val currentPref = state.value.preference
         viewModelScope.launch {
             mirrorRepository.setCustomTemplate(draft)
-            mirrorRepository.setPreference(MirrorPreference.PinnedSingle(MirrorConfig.CUSTOM_ID))
+            if (currentPref is MirrorPreference.AutoPool && MirrorConfig.CUSTOM_ID !in currentPref.enabledIds) {
+                mirrorRepository.setPreference(MirrorPreference.AutoPool(currentPref.enabledIds + MirrorConfig.CUSTOM_ID))
+            }
             _state.update {
                 it.copy(
                     isCustomDialogVisible = false,
@@ -154,90 +272,117 @@ class MirrorPickerViewModel(
         }
     }
 
-    private fun measureLatencies(force: Boolean = false) {
+    private fun clearCustom() {
         viewModelScope.launch {
-            if (!force && state.value.measuredLatencies.isNotEmpty()) return@launch
-            _state.update { it.copy(isMeasuringLatencies = true) }
-            mirrorRepository.measureLatencies()
-            _state.update { it.copy(isMeasuringLatencies = false) }
+            mirrorRepository.setCustomTemplate("")
+            _state.update {
+                it.copy(
+                    isCustomDialogVisible = false,
+                    customDraft = "",
+                    customDraftError = null,
+                )
+            }
         }
     }
 
-    private fun pickFastest() {
-        viewModelScope.launch {
-            _state.update { it.copy(isMeasuringLatencies = true) }
-            val measured = mirrorRepository.measureLatencies().getOrDefault(emptyMap())
-            val fastest = fastestReleaseMirror(state.value.mirrors, measured)
-            _state.update { it.copy(isMeasuringLatencies = false) }
-            if (fastest == null) {
-                _events.send(MirrorPickerEvent.NoMirrorResponded)
-                return@launch
+    private fun measureLatencies() {
+        if (measureJob?.isActive == true) return
+        measureJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isMeasuringLatencies = true) }
+                try {
+                    mirrorRepository.measureLatencies(userInitiated = true)
+                } finally {
+                    _state.update { it.copy(isMeasuringLatencies = false) }
+                }
             }
-            mirrorRepository.setPreference(preferenceFor(fastest.first))
-            _events.send(
-                MirrorPickerEvent.FastestMirrorChosen(
-                    displayName = fastest.first.name,
-                    latencyMs = fastest.second,
-                ),
-            )
-        }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun runTest() {
-        viewModelScope.launch {
-            _state.update { it.copy(isTesting = true, testResult = null) }
-            val template =
-                when (val pref = state.value.preference) {
-                    MirrorPreference.DirectOnly -> {
-                        null
-                    }
-
-                    is MirrorPreference.PinnedSingle -> {
-                        state.value.mirrors
-                            .firstOrNull { it.id == pref.id }
-                            ?.urlTemplate
-                    }
-
-                    is MirrorPreference.AutoPool -> {
-                        state.value.mirrors
-                            .firstOrNull { it.id in pref.enabledIds }
-                            ?.urlTemplate
-                    }
-                }
-            val targetUrl = MirrorRewriter.probeUrl(template)
-
-            val testResult: TestResult =
-                withTimeoutOrNull(5_000L.milliseconds) {
+        testConnectionJob?.cancel()
+        testConnectionJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isTesting = true, testResult = null) }
+                val current = state.value
+                val snapshot =
+                    RoutePlanSnapshot(
+                        preference = current.preference,
+                        catalog = current.mirrors,
+                        customTemplate = current.customTemplate,
+                        measuredLatencies = current.measuredLatencies,
+                    )
+                val primaryRoute = RouteSelector.compileAllowedRoutes(snapshot, TrafficKind.RAW_FILE).firstOrNull()
+                val targetUrl = MirrorRewriter.probeUrl(primaryRoute?.urlTemplate)
+                val testResult: TestResult =
                     try {
-                        val mark = TimeSource.Monotonic.markNow()
-                        val response = testHttpClient.get(targetUrl)
-                        val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                        val status = response.status.value
-                        if (status in 200..299) {
-                            TestResult.Success(elapsedMs)
-                        } else {
-                            TestResult.HttpError(status)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: UnresolvedAddressException) {
-                        TestResult.DnsFailure
-                    } catch (e: Exception) {
-                        logger.error("MirrorPickerViewModel: mirror test failed for $targetUrl", e)
-                        TestResult.Other
+                        withTimeoutOrNull(TEST_TIMEOUT_MS.milliseconds) {
+                            try {
+                                val mark = TimeSource.Monotonic.markNow()
+                                val response =
+                                    auxClientProvider.client.get(targetUrl) {
+                                        attributes.put(NO_MIRROR_REWRITE, true)
+                                    }
+                                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+                                val status = response.status.value
+                                if (status in 200..299) {
+                                    TestResult.Success(elapsedMs)
+                                } else {
+                                    TestResult.HttpError(status)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: UnresolvedAddressException) {
+                                TestResult.DnsFailure
+                            } catch (e: Exception) {
+                                logger.error("MirrorPickerViewModel: mirror test failed for $targetUrl", e)
+                                TestResult.Other
+                            }
+                        } ?: TestResult.Timeout
+                    } finally {
+                        _state.update { it.copy(isTesting = false) }
                     }
-                } ?: TestResult.Timeout
 
-            _state.update { it.copy(isTesting = false, testResult = testResult) }
-        }
+                _state.update { it.copy(testResult = testResult) }
+            }
     }
 
     private fun refresh() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRefreshing = true) }
-            mirrorRepository.refreshCatalog()
-            _state.update { it.copy(isRefreshing = false) }
-        }
+        if (refreshCatalogJob?.isActive == true) return
+        refreshCatalogJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isRefreshing = true) }
+                try {
+                    mirrorRepository.refreshCatalog(userInitiated = true)
+                } finally {
+                    _state.update { it.copy(isRefreshing = false) }
+                }
+            }
+    }
+
+    private fun refreshCatalogInBackground() {
+        if (refreshCatalogJob?.isActive == true) return
+        refreshCatalogJob =
+            viewModelScope.launch {
+                mirrorRepository.refreshCatalog(userInitiated = false)
+            }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        measureJob?.cancel()
+        testConnectionJob?.cancel()
+        refreshCatalogJob?.cancel()
+    }
+
+    private data class ObservedMirrorState(
+        val catalog: List<MirrorConfig>,
+        val pref: MirrorPreference,
+        val customTemplate: String,
+        val latencies: Map<String, Int>,
+    )
+
+    private companion object {
+        const val TEST_TIMEOUT_MS = 5_000L
     }
 }

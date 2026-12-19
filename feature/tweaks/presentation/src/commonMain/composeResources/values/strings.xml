@@ -1,0 +1,32 @@
+<resources>
+    <string name="tweaks_download_directory_title">Download folder</string>
+    <string name="tweaks_download_directory_effective">Current: %1$s</string>
+    <string name="tweaks_download_directory_configured">Custom setting: %1$s</string>
+    <string name="tweaks_download_directory_default">Using the default folder</string>
+    <string name="tweaks_download_directory_custom">Using your custom folder</string>
+    <string name="tweaks_download_directory_internal_fallback">Using the internal compatibility folder</string>
+    <string name="tweaks_download_directory_fallback_reason">Fell back to the default: %1$s</string>
+    <string name="tweaks_download_directory_choose">Choose folder</string>
+    <string name="tweaks_download_directory_reset">Restore default</string>
+    <string name="tweaks_download_directory_exit_fallback">Exit internal fallback</string>
+    <string name="tweaks_download_directory_invalid">That folder can't be used for downloads. Choose a writable local folder.</string>
+    <string name="tweaks_download_directory_not_writable">That folder doesn't exist or isn't writable.</string>
+    <string name="tweaks_download_directory_save_failed">Couldn't save the download folder. Try again.</string>
+    <string name="tweaks_download_directory_android_note">Downloads are staged only in app-controlled folders. Pick one of the app folders below; system folder access is used only for archive export.</string>
+    <string name="tweaks_download_directory_android_external">App downloads folder (custom)</string>
+    <string name="tweaks_download_directory_android_internal">Internal app folder (custom)</string>
+    <string name="tweaks_download_directory_picker_title">Choose an app-controlled folder</string>
+    <string name="tweaks_download_directory_picker_cancel">Cancel</string>
+    <string name="tweaks_archive_destination_title">Archive export destination</string>
+    <string name="tweaks_archive_destination_body">Export only. Downloads never stage in this destination.</string>
+    <string name="tweaks_archive_destination_none">No destination selected</string>
+    <string name="tweaks_archive_destination_selected">Selected: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Choose destination</string>
+    <string name="tweaks_archive_destination_clear">Clear</string>
+    <string name="tweaks_archive_destination_export">Export completed downloads</string>
+    <string name="tweaks_archive_destination_exporting">Exporting…</string>
+    <string name="tweaks_archive_destination_invalid">That archive destination can't be used. Pick a valid destination.</string>
+    <string name="tweaks_archive_destination_export_done">Exported %1$d completed downloads.</string>
+    <string name="tweaks_archive_destination_export_failed">Couldn't export completed downloads. Try again.</string>
+    <string name="tweaks_archive_destination_no_downloads">No completed downloads to export.</string>
+</resources>

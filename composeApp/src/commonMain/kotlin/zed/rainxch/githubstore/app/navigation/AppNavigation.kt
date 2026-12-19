@@ -92,6 +92,7 @@ import zed.rainxch.tweaks.presentation.hidden.HiddenRepositoriesRoot
 import zed.rainxch.tweaks.presentation.hosttokens.HostTokensRoot
 import zed.rainxch.tweaks.presentation.licenses.LicensesRoot
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerRoot
+import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 import zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesRoot
 import zed.rainxch.core.presentation.components.bars.KomiTabCardState
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
@@ -918,6 +919,10 @@ fun AppNavigation(
                             composable<GithubStoreGraph.MirrorPickerScreen> {
                                 MirrorPickerRoot(
                                     onNavigateBack = { navController.popBackStack() },
+                                    onOpenConnectivitySettings = {
+                                        TweaksDeepLinkBus.requestConnectivitySection()
+                                        navController.navigate(GithubStoreGraph.TweaksScreen)
+                                    },
                                 )
                             }
 
