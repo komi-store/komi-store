@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.minus
 import kotlinx.collections.immutable.plus
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +13,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -30,6 +35,9 @@ class IssueDetailViewModel(
     private val repository: RepoPagesRepository,
     private val userSessionRepository: UserSessionRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "issue:$owner/$repo:$issueNumber:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(IssueDetailUiState(issueNumber = issueNumber))
     val state = _state.asStateFlow()
 
@@ -38,7 +46,7 @@ class IssueDetailViewModel(
 
     init {
         load()
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update { it.copy(isLoggedIn = userSessionRepository.isCurrentlyUserLoggedIn()) }
         }
     }
@@ -72,7 +80,7 @@ class IssueDetailViewModel(
     private fun postComment() {
         val text = _state.value.commentText.trim()
         if (text.isEmpty() || _state.value.isPostingComment) return
-        viewModelScope.launch {
+        sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_comment_sign_in)))
                 return@launch
@@ -107,7 +115,7 @@ class IssueDetailViewModel(
 
     private fun reactToIssue() {
         if (_state.value.isReactingIssue) return
-        viewModelScope.launch {
+        sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_react_sign_in)))
                 return@launch
@@ -155,7 +163,7 @@ class IssueDetailViewModel(
 
     private fun reactToComment(commentId: Long) {
         if (commentId in _state.value.reactingCommentIds) return
-        viewModelScope.launch {
+        sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_react_sign_in)))
                 return@launch
@@ -192,7 +200,7 @@ class IssueDetailViewModel(
     }
 
     private fun load() {
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
             repository
                 .getIssueDetail(owner, repo, issueNumber)

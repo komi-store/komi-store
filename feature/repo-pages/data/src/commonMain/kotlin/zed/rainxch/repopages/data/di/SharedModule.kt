@@ -10,6 +10,7 @@ val repoPagesModule =
             RepoPagesRepositoryImpl(
                 clientProvider = get(),
                 logger = get(),
+                gateway = get(),
             )
         }
     }

@@ -3,12 +3,15 @@ package zed.rainxch.feed.presentation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -25,6 +28,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FeedCategory
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -44,6 +48,8 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.layout.withoutBottom
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.personality.usesDecor
 import zed.rainxch.core.presentation.testing.KomiTestTags
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
@@ -61,12 +67,19 @@ fun FeedRoot(
     onNavigateToDetails: (repoId: Long) -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToProfile: () -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: FeedViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
     val listState = rememberLazyStaggeredGridState()
     val coroutineScope = rememberCoroutineScope()
+
+    DisposableEffect(viewModel) {
+        viewModel.onSceneVisible()
+        onDispose { viewModel.onSceneInvisible() }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -75,19 +88,23 @@ fun FeedRoot(
         }
     }
 
-    FeedScreen(
-        state = state,
-        toastState = toastState,
-        listState = listState,
-        onAction = { action ->
-            when (action) {
-                FeedAction.OnSearchClick -> onNavigateToSearch()
-                FeedAction.OnProfileClick -> onNavigateToProfile()
-                is FeedAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
-                else -> viewModel.onAction(action)
-            }
-        },
-    )
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        FeedScreen(
+            state = state,
+            toastState = toastState,
+            listState = listState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    FeedAction.OnSearchClick -> onNavigateToSearch()
+                    FeedAction.OnProfileClick -> onNavigateToProfile()
+                    is FeedAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
+                    else -> viewModel.onAction(action)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -95,6 +112,8 @@ private fun FeedScreen(
     state: FeedState,
     toastState: KomiToastState,
     listState: LazyStaggeredGridState,
+    onNavigateToAuthentication: (() -> Unit)?,
+    onOpenRoutingSettings: (() -> Unit)?,
     onAction: (FeedAction) -> Unit,
 ) {
     // The Desktop sidebar holds the categories and the platform.
@@ -131,55 +150,66 @@ private fun FeedScreen(
         },
         toastState = toastState,
     ) { innerPadding ->
-        DiscoveryFeed(
-            chips = chips,
-            selectedChip = state.selectedCategory.name,
-            status =
-                DiscoveryFeedStatus(
-                    isLoading = state.isLoading,
-                    isRefreshing = state.isRefreshing,
-                    isLoadingMore = state.isLoadingMore,
-                    hasMore = state.hasMore,
-                    isEmpty = state.repos.isEmpty(),
-                    errorMessage = state.errorMessage,
-                    isOffline = state.isOffline,
-                ),
-            listState = listState,
-            gridLayout = state.isGridLayout,
-            bottomInset = innerPadding.calculateBottomPadding(),
-            onSelectChip = { id -> onAction(FeedAction.OnCategorySelected(FeedCategory.valueOf(id))) },
-            onRefresh = { onAction(FeedAction.OnRefresh) },
-            onRetry = { onAction(FeedAction.OnRetry) },
-            onLoadMore = { onAction(FeedAction.OnLoadMore) },
-            modifier = Modifier.padding(innerPadding.withoutBottom()),
-            empty = {
-                FeedEmpty(
-                    category = state.selectedCategory,
-                    platform = state.selectedPlatform,
-                    onReset = { onAction(FeedAction.OnResetFilters) },
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding.withoutBottom())) {
+            state.accessNotice?.let { notice ->
+                GatewayAccessNoticeBanner(
+                    notice = notice.toUi(),
+                    onSignInClick = onNavigateToAuthentication,
+                    onRetryClick = { onAction(FeedAction.OnRetry) },
+                    onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
-            },
-        ) {
-            items(
-                state.repos,
-                key = { card -> "feed_${card.repository.id}" },
-            ) { card ->
-                DiscoveryRepoCard(
-                    discoveryRepositoryUi = card,
-                    onClick = { onAction(FeedAction.OnRepoClick(card.repository)) },
-                    onShareClick = { onAction(FeedAction.OnShareClick(card.repository)) },
-                    onHideClick = { onAction(FeedAction.OnHideRepository(card.repository)) },
-                    onToggleSeen = {
-                        if (card.isSeen) {
-                            onAction(FeedAction.OnMarkAsUnseen(card.repository.id))
-                        } else {
-                            onAction(FeedAction.OnMarkAsSeen(card.repository))
-                        }
-                    },
-                    feed = if (state.isGridLayout) KomiRepoCardFeed.Plain else KomiRepoCardFeed.Release,
-                    compact = state.isGridLayout,
-                    modifier = Modifier.fillMaxWidth().animateItem(),
-                )
+            }
+            DiscoveryFeed(
+                chips = chips,
+                selectedChip = state.selectedCategory.name,
+                status =
+                    DiscoveryFeedStatus(
+                        isLoading = state.isLoading,
+                        isRefreshing = state.isRefreshing,
+                        isLoadingMore = state.isLoadingMore,
+                        hasMore = state.hasMore,
+                        isEmpty = state.repos.isEmpty(),
+                        errorMessage = state.errorMessage,
+                        isOffline = state.isOffline,
+                    ),
+                listState = listState,
+                gridLayout = state.isGridLayout,
+                bottomInset = innerPadding.calculateBottomPadding(),
+                onSelectChip = { id -> onAction(FeedAction.OnCategorySelected(FeedCategory.valueOf(id))) },
+                onRefresh = { onAction(FeedAction.OnRefresh) },
+                onRetry = { onAction(FeedAction.OnRetry) },
+                onLoadMore = { onAction(FeedAction.OnLoadMore) },
+                modifier = Modifier.weight(1f),
+                empty = {
+                    FeedEmpty(
+                        category = state.selectedCategory,
+                        platform = state.selectedPlatform,
+                        onReset = { onAction(FeedAction.OnResetFilters) },
+                    )
+                },
+            ) {
+                items(
+                    state.repos,
+                    key = { card -> "feed_${card.repository.id}" },
+                ) { card ->
+                    DiscoveryRepoCard(
+                        discoveryRepositoryUi = card,
+                        onClick = { onAction(FeedAction.OnRepoClick(card.repository)) },
+                        onShareClick = { onAction(FeedAction.OnShareClick(card.repository)) },
+                        onHideClick = { onAction(FeedAction.OnHideRepository(card.repository)) },
+                        onToggleSeen = {
+                            if (card.isSeen) {
+                                onAction(FeedAction.OnMarkAsUnseen(card.repository.id))
+                            } else {
+                                onAction(FeedAction.OnMarkAsSeen(card.repository))
+                            }
+                        },
+                        feed = if (state.isGridLayout) KomiRepoCardFeed.Plain else KomiRepoCardFeed.Release,
+                        compact = state.isGridLayout,
+                        modifier = Modifier.fillMaxWidth().animateItem(),
+                    )
+                }
             }
         }
     }
