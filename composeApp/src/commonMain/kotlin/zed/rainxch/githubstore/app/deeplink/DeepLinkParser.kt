@@ -218,8 +218,19 @@ object DeepLinkParser {
     }
 
     private fun parseAuthCallback(uri: String): DeepLinkDestination {
-        val state = extractQueryParam(uri, "state")?.let { urlDecode(it) } ?: return DeepLinkDestination.None
-        if (state.isEmpty() || state.length > 256 || !BASE64URL_RE.matches(state)) {
+        val state = extractQueryParam(uri, "state")?.let { urlDecode(it) }
+        val error = extractQueryParam(uri, "error")?.let { urlDecode(it) }
+        if (error != null) {
+            val sanitized = error.take(64).filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+            if (sanitized.isEmpty()) return DeepLinkDestination.None
+            val validState =
+                state
+                    ?.takeIf { it.isNotEmpty() && it.length <= 256 && BASE64URL_RE.matches(it) }
+                    .orEmpty()
+            return DeepLinkDestination.AuthError(reason = sanitized, state = validState)
+        }
+
+        if (state.isNullOrEmpty() || state.length > 256 || !BASE64URL_RE.matches(state)) {
             return DeepLinkDestination.None
         }
 
@@ -229,13 +240,6 @@ object DeepLinkParser {
                 return DeepLinkDestination.None
             }
             return DeepLinkDestination.AuthHandoff(handoffId = handoff, state = state)
-        }
-
-        val error = extractQueryParam(uri, "error")?.let { urlDecode(it) }
-        if (error != null) {
-            val sanitized = error.take(64).filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-            if (sanitized.isEmpty()) return DeepLinkDestination.None
-            return DeepLinkDestination.AuthError(reason = sanitized, state = state)
         }
 
         return DeepLinkDestination.None

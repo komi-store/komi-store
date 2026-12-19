@@ -26,6 +26,22 @@ class AuthErrorMapperTest {
     }
 
     @Test
+    fun oauth_callback_errors_map_to_typed_errors() {
+        assertEquals(AuthError.Denied, callbackErrorToAuthError("access_denied"))
+        assertEquals(AuthError.RateLimited, callbackErrorToAuthError("exchange_failed_github_rate_limit"))
+        assertEquals(
+            AuthError.CodeExpired,
+            callbackErrorToAuthError("exchange_failed_github_bad_verification_code"),
+        )
+        assertEquals(AuthError.CodeExpired, callbackErrorToAuthError("state_missing_or_expired"))
+        assertEquals(AuthError.CodeExpired, callbackErrorToAuthError("invalid_state"))
+        assertEquals(AuthError.Unreachable, callbackErrorToAuthError("exchange_unreachable"))
+        assertEquals(AuthError.Unreachable, callbackErrorToAuthError("exchange_failed_github_unreachable"))
+        assertEquals(AuthError.Unknown, callbackErrorToAuthError("exchange_failed"))
+        assertEquals(AuthError.Unknown, callbackErrorToAuthError("something_new"))
+    }
+
+    @Test
     fun pat_failures_map_to_pat_errors() {
         assertEquals(PatError.InvalidFormat, IllegalArgumentException("Token format not recognized").toPatError())
         assertEquals(PatError.BadCredentials, PatRejectedException(RejectedKind.BadCredentials).toPatError())

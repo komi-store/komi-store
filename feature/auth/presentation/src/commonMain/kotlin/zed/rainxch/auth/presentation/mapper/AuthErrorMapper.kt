@@ -33,6 +33,24 @@ internal fun Throwable.toAuthError(): AuthError =
         else -> AuthError.Unknown
     }
 
+internal fun callbackErrorToAuthError(reason: String): AuthError =
+    when (reason) {
+        "access_denied" -> AuthError.Denied
+
+        "exchange_failed_github_rate_limit" -> AuthError.RateLimited
+
+        "exchange_failed_github_bad_verification_code",
+        "state_missing_or_expired",
+        "invalid_state",
+        -> AuthError.CodeExpired
+
+        "exchange_unreachable",
+        "exchange_failed_github_unreachable",
+        -> AuthError.Unreachable
+
+        else -> AuthError.Unknown
+    }
+
 internal fun Throwable.toPatError(): PatError =
     when (this) {
         is IllegalArgumentException -> {
