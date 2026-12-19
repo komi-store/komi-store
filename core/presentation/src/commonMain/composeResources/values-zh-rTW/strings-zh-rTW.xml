@@ -1598,4 +1598,38 @@
     <string name="reviews_moderation_dismissed_done">檢舉已駁回</string>
     <string name="reviews_moderation_deleted_done">評論已刪除</string>
     <string name="reviews_moderation_banned_done">已禁止該作者參與評論</string>
+    <string name="gateway_auth_required_title">請登入 GitHub 以繼續</string>
+    <string name="gateway_auth_required_message">直連 GitHub 需要登入帳號，以避免匿名請求頻率受限。</string>
+    <string name="gateway_auth_required_action">前往登入</string>
+    <string name="gateway_cooldown_active_title">暫時冷卻中</string>
+    <string name="gateway_cooldown_active_message">因請求頻率受限已暫停連線，請於 %1$d 秒後重試。</string>
+    <string name="gateway_cooldown_active_message_short">因請求頻率受限已暫停連線，請稍後重試。</string>
+    <string name="gateway_notice_retry">重試</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README 與發行說明</string>
+    <string name="tweaks_detail_auto_load_sections_description">開啟詳情頁時自動載入。關閉後，只有點按載入內容才會取得並解析它們。</string>
+    <string name="details_sections_deferred_title">README 與發行說明</string>
+    <string name="details_sections_deferred_body">尚未載入。點按載入內容即可取得並顯示此儲存庫的內容。</string>
+    <string name="details_sections_deferred_load">載入內容</string>
+    <string name="tweaks_connection_max_threads_title">最高允許存取執行緒</string>
+    <string name="tweaks_connection_max_threads_description">全部來源合計允許同時發起的並行網路請求總數 (1-32)。單一站點並行數仍受安全上限保護。</string>
+
+    <string name="mirror_mode_direct_only">僅直連</string>
+    <string name="mirror_mode_auto_pool">自動池</string>
+    <string name="mirror_mode_pinned_single">單通道</string>
+    <string name="mirror_mode_direct_only_desc">始終直連 GitHub，不向任何第三方鏡像傳送請求。</string>
+    <string name="mirror_mode_auto_pool_desc">勾選允許使用的通道。目前通道正常時不切換，僅在斷流或限流時切換下一個候選，未勾選通道絕不探測或重試。</string>
+    <string name="mirror_mode_pinned_single_desc">強制鎖定單一通道，失敗時不自動回退到其他通道。</string>
+    <string name="mirror_pool_min_release_hint">至少保留一條支援安裝檔下載的通道。</string>
+    <string name="mirror_raw_only_badge">僅支援文字檔（不支援安裝檔下載）</string>
+    <string name="mirror_raw_only_pinned_hint">僅支援文字檔，請在自動池中搭配下載通道使用</string>
+    <string name="mirror_custom_configured">已設定：%1$s</string>
+    <string name="mirror_custom_not_configured">點擊設定自訂鏡像 URL 範本</string>
+    <string name="mirror_custom_validation_invalid">須使用 https:// 且包含唯一 {url}，或同時包含 {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">清除</string>
+    <string name="mirror_open_connectivity_settings">代理與連線設定</string>
+    <string name="mirror_measure_active">測速目前啟用通道</string>
+    <string name="mirror_measure_active_sub">僅探測目前模式允許使用的通道</string>
+
+    <string name="gateway_escape_connection_settings">切換通道 / 連線設定</string>
 </resources>

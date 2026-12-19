@@ -1632,4 +1632,38 @@
     <string name="reviews_moderation_dismissed_done">রিপোর্ট খারিজ করা হয়েছে</string>
     <string name="reviews_moderation_deleted_done">রিভিউ মুছে ফেলা হয়েছে</string>
     <string name="reviews_moderation_banned_done">লেখককে রিভিউ থেকে নিষিদ্ধ করা হয়েছে</string>
+    <string name="gateway_auth_required_title">চালিয়ে যেতে GitHub দিয়ে সাইন ইন করুন</string>
+    <string name="gateway_auth_required_message">অজ্ঞাতনামা রেট লিমিট এড়াতে সরাসরি GitHub অনুরোধের জন্য সাইন-ইন করা অ্যাকাউন্ট প্রয়োজন।</string>
+    <string name="gateway_auth_required_action">সাইন ইন করুন</string>
+    <string name="gateway_cooldown_active_title">সাময়িক বিরতি চলছে</string>
+    <string name="gateway_cooldown_active_message">রেট লিমিটের কারণে অনুরোধগুলো সাময়িকভাবে স্থগিত আছে। %1$d সেকেন্ড পর আবার চেষ্টা করুন।</string>
+    <string name="gateway_cooldown_active_message_short">রেট লিমিটের কারণে অনুরোধগুলো সাময়িকভাবে স্থগিত আছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।</string>
+    <string name="gateway_notice_retry">আবার চেষ্টা করুন</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README ও রিলিজ নোট</string>
+    <string name="tweaks_detail_auto_load_sections_description">বিস্তারিত পৃষ্ঠা খোলার সময় স্বয়ংক্রিয়ভাবে লোড হয়। বন্ধ থাকলে কনটেন্ট লোড করুন চাপার পরেই এগুলো আনা ও বিশ্লেষণ করা হয়।</string>
+    <string name="details_sections_deferred_title">README ও রিলিজ নোট</string>
+    <string name="details_sections_deferred_body">এখনও লোড হয়নি। কনটেন্ট লোড করুন এই রিপোজিটরির জন্য এনে দেখাবে।</string>
+    <string name="details_sections_deferred_load">কনটেন্ট লোড করুন</string>
+    <string name="tweaks_connection_max_threads_title">সর্বোচ্চ সমকালীন অনুরোধ থ্রেড</string>
+    <string name="tweaks_connection_max_threads_description">সব উৎস মিলিয়ে অনুমোদিত মোট সমান্তরাল নেটওয়ার্ক অনুরোধ (1-32)। প্রতিটি সাইটের নিরাপত্তা সীমা এখনও প্রযোজ্য।</string>
+
+    <string name="mirror_mode_direct_only">শুধু সরাসরি</string>
+    <string name="mirror_mode_auto_pool">অটো পুল</string>
+    <string name="mirror_mode_pinned_single">পিন করা</string>
+    <string name="mirror_mode_direct_only_desc">সর্বদা সরাসরি GitHub-এ সংযোগ করুন। কোনো থার্ড-পার্টি মিররে কোনো অনুরোধ পাঠানো হবে না।</string>
+    <string name="mirror_mode_auto_pool_desc">অনুমোদিত রুট নির্বাচন করুন। কার্যকর রুটে ডাউনলোড চালু থাকে এবং কেবল ব্যর্থ হলেই পরিবর্তন হয়। অনির্বাচিত রুটে কখনো যোগাযোগ করা হয় না।</string>
+    <string name="mirror_mode_pinned_single_desc">স্বয়ংক্রিয় ফলব্যাক ছাড়াই একটি রুটে ডাউনলোড লক করুন।</string>
+    <string name="mirror_pool_min_release_hint">কমপক্ষে একটি রিলিজ ডাউনলোড রুট চালু রাখুন।</string>
+    <string name="mirror_raw_only_badge">শুধু ফাইল (রিলিজ প্যাকেজের জন্য নয়)</string>
+    <string name="mirror_raw_only_pinned_hint">শুধু ফাইল - অটো পুলে রিলিজ রুটের সাথে ব্যবহার করুন</string>
+    <string name="mirror_custom_configured">সেট করা হয়েছে: %1$s</string>
+    <string name="mirror_custom_not_configured">কাস্টম মিরর URL টেমপ্লেট সেট করুন</string>
+    <string name="mirror_custom_validation_invalid">https:// সহ একবার {url} অথবা {owner}/{repo}/{ref}/{path} ব্যবহার করুন</string>
+    <string name="mirror_custom_clear">মুছুন</string>
+    <string name="mirror_open_connectivity_settings">প্রক্সি ও সংযোগ সেটিংস</string>
+    <string name="mirror_measure_active">সক্রিয় রুট পরীক্ষা করুন</string>
+    <string name="mirror_measure_active_sub">শুধু বর্তমান মোডে অনুমোদিত রুটগুলোই পরীক্ষা করে</string>
+
+    <string name="gateway_escape_connection_settings">রুট ও সংযোগ</string>
 </resources>

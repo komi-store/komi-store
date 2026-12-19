@@ -93,7 +93,7 @@ fun LazyListScope.about(
             qualifier = org.koin.core.qualifier.named("test"),
         )
         val imageTransformer = remember(probeClient) {
-            MarkdownImageTransformer(probeClient)
+            MarkdownImageTransformer()
         }
 
         if (onTranslateLanguage != null) {

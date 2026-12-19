@@ -80,7 +80,7 @@ private fun MarkdownViewerScreen(
 ) {
     val isDark = isSystemInDarkTheme()
     val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-    val imageTransformer = remember(probeClient) { MarkdownImageTransformer(probeClient) }
+    val imageTransformer = remember(probeClient) { MarkdownImageTransformer() }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()
     val components =

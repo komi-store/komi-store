@@ -8,6 +8,8 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.presentation.components.resolveInstalledIcon
 
 internal actual suspend fun loadIconBitmap(
@@ -15,7 +17,12 @@ internal actual suspend fun loadIconBitmap(
     packageName: String?,
     imageUrl: String?,
 ): ImageBitmap? {
-    val installed = packageName?.let { resolveInstalledIcon(context.packageManager, it) }
+    val installed =
+        packageName?.let { pkg ->
+            withContext(Dispatchers.IO) {
+                resolveInstalledIcon(context.packageManager, pkg, targetPx = ICON_SEED_SIZE)
+            }
+        }
     if (installed != null || imageUrl == null) return installed
     // A hardware bitmap keeps its pixels on the GPU, where the quantizer can't read them.
     val request =

@@ -46,7 +46,7 @@ fun rememberAdaptiveListDetailState(): AdaptiveListDetailState =
         AdaptiveListDetailState()
     }
 
-private val AdaptiveListDetailStateSaver: Saver<AdaptiveListDetailState, Any> =
+internal val AdaptiveListDetailStateSaver: Saver<AdaptiveListDetailState, Any> =
     Saver(
         save = { state ->
             val args = state.currentArgs ?: return@Saver booleanArrayOf(false)
@@ -57,6 +57,7 @@ private val AdaptiveListDetailStateSaver: Saver<AdaptiveListDetailState, Any> =
                 args.repo ?: "",
                 args.isComingFromUpdate,
                 args.sourceHost ?: "",
+                args.packageName ?: "",
             )
         },
         restore = { saved ->
@@ -66,11 +67,12 @@ private val AdaptiveListDetailStateSaver: Saver<AdaptiveListDetailState, Any> =
                 AdaptiveListDetailState(
                     initial =
                         AdaptiveDetailArgs(
-                            repositoryId = (saved[1] as? Long) ?: 0L,
-                            owner = (saved[2] as? String)?.takeIf { it.isNotEmpty() },
-                            repo = (saved[3] as? String)?.takeIf { it.isNotEmpty() },
-                            isComingFromUpdate = (saved[4] as? Boolean) ?: false,
-                            sourceHost = (saved[5] as? String)?.takeIf { it.isNotEmpty() },
+                            repositoryId = (saved.getOrNull(1) as? Long) ?: 0L,
+                            owner = (saved.getOrNull(2) as? String)?.takeIf { it.isNotEmpty() },
+                            repo = (saved.getOrNull(3) as? String)?.takeIf { it.isNotEmpty() },
+                            isComingFromUpdate = (saved.getOrNull(4) as? Boolean) ?: false,
+                            sourceHost = (saved.getOrNull(5) as? String)?.takeIf { it.isNotEmpty() },
+                            packageName = (saved.getOrNull(6) as? String)?.takeIf { it.isNotEmpty() },
                         ),
                 )
             }
@@ -218,4 +220,5 @@ fun AdaptiveDetailArgs.matches(other: AdaptiveDetailArgs): Boolean =
     repositoryId == other.repositoryId &&
         owner == other.owner &&
         repo == other.repo &&
-        sourceHost == other.sourceHost
+        sourceHost == other.sourceHost &&
+        packageName == other.packageName

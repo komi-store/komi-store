@@ -27,7 +27,7 @@ fun RepoMarkdown(
             remember { NoOpImageTransformerImpl() }
         } else {
             val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-            remember(probeClient) { MarkdownImageTransformer(probeClient) }
+            remember(probeClient) { MarkdownImageTransformer() }
         }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()
