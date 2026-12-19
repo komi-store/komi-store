@@ -32,7 +32,6 @@ import zed.rainxch.core.data.download.RangeDecision
 import zed.rainxch.core.data.download.RangeRequest
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.ProxyManager
-import zed.rainxch.core.data.network.resolveAndroidSystemProxy
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
@@ -46,6 +45,7 @@ import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
+import java.net.ProxySelector
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -105,7 +105,7 @@ class AndroidDownloader(
                     }
 
                     is ProxyConfig.System -> {
-                        proxy(resolveAndroidSystemProxy())
+                        proxySelector(ProxySelector.getDefault())
                     }
 
                     is ProxyConfig.Http -> {

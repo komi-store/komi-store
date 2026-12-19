@@ -8,6 +8,7 @@ import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
+import java.net.ProxySelector
 
 actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient {
     Authenticator.setDefault(null)
@@ -20,7 +21,9 @@ actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient {
                 }
 
                 is ProxyConfig.System -> {
-                    proxy = resolveAndroidSystemProxy()
+                    config {
+                        proxySelector(ProxySelector.getDefault())
+                    }
                 }
 
                 is ProxyConfig.Http -> {
@@ -74,20 +77,4 @@ actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient {
             }
         }
     }
-}
-
-internal fun resolveAndroidSystemProxy(): Proxy {
-    val httpsHost = System.getProperty("https.proxyHost")?.takeIf { it.isNotBlank() }
-    val httpsPort = System.getProperty("https.proxyPort")?.toIntOrNull()?.takeIf { it in 1..65535 }
-    if (httpsHost != null && httpsPort != null) {
-        return Proxy(Proxy.Type.HTTP, InetSocketAddress(httpsHost, httpsPort))
-    }
-
-    val httpHost = System.getProperty("http.proxyHost")?.takeIf { it.isNotBlank() }
-    val httpPort = System.getProperty("http.proxyPort")?.toIntOrNull()?.takeIf { it in 1..65535 }
-    if (httpHost != null && httpPort != null) {
-        return Proxy(Proxy.Type.HTTP, InetSocketAddress(httpHost, httpPort))
-    }
-
-    return Proxy.NO_PROXY
 }
