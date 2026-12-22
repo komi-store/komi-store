@@ -320,7 +320,59 @@ object VersionMath {
             return compareSemver(parsedA, parsedB)
         }
 
-        return a.compareTo(b)
+        return compareNatural(a, b)
+    }
+
+    // Digit runs compare by value, so a build count of 1001 sorts after 983 instead of before it.
+    private fun compareNatural(
+        a: String,
+        b: String,
+    ): Int {
+        var i = 0
+        var j = 0
+        var result = 0
+        while (result == 0 && i < a.length && j < b.length) {
+            if (a[i].isAsciiDigit() && b[j].isAsciiDigit()) {
+                val aEnd = digitRunEnd(a, i)
+                val bEnd = digitRunEnd(b, j)
+                result = compareDigitRuns(a.substring(i, aEnd), b.substring(j, bEnd))
+                i = aEnd
+                j = bEnd
+            } else {
+                result = a[i].compareTo(b[j])
+                i++
+                j++
+            }
+        }
+        return when {
+            result != 0 -> result
+            i < a.length || j < b.length -> (a.length - i).compareTo(b.length - j)
+            else -> a.compareTo(b)
+        }
+    }
+
+    private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
+
+    private fun digitRunEnd(
+        s: String,
+        start: Int,
+    ): Int {
+        var end = start
+        while (end < s.length && s[end].isAsciiDigit()) end++
+        return end
+    }
+
+    private fun compareDigitRuns(
+        a: String,
+        b: String,
+    ): Int {
+        val aValue = a.trimStart('0')
+        val bValue = b.trimStart('0')
+        return if (aValue.length != bValue.length) {
+            aValue.length.compareTo(bValue.length)
+        } else {
+            aValue.compareTo(bValue)
+        }
     }
 
     private fun compareSemver(
@@ -358,7 +410,7 @@ object VersionMath {
                     aNum != null && bNum != null -> aNum.compareTo(bNum)
                     aNum != null -> -1
                     bNum != null -> 1
-                    else -> ap.compareTo(bp)
+                    else -> compareNatural(ap, bp)
                 }
             if (cmp != 0) return cmp
         }

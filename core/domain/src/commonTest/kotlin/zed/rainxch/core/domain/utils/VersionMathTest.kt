@@ -113,6 +113,24 @@ class VersionMathTest {
     }
 
     @Test
+    fun a_nightly_with_a_longer_build_count_is_newer() {
+        val newer = "nightly-0.1.3-1001-gbb40a7307-20261216-142454"
+        val older = "nightly-0.1.3-983-g22f241b71-20261212-064108"
+        assertTrue(VersionMath.compareVersions(newer, older) > 0)
+        assertTrue(VersionMath.compareVersions(older, newer) < 0)
+        assertTrue(VersionMath.isVersionNewer(newer, older))
+        assertFalse(VersionMath.isVersionNewer(older, newer))
+    }
+
+    @Test
+    fun a_pre_release_with_a_longer_number_is_newer() {
+        assertTrue(VersionMath.isVersionNewer("0.1.3-1001-gbb40a7307", "0.1.3-983-g22f241b71"))
+        assertFalse(VersionMath.isVersionNewer("0.1.3-983-g22f241b71", "0.1.3-1001-gbb40a7307"))
+        assertTrue(VersionMath.isVersionNewer("1.0.0-rc10", "1.0.0-rc9"))
+        assertFalse(VersionMath.isVersionNewer("1.0.0-rc9", "1.0.0-rc10"))
+    }
+
+    @Test
     fun semver_comparison_regression() {
         assertTrue(VersionMath.isVersionNewer("1.2.4", "1.2.3"))
         assertFalse(VersionMath.isVersionNewer("1.2.3", "1.2.4"))

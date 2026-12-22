@@ -50,6 +50,19 @@ class VersionLineTest {
     }
 
     @Test
+    fun a_newer_nightly_with_a_longer_build_count_is_not_flagged() {
+        val line =
+            resolveVersionLine(
+                installedVersion = "nightly-0.1.3-983-g22f241b71-20261212-064108",
+                isPendingInstall = false,
+                pendingInstallVersion = null,
+                latestVersion = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
+            )
+
+        assertFalse(line.isDowngrade)
+    }
+
+    @Test
     fun a_row_with_no_target_shows_only_its_installed_version() {
         val line =
             resolveVersionLine(

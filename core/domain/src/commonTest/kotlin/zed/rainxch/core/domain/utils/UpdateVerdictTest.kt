@@ -368,6 +368,12 @@ class UpdateVerdictTest {
     }
 
     @Test
+    fun a_longer_commit_count_in_a_git_describe_tag_reports_update() {
+        val result = decide(installedTag = "v0.1.3-983-g22f241b71", matchedTag = "v0.1.3-1001-gbb40a7307")
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
     fun beta_build_bump_reports_update() {
         val result =
             decide(
