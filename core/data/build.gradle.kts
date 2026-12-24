@@ -14,9 +14,6 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(libs.kotlin.stdlib)
-                implementation(libs.kotlinx.datetime)
-
                 implementation(projects.core.domain)
 
                 implementation(libs.bundles.ktor.common)
@@ -38,18 +35,12 @@ kotlin {
 
                 implementation(libs.shizuku.api)
                 implementation(libs.shizuku.provider)
-                compileOnly(libs.hidden.api.stub)
 
                 implementation(libs.dhizuku.api)
 
                 implementation(libs.libsu.core)
 
                 implementation(libs.androidx.work.runtime)
-            }
-        }
-
-        jvmMain {
-            dependencies {
             }
         }
 
@@ -61,7 +52,6 @@ kotlin {
 
         jvmTest {
             dependencies {
-                implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.ktor.client.mock)
                 implementation(libs.androidx.room.testing)

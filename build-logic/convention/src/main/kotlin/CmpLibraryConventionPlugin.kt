@@ -3,7 +3,6 @@ import org.gradle.api.Project
 import org.gradle.kotlin.dsl.dependencies
 import zed.rainxch.githubstore.convention.configureStabilityAnalyzer
 import zed.rainxch.githubstore.convention.libs
-import kotlin.text.get
 
 class CmpLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {

@@ -6,7 +6,6 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
@@ -17,7 +16,6 @@ kotlin {
         }
         jvmTest {
             dependencies {
-                implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.core)
             }
         }

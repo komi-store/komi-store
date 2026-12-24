@@ -35,13 +35,6 @@
     </issue>
 
     <issue
-        id="ObsoleteSdkInt"
-        message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
-        <location
-            file="src/main/res/mipmap-anydpi-v26"/>
-    </issue>
-
-    <issue
         id="VectorPath"
         message="Very long vector path (22313 characters), which is bad for performance. Considering reducing precision, removing minor details or rasterizing vector."
         errorLine1="            android:pathData=&quot;M5100 14990 c-72 -8 -179 -32 -223 -49 -16 -6 -39 -11 -51 -11 -13 0"

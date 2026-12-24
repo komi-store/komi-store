@@ -145,24 +145,10 @@
 -keep class co.touchlab.kermit.** { *; }
 -dontwarn co.touchlab.kermit.**
 
-# ── MOKO Permissions ──────────────────────────────────────────────────────
--keep class dev.icerock.moko.permissions.** { *; }
--dontwarn dev.icerock.moko.**
-
 # ── BuildKonfig (Generated Build Constants) ────────────────────────────────
 -keep class zed.rainxch.githubstore.BuildConfig { *; }
 -keep class zed.rainxch.**.BuildKonfig { *; }
 -keep class **.BuildKonfig { *; }
-
-# ── AndroidX Security / Crypto ─────────────────────────────────────────────
--keep class androidx.security.crypto.** { *; }
--keep class com.google.crypto.tink.** { *; }
--dontwarn com.google.crypto.tink.**
--dontwarn com.google.errorprone.annotations.**
-
-# ── Firebase (if integrated) ──────────────────────────────────────────────
--keep class com.google.firebase.** { *; }
--dontwarn com.google.firebase.**
 
 # ── Shizuku (Silent Install) ─────────────────────────────────────────────
 # The UserService class name is passed to Shizuku via ComponentName — R8 must

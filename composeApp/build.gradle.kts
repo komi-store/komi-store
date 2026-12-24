@@ -2,15 +2,10 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     alias(libs.plugins.convention.cmp.library)
-    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.hot.reload)
 }
 
 kotlin {
-    compilerOptions {
-        freeCompilerArgs.add("-Xexpect-actual-classes")
-    }
-
     sourceSets {
         commonMain.dependencies {
             implementation(projects.core.data)
@@ -70,16 +65,11 @@ kotlin {
 
             implementation(libs.jetbrains.compose.navigation)
             implementation(libs.bundles.koin.common)
-            implementation(libs.jetbrains.compose.material.icons.extended)
 
             implementation(libs.touchlab.kermit)
             implementation(libs.kotlinx.collections.immutable)
-            implementation(libs.kotlinx.serialization.json)
 
             implementation(libs.jetbrains.compose.runtime)
-            implementation(libs.jetbrains.compose.foundation)
-            implementation(libs.jetbrains.compose.material3)
-            implementation(libs.jetbrains.compose.ui)
             implementation(libs.jetbrains.compose.components.resources)
 
             implementation(libs.androidx.compose.ui.tooling.preview)
@@ -89,13 +79,8 @@ kotlin {
 
         jvmMain {
             dependencies {
-                implementation(projects.core.presentation)
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation(libs.kotlin.stdlib)
-                implementation(libs.koin.compose)
-                implementation(libs.koin.compose.viewmodel)
-                implementation(libs.koin.compose.viewmodel)
 
                 implementation(libs.slf4j.simple)
                 implementation(libs.jna.platform)
