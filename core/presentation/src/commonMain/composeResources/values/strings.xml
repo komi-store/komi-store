@@ -1731,4 +1731,8 @@
     <string name="mirror_measure_active_sub">Probes only routes allowed by the current mode</string>
 
     <string name="gateway_escape_connection_settings">Routes &amp; connection</string>
+    <string name="apps_local_ahead_title">Installed version is ahead of remote</string>
+    <string name="apps_local_ahead_message">The installed version on this device is newer than the latest release on the remote repository. The remote tag or package may have been removed or retracted.</string>
+    <string name="apps_local_ahead_confirm">Got it</string>
+    <string name="apps_local_ahead_cd">Installed version is ahead of remote</string>
 </resources>

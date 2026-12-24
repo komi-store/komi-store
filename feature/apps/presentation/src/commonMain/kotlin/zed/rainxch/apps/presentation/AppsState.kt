@@ -78,6 +78,7 @@ data class AppsState(
     val appPendingUninstall: InstalledAppUi? = null,
     val appPendingDiscard: InstalledAppUi? = null,
     val appPendingRemoveFromLibrary: InstalledAppUi? = null,
+    val appAheadWarning: InstalledAppUi? = null,
     val pendingExternalImportCount: Int = 0,
     val showImportProposalBanner: Boolean = false,
     val isExternalImportInFlight: Boolean = false,

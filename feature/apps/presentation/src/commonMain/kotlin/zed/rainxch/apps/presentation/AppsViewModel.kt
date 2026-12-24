@@ -579,6 +579,14 @@ class AppsViewModel(
                 _state.update { it.copy(appPendingRemoveFromLibrary = null) }
             }
 
+            is AppsAction.OnShowAheadWarning -> {
+                _state.update { it.copy(appAheadWarning = action.app) }
+            }
+
+            AppsAction.OnDismissAheadWarning -> {
+                _state.update { it.copy(appAheadWarning = null) }
+            }
+
             is AppsAction.OnCancelInProgressDownload -> {
                 runOrchestratorAction("cancel", action.key) { downloadOrchestrator.cancel(it) }
             }
@@ -1273,17 +1281,6 @@ class AppsViewModel(
                     regex = draftFilter.takeIf { it.isNotEmpty() },
                     fallbackToOlderReleases = draftFallback,
                 )
-                try {
-                    installedAppsRepository.checkForUpdates(
-                        packageName = app.packageName,
-                        demand = TaskDemand.ForegroundNeeded,
-                        userInitiated = true,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.warn("Failed to recheck ${app.packageName} after saving advanced settings: ${e.message}")
-                }
                 _state.update {
                     it.copy(
                         advancedSettingsApp = null,

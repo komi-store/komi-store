@@ -52,9 +52,12 @@ import zed.rainxch.apps.presentation.import.components.ImportProposalBanner
 import zed.rainxch.apps.presentation.model.AppGroup
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.core.presentation.components.ScrollbarContainer
+import zed.rainxch.core.presentation.components.buttons.KomiButton
+import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiFab
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
+import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
@@ -74,6 +77,9 @@ import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.core.presentation.utils.formatLastChecked
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.add_by_link
+import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_confirm
+import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_message
+import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_title
 import zed.rainxch.githubstore.core.presentation.res.apps_section_in_progress
 import zed.rainxch.githubstore.core.presentation.res.apps_section_pending_installs
 import zed.rainxch.githubstore.core.presentation.res.apps_section_up_to_date
@@ -213,6 +219,31 @@ fun AppsRoot(
         PendingRemoveFromLibrarySheet(
             app = app,
             onAction = viewModel::onAction,
+        )
+    }
+
+    state.appAheadWarning?.let {
+        KomiDialog(
+            onDismissRequest = { viewModel.onAction(AppsAction.OnDismissAheadWarning) },
+            title = {
+                KomiText(
+                    text = stringResource(Res.string.apps_local_ahead_title),
+                    role = KomiTextRole.CardTitle,
+                )
+            },
+            text = {
+                KomiText(
+                    text = stringResource(Res.string.apps_local_ahead_message),
+                    role = KomiTextRole.Body,
+                )
+            },
+            confirmButton = {
+                KomiButton(
+                    onClick = { viewModel.onAction(AppsAction.OnDismissAheadWarning) },
+                    label = stringResource(Res.string.apps_local_ahead_confirm),
+                    variant = KomiButtonVariant.Primary,
+                )
+            },
         )
     }
 }

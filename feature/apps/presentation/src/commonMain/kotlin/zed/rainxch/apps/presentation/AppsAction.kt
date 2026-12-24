@@ -215,6 +215,12 @@ sealed interface AppsAction {
 
     data object OnDismissRemoveFromLibraryDialog : AppsAction
 
+    data class OnShowAheadWarning(
+        val app: InstalledAppUi,
+    ) : AppsAction
+
+    data object OnDismissAheadWarning : AppsAction
+
     data object OnImportProposalReview : AppsAction
 
     data object OnImportProposalDismiss : AppsAction

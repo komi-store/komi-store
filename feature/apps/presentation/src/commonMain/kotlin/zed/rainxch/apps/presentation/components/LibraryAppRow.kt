@@ -6,7 +6,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -16,6 +19,7 @@ import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.res.apps_remove_from_library_menu
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -24,11 +28,13 @@ import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.components.overlays.KomiDropdown
 import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
 import zed.rainxch.core.presentation.components.overlays.KomiMenuTone
+import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.advanced_settings_open
 import zed.rainxch.githubstore.core.presentation.res.apps_compact_more_actions
 import zed.rainxch.githubstore.core.presentation.res.apps_ignore_updates
+import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_cd
 import zed.rainxch.githubstore.core.presentation.res.apps_menu_item_active
 import zed.rainxch.githubstore.core.presentation.res.apps_skip_version
 import zed.rainxch.githubstore.core.presentation.res.apps_skip_version_unskip
@@ -85,6 +91,17 @@ fun LibraryAppRow(
         progress = LibraryProgress.Working.takeIf { appItem.isWorking },
         framed = framed,
     ) {
+        if (appItem.showsAheadWarning) {
+            CompositionLocalProvider(LocalContentColor provides LocalPersonality.current.colors.error) {
+                KomiIconButton(
+                    icon = Icons.Rounded.WarningAmber,
+                    contentDescription = stringResource(Res.string.apps_local_ahead_cd),
+                    onClick = { onAction(AppsAction.OnShowAheadWarning(app)) },
+                    variant = KomiButtonVariant.Text,
+                    size = KomiIconButtonSize.Sm,
+                )
+            }
+        }
         MainAction(appItem = appItem, onAction = onAction)
         AppMenu(appItem = appItem, onAction = onAction)
     }
@@ -96,6 +113,15 @@ private val AppItem.isWorking: Boolean
         updateState is UpdateState.CheckingUpdate ||
             updateState is UpdateState.Downloading ||
             updateState is UpdateState.Installing
+
+private val AppItem.showsAheadWarning: Boolean
+    get() {
+        val app = installedApp
+        return app.advisory == UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE &&
+            !isWorking &&
+            app.updateCheckEnabled &&
+            !app.isPendingInstall
+    }
 
 @Composable
 private fun AppItem.status(): Pair<String, LibraryStatusTone> {

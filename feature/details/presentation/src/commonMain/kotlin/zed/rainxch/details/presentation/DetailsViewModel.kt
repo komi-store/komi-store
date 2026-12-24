@@ -230,6 +230,7 @@ class DetailsViewModel(
     private var whatsNewTranslationJob: Job? = null
     private var reviewsJob: Job? = null
     private var apkInspectJob: Job? = null
+    private var toggleIncludeBetasJob: Job? = null
 
     // Fixed on the first load so the page cannot start fetching after a later setting change.
     @Volatile
@@ -938,25 +939,82 @@ class DetailsViewModel(
     private fun toggleIncludeBetas() {
         val app = _state.value.installedApp ?: return
         val newValue = !app.includePreReleases
-        sceneScope.launch {
-            try {
-                installedAppsRepository.setIncludePreReleases(
-                    packageName = app.packageName,
-                    enabled = newValue,
-                )
-
-                installedAppsRepository.checkForUpdates(
-                    packageName = app.packageName,
-                    demand = TaskDemand.ForegroundNeeded,
-                    userInitiated = true,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.warn("toggleIncludeBetas failed for ${app.packageName}: ${t.message}")
+        toggleIncludeBetasJob?.cancel()
+        toggleIncludeBetasJob =
+            sceneScope.launch {
+                try {
+                    installedAppsRepository.setIncludePreReleases(
+                        packageName = app.packageName,
+                        enabled = newValue,
+                    )
+                    val releases = _state.value.allReleases
+                    if (releases.isNotEmpty()) {
+                        applyChannelToggleWithReleases(app = app, includePreReleases = newValue, releases = releases)
+                    } else {
+                        installedAppsRepository.checkForUpdates(
+                            packageName = app.packageName,
+                            demand = TaskDemand.ForegroundNeeded,
+                            userInitiated = true,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.warn("toggleIncludeBetas failed for ${app.packageName}: ${t.message}")
+                }
             }
+    }
+
+    private suspend fun applyChannelToggleWithReleases(
+        app: InstalledApp,
+        includePreReleases: Boolean,
+        releases: List<GithubRelease>,
+    ) {
+        installedAppsRepository.checkForUpdatesWithReleases(
+            packageName = app.packageName,
+            releases = releases,
+        )
+        val refreshed = installedAppsRepository.getAppByPackage(app.packageName) ?: app
+        val target =
+            releases.updateTargetOf(refreshed)
+                ?: releases.firstChannelCandidateFor(includePreReleases)
+                ?: return
+        val anchor =
+            refreshed.installedAssetName
+                ?: refreshed.latestAssetName
+                ?: refreshed.pendingInstallAssetName
+        val (assets, primary) = recomputeAssetsForRelease(target, refreshed, anchor)
+        val category =
+            if (target.isEffectivelyPreRelease()) {
+                ReleaseCategory.PRE_RELEASE
+            } else {
+                ReleaseCategory.STABLE
+            }
+        val insights = computeReleaseInsights(releases, refreshed)
+        whatsNewTranslationJob?.cancel()
+        _state.update { state ->
+            state.copy(
+                installedApp = refreshed,
+                selectedRelease = target,
+                selectedReleaseCategory = category,
+                installableAssets = assets,
+                primaryAsset = primary,
+                mergedChangelog = insights.mergedChangelog,
+                mergedChangelogBaseTag = insights.mergedChangelogBaseTag,
+                stalledStableSinceDays = insights.stalledStableSinceDays,
+                latestStableHasInstallableAsset = insights.latestStableHasInstallableAsset,
+                whatsNewTranslation = TranslationState(),
+                whatsNewMeasuredHeightPx = null,
+            )
         }
     }
+
+    private fun List<GithubRelease>.firstChannelCandidateFor(includePreReleases: Boolean): GithubRelease? =
+        if (includePreReleases) {
+            firstInCategory(ReleaseCategory.ALL)
+        } else {
+            firstInCategory(ReleaseCategory.STABLE) ?: firstInCategory(ReleaseCategory.ALL)
+        }
 
     private fun switchToStable() {
         val stable = _state.value.latestStableRelease() ?: return

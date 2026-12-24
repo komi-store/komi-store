@@ -1631,4 +1631,8 @@
     <string name="mirror_measure_active_sub">仅探测当前模式允许使用的通道</string>
 
     <string name="gateway_escape_connection_settings">切换通道 / 连接设置</string>
+    <string name="apps_local_ahead_title">当前版本高于云端记录</string>
+    <string name="apps_local_ahead_message">本机安装的版本高于云端当前最新版本，可能是远端删除了版本标签（Tag）或撤回了安装包。</string>
+    <string name="apps_local_ahead_confirm">知道了</string>
+    <string name="apps_local_ahead_cd">当前版本高于云端记录</string>
 </resources>

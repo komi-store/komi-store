@@ -164,7 +164,11 @@ private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease
     val installedIsPreRelease =
         allReleases
             .firstOrNull { VersionMath.isSameVersion(it.tagName, app.installedVersion) }
-            ?.isEffectivelyPreRelease() == true
+            ?.isEffectivelyPreRelease()
+            ?: (
+                VersionMath.isPreReleaseTag(app.installedVersion) ||
+                    VersionMath.isPreReleaseTag(app.installedVersionName)
+            )
     if (!installedIsPreRelease) return false
     return !VersionMath.isSameVersion(stable.tagName, app.installedVersion)
 }

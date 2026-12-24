@@ -1,6 +1,8 @@
 package zed.rainxch.details.presentation
 
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.installation.InstallSource
+import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.details.presentation.model.DownloadStage
 import zed.rainxch.details.presentation.model.TranslationState
 import kotlin.test.Test
@@ -116,13 +118,81 @@ class RawDetailsStateMapperTest {
         assertTrue(installing.isInstalling)
     }
 
+    @Test
+    fun canSwitchToStable_falls_back_to_installedVersion_preRelease_tag_when_out_of_window() {
+        val stable = release(id = 1, tagName = "v1.0.0", isPrerelease = false, description = null)
+        val state =
+            RawDetailsState(
+                installedApp = installedApp(version = "v2.0.0-beta.1", versionName = "2.0.0-beta.1"),
+                allReleases = listOf(stable),
+                latestStableHasInstallableAsset = true,
+            ).toView()
+
+        assertTrue(state.canSwitchToStable)
+    }
+
+    @Test
+    fun canSwitchToStable_falls_back_to_installedVersionName_and_respects_stable_match() {
+        val stable = release(id = 1, tagName = "v1.0.0", isPrerelease = false, description = null)
+        val viaVersionName =
+            RawDetailsState(
+                installedApp = installedApp(version = "2.0.0", versionName = "2.0.0-rc1"),
+                allReleases = listOf(stable),
+                latestStableHasInstallableAsset = true,
+            ).toView()
+        assertTrue(viaVersionName.canSwitchToStable)
+
+        val matchedStable = release(id = 2, tagName = "v1.1.0", isPrerelease = false, description = null)
+        val respectsMatch =
+            RawDetailsState(
+                installedApp = installedApp(version = "v1.1.0", versionName = "1.1.0-rc1"),
+                allReleases = listOf(matchedStable, stable),
+                latestStableHasInstallableAsset = true,
+            ).toView()
+        assertFalse(respectsMatch.canSwitchToStable)
+    }
+
+    private fun installedApp(
+        version: String,
+        versionName: String?,
+    ): InstalledApp =
+        InstalledApp(
+            packageName = "com.acme.demo",
+            repoId = 1L,
+            repoName = "demo",
+            repoOwner = "acme",
+            repoOwnerAvatarUrl = "",
+            repoDescription = null,
+            primaryLanguage = "Kotlin",
+            repoUrl = "https://github.com/acme/demo",
+            installedVersion = version,
+            installedAssetName = "demo.apk",
+            installedAssetUrl = "https://example.invalid/demo.apk",
+            latestVersion = "v1.0.0",
+            latestAssetName = "demo.apk",
+            latestAssetUrl = "https://example.invalid/demo.apk",
+            latestAssetSize = 1024L,
+            appName = "Demo",
+            installSource = InstallSource.THIS_APP,
+            installedAt = 1L,
+            lastCheckedAt = 1L,
+            lastUpdatedAt = 1L,
+            isUpdateAvailable = false,
+            signingFingerprint = null,
+            systemArchitecture = "arm64-v8a",
+            fileExtension = "apk",
+            installedVersionName = versionName,
+        )
+
     private fun release(
         id: Long,
         description: String?,
+        tagName: String = "v1.0.$id",
+        isPrerelease: Boolean = false,
     ): GithubRelease =
         GithubRelease(
             id = id,
-            tagName = "v1.0.$id",
+            tagName = tagName,
             name = null,
             publishedAt = "2026-01-01T00:00:00Z",
             description = description,
@@ -130,5 +200,6 @@ class RawDetailsStateMapperTest {
             tarballUrl = "",
             zipballUrl = "",
             htmlUrl = "",
+            isPrerelease = isPrerelease,
         )
 }
