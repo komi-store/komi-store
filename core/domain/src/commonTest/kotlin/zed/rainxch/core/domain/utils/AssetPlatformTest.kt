@@ -49,4 +49,40 @@ class AssetPlatformTest {
         assertEquals(DiscoveryPlatform.Android, assetPlatformOf("app-arm64-v8a-release.apk"))
         assertEquals(DiscoveryPlatform.Android, assetPlatformOf("v2rayNG_2.2.5_universal.apk"))
     }
+
+    @Test
+    fun archive_assets_are_detected_from_name() {
+        assertTrue(isArchiveAsset("komi-store-1.0.0.zip"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.ZIP"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.zip?download=1"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.7z"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tar.gz"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tar.xz"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tar.zst"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tgz"))
+        assertFalse(isArchiveAsset("komi-store-1.0.0.apk"))
+        assertFalse(isArchiveAsset("komi-store-1.0.0.exe"))
+    }
+
+    @Test
+    fun archive_assets_fall_back_to_download_url() {
+        assertTrue(
+            isArchiveAsset(
+                assetName = "download",
+                downloadUrl = "https://example.com/releases/1.0.0/komi-store.zip?token=abc",
+            ),
+        )
+        assertTrue(
+            isArchiveAsset(
+                assetName = "download",
+                downloadUrl = "https://example.com/releases/1.0.0/komi-store.tar.xz",
+            ),
+        )
+        assertFalse(
+            isArchiveAsset(
+                assetName = "download",
+                downloadUrl = "https://example.com/releases/1.0.0/komi-store.msi",
+            ),
+        )
+    }
 }

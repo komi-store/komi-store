@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
@@ -74,6 +77,7 @@ import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.ReleaseLines
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.platforms
 import zed.rainxch.core.domain.utils.toDiscoveryPlatform
@@ -102,6 +106,7 @@ import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
 import zed.rainxch.githubstore.core.presentation.res.details_unlink_external_app_failure
 import zed.rainxch.githubstore.core.presentation.res.details_unlink_external_app_success
@@ -112,6 +117,10 @@ import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.failed_to_uninstall
 import zed.rainxch.githubstore.core.presentation.res.installer_saved_downloads
 import zed.rainxch.githubstore.core.presentation.res.link_copied_to_clipboard
+import zed.rainxch.githubstore.core.presentation.res.zip_already_exists
+import zed.rainxch.githubstore.core.presentation.res.zip_save_directory_title
+import zed.rainxch.githubstore.core.presentation.res.zip_save_failed
+import zed.rainxch.githubstore.core.presentation.res.zip_saved_success
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded_retry_in
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded_signin_hint
@@ -722,6 +731,36 @@ class DetailsViewModel(
                     logger.warn("Open transfer download failed: $err")
                 }
             }
+
+            is DetailsAction.SaveZipAsset -> {
+                saveZipAsset(action.asset)
+            }
+        }
+    }
+
+    private fun saveZipAsset(asset: GithubAsset) {
+        if (!platform.isDesktop) return
+        if (!isArchiveAsset(asset.name, asset.downloadUrl)) return
+
+        viewModelScope.launch {
+            val existing = downloader.getDownloadedFilePath(asset.name)
+            if (existing != null) {
+                logger.warn("ZIP asset already exists: $existing")
+                _events.send(
+                    DetailsEvent.OnMessage(
+                        getString(Res.string.zip_already_exists, asset.name),
+                    ),
+                )
+                return@launch
+            }
+
+            downloadAsset(
+                downloadUrl = asset.downloadUrl,
+                assetName = asset.name,
+                sizeBytes = asset.size,
+                releaseTag = _state.value.selectedRelease?.tagName.orEmpty(),
+                saveOnly = true,
+            )
         }
     }
 
@@ -1847,6 +1886,11 @@ class DetailsViewModel(
         val release = _state.value.selectedRelease
         val installedApp = _state.value.installedApp
 
+        if (primary != null && isArchiveAsset(primary.name, primary.downloadUrl)) {
+            saveZipAsset(primary)
+            return
+        }
+
         if (primary != null && release != null) {
             if (!ignoreDowngrade &&
                 installedApp != null &&
@@ -2203,6 +2247,7 @@ class DetailsViewModel(
         sizeBytes: Long,
         releaseTag: String,
         isUpdate: Boolean,
+        saveOnly: Boolean = false,
     ) {
         var installFired = false
         downloadOrchestrator
@@ -2250,6 +2295,31 @@ class DetailsViewModel(
                         if (installFired) return@collect
                         installFired = true
                         val filePath = entry.filePath ?: return@collect
+
+                        if (saveOnly) {
+                            _state.value =
+                                _state.value.copy(
+                                    isDownloading = false,
+                                    downloadStage = DownloadStage.IDLE,
+                                    downloadProgressPercent = null,
+                                )
+                            currentAssetName = null
+                            appendLog(
+                                assetName = assetName,
+                                size = sizeBytes,
+                                tag = releaseTag,
+                                result = LogResult.Downloaded,
+                            )
+                            logger.info("Saved ZIP asset to $filePath")
+                            _events.send(
+                                DetailsEvent.OnMessage(
+                                    getString(Res.string.zip_saved_success, assetName),
+                                ),
+                            )
+                            downloadOrchestrator.dismiss(packageKey)
+                            return@collect
+                        }
+
                         _state.value =
                             _state.value.copy(downloadStage = DownloadStage.VERIFYING)
                         appendLog(
@@ -2640,6 +2710,7 @@ class DetailsViewModel(
         assetName: String,
         sizeBytes: Long,
         releaseTag: String,
+        saveOnly: Boolean = false,
     ) {
         currentDownloadJob?.cancel()
         val packageKey = orchestratorKey()
@@ -2691,6 +2762,7 @@ class DetailsViewModel(
                         sizeBytes = sizeBytes,
                         releaseTag = releaseTag,
                         isUpdate = false,
+                        saveOnly = saveOnly,
                     )
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

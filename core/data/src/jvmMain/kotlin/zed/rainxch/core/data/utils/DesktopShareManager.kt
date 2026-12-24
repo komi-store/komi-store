@@ -63,4 +63,26 @@ class DesktopShareManager : ShareManager {
             }
         }
     }
+
+    override fun pickDirectory(
+        title: String,
+        onResult: (String?) -> Unit,
+    ) {
+        SwingUtilities.invokeLater {
+            val chooser =
+                JFileChooser().apply {
+                    dialogTitle = title
+                    fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+                }
+
+            val result = chooser.showOpenDialog(null)
+            onResult(
+                if (result == JFileChooser.APPROVE_OPTION) {
+                    chooser.selectedFile.absolutePath
+                } else {
+                    null
+                },
+            )
+        }
+    }
 }

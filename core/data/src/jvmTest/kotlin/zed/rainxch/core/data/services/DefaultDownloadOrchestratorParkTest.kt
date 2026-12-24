@@ -519,6 +519,12 @@ class DefaultDownloadOrchestratorParkTest {
             suggestedFileName: String?,
         ): String = error("saveToFile is not part of the park path")
 
+        override suspend fun saveAssetToDirectory(
+            url: String,
+            directoryPath: String,
+            fileName: String,
+        ): String = error("saveAssetToDirectory is not part of the park path")
+
         override suspend fun getDownloadedFilePath(fileName: String): String? = filePath
 
         override suspend fun cancelDownload(fileName: String): Boolean = false

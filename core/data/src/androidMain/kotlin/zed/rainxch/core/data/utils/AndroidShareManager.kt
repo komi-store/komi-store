@@ -130,4 +130,11 @@ class AndroidShareManager(
             }
         }
     }
+
+    override fun pickDirectory(
+        title: String,
+        onResult: (String?) -> Unit,
+    ) {
+        onResult(null)
+    }
 }

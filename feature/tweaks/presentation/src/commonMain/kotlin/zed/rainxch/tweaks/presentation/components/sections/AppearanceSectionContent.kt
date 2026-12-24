@@ -117,6 +117,17 @@ fun appearanceSectionContent(
                         },
                     )
                 }
+
+                SettingsRow(
+                    title = stringResource(Res.string.details_seed_colors_title),
+                    subtitle = stringResource(Res.string.details_seed_colors_description),
+                    trailing = {
+                        KomiSwitch(
+                            checked = state.detailsSeedColorsEnabled,
+                            onCheckedChange = { onAction(TweaksAction.OnDetailsSeedColorsToggled(it)) },
+                        )
+                    },
+                )
             }
         }
 

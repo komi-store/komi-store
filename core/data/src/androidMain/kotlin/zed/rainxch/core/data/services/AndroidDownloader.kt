@@ -550,6 +550,12 @@ class AndroidDownloader(
             file.absolutePath
         }
 
+    override suspend fun saveAssetToDirectory(
+        url: String,
+        directoryPath: String,
+        fileName: String,
+    ): String = error("Directory saving is not supported on Android")
+
     override suspend fun getDownloadedFilePath(fileName: String): String? =
         withContext(Dispatchers.IO) {
             val file = File(files.appDownloadsDir(), fileName)

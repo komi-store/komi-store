@@ -28,6 +28,10 @@ import zed.rainxch.githubstore.core.presentation.res.proxy_port
 import zed.rainxch.githubstore.core.presentation.res.proxy_save
 import zed.rainxch.githubstore.core.presentation.res.proxy_username
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_custom
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_download_dir_default
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_download_dir_pick
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_download_dir_reset
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_download_dir_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_main_section
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_mode_http
 import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_mode_no_proxy
@@ -44,6 +48,7 @@ import zed.rainxch.tweaks.presentation.TweaksAction
 import zed.rainxch.tweaks.presentation.TweaksState
 import zed.rainxch.tweaks.presentation.components.shell.SettingsExpandableRow
 import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
+import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 import zed.rainxch.tweaks.presentation.connection.PasteProxyUrlSheet
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
@@ -166,6 +171,33 @@ fun connectionSectionContent(
                 }
             }
         }
+    }
+
+    SettingsGroup(modifier = modifier) {
+        SettingsRow(
+            title = stringResource(Res.string.tweaks_connection_download_dir_title),
+            subtitle = state.downloadDirectory
+                ?: stringResource(Res.string.tweaks_connection_download_dir_default),
+            last = true,
+            trailing = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnPickDownloadDirectory) },
+                        label = stringResource(Res.string.tweaks_connection_download_dir_pick),
+                        variant = KomiButtonVariant.Outline,
+                        size = KomiButtonSize.Sm,
+                    )
+                    if (state.downloadDirectory != null) {
+                        KomiButton(
+                            onClick = { onAction(TweaksAction.OnResetDownloadDirectory) },
+                            label = stringResource(Res.string.tweaks_connection_download_dir_reset),
+                            variant = KomiButtonVariant.Text,
+                            size = KomiButtonSize.Sm,
+                        )
+                    }
+                }
+            },
+        )
     }
 
     if (state.connectionPasteSheetOpen) {

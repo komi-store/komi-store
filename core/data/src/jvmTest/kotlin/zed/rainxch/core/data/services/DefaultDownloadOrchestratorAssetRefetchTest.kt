@@ -392,6 +392,12 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             suggestedFileName: String?,
         ): String = error("saveToFile is not part of this path")
 
+        override suspend fun saveAssetToDirectory(
+            url: String,
+            directoryPath: String,
+            fileName: String,
+        ): String = error("saveAssetToDirectory is not part of this path")
+
         override suspend fun getDownloadedFilePath(fileName: String): String = "/tmp/komi-refetch-test/$fileName"
 
         override suspend fun cancelDownload(fileName: String): Boolean = false

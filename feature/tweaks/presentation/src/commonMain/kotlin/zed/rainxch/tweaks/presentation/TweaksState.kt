@@ -99,6 +99,8 @@ data class TweaksState(
     val desktopSection: DesktopSection = DesktopSection.LOOK,
     val showBatteryOptimizationCard: Boolean = false,
     val customForgeHosts: ImmutableSet<String> = persistentSetOf(),
+    val downloadDirectory: String? = null,
+    val detailsSeedColorsEnabled: Boolean = true,
     val showCustomForgesDialog: Boolean = false,
     val customForgeDraft: String = "",
     val customForgeError: String? = null,
