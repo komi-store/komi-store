@@ -3,9 +3,11 @@ package zed.rainxch.githubstore
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +38,6 @@ import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
 import zed.rainxch.githubstore.utils.applyDisplayModePreference
-import zed.rainxch.githubstore.utils.updateSystemBars
 
 class MainActivity : ComponentActivity() {
     private var deepLinkUri by mutableStateOf<String?>(null)
@@ -112,7 +113,16 @@ class MainActivity : ComponentActivity() {
             App(
                 deepLinkUri = deepLinkUri,
                 onResolvedDarkTheme = { isDarkTheme ->
-                    this@MainActivity.updateSystemBars(isDarkTheme)
+                    val barStyle =
+                        if (isDarkTheme) {
+                            SystemBarStyle.dark(Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                        }
+                    this@MainActivity.enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle,
+                    )
                 },
                 onContentPainted = { contentPainted.set(true) },
             )

@@ -21,7 +21,6 @@ import zed.rainxch.details.domain.model.SaveInstalledAppParams
 import zed.rainxch.details.domain.model.UpdateInstalledAppParams
 import zed.rainxch.details.domain.system.InstallationManager
 import kotlin.time.Clock.System
-import kotlin.time.ExperimentalTime
 
 @Suppress("LongParameterList")
 class InstallationManagerImpl(
@@ -75,7 +74,6 @@ class InstallationManagerImpl(
         }
     }
 
-    @OptIn(ExperimentalTime::class)
     override suspend fun saveNewInstalledApp(params: SaveInstalledAppParams): InstalledApp? =
         try {
             val apkInfo = params.apkInfo

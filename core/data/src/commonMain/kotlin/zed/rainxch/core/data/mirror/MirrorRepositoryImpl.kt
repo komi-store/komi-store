@@ -32,6 +32,7 @@ import zed.rainxch.core.data.network.MirrorRewriter
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.data.secure.KSafeMigrationGate
 import zed.rainxch.core.data.secure.MigrationEntry
 import zed.rainxch.core.data.secure.migrateDataStoreToKSafe
 import zed.rainxch.core.data.secure.safeDelete
@@ -69,38 +70,38 @@ class MirrorRepositoryImpl(
         extraBufferCapacity = 4,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    private val migrationDeferred = CompletableDeferred<Unit>()
+    private val migrationGate =
+        KSafeMigrationGate(appScope) {
+            migrateDataStoreToKSafe(
+                legacy = legacyDataStore,
+                ksafe = ksafe,
+                markerKey = MIGRATION_MARKER,
+                entries =
+                    listOf(
+                        MigrationEntry(
+                            legacyKey = stringPreferencesKey("mirror_preferred_id"),
+                            ksafeKey = K_PREFERRED,
+                        ),
+                        MigrationEntry(
+                            legacyKey = stringPreferencesKey("mirror_custom_template"),
+                            ksafeKey = K_CUSTOM_TEMPLATE,
+                        ),
+                        MigrationEntry(
+                            legacyKey = stringPreferencesKey("mirror_cached_list_json"),
+                            ksafeKey = K_CACHED_JSON,
+                        ),
+                        MigrationEntry(
+                            legacyKey = longPreferencesKey("mirror_cached_list_at"),
+                            ksafeKey = K_CACHED_AT,
+                        ),
+                    ),
+            )
+        }
     private val catalogLoaded = CompletableDeferred<Unit>()
 
     init {
         appScope.launch {
-            val _ =
-                runCatching {
-                    migrateDataStoreToKSafe(
-                    legacy = legacyDataStore,
-                    ksafe = ksafe,
-                    markerKey = MIGRATION_MARKER,
-                    entries = listOf(
-                        MigrationEntry(
-                            legacyKey = stringPreferencesKey("mirror_preferred_id"),
-                            ksafeKey = K_PREFERRED
-                        ),
-                        MigrationEntry(
-                            legacyKey = stringPreferencesKey("mirror_custom_template"),
-                            ksafeKey = K_CUSTOM_TEMPLATE
-                        ),
-                        MigrationEntry(
-                            legacyKey = stringPreferencesKey("mirror_cached_list_json"),
-                            ksafeKey = K_CACHED_JSON
-                        ),
-                        MigrationEntry(
-                            legacyKey = longPreferencesKey("mirror_cached_list_at"),
-                            ksafeKey = K_CACHED_AT
-                        ),
-                    ),
-                )
-            }
-            migrationDeferred.complete(Unit)
+            migrationGate.await()
             try {
                 val cachedEntries = readCachedMirrorEntries()
                 _catalog.value = readCachedCatalogOrBundled(cachedEntries)
@@ -147,7 +148,7 @@ class MirrorRepositoryImpl(
 
     override fun observePreference(): Flow<MirrorPreference> =
         flow {
-            migrationDeferred.await()
+            migrationGate.await()
             emitAll(
                 combine(
                     ksafe.safeGetFlow(K_ROUTING_MODE, ""),
@@ -168,7 +169,7 @@ class MirrorRepositoryImpl(
         }
 
     override suspend fun setPreference(pref: MirrorPreference) {
-        migrationDeferred.await()
+        migrationGate.await()
         val currentCatalog = _catalog.value.ifEmpty { BundledMirrors.ALL }
         val customTemplate = ksafe.safeGet(K_CUSTOM_TEMPLATE, "")
         if (!RouteSelector.hasValidReleaseAssetRoute(pref, currentCatalog, customTemplate)) {
@@ -194,12 +195,12 @@ class MirrorRepositoryImpl(
 
     override fun observeCustomTemplate(): Flow<String> =
         flow {
-            migrationDeferred.await()
+            migrationGate.await()
             emitAll(ksafe.safeGetFlow(K_CUSTOM_TEMPLATE, ""))
         }
 
     override suspend fun setCustomTemplate(template: String) {
-        migrationDeferred.await()
+        migrationGate.await()
         val trimmed = template.trim()
         val currentCatalog = _catalog.value.ifEmpty { BundledMirrors.ALL }
         if (trimmed.isEmpty()) {

@@ -16,7 +16,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
-import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.repository.TweaksRepositoryImpl
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
@@ -213,7 +213,7 @@ class DownloadDirectorySettingsTest {
                 DesktopDownloader(
                     files = FakeFileLocations(defaultDir),
                     tokenStore = FakeTokenStore(),
-                    digestVerifier = DesktopDigestVerifier(),
+                    digestVerifier = StreamDigestVerifier,
                     targetResolver = resolver,
                     proxyConfigProvider = { ProxyConfig.None },
                     downloadClientFactory = { fakeOkHttpClient() },

@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,7 @@ class AndroidDownloadArchiveExporter(
                         IllegalArgumentException("Source is not a completed download: $sourceFilePath"),
                     )
                 }
-                val uri = Uri.parse(destinationUri)
+                val uri = destinationUri.toUri()
                 if (uri.scheme.isNullOrBlank()) {
                     return@withContext Result.failure(
                         IllegalArgumentException("Destination must be a URI with a scheme: $destinationUri"),

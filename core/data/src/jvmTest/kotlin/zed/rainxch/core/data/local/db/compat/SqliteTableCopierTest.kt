@@ -14,7 +14,7 @@ class SqliteTableCopierTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val copier = SqliteTableCopier(::openJvmConnection)
+    private val copier = SqliteTableCopier(::openBundledConnection)
 
     @Test
     fun a_failed_table_copy_rolls_back_the_whole_target() {
@@ -61,7 +61,7 @@ class SqliteTableCopierTest {
             )
         }
         val detachFailingCopier =
-            SqliteTableCopier { path -> DetachFailingConnection(openJvmConnection(path)) }
+            SqliteTableCopier { path -> DetachFailingConnection(openBundledConnection(path)) }
 
         val result =
             detachFailingCopier.copy(

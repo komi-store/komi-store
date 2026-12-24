@@ -1,9 +1,8 @@
 package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
 
 @Dao
@@ -23,7 +22,7 @@ interface CacheDao {
         now: Long,
     ): List<CacheEntryEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun put(entry: CacheEntryEntity)
 
     @Query("DELETE FROM cache_entries WHERE `key` = :key")

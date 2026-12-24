@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.model.installation.ExternalInstallerApp
@@ -19,7 +19,7 @@ class ExternalInstallerDiscovery(
     override suspend fun listInstallers(): List<ExternalInstallerApp> =
         withContext(Dispatchers.IO) {
             val packageManager = context.packageManager
-            val probe = Uri.parse("content://${context.packageName}.fileprovider/probe.apk")
+            val probe = "content://${context.packageName}.fileprovider/probe.apk".toUri()
             val probes =
                 listOf(
                     Intent(Intent.ACTION_VIEW)

@@ -33,9 +33,7 @@ import zed.rainxch.core.domain.model.account.UserProfile
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
-@OptIn(ExperimentalTime::class)
 class UserSessionRepositoryImpl(
     private val tokenStore: TokenStore,
     private val cacheManager: CacheManager,

@@ -26,7 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
-import zed.rainxch.core.data.network.AndroidDigestVerifier
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.services.root.RootServiceManager
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
@@ -106,7 +106,7 @@ class AutoUpdateWorkerValidationTest {
                     single<InstalledAppsRepository> { RecordingInstalledAppsRepository(trackedApp) }
                     single<Installer> { installer }
                     single<Downloader> { downloader }
-                    single<DigestVerifier> { AndroidDigestVerifier() }
+                    single<DigestVerifier> { StreamDigestVerifier }
                     single<TweaksRepository> { StaticTweaksRepository(InstallerType.ROOT) }
                     single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
                     single { rootServiceManager }
@@ -166,7 +166,7 @@ class AutoUpdateWorkerValidationTest {
                         single<InstalledAppsRepository> { recordingRepository }
                         single<Installer> { installer }
                         single<Downloader> { freshDownloader }
-                        single<DigestVerifier> { AndroidDigestVerifier() }
+                        single<DigestVerifier> { StreamDigestVerifier }
                         single<TweaksRepository> { StaticTweaksRepository(InstallerType.ROOT) }
                         single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
                         single { rootServiceManager }
@@ -386,7 +386,7 @@ class AutoUpdateWorkerValidationTest {
                     single<InstalledAppsRepository> { repo }
                     single<Installer> { installer }
                     single<Downloader> { downloaderOverride ?: downloader }
-                    single<DigestVerifier> { AndroidDigestVerifier() }
+                    single<DigestVerifier> { StreamDigestVerifier }
                     single<TweaksRepository> { StaticTweaksRepository(InstallerType.ROOT) }
                     single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
                     single<RootServiceManager> { root }

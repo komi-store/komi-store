@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.services.root
 
 import android.content.Context
+import androidx.core.content.edit
 import co.touchlab.kermit.Logger
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CompletableDeferred
@@ -27,7 +28,7 @@ open class RootServiceManager(
 
     private fun rememberGranted(granted: Boolean) {
         if (prefs.getBoolean(KEY_GRANTED_BEFORE, false) != granted) {
-            prefs.edit().putBoolean(KEY_GRANTED_BEFORE, granted).apply()
+            prefs.edit { putBoolean(KEY_GRANTED_BEFORE, granted) }
         }
     }
 

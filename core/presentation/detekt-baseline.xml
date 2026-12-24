@@ -15,7 +15,7 @@
     <ID>CyclomaticComplexMethod:KomiRepoCard.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun KomiRepoCard( name: String, owner: String, language: String, description: String, platforms: ImmutableList&lt;DiscoveryPlatform&gt;, stars: Int, downloads: Int, releasedAgoDays: Int, onOpen: () -&gt; Unit, modifier: Modifier = Modifier, onLongPress: (() -&gt; Unit)? = null, monogram: String? = null, imageUrl: String? = null, feed: KomiRepoCardFeed = KomiRepoCardFeed.Plain, rank: Int = 1, version: String? = null, dailyStars: Int = 0, compact: Boolean = false, index: Int = 0, tilt: Boolean = false, releasedAt: String? = null, ratingAverage: Double? = null, ratingCount: Int = 0, )</ID>
     <ID>CyclomaticComplexMethod:KomiSurface.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun MangaSurface( personality: MangaPersonality, modifier: Modifier = Modifier, elevation: KomiSurfaceElevation, paper: KomiSurfacePaper, screentone: KomiScreentone, screentoneBoost: Float, onClick: (() -&gt; Unit)?, onLongClick: (() -&gt; Unit)?, hoverEnabled: Boolean?, tilt: Float, topEdgeOnly: Boolean, contentPadding: PaddingValues, content: @Composable () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:SyntaxHighlightedCode.kt$private fun languageOf(hint: String): SyntaxLanguage</ID>
-    <ID>CyclomaticComplexMethod:TimeFormatters.kt$@OptIn(ExperimentalTime::class) private fun parseIsoInstantLenient(isoInstant: String): Instant?</ID>
+    <ID>CyclomaticComplexMethod:TimeFormatters.kt$private fun parseIsoInstantLenient(isoInstant: String): Instant?</ID>
     <ID>FunctionNaming:ScrollbarContainer.jvm.kt$private fun GridScrollbarAdapter( gridState: LazyGridState, ): GridScrollbarAdapterBase</ID>
     <ID>FunctionNaming:ScrollbarContainer.jvm.kt$private fun StaggeredGridScrollbarAdapter( gridState: LazyStaggeredGridState, ): GridScrollbarAdapterBase</ID>
     <ID>LongParameterList:KomiText.kt$( type: zed.rainxch.core.presentation.personality.model.PersonalityType, role: KomiTextRole, fontSize: TextUnit, fontWeight: FontWeight?, letterSpacing: TextUnit, lineHeight: TextUnit, )</ID>
@@ -142,7 +142,7 @@
     <ID>ReturnCount:ScrollbarContainer.jvm.kt$internal fun estimateGridContentHeight( totalItemsCount: Int, visibleItems: List&lt;GridItemExtent&gt;, lanes: Int, mainAxisItemSpacing: Int, contentPadding: Int, ): Float</ID>
     <ID>ReturnCount:ScrollbarContainer.jvm.kt$private fun estimateStaggeredGridContentSize(layoutInfo: LazyStaggeredGridLayoutInfo): Float</ID>
     <ID>ReturnCount:SyntaxHighlightedCode.kt$private fun buildHighlighted( code: String, language: SyntaxLanguage, isDark: Boolean, ): AnnotatedString</ID>
-    <ID>ReturnCount:TimeFormatters.kt$@OptIn(ExperimentalTime::class) private fun parseIsoInstantLenient(isoInstant: String): Instant?</ID>
+    <ID>ReturnCount:TimeFormatters.kt$private fun parseIsoInstantLenient(isoInstant: String): Instant?</ID>
     <ID>TooGenericExceptionCaught:InstalledAppIcon.android.kt$t: Throwable</ID>
     <ID>TooManyFunctions:KomiBadge.kt$zed.rainxch.core.presentation.components.badge.KomiBadge.kt</ID>
     <ID>TooManyFunctions:KomiButton.kt$zed.rainxch.core.presentation.components.buttons.KomiButton.kt</ID>

@@ -31,6 +31,7 @@ import zed.rainxch.core.domain.model.account.github.GithubDeviceStart
 import zed.rainxch.core.domain.model.account.github.GithubDeviceTokenSuccess
 import zed.rainxch.feature.auth.data.BuildKonfig
 import java.util.concurrent.TimeoutException
+import kotlin.time.Clock
 
 class AuthenticationRepositoryImpl(
     private val tokenStore: TokenStore,
@@ -95,7 +96,7 @@ class AuthenticationRepositoryImpl(
         withContext(Dispatchers.IO) {
             val clientId = BuildKonfig.GITHUB_CLIENT_ID
             val timeoutMs = start.expiresInSec * 1000L
-            val startTime = System.currentTimeMillis()
+            val startTime = Clock.System.now().toEpochMilliseconds()
 
             val initialJitter = (0..2000).random().toLong()
             delay(initialJitter)
@@ -108,7 +109,7 @@ class AuthenticationRepositoryImpl(
             logger.debug("⏱️ Polling started. Timeout: ${start.expiresInSec}s, Interval: ${start.intervalSec}s")
 
             while (isActive) {
-                if (System.currentTimeMillis() - startTime >= timeoutMs) {
+                if (Clock.System.now().toEpochMilliseconds() - startTime >= timeoutMs) {
                     throw TimeoutException(
                         "Authentication timed out after ${start.expiresInSec} seconds. Please try again.",
                     )
@@ -395,7 +396,7 @@ class AuthenticationRepositoryImpl(
                         scope = null,
                         refreshToken = null,
                         refreshTokenExpiresIn = null,
-                        savedAtEpochMillis = System.currentTimeMillis(),
+                        savedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
                     )
                 saveTokenWithVerification(dto.toDomain())
                 Result.success(accessToken)
@@ -443,7 +444,7 @@ class AuthenticationRepositoryImpl(
                     scope = null,
                     refreshToken = null,
                     refreshTokenExpiresIn = null,
-                    savedAtEpochMillis = System.currentTimeMillis(),
+                    savedAtEpochMillis = Clock.System.now().toEpochMilliseconds(),
                 )
 
             try {

@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.core.data.repository
 
 import co.touchlab.kermit.Logger
@@ -61,7 +59,6 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
 
@@ -272,18 +269,7 @@ class StarredRepositoryImpl(
 
                 // Keep the streaming rows written by each page; only prune rows that are no
                 // longer starred once the full compatibility sync has seen every page.
-                if (seenRepoIds.isEmpty()) {
-                    starredRepoDao.clearAll()
-                } else {
-                    val staleIds =
-                        starredRepoDao
-                            .getAllStarred()
-                            .firstOrNull()
-                            .orEmpty()
-                            .map { it.repoId }
-                            .filter { it !in seenRepoIds }
-                    staleIds.forEach { staleId -> starredRepoDao.deleteStarredById(staleId) }
-                }
+                pruneStarredNotIn(seenRepoIds)
                 Result.success(Unit)
             } catch (e: RateLimitException) {
                 Result.failure(e)
@@ -348,7 +334,9 @@ class StarredRepositoryImpl(
                 .orEmpty()
                 .map { it.repoId }
                 .filter { it !in seenRepoIds }
-        staleIds.forEach { staleId -> starredRepoDao.deleteStarredById(staleId) }
+        staleIds.chunked(DELETE_BATCH_SIZE).forEach { batch ->
+            starredRepoDao.deleteStarredByIds(batch)
+        }
     }
 
     private suspend fun fetchUserPage(
@@ -742,6 +730,8 @@ private data class StableReleaseInfo(
     val version: String?,
     val url: String?,
 )
+
+private const val DELETE_BATCH_SIZE = 500
 
 private fun HttpStatusException.toRateLimitException(): RateLimitException =
     RateLimitException(

@@ -29,9 +29,7 @@ import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
-@OptIn(ExperimentalTime::class)
 class FeedRepositoryImpl(
     private val backendApiClient: BackendApiClient,
     private val cacheManager: CacheManager,

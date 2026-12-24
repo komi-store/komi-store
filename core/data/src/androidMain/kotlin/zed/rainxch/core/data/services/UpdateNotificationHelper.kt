@@ -1,15 +1,12 @@
 package zed.rainxch.core.data.services
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
+import androidx.core.app.PendingIntentCompat
 import co.touchlab.kermit.Logger
 import zed.rainxch.core.domain.model.installation.InstalledApp
 
@@ -28,16 +25,9 @@ internal object UpdateNotificationHelper {
         tag: String,
     ): Boolean {
         if (appsWithUpdates.isEmpty()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted =
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                Logger.w { "$tag: POST_NOTIFICATIONS permission not granted, skipping notification" }
-                return false
-            }
+        if (!context.canPostNotificationsCompat()) {
+            Logger.w { "$tag: Notifications not permitted, skipping notification" }
+            return false
         }
 
         val title =
@@ -61,11 +51,12 @@ internal object UpdateNotificationHelper {
                 }
         val pendingIntent =
             launchIntent?.let {
-                PendingIntent.getActivity(
+                PendingIntentCompat.getActivity(
                     context,
                     0,
                     it,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    PendingIntent.FLAG_UPDATE_CURRENT,
+                    false,
                 )
             }
         val notification =

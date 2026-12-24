@@ -11,12 +11,12 @@ import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.compat.DatabaseConversion
 import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
-import zed.rainxch.core.data.local.db.compat.JvmDatabaseFileOperations
 import zed.rainxch.core.data.local.db.compat.JvmDatabaseTargetFactory
+import zed.rainxch.core.data.local.db.compat.LocalDatabaseFileOperations
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
-import zed.rainxch.core.data.local.db.compat.openJvmConnection
-import zed.rainxch.core.data.local.db.compat.openJvmReadOnlyConnection
+import zed.rainxch.core.data.local.db.compat.openBundledConnection
+import zed.rainxch.core.data.local.db.compat.openBundledReadOnlyConnection
 import zed.rainxch.core.data.local.db.migrations.MIGRATIONS
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
@@ -25,17 +25,17 @@ import java.io.File
 private val databaseStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal fun createDatabaseBootstrap(reporter: DiagnosticReporter = NoOpDiagnosticReporter): DatabaseBootstrap {
-    val files = JvmDatabaseFileOperations()
+    val files = LocalDatabaseFileOperations()
     val conversion =
         DatabaseConversion(
             schema = DatabaseSchema.CURRENT,
-            inspector = SqliteSchemaInspector(::openJvmReadOnlyConnection),
+            inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection),
             files = files,
             backupRoot = { File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path },
             salvage =
                 DatabaseSalvage(
                     targetFactory = JvmDatabaseTargetFactory(),
-                    copier = SqliteTableCopier(::openJvmConnection),
+                    copier = SqliteTableCopier(::openBundledConnection),
                     files = files,
                 ),
         )

@@ -145,7 +145,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock.System
-import kotlin.time.ExperimentalTime
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 import zed.rainxch.details.presentation.res.Res as DetailsRes
 
@@ -385,7 +384,6 @@ class DetailsViewModel(
         }
     }
 
-    @OptIn(ExperimentalTime::class)
     fun onAction(action: DetailsAction) {
         when (action) {
             DetailsAction.Retry -> {
@@ -883,7 +881,6 @@ class DetailsViewModel(
         val latestStableHasInstallableAsset: Boolean,
     )
 
-    @OptIn(ExperimentalTime::class)
     private fun computeReleaseInsights(
         allReleases: List<GithubRelease>,
         installedApp: InstalledApp?,
@@ -2812,7 +2809,6 @@ class DetailsViewModel(
         }
     }
 
-    @OptIn(ExperimentalTime::class)
     private fun nowEpochMs(): Long = System.now().toEpochMilliseconds()
 
     private fun findReleaseForTag(releaseTag: String): GithubRelease? =
@@ -3349,7 +3345,6 @@ class DetailsViewModel(
             }
     }
 
-    @OptIn(ExperimentalTime::class)
     private fun appendLog(
         assetName: String,
         size: Long,
@@ -4010,7 +4005,6 @@ class DetailsViewModel(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    @OptIn(ExperimentalTime::class)
     private fun loadInitial() {
         cancelAllReadJobs()
         releaseWindowGate.advancePageGeneration()
@@ -4221,7 +4215,6 @@ class DetailsViewModel(
         }
 
     @Suppress("TooGenericExceptionCaught")
-    @OptIn(ExperimentalTime::class)
     private fun revalidateReleases(
         expectedPageGen: Long = releaseWindowGate.currentPageGeneration,
         expectedWindowToken: Long = releaseWindowGate.currentWindowToken,
@@ -4355,7 +4348,6 @@ class DetailsViewModel(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    @OptIn(ExperimentalTime::class)
     private fun refresh() {
         val repo = _state.value.repository
         if (_state.value.isRefreshing || repo == null) return

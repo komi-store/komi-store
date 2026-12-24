@@ -63,6 +63,7 @@ kotlin {
             implementation(libs.robolectric)
             implementation(libs.androidx.work.testing)
             implementation(libs.kotlinx.coroutines.core)
+            runtimeOnly(libs.sqlite.bundled.jvm)
         }
     }
 }

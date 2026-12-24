@@ -35,6 +35,7 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.scheduling.AuthFreezeController
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.net.URLEncoder
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
 @Suppress("LongParameterList")
@@ -521,7 +522,7 @@ class AuthenticationViewModel(
         if (loginState !is AuthLoginState.DevicePrompt) return
         val deviceCode = loginState.start.deviceCode
 
-        val sinceLast = System.currentTimeMillis() - lastPollStartedAtMs
+        val sinceLast = Clock.System.now().toEpochMilliseconds() - lastPollStartedAtMs
         if (sinceLast < MIN_MANUAL_POLL_SPACING_MS) {
             logger.debug("Manual poll suppressed — only ${sinceLast}ms since last poll")
             return
@@ -623,7 +624,7 @@ class AuthenticationViewModel(
 
     private fun pollOnce(deviceCode: String) {
         if (pollOnceJob?.isActive == true || _state.value.isPolling) return
-        lastPollStartedAtMs = System.currentTimeMillis()
+        lastPollStartedAtMs = Clock.System.now().toEpochMilliseconds()
         pollOnceJob =
             viewModelScope
                 .launch {
@@ -634,7 +635,7 @@ class AuthenticationViewModel(
     }
 
     private suspend fun doPoll(deviceCode: String) {
-        lastPollStartedAtMs = System.currentTimeMillis()
+        lastPollStartedAtMs = Clock.System.now().toEpochMilliseconds()
         _state.update { it.copy(isPolling = true) }
         try {
             logger.debug("Polling device token (code=${deviceCode.take(8)}..., interval=${pollingIntervalMs}ms, path=$authPath)")
@@ -728,7 +729,7 @@ class AuthenticationViewModel(
         savedStateHandle[KEY_VERIFICATION_URI_COMPLETE] = startUi.verificationUriComplete
         savedStateHandle[KEY_INTERVAL_SEC] = startUi.intervalSec
         savedStateHandle[KEY_EXPIRES_IN_SEC] = startUi.expiresInSec
-        savedStateHandle[KEY_START_TIME_MILLIS] = System.currentTimeMillis()
+        savedStateHandle[KEY_START_TIME_MILLIS] = Clock.System.now().toEpochMilliseconds()
         savedStateHandle[KEY_AUTH_PATH] = path.name
     }
 
@@ -751,7 +752,7 @@ class AuthenticationViewModel(
                 return
             }
 
-        val elapsedSec = ((System.currentTimeMillis() - startTimeMillis) / 1000).toInt()
+        val elapsedSec = ((Clock.System.now().toEpochMilliseconds() - startTimeMillis) / 1000).toInt()
         val remainingSec = expiresInSec - elapsedSec
 
         if (remainingSec <= 0) {

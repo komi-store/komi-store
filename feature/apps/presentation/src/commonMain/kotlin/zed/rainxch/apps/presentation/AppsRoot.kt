@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.apps.presentation
 
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +92,6 @@ import zed.rainxch.githubstore.core.presentation.res.last_checked
 import zed.rainxch.githubstore.core.presentation.res.no_apps_found
 import zed.rainxch.githubstore.core.presentation.res.search_your_apps
 import zed.rainxch.githubstore.core.presentation.res.uninstall
-import kotlin.time.ExperimentalTime
 import zed.rainxch.core.presentation.layout.withoutBottom
 import zed.rainxch.apps.presentation.components.LibraryAppRow
 import zed.rainxch.apps.presentation.components.LibraryDownloadRow

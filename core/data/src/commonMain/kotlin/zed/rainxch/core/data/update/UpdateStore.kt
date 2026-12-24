@@ -21,6 +21,7 @@ import zed.rainxch.core.domain.update.InstallBindingState
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 
 // The row, same-repo siblings, and fence revision captured in one immediate transaction.
 internal data class UpdateSnapshot(
@@ -322,7 +323,7 @@ internal class UpdateStore(
             val updated = installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
             if (updated > 0) {
                 if (!enabled) {
-                    installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
+                    installedAppsDao.clearUpdateCheckMetadata(packageName, Clock.System.now().toEpochMilliseconds())
                 }
                 fenceDao.advanceForInstall(packageName)
             }
@@ -374,14 +375,14 @@ internal class UpdateStore(
     suspend fun markChecked(packageName: String) {
         inTransaction {
             if (installedAppsDao.getAppByPackage(packageName) == null) return@inTransaction
-            installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
+            installedAppsDao.updateLastChecked(packageName, Clock.System.now().toEpochMilliseconds())
             fenceDao.advanceForInstall(packageName)
         }
     }
 
     suspend fun clearStoredUpdateState(packageName: String) {
         writeUpdateState(packageName) {
-            installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
+            installedAppsDao.clearUpdateCheckMetadata(packageName, Clock.System.now().toEpochMilliseconds())
         }
     }
 
@@ -430,7 +431,7 @@ internal class UpdateStore(
             is UpdateWrite.Unmatched -> {
                 installedAppsDao.clearUpdateFlagKeepBaseline(
                     app.packageName,
-                    System.currentTimeMillis(),
+                    Clock.System.now().toEpochMilliseconds(),
                     UpdateCheckMetadataCodec.encode(write.outcome, current.updateCheckMetadataJson),
                 ) > 0
             }
@@ -500,7 +501,7 @@ internal class UpdateStore(
         installedAppsDao.updateCheckMetadata(
             packageName = app.packageName,
             updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(outcome, app.updateCheckMetadataJson),
-            timestamp = System.currentTimeMillis(),
+            timestamp = Clock.System.now().toEpochMilliseconds(),
         ) > 0
 
     private suspend fun commitKnown(
@@ -513,7 +514,7 @@ internal class UpdateStore(
         val canonicalMatchedDigest = ArtifactDigest.canonical(matchedAsset.digest)
         val latestVersionCode = resolveLatestVersionCode(app, matchedRelease, matchedAsset, canonicalMatchedDigest)
 
-        val now = System.currentTimeMillis()
+        val now = Clock.System.now().toEpochMilliseconds()
         val written =
             installedAppsDao.updateVersionInfo(
                 packageName = app.packageName,

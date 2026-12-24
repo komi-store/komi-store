@@ -2,9 +2,8 @@ package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.local.db.entities.FavoriteRepoEntity
 
@@ -22,7 +21,7 @@ interface FavoriteRepoDao {
     @Query("SELECT EXISTS(SELECT 1 FROM favorite_repos WHERE repoId = :repoId)")
     suspend fun isFavoriteSync(repoId: Long): Boolean
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertFavorite(repo: FavoriteRepoEntity)
 
     @Delete

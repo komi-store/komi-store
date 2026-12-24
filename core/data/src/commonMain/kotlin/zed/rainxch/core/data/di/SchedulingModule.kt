@@ -196,9 +196,6 @@ internal fun Module.registerScheduling() {
         InstalledAppsWindowCheckRunner(
             installedAppsDao = get(),
             installer = get(),
-            clientProvider = get(),
-            backendApiClient = get(),
-            forgejoClientRegistry = get(),
             packageMonitor = get(),
             digestVerifier = get(),
             logger = get(),
@@ -206,7 +203,6 @@ internal fun Module.registerScheduling() {
             updateStore = get(),
             diagnosticReporter = get(),
             gateway = get(),
-            tokenStore = get(),
             historyDao = get(),
             observationIngressOverride = get(),
             localProbePortOverride = get(),

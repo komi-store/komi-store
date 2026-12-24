@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.home.data.repository
 
 import io.ktor.client.HttpClient
@@ -55,7 +53,6 @@ import zed.rainxch.home.domain.repository.HomeRepository
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.ExperimentalTime
 
 @Suppress("LargeClass")
 class HomeRepositoryImpl(
@@ -132,7 +129,6 @@ class HomeRepositoryImpl(
         val userInitiated: Boolean = false,
     )
 
-    @OptIn(ExperimentalTime::class)
     override fun getTrendingRepositories(
         platforms: Set<DiscoveryPlatform>,
         page: Int,
@@ -157,7 +153,6 @@ class HomeRepositoryImpl(
         )
     }
 
-    @OptIn(ExperimentalTime::class)
     override fun getHotReleaseRepositories(
         platforms: Set<DiscoveryPlatform>,
         page: Int,
@@ -182,7 +177,6 @@ class HomeRepositoryImpl(
         )
     }
 
-    @OptIn(ExperimentalTime::class)
     override fun getMostPopular(
         platforms: Set<DiscoveryPlatform>,
         page: Int,

@@ -1,5 +1,6 @@
 package zed.rainxch.search.data.repository
 
+import androidx.collection.LruCache
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -46,7 +47,6 @@ import zed.rainxch.domain.model.SortBy
 import zed.rainxch.domain.model.SortOrder
 import zed.rainxch.domain.repository.SearchRepository
 import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
-import zed.rainxch.search.data.utils.LruCache
 
 @Suppress("LargeClass")
 class SearchRepositoryImpl(
@@ -59,7 +59,7 @@ class SearchRepositoryImpl(
 ) : SearchRepository {
     private val httpClient: HttpClient get() = clientProvider.client
     private val networkRunner = GatewayNetworkRunner(gateway)
-    private val releaseCheckCache = LruCache<String, GithubRepoSummary>(maxSize = 500)
+    private val releaseCheckCache = LruCache<String, CachedReleaseCheck>(maxSize = 500)
     private val cacheMutex = Mutex()
     private var lastCredentialKey: String? = null
     private val searchCacheKeysByCredential = mutableMapOf<String, MutableSet<String>>()
@@ -190,7 +190,7 @@ class SearchRepositoryImpl(
         cacheMutex.withLock {
             val previous = lastCredentialKey
             if (previous != null && previous != key) {
-                releaseCheckCache.clear()
+                releaseCheckCache.evictAll()
                 keysToInvalidate += searchCacheKeysByCredential.values.flatten()
                 searchCacheKeysByCredential.clear()
             }
@@ -718,24 +718,19 @@ class SearchRepositoryImpl(
     ): GithubRepoSummary? {
         val key =
             "$credentialGeneration:${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}"
-        val cached =
-            cacheMutex.withLock {
-                if (releaseCheckCache.contains(key)) releaseCheckCache.get(key) else null
-            }
-        if (cached != null ||
-            cacheMutex.withLock {
-                releaseCheckCache.contains(key) && releaseCheckCache.get(key) == null
-            }
-        ) {
-            return cached
+        val cached = releaseCheckCache[key]
+        if (cached != null) {
+            return cached.summary
         }
 
         val result = checkRepoHasInstallers(repo, targetPlatform, signedIn)
-        cacheMutex.withLock {
-            releaseCheckCache.put(key, result)
-        }
+        releaseCheckCache.put(key, CachedReleaseCheck(result))
         return result
     }
+
+    private class CachedReleaseCheck(
+        val summary: GithubRepoSummary?,
+    )
 
     override suspend fun exploreFromGithub(
         query: String,

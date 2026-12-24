@@ -2,20 +2,21 @@ package zed.rainxch.core.data.local.db
 
 import android.content.Context
 import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import zed.rainxch.core.data.local.db.compat.AndroidDatabaseFileOperations
 import zed.rainxch.core.data.local.db.compat.AndroidDatabaseTargetFactory
 import zed.rainxch.core.data.local.db.compat.BACKUP_DIRECTORY_NAME
 import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.compat.DatabaseConversion
 import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
+import zed.rainxch.core.data.local.db.compat.LocalDatabaseFileOperations
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
-import zed.rainxch.core.data.local.db.compat.openAndroidReadOnlyConnection
-import zed.rainxch.core.data.local.db.compat.openAndroidReadWriteConnection
+import zed.rainxch.core.data.local.db.compat.openBundledConnection
+import zed.rainxch.core.data.local.db.compat.openBundledReadOnlyConnection
 import zed.rainxch.core.data.local.db.migrations.MIGRATIONS
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
@@ -28,17 +29,17 @@ internal fun createDatabaseBootstrap(
     reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ): DatabaseBootstrap {
     val appContext = context.applicationContext
-    val files = AndroidDatabaseFileOperations()
+    val files = LocalDatabaseFileOperations()
     val conversion =
         DatabaseConversion(
             schema = DatabaseSchema.CURRENT,
-            inspector = SqliteSchemaInspector(::openAndroidReadOnlyConnection),
+            inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection),
             files = files,
             backupRoot = { backupRoot(appContext).path },
             salvage =
                 DatabaseSalvage(
                     targetFactory = AndroidDatabaseTargetFactory(appContext),
-                    copier = SqliteTableCopier(::openAndroidReadWriteConnection),
+                    copier = SqliteTableCopier(::openBundledConnection),
                     files = files,
                 ),
         )
@@ -64,7 +65,8 @@ private fun buildDatabase(
         .databaseBuilder<AppDatabase>(
             context = context,
             name = dbFile.absolutePath,
-        ).setQueryCoroutineContext(Dispatchers.IO)
+        ).setDriver(BundledSQLiteDriver())
+        .setQueryCoroutineContext(Dispatchers.IO)
         .addMigrations(*MIGRATIONS)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .build()

@@ -14,7 +14,7 @@ class SqliteSchemaInspectorTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val inspector = SqliteSchemaInspector(::openJvmConnection)
+    private val inspector = SqliteSchemaInspector(::openBundledConnection)
 
     @Test
     fun reads_the_user_version_tables_and_columns() {

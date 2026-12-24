@@ -2,6 +2,7 @@ package zed.rainxch.core.domain.model.installation
 
 import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.VersionMath
+import kotlin.time.Clock
 
 @Suppress("LongParameterList")
 fun InstalledApp.confirmInstall(
@@ -56,7 +57,7 @@ fun InstalledApp.confirmInstall(
 
 fun InstalledApp.settleInstallFromSystem(
     reached: PendingInstallResolution.Reached,
-    at: Long = reached.installedAt ?: System.currentTimeMillis(),
+    at: Long = reached.installedAt ?: Clock.System.now().toEpochMilliseconds(),
 ): InstalledApp {
     val settled = withSettledInstallIdentity(reached.versionCode, reached.resolvedTag)
     val finalUpdateAvailable =
@@ -384,7 +385,7 @@ fun InstalledApp.settleInstallFromEvent(
     tag: String,
     versionName: String,
     versionCode: Long,
-    at: Long = System.currentTimeMillis(),
+    at: Long = Clock.System.now().toEpochMilliseconds(),
 ): InstalledApp =
     settleInstallFromSystem(
         PendingInstallResolution.Reached(

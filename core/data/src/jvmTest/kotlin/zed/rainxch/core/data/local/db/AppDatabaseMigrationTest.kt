@@ -14,7 +14,7 @@ import zed.rainxch.core.data.local.db.DatabaseTestFixtures.openAtVersion
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.setStoredRevision
 import zed.rainxch.core.data.local.db.compat.JvmDatabaseTargetFactory
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
-import zed.rainxch.core.data.local.db.compat.openJvmConnection
+import zed.rainxch.core.data.local.db.compat.openBundledConnection
 import zed.rainxch.core.domain.model.installation.InstallSource
 import java.io.File
 import kotlin.test.Test
@@ -38,7 +38,7 @@ class AppDatabaseMigrationTest {
     private val declaredInstalledAppColumns: Set<String> by lazy {
         val file = File(tmp.root, "fresh-v$latestVersion.db")
         JvmDatabaseTargetFactory().create(file.path)
-        SqliteSchemaInspector(::openJvmConnection)
+        SqliteSchemaInspector(::openBundledConnection)
             .inspect(file.path)
             .tables
             .getValue("installed_apps")
@@ -100,7 +100,7 @@ class AppDatabaseMigrationTest {
                 }
             assertEquals(expectedFence, fenceRevision, "v$version fence revision")
 
-            val schema = SqliteSchemaInspector(::openJvmConnection).inspect(file.path)
+            val schema = SqliteSchemaInspector(::openBundledConnection).inspect(file.path)
             assertTrue("update_fences" in schema.tables, "v$version update_fences table")
             val installedAppColumns = schema.tables.getValue("installed_apps")
             assertTrue(

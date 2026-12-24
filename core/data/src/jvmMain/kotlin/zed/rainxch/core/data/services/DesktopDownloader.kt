@@ -46,9 +46,9 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.uuid.Uuid
 
 @Suppress("LongParameterList", "TooManyFunctions", "ReturnCount")
 class DesktopDownloader(
@@ -159,7 +159,7 @@ class DesktopDownloader(
         attemptSink: DownloadAttemptSink?,
     ): Flow<DownloadProgress> =
         flow {
-            val downloadId = UUID.randomUUID().toString()
+            val downloadId = Uuid.random().toString()
             val dir = resolveWritableTargetDir(targetDirSnapshot, downloadId)
             val safeName = resolveSafeName(url, suggestedFileName)
             Logger.d { "Starting download: $url (id=$downloadId, partial=${PartialNaming.part(safeName)})" }
@@ -270,7 +270,7 @@ class DesktopDownloader(
                     .substringAfterLast('/')
                     .substringBefore('?')
                     .substringBefore('#')
-                    .ifBlank { "asset-${UUID.randomUUID()}" }
+                    .ifBlank { "asset-${Uuid.random()}" }
         val safeName = rawName.substringAfterLast('/').substringAfterLast('\\')
         require(safeName.isNotBlank() && safeName != "." && safeName != "..") {
             "Invalid file name: $rawName"

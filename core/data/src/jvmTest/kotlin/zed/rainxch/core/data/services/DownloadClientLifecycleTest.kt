@@ -2,7 +2,7 @@ package zed.rainxch.core.data.services
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
-import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import java.io.IOException
 import java.nio.file.Files
@@ -24,7 +24,7 @@ class DownloadClientLifecycleTest {
                     DesktopDownloader(
                         files = FakeFileLocations(dir),
                         tokenStore = FakeTokenStore(),
-                        digestVerifier = DesktopDigestVerifier(),
+                        digestVerifier = StreamDigestVerifier,
                         proxyConfigProvider = { ProxyConfig.System },
                         downloadClientFactory = {
                             failingClient().also(clients::add)
@@ -64,7 +64,7 @@ class DownloadClientLifecycleTest {
                     DesktopDownloader(
                         files = FakeFileLocations(dir),
                         tokenStore = FakeTokenStore(),
-                        digestVerifier = DesktopDigestVerifier(),
+                        digestVerifier = StreamDigestVerifier,
                         proxyConfigProvider = { config.get() },
                         downloadClientFactory = {
                             failingClient().also(clients::add)

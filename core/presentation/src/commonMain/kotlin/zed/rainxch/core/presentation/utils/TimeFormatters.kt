@@ -9,10 +9,8 @@ import zed.rainxch.githubstore.core.presentation.res.*
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
-@OptIn(ExperimentalTime::class)
 private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     val trimmed = isoInstant.trim()
     if (trimmed.isEmpty()) return null
@@ -51,13 +49,11 @@ private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     return runCatching { Instant.parse(normalized) }.getOrNull()
 }
 
-@OptIn(ExperimentalTime::class)
 fun daysSinceIso(isoInstant: String?): Int? {
     val instant = isoInstant?.let { parseIsoInstantLenient(it) } ?: return null
     return (Clock.System.now() - instant).inWholeDays.toInt()
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 fun formatReleasedAgo(isoInstant: String?): String? {
     val instant = isoInstant?.let { parseIsoInstantLenient(it) } ?: return null
@@ -74,7 +70,6 @@ fun formatReleasedAgo(isoInstant: String?): String? {
     }
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 fun formatRelativeLong(isoInstant: String): String {
     val instant = parseIsoInstantLenient(isoInstant) ?: return isoInstant
@@ -106,16 +101,13 @@ fun formatRelativeLong(isoInstant: String): String {
     }
 }
 
-@OptIn(ExperimentalTime::class)
 fun formatIsoDate(isoTimestamp: String?): String? {
     val instant = isoTimestamp?.let { parseIsoInstantLenient(it) } ?: return null
     return instant.toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date.toString()
 }
 
-@OptIn(ExperimentalTime::class)
 fun formatIsoDateOrRaw(iso: String): String = if (iso.length > 10) formatIsoDate(iso) ?: iso.take(10) else iso.take(10)
 
-@OptIn(ExperimentalTime::class)
 fun formatEpochDate(timestamp: Long): String? {
     if (timestamp <= 0L) return null
     return Instant
@@ -125,7 +117,6 @@ fun formatEpochDate(timestamp: Long): String? {
         .toString()
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 fun formatLastChecked(timestamp: Long): String {
     val diffMs = Clock.System.now().toEpochMilliseconds() - timestamp
@@ -138,7 +129,6 @@ fun formatLastChecked(timestamp: Long): String {
     }
 }
 
-@OptIn(ExperimentalTime::class)
 suspend fun formatAddedAt(epochMillis: Long): String {
     val updated = Instant.fromEpochMilliseconds(epochMillis)
     val now = Clock.System.now()

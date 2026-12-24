@@ -102,6 +102,7 @@ import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.io.File
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import zed.rainxch.apps.presentation.res.Res as AppsRes
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
@@ -412,7 +413,7 @@ class AppsViewModel(
     private fun refreshRatings(apps: List<InstalledApp>) {
         val targets = apps.associate { it.repoId to ReviewTarget(owner = it.repoOwner, name = it.repoName, host = it.sourceHost) }
         val wanted = targets.values.toSet()
-        val retryDue = ratingsFailedAt?.let { System.currentTimeMillis() - it > RATINGS_RETRY_MS } ?: false
+        val retryDue = ratingsFailedAt?.let { Clock.System.now().toEpochMilliseconds() - it > RATINGS_RETRY_MS } ?: false
         if (wanted == ratedTargets && !retryDue) return
         ratedTargets = wanted
         ratingsFailedAt = null
@@ -428,7 +429,7 @@ class AppsViewModel(
                                 apps = st.apps.map { it.withRating(ratingsByRepo[it.installedApp.repoId]) }.toImmutableList(),
                             )
                         }
-                    }.onFailure { ratingsFailedAt = System.currentTimeMillis() }
+                    }.onFailure { ratingsFailedAt = Clock.System.now().toEpochMilliseconds() }
             }
     }
 
@@ -442,7 +443,7 @@ class AppsViewModel(
                 val demand =
                     if (userInitiated) TaskDemand.ForegroundNeeded else TaskDemand.NormalProgress
                 val outcome = updateTasks.checkAll(demand = demand, userInitiated = userInitiated).await()
-                val completedAt = System.currentTimeMillis()
+                val completedAt = Clock.System.now().toEpochMilliseconds()
                 val settlement = AppsUpdateCheckPolicy.settleOutcome(outcome, completedAt, updateCheckCooldownState)
                 updateCheckCooldownState = settlement.cooldownState
                 when (outcome) {
@@ -484,7 +485,7 @@ class AppsViewModel(
                     updateTasks
                         .checkAll(demand = TaskDemand.ForegroundNeeded, userInitiated = true)
                         .await()
-                val completedAt = System.currentTimeMillis()
+                val completedAt = Clock.System.now().toEpochMilliseconds()
                 val settlement = AppsUpdateCheckPolicy.settleOutcome(outcome, completedAt, updateCheckCooldownState)
                 updateCheckCooldownState = settlement.cooldownState
                 when (outcome) {
@@ -1600,7 +1601,7 @@ class AppsViewModel(
                         )
                         return@launch
                     }
-                    val handoffStartedAt = System.currentTimeMillis()
+                    val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
                     if (currentApp != null) {
                         installedAppsRepository.updateApp(
                             currentApp.markDownloadedUpdate(
@@ -1672,7 +1673,7 @@ class AppsViewModel(
                                 apkInfo?.versionName?.takeIf { it.isNotBlank() }
                                     ?: sysInfo?.versionName?.takeIf { it.isNotBlank() }
                                     ?: downloaded.download.releaseTag
-                            val settledAt = sysInfo?.lastUpdateTime ?: System.currentTimeMillis()
+                            val settledAt = sysInfo?.lastUpdateTime ?: Clock.System.now().toEpochMilliseconds()
                             installedAppsRepository.settlePendingInstall(
                                 packageName = app.packageName,
                                 reached =
@@ -2821,7 +2822,7 @@ class AppsViewModel(
             _state.update { it.copy(isExporting = true) }
             try {
                 val json = appsRepository.exportApps()
-                val fileName = "github-store-apps-${System.currentTimeMillis()}.json"
+                val fileName = "github-store-apps-${Clock.System.now().toEpochMilliseconds()}.json"
                 shareManager.shareFile(fileName, json)
             } catch (e: CancellationException) {
                 throw e
@@ -2871,7 +2872,7 @@ class AppsViewModel(
             _state.update { it.copy(isExporting = true) }
             try {
                 val json = appsRepository.exportObtainium()
-                val fileName = "github-store-obtainium-${System.currentTimeMillis()}.json"
+                val fileName = "github-store-obtainium-${Clock.System.now().toEpochMilliseconds()}.json"
                 shareManager.shareFile(fileName, json)
             } catch (e: CancellationException) {
                 throw e

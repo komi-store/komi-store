@@ -33,10 +33,8 @@ import zed.rainxch.home.domain.model.TopicCategory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
-@OptIn(ExperimentalTime::class)
 class CachedRepositoriesDataSourceImpl(
     private val backendApiClient: BackendApiClient,
     private val auxClientProvider: DiscoveryAuxClientProvider,

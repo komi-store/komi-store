@@ -6,10 +6,11 @@ import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import kotlin.time.TimeSource
 
 @Suppress("TooManyFunctions")
 class DefaultSceneRegistry(
-    private val nowMonotonicMs: () -> Long = { System.nanoTime() / NANOS_PER_MS },
+    private val nowMonotonicMs: () -> Long = defaultMonotonicMsProvider(),
 ) : SceneRegistry {
     private val lock = Any()
     private val activeBySlot = mutableMapOf<SceneSlot, SceneTicket>()
@@ -188,8 +189,12 @@ class DefaultSceneRegistry(
     }
 
     private companion object {
-        const val NANOS_PER_MS = 1_000_000L
         const val MAX_INACTIVE_TRACKED = 256
         val NO_OP_REGISTRATION = SceneCancelRegistration {}
+
+        fun defaultMonotonicMsProvider(): () -> Long {
+            val origin = TimeSource.Monotonic.markNow()
+            return { origin.elapsedNow().inWholeMilliseconds }
+        }
     }
 }

@@ -38,6 +38,7 @@ import zed.rainxch.core.data.network.MirrorApiClient
 import zed.rainxch.core.data.network.MockExternalMatchApi
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.network.ProxyTesterImpl
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.network.TranslationClientProvider
 import zed.rainxch.core.data.repository.AnnouncementsCacheStoreImpl
 import zed.rainxch.core.data.repository.AnnouncementsRepositoryImpl
@@ -62,6 +63,7 @@ import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
 import zed.rainxch.core.domain.network.ProxyTester
 import zed.rainxch.core.domain.repository.AnnouncementsCacheStore
@@ -352,6 +354,10 @@ val coreModule =
 
         single<SystemInstallSerializer> {
             DefaultSystemInstallSerializer()
+        }
+
+        single<DigestVerifier> {
+            StreamDigestVerifier
         }
     }
 

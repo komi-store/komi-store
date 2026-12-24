@@ -1,9 +1,8 @@
 package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.local.db.entities.SeenRepoEntity
 
@@ -15,7 +14,7 @@ interface SeenRepoDao {
     @Query("SELECT * FROM seen_repos ORDER BY seenAt DESC")
     fun getAllSeenRepos(): Flow<List<SeenRepoEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insert(entity: SeenRepoEntity)
 
     @Query(

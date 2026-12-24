@@ -10,9 +10,9 @@
     <ID>CyclomaticComplexMethod:DetailsRoot.kt$@Composable fun DetailsRoot( onNavigateBack: () -&gt; Unit, onNavigateToDeveloperProfile: (username: String) -&gt; Unit, onOpenRepositoryInApp: (repoId: Long) -&gt; Unit, onNavigateToAbout: (repoId: Long, owner: String, repo: String, sourceHost: String?, translateTo: String?) -&gt; Unit, onNavigateToWhatsNew: (repoId: Long, owner: String, repo: String, sourceHost: String?) -&gt; Unit, onNavigateToIssues: (owner: String, repo: String) -&gt; Unit, onNavigateToSecurity: (owner: String, repo: String) -&gt; Unit, onNavigateToMarkdownViewer: (url: String) -&gt; Unit, onNavigateToReviews: ( owner: String, repo: String, sourceHost: String?, openComposer: Boolean, composerRating: Int, version: String?, appLabel: String?, ) -&gt; Unit, onNavigateToAuthentication: (() -&gt; Unit)? = null, viewModel: DetailsViewModel = koinViewModel(), )</ID>
     <ID>CyclomaticComplexMethod:DetailsRoot.kt$@Composable fun DetailsScreen( state: DetailsState, onAction: (DetailsAction) -&gt; Unit, toastState: KomiToastState, onTranslateLanguage: ((String) -&gt; Unit)? = null, onReadMoreWhatsNew: (() -&gt; Unit)? = null, onOpenIssues: (() -&gt; Unit)? = null, onOpenSecurity: (() -&gt; Unit)? = null, onOpenReviews: ((composerRating: Int?) -&gt; Unit)? = null, onNavigateToAuthentication: (() -&gt; Unit)? = null, )</ID>
     <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalCoroutinesApi::class) private suspend fun observeOrchestratorEntry( packageKey: String, assetName: String, sizeBytes: Long, releaseTag: String, isUpdate: Boolean, )</ID>
-    <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) fun onAction(action: DetailsAction)</ID>
-    <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) private fun loadInitial()</ID>
-    <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) private fun refresh()</ID>
+    <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$fun onAction(action: DetailsAction)</ID>
+    <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$private fun loadInitial()</ID>
+    <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$private fun refresh()</ID>
     <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$private fun installAsset( downloadUrl: String, assetName: String, sizeBytes: Long, releaseTag: String, isUpdate: Boolean = false, )</ID>
     <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$private fun persistPreferredVariantOnPick(picked: GithubAsset)</ID>
     <ID>CyclomaticComplexMethod:DetailsViewModel.kt$DetailsViewModel$private suspend fun installAsset( isUpdate: Boolean, filePath: String, assetName: String, downloadUrl: String, sizeBytes: Long, releaseTag: String, )</ID>
@@ -27,9 +27,9 @@
     <ID>LargeClass:DetailsViewModel.kt$DetailsViewModel : ViewModel</ID>
     <ID>LongMethod:About.kt$fun LazyListScope.about( readmeMarkdown: String, readmeLanguage: String?, onTranslateLanguage: ((String) -&gt; Unit)? = null, onOpenInternalMarkdown: ((String) -&gt; Unit)? = null, )</ID>
     <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalCoroutinesApi::class) private suspend fun observeOrchestratorEntry( packageKey: String, assetName: String, sizeBytes: Long, releaseTag: String, isUpdate: Boolean, )</ID>
-    <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) fun onAction(action: DetailsAction)</ID>
-    <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) private fun loadInitial()</ID>
-    <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) private fun refresh()</ID>
+    <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$fun onAction(action: DetailsAction)</ID>
+    <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$private fun loadInitial()</ID>
+    <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$private fun refresh()</ID>
     <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$private fun downloadAsset( downloadUrl: String, assetName: String, sizeBytes: Long, releaseTag: String, )</ID>
     <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$private fun installAsset( downloadUrl: String, assetName: String, sizeBytes: Long, releaseTag: String, isUpdate: Boolean = false, )</ID>
     <ID>LongMethod:DetailsViewModel.kt$DetailsViewModel$private fun installViaExternalApp()</ID>
@@ -65,7 +65,7 @@
     <ID>MatchingDeclarationName:ShowDowngradeWarning.kt$DowngradeWarning</ID>
     <ID>MaxLineLength:LanguageLinkInterceptor.kt$&lt;no name provided&gt;$val isInternalMarkdown = Regex("""(?i)^https://(?:raw\.githubusercontent\.com|github\.com)/[^/]+/[^/]+/(?:blob/)?[^/]+/.+\.md(?:[#?].*)?$""").find(uri) != null</ID>
     <ID>NestedBlockDepth:DetailsViewModel.kt$DetailsViewModel$private fun openExternalInstaller()</ID>
-    <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) fun onAction(action: DetailsAction)</ID>
+    <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$fun onAction(action: DetailsAction)</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun orchestratorKey(state: RawDetailsState = _state.value): String</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun parkedFilePathIfMatches( releaseTag: String, assetName: String, ): String?</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun persistPreferredVariantOnPick(picked: GithubAsset)</ID>
@@ -74,8 +74,8 @@
     <ID>ReturnCount:MarkdownTruncate.kt$fun truncateMarkdownPreview( content: String, maxChars: Int, ): String</ID>
     <ID>ReturnCount:RawDetailsStateMapper.kt$private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease?): Boolean</ID>
     <ID>ReturnCount:RawDetailsStateMapper.kt$private fun RawDetailsState.computeIsPendingInstallReady(): Boolean</ID>
-    <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) private fun loadInitial()</ID>
-    <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) private fun refresh()</ID>
+    <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$private fun loadInitial()</ID>
+    <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$private fun refresh()</ID>
     <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$private fun installAsset( downloadUrl: String, assetName: String, sizeBytes: Long, releaseTag: String, isUpdate: Boolean = false, )</ID>
     <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$private fun installViaExternalApp()</ID>
     <ID>ThrowsCount:DetailsViewModel.kt$DetailsViewModel$private fun overrideSigningKeyWarning()</ID>

@@ -2,6 +2,7 @@ package zed.rainxch.core.data.services.installer
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import androidx.core.content.pm.PackageInfoCompat
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.services.dhizuku.DhizukuInstallerServiceImpl
 import zed.rainxch.core.data.services.dhizuku.DhizukuServiceManager
+import zed.rainxch.core.data.services.getPackageArchiveInfoCompat
 import zed.rainxch.core.data.services.root.RootServiceManager
 import zed.rainxch.core.data.services.shizuku.ShizukuServiceManager
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -266,18 +268,12 @@ class SilentInstallerDispatcher(
     private fun readApkIdentity(filePath: String): Pair<String?, Long> {
         val info =
             try {
-                androidContext.packageManager.getPackageArchiveInfo(filePath, 0)
+                androidContext.packageManager.getPackageArchiveInfoCompat(filePath, 0)
             } catch (e: Exception) {
                 Logger.w(tag = TAG) { "getPackageArchiveInfo($filePath) failed: ${e.message}" }
                 null
             } ?: return null to -1L
-        val versionCode =
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                info.longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                info.versionCode.toLong()
-            }
+        val versionCode = PackageInfoCompat.getLongVersionCode(info)
         return info.packageName to versionCode
     }
 

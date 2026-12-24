@@ -14,6 +14,7 @@ import zed.rainxch.core.domain.model.installation.parkedBytesMatch
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.PackageMonitor
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 
 // Test builds reuse one versionCode, so the bytes are the only proof a park landed: the parked
 // digest is the strongest record, older parks fall back to their file, then to the release
@@ -55,7 +56,7 @@ internal class ParkedInstallSettler(
         parkedPath: String,
         system: SystemPackageInfo,
     ): InstalledAppEntity {
-        val settledAt = system.lastUpdateTime ?: System.currentTimeMillis()
+        val settledAt = system.lastUpdateTime ?: Clock.System.now().toEpochMilliseconds()
         settlePendingInstallRow(
             packageName = app.packageName,
             reached =

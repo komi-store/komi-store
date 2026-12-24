@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.devprofile.presentation
 
 import androidx.lifecycle.ViewModel
@@ -38,7 +36,6 @@ import zed.rainxch.githubstore.core.presentation.res.*
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class DeveloperProfileViewModel(
     private val username: String,

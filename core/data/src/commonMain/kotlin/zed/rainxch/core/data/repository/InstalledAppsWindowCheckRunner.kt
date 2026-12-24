@@ -1,6 +1,5 @@
 package zed.rainxch.core.data.repository
 
-import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -8,15 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toRawUpdateCheckWindow
-import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendException
-import zed.rainxch.core.data.network.ForgejoClientRegistry
-import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.UpdateWindowChecker
@@ -58,9 +53,10 @@ import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.ResolvedRelease
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 private const val RELEASE_WINDOW = 50
-private const val HEX_RADIX = 16
 private const val LOCAL_PREPROCESS_CONCURRENCY = 16
 
 // Owns release-window execution, parked-install settling, unmanaged caller-fed checks,
@@ -69,12 +65,6 @@ private const val LOCAL_PREPROCESS_CONCURRENCY = 16
 internal class InstalledAppsWindowCheckRunner(
     private val installedAppsDao: InstalledAppDao,
     private val installer: Installer,
-    @Suppress("unused")
-    private val clientProvider: GitHubClientProvider,
-    @Suppress("unused")
-    private val backendApiClient: BackendApiClient,
-    @Suppress("unused")
-    private val forgejoClientRegistry: ForgejoClientRegistry,
     private val packageMonitor: PackageMonitor,
     private val digestVerifier: DigestVerifier,
     private val logger: KomiStoreLogger,
@@ -82,10 +72,6 @@ internal class InstalledAppsWindowCheckRunner(
     private val updateStore: UpdateStore,
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     gateway: NetworkGateway? = null,
-    @Suppress("unused")
-    tokenStore: TokenStore? = null,
-    @Suppress("unused")
-    private val httpClientOverride: HttpClient? = null,
     private val historyDao: UpdateHistoryDao? = null,
     observationIngressOverride: SourceObservationIngress? = null,
     localProbePortOverride: LocalProbePort? = null,
@@ -357,12 +343,12 @@ internal class InstalledAppsWindowCheckRunner(
 }
 
 private object WallFallbackMonotonicClock : MonotonicClock {
-    private const val NANOS_PER_MS = 1_000_000L
+    private val origin = TimeSource.Monotonic.markNow()
     override val sleepWakeGeneration: StateFlow<Long> = MutableStateFlow(0L)
 
-    override fun nowMs(): Long = System.nanoTime() / NANOS_PER_MS
+    override fun nowMs(): Long = origin.elapsedNow().inWholeMilliseconds
 
-    override fun wallNowMs(): Long = System.currentTimeMillis()
+    override fun wallNowMs(): Long = Clock.System.now().toEpochMilliseconds()
 }
 
 private const val MILLIS_PER_SECOND = 1_000L
@@ -402,7 +388,7 @@ private fun throwObservationFailure(failure: TaskFailure): Nothing =
 
 private fun upToDateResult(): UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)
 
-private fun nextRunnerOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
+private fun nextRunnerOperationId(): String = Random.nextLong().toHexString()
 
 private val TRANSIENT_FAILURE_CODES =
     setOf(

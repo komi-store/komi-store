@@ -2,10 +2,9 @@ package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 
@@ -46,7 +45,7 @@ interface InstalledAppDao {
     )
     fun getUpdateCount(): Flow<Int>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertApp(app: InstalledAppEntity)
 
     @Update

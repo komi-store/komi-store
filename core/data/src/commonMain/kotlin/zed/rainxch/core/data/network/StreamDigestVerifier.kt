@@ -6,18 +6,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
+import zed.rainxch.core.domain.network.DigestVerifier
 import java.io.File
 import java.security.MessageDigest
 
-internal object StreamDigestVerifier {
+object StreamDigestVerifier : DigestVerifier {
     private const val BUFFER_BYTES = 64 * 1024
-    private const val HEX_CHARS = "0123456789abcdef"
-    private const val BYTE_MASK = 0xFF
-    private const val HIGH_NIBBLE_SHIFT = 4
-    private const val LOW_NIBBLE_MASK = 0x0F
 
     @Suppress("ReturnCount", "TooGenericExceptionCaught")
-    suspend fun verify(
+    override suspend fun verify(
         filePath: String,
         expectedDigest: String,
     ): String? =
@@ -39,7 +36,7 @@ internal object StreamDigestVerifier {
         }
 
     @Suppress("TooGenericExceptionCaught")
-    suspend fun computeSha256(filePath: String): String? =
+    override suspend fun computeSha256(filePath: String): String? =
         withContext(Dispatchers.IO) {
             try {
                 val file = File(filePath)
@@ -63,16 +60,6 @@ internal object StreamDigestVerifier {
                 digest.update(buf, 0, read)
             }
         }
-        return bytesToLowerHex(digest.digest())
-    }
-
-    private fun bytesToLowerHex(bytes: ByteArray): String {
-        val chars = CharArray(bytes.size * 2)
-        for (index in bytes.indices) {
-            val unsigned = bytes[index].toInt() and BYTE_MASK
-            chars[index * 2] = HEX_CHARS[unsigned ushr HIGH_NIBBLE_SHIFT]
-            chars[index * 2 + 1] = HEX_CHARS[unsigned and LOW_NIBBLE_MASK]
-        }
-        return chars.concatToString()
+        return digest.digest().toHexString()
     }
 }

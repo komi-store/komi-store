@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.PendingIntentCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -618,11 +619,12 @@ class AutoUpdateWorker(
 
         val pendingIntent =
             launchIntent?.let {
-                PendingIntent.getActivity(
+                PendingIntentCompat.getActivity(
                     applicationContext,
                     0,
                     it,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    PendingIntent.FLAG_UPDATE_CURRENT,
+                    false,
                 )
             }
 

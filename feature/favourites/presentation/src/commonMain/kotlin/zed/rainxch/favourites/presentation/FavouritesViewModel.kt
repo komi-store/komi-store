@@ -27,7 +27,6 @@ import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
 import zed.rainxch.favourites.presentation.mappers.toFavouriteRepositoryUi
 import zed.rainxch.favourites.presentation.model.FavouritesSortRule
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class FavouritesViewModel(
     private val favouritesRepository: FavouritesRepository,
@@ -118,7 +117,6 @@ class FavouritesViewModel(
             }
         }
 
-    @OptIn(ExperimentalTime::class)
     fun onAction(action: FavouritesAction) {
         when (action) {
             FavouritesAction.OnNavigateBackClick -> {}

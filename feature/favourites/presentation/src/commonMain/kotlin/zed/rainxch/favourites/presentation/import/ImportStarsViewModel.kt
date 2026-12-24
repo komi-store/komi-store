@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.favourites.presentation.import
 
 import androidx.lifecycle.ViewModel
@@ -29,7 +27,6 @@ import zed.rainxch.favourites.presentation.res.import_stars_load_more_failed
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.sync_starred_failed
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 import zed.rainxch.favourites.presentation.res.Res as FavouritesRes
 
 class ImportStarsViewModel(

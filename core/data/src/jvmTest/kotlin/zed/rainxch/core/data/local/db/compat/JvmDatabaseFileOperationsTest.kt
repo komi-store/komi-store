@@ -16,7 +16,7 @@ class JvmDatabaseFileOperationsTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val operations = JvmDatabaseFileOperations()
+    private val operations = LocalDatabaseFileOperations()
 
     @Test
     fun the_backup_keeps_the_database_and_its_sidecars_under_the_given_root() {
@@ -42,7 +42,7 @@ class JvmDatabaseFileOperationsTest {
         val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("db") }
         val backupRoot = File(tmp.root, "app-backups")
         File(backupRoot, "github_store-123").mkdirs()
-        val fixedClock = JvmDatabaseFileOperations(now = { 123L })
+        val fixedClock = LocalDatabaseFileOperations(now = { 123L })
 
         val backup = fixedClock.copyBackup(databaseFile.path, backupRoot.path)
 
@@ -54,7 +54,7 @@ class JvmDatabaseFileOperationsTest {
     fun two_backups_at_the_same_timestamp_keep_both_copies() {
         val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("first") }
         val backupRoot = File(tmp.root, "app-backups")
-        val fixedClock = JvmDatabaseFileOperations(now = { 123L })
+        val fixedClock = LocalDatabaseFileOperations(now = { 123L })
 
         val first = assertNotNull(fixedClock.copyBackup(databaseFile.path, backupRoot.path))
         databaseFile.writeText("second")

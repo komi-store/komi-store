@@ -10,7 +10,8 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.SeenRepo
 import zed.rainxch.core.domain.model.repository.SeenRepoSnapshot
 import zed.rainxch.core.domain.repository.SeenReposRepository
-import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 class SeenReposRepositoryImpl(
     private val seenRepoDao: SeenRepoDao,
@@ -47,7 +48,7 @@ class SeenReposRepositoryImpl(
                 repoDescription = repoDescription,
                 primaryLanguage = primaryLanguage,
                 repoUrl = repoUrl,
-                seenAt = System.currentTimeMillis(),
+                seenAt = Clock.System.now().toEpochMilliseconds(),
             ),
         )
 
@@ -106,7 +107,7 @@ private suspend fun SeenRepoDao.insertSeen(
             repoDescription = repo.description,
             primaryLanguage = repo.language,
             repoUrl = repo.htmlUrl,
-            seenAt = System.currentTimeMillis(),
+            seenAt = Clock.System.now().toEpochMilliseconds(),
             stargazersCount = snapshot.stargazersCount,
             platformNames = RepoPlatformNamesCodec.encode(snapshot.platforms),
             latestReleaseTag = snapshot.latestReleaseTag,
@@ -127,7 +128,7 @@ private suspend fun SeenRepoDao.insertSeen(repo: SeenRepo): String {
             repoDescription = repo.repoDescription,
             primaryLanguage = repo.primaryLanguage,
             repoUrl = repo.repoUrl,
-            seenAt = System.currentTimeMillis(),
+            seenAt = Clock.System.now().toEpochMilliseconds(),
             stargazersCount = repo.stargazersCount,
             platformNames = RepoPlatformNamesCodec.encode(repo.platforms),
             latestReleaseTag = repo.latestReleaseTag,
@@ -137,4 +138,4 @@ private suspend fun SeenRepoDao.insertSeen(repo: SeenRepo): String {
     return visitKey
 }
 
-private fun newVisitKey(): String = "${System.currentTimeMillis()}-${Random.nextLong()}"
+private fun newVisitKey(): String = Uuid.random().toString()

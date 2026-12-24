@@ -38,7 +38,6 @@
     <ID>PackageNaming:MatchingPreview.kt$package zed.rainxch.core.domain.model.smart_detect</ID>
     <ID>PackageNaming:SyncInstalledAppsUseCase.kt$package zed.rainxch.core.domain.use_cases</ID>
     <ID>PackageNaming:SyncInstalledAppsUseCaseParkTest.kt$package zed.rainxch.core.domain.use_cases</ID>
-    <ID>RethrowCaughtException:executeInTransaction.kt$throw e</ID>
     <ID>ReturnCount:AppTheme.kt$AppTheme.Companion$fun fromName(name: String?): AppTheme</ID>
     <ID>ReturnCount:AssetFilter.kt$AssetFilter.Companion$fun suggestFromAssetName(assetName: String): String?</ID>
     <ID>ReturnCount:AssetMatchingReplayTest.kt$AssetMatchingReplayTest$fun belongsElsewhere( assetName: String, releaseTag: String, releaseAssets: List&lt;String&gt;, ): Boolean</ID>
@@ -79,7 +78,6 @@
     <ID>ReturnCount:VersionMath.kt$VersionMath$private fun stripBuildVariantSuffix(version: String): String</ID>
     <ID>SpreadOperator:AssetVariant.kt$AssetVariant$(*LEADING_SEPARATORS)</ID>
     <ID>TooGenericExceptionCaught:SyncInstalledAppsUseCase.kt$SyncInstalledAppsUseCase$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:executeInTransaction.kt$e: Exception</ID>
     <ID>TooManyFunctions:AssetOwnership.kt$AssetOwnership</ID>
     <ID>TooManyFunctions:AssetVariant.kt$AssetVariant</ID>
     <ID>TooManyFunctions:ExternalImportRepository.kt$ExternalImportRepository</ID>

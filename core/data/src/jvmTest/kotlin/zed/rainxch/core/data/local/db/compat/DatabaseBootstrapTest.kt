@@ -36,8 +36,8 @@ class DatabaseBootstrapTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val inspector: DatabaseFileInspector = SqliteSchemaInspector(::openJvmConnection)
-    private val files = JvmDatabaseFileOperations()
+    private val inspector: DatabaseFileInspector = SqliteSchemaInspector(::openBundledReadOnlyConnection)
+    private val files = LocalDatabaseFileOperations()
     private val backupRoot: File
         get() = File(tmp.root, "app-backups")
 
@@ -536,6 +536,60 @@ class DatabaseBootstrapTest {
         assertIs<DatabaseGateState.Ready>(bootstrap.state.value)
     }
 
+    @Test
+    fun readonly_inspection_and_room_open_handle_uncheckpointed_wal() {
+        val dbFile = File(tmp.root, "wal_leftover.db")
+        val walFile = File("${dbFile.path}-wal")
+        val shmFile = File("${dbFile.path}-shm")
+
+        val writer = DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION)
+        try {
+            writer.execSQL("PRAGMA journal_mode = WAL")
+            writer.execSQL("PRAGMA wal_autocheckpoint = 0")
+            writer.insertRows()
+            assertTrue(walFile.exists() && walFile.length() > 0L, "Expected uncheckpointed -wal file")
+
+            val walCopy = File(tmp.root, "wal_copy.db")
+            dbFile.copyTo(walCopy, overwrite = true)
+            walFile.copyTo(File("${walCopy.path}-wal"), overwrite = true)
+            if (shmFile.exists()) {
+                shmFile.copyTo(File("${walCopy.path}-shm"), overwrite = true)
+            }
+
+            val withShmInventory = inspector.inspect(walCopy.path)
+            assertFalse(withShmInventory.unreadable, "Expected readable inspection with -wal and -shm")
+            assertEquals(CURRENT_SCHEMA_VERSION, withShmInventory.userVersion)
+
+            val db = bootstrap(dbFile = walCopy).openBlocking()
+            try {
+                runBlocking {
+                    assertNotNull(db.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                }
+            } finally {
+                db.close()
+            }
+
+            val walOnlyCopy = File(tmp.root, "wal_only_copy.db")
+            dbFile.copyTo(walOnlyCopy, overwrite = true)
+            walFile.copyTo(File("${walOnlyCopy.path}-wal"), overwrite = true)
+
+            val walOnlyInventory = inspector.inspect(walOnlyCopy.path)
+            assertFalse(walOnlyInventory.unreadable, "Expected readable inspection with uncheckpointed -wal and no -shm")
+            assertEquals(CURRENT_SCHEMA_VERSION, walOnlyInventory.userVersion)
+
+            val walOnlyDb = bootstrap(dbFile = walOnlyCopy).openBlocking()
+            try {
+                runBlocking {
+                    assertNotNull(walOnlyDb.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                }
+            } finally {
+                walOnlyDb.close()
+            }
+        } finally {
+            writer.close()
+        }
+    }
+
     private fun bootstrap(
         dbFile: File,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
@@ -544,7 +598,7 @@ class DatabaseBootstrapTest {
         salvage: DatabaseSalvage =
             DatabaseSalvage(
                 targetFactory = JvmDatabaseTargetFactory(),
-                copier = SqliteTableCopier(::openJvmConnection),
+                copier = SqliteTableCopier(::openBundledConnection),
                 files = files,
             ),
         openDatabase: (String) -> AppDatabase = { path -> buildDatabase(File(path)) },

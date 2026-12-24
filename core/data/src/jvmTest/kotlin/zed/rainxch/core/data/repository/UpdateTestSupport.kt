@@ -12,9 +12,9 @@ import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.network.BackendApiClient
-import zed.rainxch.core.data.network.DesktopDigestVerifier
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.AuthFreezeLease
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
@@ -118,7 +118,7 @@ internal class FakeDigestVerifier(
 internal fun testRepository(
     db: AppDatabase,
     packageMonitor: PackageMonitor = FakePackageMonitor(),
-    digestVerifier: DigestVerifier = DesktopDigestVerifier(),
+    digestVerifier: DigestVerifier = StreamDigestVerifier,
     logger: KomiStoreLogger = NoopLogger,
     windowFetcher: UpdateWindowFetcher? = null,
     applicationScope: CoroutineScope = testAppScope,
@@ -169,9 +169,6 @@ internal fun testRepository(
         InstalledAppsWindowCheckRunner(
             installedAppsDao = db.installedAppDao,
             installer = TestInstaller(),
-            clientProvider = clientProvider,
-            backendApiClient = backendApiClient,
-            forgejoClientRegistry = forgejoRegistry,
             packageMonitor = packageMonitor,
             digestVerifier = digestVerifier,
             logger = logger,
@@ -179,8 +176,6 @@ internal fun testRepository(
             updateStore = updateStore,
             diagnosticReporter = diagnosticReporter,
             gateway = gateway,
-            tokenStore = tokenStore,
-            httpClientOverride = httpClientOverride,
             historyDao = db.updateHistoryDao,
             monotonicClock = monotonicClock,
             appScope = applicationScope,

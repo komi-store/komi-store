@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.starred.presentation
 
 import androidx.lifecycle.ViewModel
@@ -33,7 +31,6 @@ import zed.rainxch.starred.presentation.model.StarredRepositoryUi
 import zed.rainxch.starred.presentation.model.StarredSortRule
 import zed.rainxch.starred.presentation.res.starred_load_more_failed
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 import zed.rainxch.starred.presentation.res.Res as StarredRes
 
 @Suppress("TooManyFunctions")

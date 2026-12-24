@@ -17,6 +17,7 @@ material-icons = "1.7.3"
 
 # AndroidX
 androidx-activity = "1.13.1"
+androidx-collection = "1.6.0"
 core-splashscreen = "1.2.0"
 core-ktx = "1.20.0"
 androidx-test = "1.7.0"
@@ -77,6 +78,7 @@ androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = 
 
 # AndroidX Core
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
+androidx-collection = { module = "androidx.collection:collection", version.ref = "androidx-collection" }
 jetbrains-compose-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "compose-lifecycle" }
 koin-core-viewmodel = { group = "io.insert-koin", name = "koin-core-viewmodel", version.ref = "koin" }
 core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "core-splashscreen" }
@@ -131,6 +133,7 @@ androidx-room-testing = { module = "androidx.room:room-testing", version.ref = "
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4jSimple" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+sqlite-bundled-jvm = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "sqlite" }
 
 # Image loading
 coil3-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil3" }

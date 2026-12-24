@@ -3,6 +3,7 @@ package zed.rainxch.core.data.local.db.compat
 import android.content.Context
 import androidx.room.Room
 import androidx.room.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
@@ -18,7 +19,8 @@ internal class AndroidDatabaseTargetFactory(
                 .databaseBuilder<AppDatabase>(
                     context = context.applicationContext,
                     name = path,
-                ).setQueryCoroutineContext(Dispatchers.IO)
+                ).setDriver(BundledSQLiteDriver())
+                .setQueryCoroutineContext(Dispatchers.IO)
                 .addMigrations(*MIGRATIONS)
                 .build()
         try {

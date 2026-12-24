@@ -1,10 +1,9 @@
 package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.local.db.entities.StarredRepositoryEntity
 
@@ -25,14 +24,17 @@ interface StarredRepoDao {
     @Query("SELECT EXISTS(SELECT 1 FROM starred_repos WHERE repoId = :repoId)")
     suspend fun isStarredSync(repoId: Long): Boolean
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertStarred(repo: StarredRepositoryEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertAllStarred(repos: List<StarredRepositoryEntity>)
 
     @Query("DELETE FROM starred_repos WHERE repoId = :repoId")
     suspend fun deleteStarredById(repoId: Long)
+
+    @Query("DELETE FROM starred_repos WHERE repoId IN (:repoIds)")
+    suspend fun deleteStarredByIds(repoIds: List<Long>)
 
     @Query("DELETE FROM starred_repos")
     suspend fun clearAll()

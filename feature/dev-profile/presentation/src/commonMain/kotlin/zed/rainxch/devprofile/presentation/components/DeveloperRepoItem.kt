@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.devprofile.presentation.components
 
 import androidx.compose.foundation.background
@@ -48,7 +46,6 @@ import zed.rainxch.core.presentation.utils.formatRelativeLong
 import zed.rainxch.devprofile.domain.model.DeveloperRepository
 import zed.rainxch.githubstore.core.presentation.res.*
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

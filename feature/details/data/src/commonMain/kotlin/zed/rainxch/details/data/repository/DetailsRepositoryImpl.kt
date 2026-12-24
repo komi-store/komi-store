@@ -57,7 +57,6 @@ import zed.rainxch.details.domain.model.RepoStats
 import zed.rainxch.details.domain.repository.DetailsRepository
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow as sharedShouldFallback
 
 @Suppress("LongParameterList")
@@ -844,7 +843,6 @@ class DetailsRepositoryImpl internal constructor(
         return result
     }
 
-    @OptIn(ExperimentalEncodingApi::class)
     private fun processReadmeFromBackend(
         dto: GithubReadmeResponseDto,
         owner: String,
@@ -1153,7 +1151,6 @@ class DetailsRepositoryImpl internal constructor(
         return preprocessMarkdown(markdown = normalized, baseUrl = baseUrl, linkBaseUrl = linkBaseUrl)
     }
 
-    @OptIn(ExperimentalEncodingApi::class)
     private suspend fun getForgejoReadme(
         owner: String,
         repo: String,
@@ -1254,7 +1251,6 @@ class DetailsRepositoryImpl internal constructor(
         }
     }
 
-    @OptIn(ExperimentalEncodingApi::class)
     private suspend fun detectForgejoLicense(
         sourceHost: String,
         client: zed.rainxch.core.data.network.ForgejoApiClient,

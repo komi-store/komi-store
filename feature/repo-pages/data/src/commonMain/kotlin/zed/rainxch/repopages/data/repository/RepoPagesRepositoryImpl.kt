@@ -50,7 +50,6 @@ import zed.rainxch.repopages.domain.model.SecurityAdvisory
 import zed.rainxch.repopages.domain.model.SecurityOverview
 import zed.rainxch.repopages.domain.repository.RepoPagesRepository
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 
 class RepoPagesRepositoryImpl(
     private val clientProvider: GitHubClientProvider,
@@ -270,7 +269,6 @@ class RepoPagesRepositoryImpl(
             Result.failure(e)
         }
 
-    @OptIn(ExperimentalEncodingApi::class)
     @Suppress("NestedBlockDepth")
     private suspend fun fetchSecurityPolicy(
         owner: String,

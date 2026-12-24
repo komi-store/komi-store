@@ -5,7 +5,7 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import kotlin.random.Random
 
-internal fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
+internal fun newDiagnosticOperationId(): String = Random.nextLong().toHexString()
 
 internal fun reportDbWrite(
     reporter: DiagnosticReporter,
@@ -26,5 +26,3 @@ internal fun reportDbWrite(
         ),
     )
 }
-
-private const val HEX_RADIX = 16

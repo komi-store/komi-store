@@ -17,6 +17,7 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import kotlin.time.Clock
 
 /**
  * App-scope owner for the single automatic update check of a process lifetime.
@@ -33,7 +34,7 @@ class AppsAutoUpdateCheckController(
     private val tweaksRepository: TweaksRepository,
     private val updateTasks: () -> UpdateTasks,
     private val logger: KomiStoreLogger,
-    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     enum class Trigger {
         FirstFrame,

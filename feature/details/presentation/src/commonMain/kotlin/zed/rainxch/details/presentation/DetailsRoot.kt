@@ -115,7 +115,6 @@ import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_t
 import zed.rainxch.details.presentation.res.details_remove_from_library_menu
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.ExperimentalTime
 
 @Suppress("CyclomaticComplexMethod")
 @Composable
@@ -800,7 +799,6 @@ private fun PullToRefreshHost(
     }
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 private fun DetailsActions(
     state: DetailsState,

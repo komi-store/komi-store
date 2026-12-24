@@ -190,48 +190,10 @@ class DesktopInstaller(
         return try {
             val osRelease = tryReadOsRelease()
             if (osRelease != null) {
-                val idLike = osRelease["ID_LIKE"]?.lowercase() ?: ""
-                val id = osRelease["ID"]?.lowercase() ?: ""
-
-                if (id in listOf("debian", "ubuntu", "linuxmint", "pop", "elementary") ||
-                    idLike.contains("debian") || idLike.contains("ubuntu")
-                ) {
-                    Logger.d { "Detected Debian-based distribution: $id" }
-                    return LinuxPackageType.DEB
-                }
-
-                if (id in
-                    listOf(
-                        "fedora",
-                        "rhel",
-                        "centos",
-                        "rocky",
-                        "almalinux",
-                        "opensuse",
-                        "suse",
-                    ) ||
-                    idLike.contains("fedora") || idLike.contains("rhel") ||
-                    idLike.contains("suse") || idLike.contains("centos")
-                ) {
-                    Logger.d { "Detected RPM-based distribution: $id" }
-                    return LinuxPackageType.RPM
-                }
-
-                if (id in
-                    listOf(
-                        "arch",
-                        "manjaro",
-                        "endeavouros",
-                        "artix",
-                        "cachyos",
-                        "garuda",
-                        "arcolinux",
-                        "parabola",
-                    ) ||
-                    idLike.contains("arch")
-                ) {
-                    Logger.d { "Detected Arch-based distribution: $id" }
-                    return LinuxPackageType.ARCH
+                val classified = classifyLinuxDistro(osRelease)
+                if (classified != null) {
+                    Logger.d { "Detected $classified distribution: ${osRelease["ID"]?.lowercase().orEmpty()}" }
+                    return classified
                 }
             }
 
@@ -276,45 +238,30 @@ class DesktopInstaller(
         }
 
         val osRelease = parseOsRelease(hostOsRelease.readText())
-        val id = osRelease["ID"]?.lowercase() ?: ""
-        val idLike = osRelease["ID_LIKE"]?.lowercase() ?: ""
+        val id = osRelease["ID"]?.lowercase().orEmpty()
+        val idLike = osRelease["ID_LIKE"]?.lowercase().orEmpty()
 
         Logger.d { "Host distro detected from Flatpak: ID=$id, ID_LIKE=$idLike" }
 
-        if (id in listOf("debian", "ubuntu", "linuxmint", "pop", "elementary") ||
-            idLike.contains("debian") || idLike.contains("ubuntu")
-        ) {
-            Logger.d { "Host is Debian-based: $id" }
-            return LinuxPackageType.DEB
-        }
-
-        if (id in listOf("fedora", "rhel", "centos", "rocky", "almalinux", "opensuse", "suse") ||
-            idLike.contains("fedora") || idLike.contains("rhel") ||
-            idLike.contains("suse") || idLike.contains("centos")
-        ) {
-            Logger.d { "Host is RPM-based: $id" }
-            return LinuxPackageType.RPM
-        }
-
-        if (id in
-            listOf(
-                "arch",
-                "manjaro",
-                "endeavouros",
-                "artix",
-                "cachyos",
-                "garuda",
-                "arcolinux",
-                "parabola",
-            ) ||
-            idLike.contains("arch")
-        ) {
-            Logger.d { "Host is Arch-based: $id" }
-            return LinuxPackageType.ARCH
+        val classified = classifyLinuxDistro(osRelease)
+        if (classified != null) {
+            Logger.d { "Host is $classified: $id" }
+            return classified
         }
 
         Logger.d { "Could not classify host distro, defaulting to UNIVERSAL" }
         return LinuxPackageType.UNIVERSAL
+    }
+
+    private fun classifyLinuxDistro(osRelease: Map<String, String>): LinuxPackageType? {
+        val id = osRelease["ID"]?.lowercase().orEmpty()
+        val idLike = osRelease["ID_LIKE"]?.lowercase().orEmpty()
+        return when {
+            id in DEB_DISTRO_IDS || DEB_ID_LIKE_KEYWORDS.any { idLike.contains(it) } -> LinuxPackageType.DEB
+            id in RPM_DISTRO_IDS || RPM_ID_LIKE_KEYWORDS.any { idLike.contains(it) } -> LinuxPackageType.RPM
+            id in ARCH_DISTRO_IDS || idLike.contains("arch") -> LinuxPackageType.ARCH
+            else -> null
+        }
     }
 
     private fun tryReadOsRelease(): Map<String, String>? {
@@ -1385,5 +1332,14 @@ class DesktopInstaller(
         }
 
         return candidateFile
+    }
+
+    private companion object {
+        val DEB_DISTRO_IDS = setOf("debian", "ubuntu", "linuxmint", "pop", "elementary")
+        val DEB_ID_LIKE_KEYWORDS = listOf("debian", "ubuntu")
+        val RPM_DISTRO_IDS = setOf("fedora", "rhel", "centos", "rocky", "almalinux", "opensuse", "suse")
+        val RPM_ID_LIKE_KEYWORDS = listOf("fedora", "rhel", "suse", "centos")
+        val ARCH_DISTRO_IDS =
+            setOf("arch", "manjaro", "endeavouros", "artix", "cachyos", "garuda", "arcolinux", "parabola")
     }
 }

@@ -76,8 +76,8 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.random.Random
 import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 @Suppress(
     "LargeClass",
@@ -1918,7 +1918,7 @@ class DefaultDownloadOrchestrator(
         }
     }
 
-    private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
+    private fun generateId(): String = Uuid.random().toString()
 }
 
 private val InstallPolicy.priority: Int

@@ -13,6 +13,7 @@ import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.utils.ResolvedRelease
+import kotlin.time.Clock
 
 interface InstalledAppsRepository {
     fun getAllInstalledApps(): Flow<List<InstalledApp>>
@@ -95,7 +96,7 @@ interface InstalledAppsRepository {
         signingFingerprint: String?,
         isPendingInstall: Boolean = true,
         pendingInstallFilePath: String? = null,
-        startedAt: Long = System.currentTimeMillis(),
+        startedAt: Long = Clock.System.now().toEpochMilliseconds(),
     )
 
     suspend fun clearInstallBinding(packageName: String)
@@ -111,7 +112,7 @@ interface InstalledAppsRepository {
     // snapshot can be stale by the time the write lands.
     suspend fun recordInstallHandoff(
         packageName: String,
-        startedAt: Long = System.currentTimeMillis(),
+        startedAt: Long = Clock.System.now().toEpochMilliseconds(),
     ) {}
 
     suspend fun settleInstallFromEvent(
@@ -119,7 +120,7 @@ interface InstalledAppsRepository {
         tag: String,
         versionName: String,
         versionCode: Long,
-        at: Long = System.currentTimeMillis(),
+        at: Long = Clock.System.now().toEpochMilliseconds(),
     ) {
         val current = getAppByPackage(packageName) ?: return
         if (!current.isPendingInstall && !current.hasPendingIdentity) return
@@ -223,7 +224,7 @@ interface InstalledAppsRepository {
 suspend fun InstalledAppsRepository.settlePendingInstall(
     packageName: String,
     reached: PendingInstallResolution.Reached,
-    at: Long = reached.installedAt ?: System.currentTimeMillis(),
+    at: Long = reached.installedAt ?: Clock.System.now().toEpochMilliseconds(),
 ) = settleInstallFromEvent(
     packageName = packageName,
     tag = reached.resolvedTag,

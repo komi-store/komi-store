@@ -25,7 +25,6 @@ import zed.rainxch.details.data.translation.YoudaoTranslator
 import zed.rainxch.details.domain.model.TranslationResult
 import zed.rainxch.details.domain.repository.TranslationRepository
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class TranslationRepositoryImpl(
     private val localizationManager: LocalizationManager,
@@ -48,7 +47,6 @@ class TranslationRepositoryImpl(
     private val cacheMutex = Mutex()
     private val cache = LinkedHashMap<CacheKey, CachedTranslation>(MAX_CACHE_SIZE, 0.75f, true)
 
-    @OptIn(ExperimentalTime::class)
     override suspend fun translate(
         text: String,
         targetLanguage: String,
@@ -366,7 +364,6 @@ class TranslationRepositoryImpl(
         private const val LIBRE_TRANSLATE_DEFAULT_URL = "https://translate.disroot.org"
     }
 
-    @OptIn(ExperimentalTime::class)
     private class CachedTranslation(
         val result: TranslationResult,
         private val timestamp: Long = Clock.System.now().toEpochMilliseconds(),

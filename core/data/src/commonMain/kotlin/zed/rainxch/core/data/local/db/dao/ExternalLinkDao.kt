@@ -1,9 +1,8 @@
 package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.local.db.entities.ExternalLinkEntity
 
@@ -27,7 +26,7 @@ interface ExternalLinkDao {
     @Query("SELECT packageName FROM external_links WHERE state = 'SKIPPED' AND skipExpiresAt > :now")
     suspend fun getActiveSkippedPackageNames(now: Long): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(link: ExternalLinkEntity)
 
     @Query("DELETE FROM external_links WHERE packageName = :packageName")

@@ -38,7 +38,7 @@ class DiagnosticRecorder(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : DiagnosticReporter,
     DiagnosticManagement {
-    private val processSessionId = Random.nextLong().toULong().toString(16)
+    private val processSessionId = Random.nextLong().toHexString()
     private val queues: Map<DiagnosticSeverity, Channel<QueueItem>> =
         DiagnosticSeverity.entries.associateWith { Channel(capacity = QUEUE_CAPACITY) }
     private val capacity = MutableStateFlow(DiagnosticCapacity.DEFAULT)

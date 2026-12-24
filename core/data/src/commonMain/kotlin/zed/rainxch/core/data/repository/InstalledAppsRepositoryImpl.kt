@@ -16,9 +16,7 @@ import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.data.update.storedResult
-import zed.rainxch.core.domain.diagnostics.DbWriteOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
-import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -44,7 +42,7 @@ import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.utils.ResolvedRelease
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.random.Random
+import kotlin.time.Clock
 
 @Suppress("LongParameterList", "TooManyFunctions", "TooGenericExceptionCaught")
 class InstalledAppsRepositoryImpl internal constructor(
@@ -59,10 +57,6 @@ class InstalledAppsRepositoryImpl internal constructor(
     private val packageMonitor: PackageMonitor? = null,
 ) : InstalledAppsRepository {
     internal val scheduledUpdates: UpdateTasks get() = updateTasks
-
-    private companion object {
-        const val HEX_RADIX = 16
-    }
 
     override suspend fun <R> executeInTransaction(block: suspend () -> R): R =
         database.useWriterConnection { transactor ->
@@ -231,7 +225,7 @@ class InstalledAppsRepositoryImpl internal constructor(
             return
         }
 
-        val now = System.currentTimeMillis()
+        val now = Clock.System.now().toEpochMilliseconds()
         val settledAt = safeLastUpdateTime(packageName) ?: now
         historyDao.insertHistory(
             UpdateHistoryEntity(
@@ -367,7 +361,7 @@ class InstalledAppsRepositoryImpl internal constructor(
                     assetId = current.latestAssetId,
                     assetDigest = current.latestAssetDigest,
                     releasePublishedAt = current.latestReleasePublishedAt,
-                    startedAt = System.currentTimeMillis(),
+                    startedAt = Clock.System.now().toEpochMilliseconds(),
                     pendingInstallVersionCode = current.latestVersionCode,
                 )
             } else {
@@ -390,6 +384,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         val operationId = newDiagnosticOperationId()
         val updated = updateStore.setUpdateCheckEnabled(packageName, enabled)
         reportDbWrite(
+            reporter = diagnosticReporter,
             operationId = operationId,
             stage = "setUpdateCheckEnabled",
             writeKind = "updateCheckEnabled",
@@ -583,27 +578,6 @@ class InstalledAppsRepositoryImpl internal constructor(
         } catch (_: Exception) {
             null
         }
-
-    private fun newDiagnosticOperationId(): String = Random.nextLong().toULong().toString(HEX_RADIX)
-
-    private fun reportDbWrite(
-        operationId: String,
-        stage: String,
-        writeKind: String,
-        affectedRows: Int,
-    ) {
-        diagnosticReporter.report(
-            DbWriteOutcome(
-                outcome = if (affectedRows > 0) "committed" else "noWrite",
-                severity = DiagnosticSeverity.INFO,
-                writeKind = writeKind,
-                commitStatus = if (affectedRows > 0) "committed" else "noWrite",
-                operationId = operationId,
-                affectedRows = affectedRows.toLong(),
-                stage = stage,
-            ),
-        )
-    }
 }
 
 internal suspend fun settlePendingInstallRow(

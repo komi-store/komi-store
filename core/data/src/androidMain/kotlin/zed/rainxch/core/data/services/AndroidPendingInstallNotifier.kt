@@ -1,15 +1,12 @@
 package zed.rainxch.core.data.services
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
+import androidx.core.app.PendingIntentCompat
 import androidx.core.net.toUri
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 
@@ -43,11 +40,12 @@ class AndroidPendingInstallNotifier(
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 } ?: return
         val pendingIntent =
-            PendingIntent.getActivity(
+            PendingIntentCompat.getActivity(
                 context,
                 packageName.hashCode(),
                 deepLinkIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                PendingIntent.FLAG_UPDATE_CURRENT,
+                false,
             )
 
         val notification =
@@ -73,13 +71,7 @@ class AndroidPendingInstallNotifier(
             .cancel(notificationIdFor(packageName))
     }
 
-    private fun hasNotificationPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun hasNotificationPermission(): Boolean = context.canPostNotificationsCompat()
 
     private fun notificationIdFor(packageName: String): Int = NOTIFICATION_ID_BASE + (packageName.hashCode() and 0x00FFFFFF)
 

@@ -1,5 +1,16 @@
 package zed.rainxch.core.data.local.db.compat
 
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+
+private const val SQLITE_OPEN_READONLY = 0x00000001
+
+internal fun openBundledConnection(path: String): SqlConnection = BundledSqlConnection(BundledSQLiteDriver().open(path))
+
+internal fun openBundledReadOnlyConnection(path: String): SqlConnection =
+    BundledSqlConnection(BundledSQLiteDriver().open(path, SQLITE_OPEN_READONLY))
+
 internal interface SqlConnection {
     fun execute(sql: String)
 
@@ -35,3 +46,31 @@ internal fun SqlConnection.columnsOf(
             while (rows.step()) add(rows.text(1))
         }
     }
+
+private class BundledSqlConnection(
+    private val connection: SQLiteConnection,
+) : SqlConnection {
+    override fun execute(sql: String) {
+        connection.execSQL(sql)
+    }
+
+    override fun <T> query(
+        sql: String,
+        read: (SqlRow) -> T,
+    ): T =
+        connection.prepare(sql).use { statement ->
+            read(
+                object : SqlRow {
+                    override fun step(): Boolean = statement.step()
+
+                    override fun text(column: Int): String = statement.getText(column)
+
+                    override fun int(column: Int): Int = statement.getInt(column)
+                },
+            )
+        }
+
+    override fun close() {
+        connection.close()
+    }
+}
