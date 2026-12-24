@@ -25,7 +25,6 @@
     <string name="updating_x_of_y">正在更新 %1$d / %2$d</string>
     <string name="currently_updating">当前：%1$s</string>
 
-    <string name="percent">%1$d%%</string>
 
     <string name="waiting_for_authorization">正在等待授权…</string>
     <string name="signed_in">登录成功！</string>
@@ -59,8 +58,8 @@
     <string name="sort_by">排序方式</string>
     <string name="close">关闭</string>
 
-    <string name="sort_most_stars">最多星标</string>
-    <string name="sort_most_forks">最多 Fork</string>
+    <string name="sort_most_stars">星标最多</string>
+    <string name="sort_most_forks">Fork 最多</string>
     <string name="sort_best_match">最佳匹配</string>
     <string name="sort_recently_released">最新发布</string>
 
@@ -95,7 +94,7 @@
 
     <string name="theme_color">主题颜色</string>
     <string name="amoled_black_theme">AMOLED 黑色主题</string>
-    <string name="amoled_black_description">深色模式下的纯黑背景</string>
+    <string name="amoled_black_description">纯黑背景——在 OLED 屏幕上更省电。</string>
 
     <string name="logout">退出登录</string>
 
@@ -164,9 +163,9 @@
     <string name="home_retry">重试</string>
     <string name="home_failed_to_load_repositories">加载仓库失败</string>
 
-    <string name="updated_on_date">%1$s 更新</string>
+    <string name="updated_on_date">更新于 %1$s</string>
 
-    <string name="rate_limit_exceeded">请求次数已达上限</string>
+    <string name="rate_limit_exceeded">已达请求限额</string>
     <string name="rate_limit_used_all">已用完 %1$d 次 API 请求。</string>
     <string name="rate_limit_used_all_free">已用完 %1$d 次免费 API 请求。</string>
     <string name="rate_limit_resets_in_minutes">%1$d 分钟后重置</string>
@@ -192,7 +191,7 @@
     <string name="added_hours_ago">%1$d 小时前添加</string>
     <string name="added_yesterday">昨天添加</string>
     <string name="added_days_ago">%1$d 天前添加</string>
-    <string name="added_on_date">%1$s 添加</string>
+    <string name="added_on_date">添加于 %1$s</string>
 
     <string name="starred_repositories">星标仓库</string>
     <string name="repository_starred">仓库已加星标</string>
@@ -246,7 +245,7 @@
     <string name="showing_x_of_y_repositories">显示 %1$d / %2$d 个仓库</string>
 
     <!-- Developer Profile - Empty States -->
-    <string name="no_repos_with_releases">没有带可安装发布版的仓库</string>
+    <string name="no_repos_with_releases">没有包含发布版本的仓库</string>
     <string name="no_installed_repos">没有已安装的仓库</string>
     <string name="no_favorite_repos">没有收藏的仓库</string>
 
@@ -297,7 +296,7 @@
 
     <!-- Errors & states -->
     <string name="no_description">暂无描述。</string>
-    <string name="no_release_notes">暂无发行说明。</string>
+    <string name="no_release_notes">暂无发布说明。</string>
 
     <!-- Install status -->
     <string name="not_available">不可用</string>
@@ -334,13 +333,13 @@
     <string name="proxy_port">端口</string>
     <string name="proxy_username">用户名（可选）</string>
     <string name="proxy_password">密码（可选）</string>
-    <string name="proxy_save">保存代理</string>
+    <string name="proxy_save">保存</string>
     <string name="proxy_saved">代理设置已保存</string>
     <string name="failed_to_save_proxy_settings">无法保存代理设置</string>
     <string name="proxy_host_required">必须填写代理主机</string>
     <string name="proxy_host_invalid">请输入有效的主机名或 IP 地址</string>
     <string name="invalid_proxy_port">无效的代理端口</string>
-    <string name="proxy_test_success">连接正常 (%1$d ms)</string>
+    <string name="proxy_test_success">连接成功（%1$d ms）</string>
     <string name="proxy_test_error_dns">无法解析主机，请检查代理地址。</string>
     <string name="proxy_test_error_unreachable">无法连接到代理服务器。</string>
     <string name="proxy_test_error_timeout">连接超时。</string>
@@ -402,8 +401,8 @@
     <string name="show_password">显示密码</string>
     <string name="hide_password">隐藏密码</string>
 
-    <string name="installer_type_default">默认</string>
-    <string name="installer_type_default_description">标准系统安装对话框</string>
+    <string name="installer_type_default">系统安装器</string>
+    <string name="installer_type_default_description">每次都会询问，适用于所有设备。</string>
     <string name="installer_type_shizuku">Shizuku</string>
     <string name="installer_type_shizuku_description">无需确认的静默安装</string>
     <string name="shizuku_status_not_installed">Shizuku 未安装</string>
@@ -415,8 +414,8 @@
     <string name="shizuku_start_hint">启动 Shizuku 以启用静默安装</string>
     <string name="shizuku_install_failed_fallback">Shizuku 安装失败，正在使用标准安装程序</string>
 
-    <string name="auto_update_title">自动更新应用</string>
-    <string name="auto_update_description">通过静默安装器（Shizuku / Dhizuku / Root）在后台自动下载并安装更新</string>
+    <string name="auto_update_title">在后台安装更新</string>
+    <string name="auto_update_description">直接应用已下载的更新，不再每次通知你。</string>
 
     <string name="update_check_interval_title">更新检查间隔</string>
     <string name="update_check_interval_description">在后台检查应用更新的频率</string>
@@ -444,7 +443,7 @@
     <string name="export_apps">导出</string>
     <string name="import_apps">导入</string>
     <string name="include_pre_releases_title">默认测试版渠道</string>
-    <string name="include_pre_releases_description">新追踪的应用默认包含测试版。已追踪的应用保留各自设置（可在应用详情页切换）。</string>
+    <string name="include_pre_releases_description">新追踪的应用默认包含测试版。已追踪的应用保留各自的应用级渠道设置（可在应用详情页切换）。</string>
     <string name="confirm_uninstall_title">卸载应用？</string>
     <string name="confirm_uninstall_message">确定要卸载 %1$s 吗？此操作无法撤销，应用数据可能会丢失。</string>
     <string name="invalid_github_url">无效的 GitHub URL。请使用格式：github.com/owner/repo</string>
@@ -465,7 +464,7 @@
     <string name="no_assets_in_list">此版本没有关联的资源</string>
     <string name="assets_selection_label">选择资源选项</string>
     <string name="multiple_assets_info_dialog_title">多个资源可用</string>
-    <string name="multiple_assets_info_dialog_text">此版本包含多个可安装文件，请查看列表并选择适合你设备的文件。</string>
+    <string name="multiple_assets_info_dialog_text">此版本提供多个可安装文件和应用下载器，请查看列表并选择符合你设备要求的文件。</string>
     <string name="icon_content_description_info">信息</string>
     <string name="select_language">选择语言</string>
     <string name="update_package_mismatch">包名不匹配：APK 为 %1$s，但已安装的应用为 %2$s。更新已阻止。</string>
@@ -499,7 +498,7 @@
     <string name="clear_all_history">清除全部</string>
     <string name="remove_search_history_item">移除</string>
 
-    <string name="tweaks_title">调整</string>
+    <string name="tweaks_title">设置</string>
 
     <!-- Monorepo support -->
     <string name="asset_filter_label">资源筛选器</string>
@@ -578,7 +577,7 @@
     <string name="loading_releases">正在加载发布版本…</string>
 
     <!-- Personal Access Token sign-in (#433 follow-up) -->
-    <string name="pat_use_token_instead">遇到问题？使用 Personal Access Token</string>
+    <string name="pat_use_token_instead">遇到问题？使用个人访问令牌</string>
     <string name="auth_use_device_code_instead">改用设备代码</string>
     <string name="installer_category_side_store">F-Droid / Obtainium</string>
     <string name="installer_category_sideloaded">侧载</string>
@@ -595,10 +594,10 @@
     <string name="match_source_search">搜索</string>
     <string name="match_source_manual">手动</string>
     <string name="match_source_starred">已加星</string>
-    <string name="pat_sheet_title">使用 Personal Access Token 登录</string>
-    <string name="pat_sheet_description">在能访问 GitHub 的任何设备上创建 Personal Access Token（classic 或 fine-grained），然后粘贴到下方。需要对仓库和个人资料的读取权限。</string>
+    <string name="pat_sheet_title">使用个人访问令牌登录</string>
+    <string name="pat_sheet_description">在能访问 GitHub 的任何设备上创建个人访问令牌（classic 或 fine-grained），然后粘贴到下方。需要对仓库和个人资料的读取权限。</string>
     <string name="pat_open_settings">打开 GitHub 令牌设置</string>
-    <string name="pat_input_label">Personal Access Token</string>
+    <string name="pat_input_label">个人访问令牌</string>
     <string name="pat_input_placeholder">ghp_… 或 github_pat_…</string>
     <string name="pat_submit">登录</string>
     <string name="pat_cancel">取消</string>
@@ -625,7 +624,7 @@
     <string name="action_switch_to_stable">切换到 %1$s 稳定版</string>
     <string name="stalled_project_warning_months">%1$d 个月内无稳定版发布</string>
     <string name="stalled_project_warning_days">%1$d 天内无稳定版发布</string>
-    <string name="stalled_project_warning_description">目前有活跃的预发布版本，但该项目已有一段时间未发布稳定版。测试版可能不会收敛为稳定版。</string>
+    <string name="stalled_project_warning_description">目前有活跃的预发布版本，但该项目已有一段时间未发布稳定版。测试版可能迟迟不会转为稳定版。</string>
     <string name="merged_whats_changed_title">自 %1$s 以来的变更</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -676,8 +675,8 @@
     <string name="external_import_proposal_banner_body">确认关联后即可在此追踪更新。</string>
     <string name="external_import_proposal_banner_review">查看</string>
     <string name="external_import_proposal_banner_dismiss">关闭</string>
-    <string name="external_import_match_confidence_a11y">匹配置信度：百分之 %1$d</string>
-    <string name="external_import_match_confidence_chip">%1$d</string>
+    <string name="external_import_match_confidence_a11y">匹配置信度：%1$d%%</string>
+    <string name="external_import_match_confidence_chip">%1$d%%</string>
     <string name="external_import_error_link_failed">无法关联此应用，请重试。</string>
     <string name="external_import_error_link_network">无法连接到 GitHub，请稍后重试。</string>
     <string name="external_import_error_scan_failed_default">扫描失败</string>
@@ -751,7 +750,7 @@
     <string name="feedback_topic_other">其他</string>
     <string name="feedback_field_title">标题</string>
     <string name="feedback_field_description">描述</string>
-    <string name="feedback_field_steps">重现步骤</string>
+    <string name="feedback_field_steps">复现步骤</string>
     <string name="feedback_field_expected_actual">预期与实际情况</string>
     <string name="feedback_field_use_case">使用场景</string>
     <string name="feedback_field_proposed_solution">建议解决方案</string>
@@ -878,7 +877,7 @@
     <string name="dhizuku_install_hint">安装 Dhizuku 并将其激活为 Device Owner，以启用静默安装</string>
     <string name="dhizuku_start_hint">将 Dhizuku 激活为 Device Owner，以启用静默安装</string>
     <string name="installer_type_root">Root</string>
-    <string name="installer_type_root_description">通过 Magisk / KernelSU / APatch Root 静默安装</string>
+    <string name="installer_type_root_description">通过 Magisk、KernelSU 或 APatch 以 Root 权限静默安装</string>
     <string name="installer_type_third_party">第三方安装器</string>
     <string name="installer_type_third_party_description">将 APK 交给你选择的安装应用，而不是系统默认安装器。</string>
     <string name="external_installer_pick">安装应用</string>
@@ -963,7 +962,7 @@
     <string name="import_stars_hint">GitHub 用户名</string>
     <string name="import_stars_button">查看星标仓库</string>
     <string name="import_stars_header_count">@%1$s · %2$d 个星标仓库</string>
-    <string name="import_stars_search_hint">搜索作者 / 仓库 / 描述</string>
+    <string name="import_stars_search_hint">搜索所有者 / 仓库 / 描述</string>
     <string name="import_stars_add_all">添加 %1$d 个到收藏</string>
     <string name="import_stars_empty">@%1$s 没有星标的仓库。</string>
     <string name="import_stars_no_match">没有匹配项。</string>
@@ -1024,7 +1023,7 @@
     <!-- Appended: translations brought to 100% parity with English source -->
     <string name="adaptive_pick_repo_subtitle">点按左侧任意卡片，在此查看详情。</string>
     <string name="adaptive_pick_repo_title">选择一个仓库</string>
-    <string name="apps_section_pending_installs">可以安装</string>
+    <string name="apps_section_pending_installs">准备安装</string>
     <string name="apps_section_in_progress">进行中</string>
     <string name="download_failed">下载失败</string>
     <string name="apps_updates_banner_hide">隐藏列表</string>
@@ -1163,7 +1162,7 @@
     <string name="translation_libre_save">保存设置</string>
     <string name="translation_libre_saved">LibreTranslate 设置已保存</string>
     <string name="translation_microsoft_get_free_key">获取免费 Azure 密钥 →</string>
-    <string name="translation_microsoft_help">Azure Translator 注重隐私（默认 No-Trace，不存储文本，也不用于训练）。免费版每月可翻译 200 万字符。仅非全球资源需要填写区域。</string>
+    <string name="translation_microsoft_help">Azure Translator 注重隐私（默认 No-Trace，不存储文本，也不用于训练）。免费版每月可翻译 200 万字符。仅非全局资源才需要填写区域。</string>
     <string name="translation_microsoft_key">订阅密钥</string>
     <string name="translation_microsoft_region">区域（例如 westeurope，全球资源留空）</string>
     <string name="translation_microsoft_save">保存凭据</string>
@@ -1239,8 +1238,6 @@
     <string name="tweaks_privacy_hidden_repos_title">已隐藏的仓库</string>
     <string name="tweaks_privacy_hide_seen_body">在信息流和搜索中跳过已查看的仓库。</string>
     <string name="tweaks_privacy_hide_seen_title">隐藏已查看的仓库</string>
-    <string name="tweaks_privacy_telemetry_collect_no_identifiers">不收集标识符。</string>
-    <string name="tweaks_privacy_telemetry_collect_os">操作系统和平台。</string>
     <string name="tweaks_search_empty">没有匹配“%1$s”的设置项。</string>
     <string name="tweaks_search_placeholder">搜索设置</string>
     <string name="tweaks_sources_add_a_host">添加 Forgejo 或 Gitea 主机</string>
@@ -1255,7 +1252,7 @@
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">占用：%1$s</string>
     <string name="tweaks_stub_coming_soon_body">此页面属于正在进行的重新设计。设置依然有效，只是正从旧布局迁移到这里。</string>
-    <string name="tweaks_stub_coming_soon_title">后续更新中</string>
+    <string name="tweaks_stub_coming_soon_title">稍后推出</string>
     <plurals name="hidden_repositories_count">
         <item quantity="other">已隐藏 %1$d 个</item>
     </plurals>
@@ -1265,7 +1262,7 @@
     <string name="tweaks_app_info_community_business_title">商务咨询</string>
     <string name="tweaks_app_info_community_business_subtitle">合作、媒体、集成。</string>
     <string name="tweaks_app_info_community_business_cta">联系</string>
-    <string name="profile_section_library">资料库</string>
+    <string name="profile_section_library">应用库</string>
     <string name="profile_section_updates">更新</string>
     <string name="profile_section_account">账户</string>
     <string name="appearance_section_mode">模式</string>
@@ -1298,7 +1295,7 @@
     <string name="onboarding_signin_subtitle">星标、个人资料，以及更高的请求限额。可选，跳过即可匿名浏览。</string>
     <string name="onboarding_signin_button">登录</string>
     <string name="onboarding_permissions_title">两个快速授权</string>
-    <string name="onboarding_permissions_subtitle">两者均为可选，你随时可以在“调整”中更改。</string>
+    <string name="onboarding_permissions_subtitle">两者均为可选，你随时可以在“设置”中更改。</string>
     <string name="onboarding_permission_notifications">通知</string>
     <string name="onboarding_permission_notifications_desc">更新提醒与安装进度</string>
     <string name="onboarding_permission_install">安装未知应用</string>
@@ -1332,9 +1329,9 @@
 
     <!-- Repo pages: issues -->
     <string name="repo_pages_issues_title">Issues</string>
-    <string name="repo_pages_issues_filter_open">开启</string>
+    <string name="repo_pages_issues_filter_open">打开</string>
     <string name="repo_pages_issues_filter_closed">已关闭</string>
-    <string name="repo_pages_issues_empty_open">没有未关闭的 Issue。</string>
+    <string name="repo_pages_issues_empty_open">没有打开的 Issue。</string>
     <string name="repo_pages_issues_empty_closed">没有已关闭的 Issue。</string>
     <string name="repo_pages_issue_comments_section">评论</string>
     <string name="repo_pages_issue_no_body">未提供描述。</string>
@@ -1387,7 +1384,7 @@
 
     <!-- Repo pages: pull requests -->
     <string name="repo_pages_pulls_title">拉取请求</string>
-    <string name="repo_pages_pulls_empty_open">没有开启的拉取请求。</string>
+    <string name="repo_pages_pulls_empty_open">没有打开的拉取请求。</string>
     <string name="repo_pages_pulls_empty_closed">没有已关闭的拉取请求。</string>
     <string name="repo_pages_pr_state_merged">已合并</string>
     <string name="repo_pages_pr_draft">草稿</string>
