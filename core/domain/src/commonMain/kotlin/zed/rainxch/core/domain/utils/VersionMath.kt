@@ -1,6 +1,7 @@
 package zed.rainxch.core.domain.utils
 
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
+import zed.rainxch.core.domain.update.VersionCoordinate
 import kotlin.time.Instant
 
 object VersionMath {
@@ -116,37 +117,23 @@ object VersionMath {
         candidate: String?,
         current: String?,
     ): Boolean {
-        val normCandidate = normalizeVersion(candidate)
-        val normCurrent = normalizeVersion(current)
-        if (normCandidate.isEmpty() || normCurrent.isEmpty()) return false
-        if (normCandidate == normCurrent) return false
-        return compareNormalized(normCandidate, normCurrent) > 0
+        val candCoord = VersionCoordinate.classify(candidate)
+        val currCoord = VersionCoordinate.classify(current)
+        val cmp = VersionCoordinate.compareSameSystem(candCoord, currCoord)
+        return cmp != null && cmp > 0
     }
 
-    // Whether two versions can be compared meaningfully by number. False when one is
-    // unparseable, or when exactly one carries a commit-hash-style suffix (e.g. tag
-    // "2.0.9.1" vs APK versionName "2.0.9-1c19925b5") — the hash normalizes to a
-    // pre-release and makes the real build look older. Callers should then track by
-    // release tag instead of nagging on a bogus numeric diff (GH#729).
+    // Whether two versions share one well-defined numeric coordinate system and can be
+    // compared without cross-system confusion (e.g. nightly-20261201 vs 1.5.0, or a
+    // commit-hash suffix vs a release tag).
     fun versionsReconcilable(
         installed: String?,
         latest: String?,
-    ): Boolean {
-        val normalizedInstalled = normalizeVersion(installed)
-        val normalizedLatest = normalizeVersion(latest)
-        if (hasHexTailAfterNumericPrefix(normalizedInstalled) ||
-            hasHexTailAfterNumericPrefix(normalizedLatest)
-        ) {
-            return false
-        }
-        val a = parseSemanticVersion(normalizedInstalled) ?: return false
-        val b = parseSemanticVersion(normalizedLatest) ?: return false
-        val aHash = a.preRelease?.let { isCommitHashPreRelease(it) } == true
-        val bHash = b.preRelease?.let { isCommitHashPreRelease(it) } == true
-        return aHash == bHash
-    }
-
-    private fun isCommitHashPreRelease(preRelease: String): Boolean = COMMIT_HASH_PATTERN.matches(preRelease)
+    ): Boolean =
+        VersionCoordinate.compareSameSystem(
+            VersionCoordinate.classify(installed),
+            VersionCoordinate.classify(latest),
+        ) != null
 
     private fun isMarkerWithOpaqueSuffix(version: String): Boolean {
         val lower = version.lowercase()
@@ -161,11 +148,8 @@ object VersionMath {
 
     fun isOpaqueMarker(version: String?): Boolean = isMarkerWithOpaqueSuffix(normalizeVersion(version))
 
-    fun isTimestampTrackedTag(version: String?): Boolean {
-        if (version.isNullOrBlank()) return false
-        if (isOpaqueMarker(version)) return true
-        return hasHexTailAfterNumericPrefix(normalizeVersion(version))
-    }
+    fun isTimestampTrackedTag(version: String?): Boolean =
+        !version.isNullOrBlank() && VersionCoordinate.classify(version) is VersionCoordinate.OpaqueOrRolling
 
     internal fun parsePublishedAtToInstant(raw: String?): Instant? {
         val trimmed = raw?.trim().orEmpty()
@@ -293,6 +277,10 @@ object VersionMath {
         a: String?,
         b: String?,
     ): Int {
+        val coordA = VersionCoordinate.classify(a)
+        val coordB = VersionCoordinate.classify(b)
+        val coordCmp = VersionCoordinate.compareSameSystem(coordA, coordB)
+        if (coordCmp != null) return coordCmp
         val normA = normalizeVersion(a)
         val normB = normalizeVersion(b)
         return compareNormalized(normA, normB)
@@ -409,7 +397,7 @@ object VersionMath {
 
     private val VERSION_WORD_PREFIX =
         Regex(
-            """^(version|release|app|build|ver)\s*[-_/.]\s*""",
+            """^(version|release|app|ver)\s*[-_/.]\s*""",
             RegexOption.IGNORE_CASE,
         )
 
@@ -419,11 +407,6 @@ object VersionMath {
     private val ADJACENT_ALPHA_PATTERN = Regex("""\d[A-Za-z]""")
 
     private val M_DIGIT_TAIL_PATTERN = Regex("""^m\d+""", RegexOption.IGNORE_CASE)
-
-    private val DATE_INTEGER_PATTERN = Regex("""(?:19|20|21)\d{2}\d{2}\d{2}""")
-
-    private val DOTTED_CALVER_PATTERN =
-        Regex("""(?:19|20|21)\d{2}\.\d{1,2}\.\d{1,2}(?:\.\d+)?""")
 
     private val COMMIT_HASH_PATTERN = Regex("""[0-9a-f]{7,40}""")
 
@@ -487,20 +470,25 @@ object VersionMath {
 
     fun detectScheme(version: String?): Scheme {
         if (version.isNullOrBlank()) return Scheme.Unknown
-        val cleaned = stripFullPrefix(version).substringBefore('+')
+        val cleaned = stripFullPrefix(version).substringBefore('+').trim()
         if (cleaned.isEmpty()) return Scheme.Unknown
+        return when (VersionCoordinate.classify(version)) {
+            is VersionCoordinate.YearCalVer -> {
+                Scheme.CalVer
+            }
 
-        if (CALVER_HYPHEN_PATTERN.matchEntire(cleaned) != null) return Scheme.CalVer
+            is VersionCoordinate.SemVerTuple -> {
+                Scheme.SemVer
+            }
 
-        DATE_INTEGER_PATTERN.matchEntire(cleaned)?.let { return Scheme.CalVer }
+            is VersionCoordinate.PureInt -> {
+                Scheme.SemVer
+            }
 
-        DOTTED_CALVER_PATTERN.matchEntire(cleaned)?.let { return Scheme.CalVer }
-
-        val separated = insertHyphenBeforeKnownMarker(cleaned)
-        if (parseSemanticVersion(separated) != null) return Scheme.SemVer
-
-        if (COMMIT_HASH_PATTERN.matchEntire(cleaned) != null) return Scheme.CommitHash
-        return Scheme.Unknown
+            is VersionCoordinate.OpaqueOrRolling -> {
+                if (COMMIT_HASH_PATTERN.matchEntire(cleaned) != null) Scheme.CommitHash else Scheme.Unknown
+            }
+        }
     }
 
     // The version an asset filename carries. Two names of one release can be ordered by it, but it

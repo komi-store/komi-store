@@ -1,10 +1,11 @@
 package zed.rainxch.core.domain.model.installation
 
+import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.VersionVerdict
 import zed.rainxch.core.domain.utils.resolveExternalInstallVerdict
 
-@Suppress("LongParameterList", "CyclomaticComplexMethod")
+@Suppress("LongParameterList")
 fun InstalledApp.confirmInstall(
     tag: String,
     releaseId: Long? = null,
@@ -22,32 +23,16 @@ fun InstalledApp.confirmInstall(
     val timestampTrackedTag = VersionMath.isTimestampTrackedTag(tag)
     val previousSnapshotCode = latestVersionCode
     val canonicalDigest = ArtifactDigest.canonical(assetDigest)
-
-    val installedSide =
-        versionName.takeIf {
-            it.isNotBlank() && VersionMath.versionsReconcilable(latestVersion, it)
-        } ?: tag
-    val targetVersionStillNewer =
-        !latestVersion.isNullOrBlank() &&
-            VersionMath.isVersionNewer(latestVersion, installedSide)
-    val landedCodeBelowTarget =
-        latestVersionCode != null && latestVersionCode > 0L && versionCode < latestVersionCode
-    val isUpdateStillAvailable = targetVersionStillNewer || landedCodeBelowTarget
-    val latestIsSkipped = VersionMath.isExactSameVersion(latestVersion, skippedReleaseTag)
-    val rebuildStillPending =
-        sameTagRebuildStillPending(
+    val finalUpdateAvailable =
+        resolvePostInstallUpdateAvailable(
             landedTag = tag,
             landedReleaseId = releaseId,
             landedAssetId = assetId,
             landedDigest = canonicalDigest,
+            landedReleasePublishedAt = releasePublishedAt,
+            landedVersionCode = versionCode,
         )
-    val finalUpdateAvailable =
-        when {
-            latestIsSkipped -> false
-            !timestampTrackedTag -> isUpdateStillAvailable || rebuildStillPending
-            landedCodeBelowTarget -> true
-            else -> rebuildStillPending
-        }
+    val installedLandedOnLatest = latestVersion == null || VersionMath.isExactSameVersion(tag, latestVersion)
 
     return clearInstall()
         .copy(
@@ -63,13 +48,18 @@ fun InstalledApp.confirmInstall(
             boundAt = at,
             isUpdateAvailable = finalUpdateAvailable,
             latestVersionCode =
-                if (timestampTrackedTag || isUpdateStillAvailable || rebuildStillPending) previousSnapshotCode else versionCode,
+                if (!timestampTrackedTag && !finalUpdateAvailable && installedLandedOnLatest) {
+                    versionCode
+                } else {
+                    previousSnapshotCode
+                },
             lastUpdatedAt = at,
             lastCheckedAt = at,
             signingFingerprint = signingFingerprint ?: this.signingFingerprint,
             pendingInstallFilePath = null,
             pendingInstallVersion = null,
             pendingInstallAssetName = null,
+            advisory = null,
         ).withAdvancedLatestAssetIfLanded(
             updateStillAvailable = finalUpdateAvailable,
             landedReleaseId = releaseId,
@@ -85,23 +75,15 @@ fun InstalledApp.settleInstallFromSystem(
     at: Long = reached.installedAt ?: System.currentTimeMillis(),
 ): InstalledApp {
     val settled = withSettledInstallIdentity(reached.versionCode, reached.resolvedTag)
-    val snapshotCodeIsKnown = latestVersionCode != null && latestVersionCode > 0L
-    val settledTheStoredTag =
-        !snapshotCodeIsKnown &&
-            VersionMath.isExactSameVersion(reached.resolvedTag, latestVersion)
-    val rebuildStillPending =
-        sameTagRebuildStillPending(
+    val finalUpdateAvailable =
+        resolvePostInstallUpdateAvailable(
             landedTag = reached.resolvedTag,
             landedReleaseId = settled.installedReleaseId,
             landedAssetId = settled.installedAssetId,
             landedDigest = settled.installedAssetDigest,
+            landedReleasePublishedAt = settled.installedReleasePublishedAt,
+            landedVersionCode = reached.versionCode,
         )
-    val finalUpdateAvailable =
-        if (settledTheStoredTag) {
-            rebuildStillPending
-        } else {
-            updateFlagAgainstSnapshot(reached.versionCode, reached.versionName) || rebuildStillPending
-        }
     return settled
         .copy(
             isPendingInstall = false,
@@ -111,6 +93,7 @@ fun InstalledApp.settleInstallFromSystem(
             isUpdateAvailable = finalUpdateAvailable,
             lastUpdatedAt = at,
             boundAt = at,
+            advisory = null,
         ).withAdvancedLatestAssetIfLanded(
             updateStillAvailable = finalUpdateAvailable,
             landedReleaseId = settled.installedReleaseId,
@@ -121,19 +104,114 @@ fun InstalledApp.settleInstallFromSystem(
         )
 }
 
-@Suppress("ReturnCount")
+@Suppress("LongParameterList")
+private fun InstalledApp.resolvePostInstallUpdateAvailable(
+    landedTag: String,
+    landedReleaseId: Long?,
+    landedAssetId: Long?,
+    landedDigest: String?,
+    landedReleasePublishedAt: String?,
+    landedVersionCode: Long,
+): Boolean {
+    val targetTag = latestVersion?.takeIf { it.isNotBlank() }
+    val rebuildStillPending =
+        sameTagRebuildStillPending(
+            landedTag = landedTag,
+            landedReleaseId = landedReleaseId,
+            landedAssetId = landedAssetId,
+            landedDigest = landedDigest,
+        )
+    val latestCode = latestVersionCode ?: 0L
+    return when {
+        targetTag == null -> {
+            false
+        }
+
+        VersionMath.isExactSameVersion(targetTag, skippedReleaseTag) -> {
+            false
+        }
+
+        landedMatchesOrSupersedesLatestAsset(landedReleaseId, landedAssetId, landedDigest) -> {
+            false
+        }
+
+        latestCode > 0L && landedVersionCode > 0L -> {
+            landedVersionCode < latestCode || (landedVersionCode == latestCode && rebuildStillPending)
+        }
+
+        VersionMath.isExactSameVersion(landedTag, targetTag) -> {
+            rebuildStillPending
+        }
+
+        else -> {
+            val coordCmp =
+                VersionCoordinate.compareSameSystem(
+                    VersionCoordinate.classify(targetTag),
+                    VersionCoordinate.classify(landedTag),
+                )
+            if (coordCmp != null) {
+                coordCmp > 0
+            } else {
+                VersionMath.isPublishedAtAfter(latestReleasePublishedAt, landedReleasePublishedAt)
+            }
+        }
+    }
+}
+
+private fun InstalledApp.landedMatchesOrSupersedesLatestAsset(
+    landedReleaseId: Long?,
+    landedAssetId: Long?,
+    landedDigest: String?,
+): Boolean {
+    val landedCanonical = ArtifactDigest.canonical(landedDigest)
+    val latestCanonical = ArtifactDigest.canonical(latestAssetDigest)
+    return if (landedCanonical != null && latestCanonical != null) {
+        landedCanonical == latestCanonical
+    } else {
+        val sameAssetId = landedAssetId != null && landedAssetId > 0L && landedAssetId == latestAssetId
+        sameAssetId || isSameReleaseAssetSuperseded(landedReleaseId, landedAssetId)
+    }
+}
+
+private fun InstalledApp.isSameReleaseAssetSuperseded(
+    landedReleaseId: Long?,
+    landedAssetId: Long?,
+): Boolean {
+    val sameRelease = landedReleaseId != null && landedReleaseId > 0L && latestReleaseId == landedReleaseId
+    val latestId = latestAssetId
+    return sameRelease &&
+        landedAssetId != null &&
+        landedAssetId > 0L &&
+        latestId != null &&
+        latestId > 0L &&
+        landedAssetId >= latestId
+}
+
 private fun InstalledApp.sameTagRebuildStillPending(
     landedTag: String,
     landedReleaseId: Long?,
     landedAssetId: Long?,
     landedDigest: String?,
 ): Boolean {
-    if (!detectAssetRebuildsInRelease) return false
-    if (VersionMath.isExactSameVersion(latestVersion, skippedReleaseTag)) return false
-    if (!VersionMath.isExactSameVersion(landedTag, latestVersion)) return false
-    val assetIdDelta = sameReleaseAssetIdDelta(landedReleaseId, landedAssetId)
-    if (assetIdDelta != null && assetIdDelta < 0L) return false
+    val eligible =
+        detectAssetRebuildsInRelease &&
+            !VersionMath.isExactSameVersion(latestVersion, skippedReleaseTag) &&
+            VersionMath.isExactSameVersion(landedTag, latestVersion)
+    val assetIdDelta = if (eligible) sameReleaseAssetIdDelta(landedReleaseId, landedAssetId) else null
+    val regressed = assetIdDelta != null && assetIdDelta < 0L
+    return if (!eligible || regressed) {
+        false
+    } else {
+        evaluatePendingRebuildDifference(landedReleaseId, landedAssetId, landedDigest, assetIdDelta)
+    }
+}
 
+private fun InstalledApp.evaluatePendingRebuildDifference(
+    landedReleaseId: Long?,
+    landedAssetId: Long?,
+    landedDigest: String?,
+    assetIdDelta: Long?,
+): Boolean {
     val landedCanonical = ArtifactDigest.canonical(landedDigest)
     val latestCanonical = ArtifactDigest.canonical(latestAssetDigest)
     return when {
@@ -568,17 +646,17 @@ fun InstalledApp.tagForObservedBuild(
     versionCode: Long,
 ): String {
     val snapshotTag = latestVersion?.takeIf { it.isNotBlank() }
-    if (snapshotTag == null) return installedVersion
-
+    val rollingSnapshot = snapshotTag != null && VersionCoordinate.classify(snapshotTag) is VersionCoordinate.OpaqueOrRolling
     val digestContradicts = ArtifactDigest.contradicts(installedAssetDigest, latestAssetDigest)
     val codeProvesSnapshot =
         latestVersionCode != null && latestVersionCode > 0L && versionCode == latestVersionCode
     val nameProvesSnapshot =
-        versionName != null &&
+        snapshotTag != null &&
+            versionName != null &&
             VersionMath.versionsReconcilable(versionName, snapshotTag) &&
             VersionMath.isSameVersion(versionName, snapshotTag)
     return when {
-        digestContradicts -> installedVersion
+        snapshotTag == null || rollingSnapshot || digestContradicts -> installedVersion
         codeProvesSnapshot || nameProvesSnapshot -> snapshotTag
         else -> installedVersion
     }
@@ -652,6 +730,7 @@ fun InstalledApp.observeExternalInstall(
         installedVersionCode = versionCode,
         signingFingerprint = signingFingerprint ?: this.signingFingerprint,
         isUpdateAvailable = unbound.updateFlagAgainstSnapshot(versionCode, versionName ?: adoptedTag),
+        advisory = null,
     )
 }
 

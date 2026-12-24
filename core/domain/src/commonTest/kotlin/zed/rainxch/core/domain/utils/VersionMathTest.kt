@@ -77,8 +77,8 @@ class VersionMathTest {
         assertFalse(VersionMath.isTimestampTrackedTag("beta-1.2.3"))
         assertFalse(VersionMath.isOpaqueMarker("rc-1.0.10"))
         assertFalse(VersionMath.isTimestampTrackedTag("rc-1.0.10"))
-        assertFalse(VersionMath.isOpaqueMarker("nightly-2026.08.01"))
-        assertFalse(VersionMath.isTimestampTrackedTag("nightly-2026.08.01"))
+        assertTrue(VersionMath.isTimestampTrackedTag("nightly-2026.08.01"))
+        assertFalse(VersionMath.versionsReconcilable("nightly-2026.08.01", "1.5.0"))
         assertTrue(VersionMath.isVersionNewer("beta-1.10.0", "beta-1.9.0"))
         assertTrue(VersionMath.isVersionNewer("rc-1.0.10", "rc-1.0.9"))
         assertFalse(VersionMath.isVersionNewer("beta-1.9.0", "beta-1.10.0"))
@@ -108,9 +108,13 @@ class VersionMathTest {
     }
 
     @Test
-    fun calver_nightly_compares_numerically() {
-        assertTrue(VersionMath.isVersionNewer("nightly-20260801", "nightly-20260731"))
-        assertFalse(VersionMath.isVersionNewer("nightly-20260731", "nightly-20260801"))
+    fun calver_compares_within_year_calver_and_rolling_nightly_uses_timeline() {
+        assertTrue(VersionMath.isTimestampTrackedTag("nightly-20260801"))
+        assertFalse(VersionMath.versionsReconcilable("nightly-20260801", "1.5.0"))
+        assertFalse(VersionMath.isVersionNewer("nightly-20260801", "1.5.0"))
+        assertTrue(VersionMath.isVersionNewer("20260801", "20260731"))
+        assertFalse(VersionMath.isVersionNewer("20260731", "20260801"))
+        assertFalse(VersionMath.versionsReconcilable("20260801", "1.5.0"))
     }
 
     @Test

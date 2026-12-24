@@ -1,5 +1,7 @@
 package zed.rainxch.core.domain.model.installation
 
+import zed.rainxch.core.domain.update.UpdateAdvisory
+
 data class InstalledApp(
     val packageName: String,
     val repoId: Long,
@@ -62,6 +64,7 @@ data class InstalledApp(
     val pendingInstallVersionCode: Long? = null,
     val pendingInstallStartedAt: Long? = null,
     val detectAssetRebuildsInRelease: Boolean = true,
+    val advisory: UpdateAdvisory? = null,
 )
 
 // A staged update for an app that already has an installed identity still counts as installed;

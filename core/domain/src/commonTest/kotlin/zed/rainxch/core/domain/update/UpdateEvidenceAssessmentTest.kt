@@ -69,7 +69,7 @@ class UpdateEvidenceAssessmentTest {
     fun an_unorderable_tag_without_timestamp_or_artifact_is_unknown() {
         val gaps = UpdateEvidenceAssessment.gaps(evidence(matchedTag = "main"))
 
-        assertEquals(listOf(EvidenceGap(EvidenceField.ARTIFACT_DIGEST)), gaps)
+        assertEquals(listOf(EvidenceGap(EvidenceField.RELEASE_TIMESTAMP)), gaps)
     }
 
     @Test
@@ -93,7 +93,7 @@ class UpdateEvidenceAssessmentTest {
                 evidence(
                     installedTag = "release-a",
                     matchedTag = "release-b",
-                    matchedPublishedAt = "2026-11-29T00:00:00Z",
+                    matchedPublishedAt = null,
                 ),
             )
 
