@@ -9,14 +9,14 @@
     <!-- Apps feature - Errors / messages -->
     <string name="cannot_launch">%1$s çalıştırılamadı</string>
     <string name="failed_to_open">%1$s açılamadı</string>
-    <string name="failed_to_update">%1$s: %2$s güncellenemedi</string>
+    <string name="failed_to_update">%1$s güncellenemedi: %2$s</string>
     <string name="update_all_failed">Tümünü güncelleme başarısız: %1$s</string>
-    <string name="all_apps_updated_successfully">Tüm uygulamalar başarılı şekilde güncellendi</string>
+    <string name="all_apps_updated_successfully">Tüm uygulamalar başarıyla güncellendi</string>
     <string name="no_updates_available">Güncelleme yok</string>
 
     <!-- Apps feature - Search -->
     <string name="search_your_apps">Uygulamalarınızı arayın</string>
-    <string name="no_apps_found">Uygulama Bulunamadı</string>
+    <string name="no_apps_found">Uygulama bulunamadı</string>
 
     <!-- Apps feature - Actions -->
     <string name="update_all">Tümünü Güncelle</string>
@@ -29,36 +29,35 @@
     <string name="error_with_message">Hata: %1$s</string>
 
     <!-- Apps feature - Update all progress -->
-    <string name="updating_x_of_y">%2$d içinden %1$d güncelleniyor</string>
+    <string name="updating_x_of_y">%1$d / %2$d güncelleniyor</string>
     <string name="currently_updating">Şu anda: %1$s</string>
 
 
     <!-- Auth general -->
-    <string name="waiting_for_authorization">Yetki bekleniyor</string>
-    <string name="signed_in">Giriş Yapıldı!</string>
-    <string name="redirecting_message">Artık uygulamayı kullanabilirsiniz. Yönlendiriliyor...</string>
+    <string name="waiting_for_authorization">Yetki bekleniyor…</string>
+    <string name="signed_in">Giriş yapıldı!</string>
+    <string name="redirecting_message">Artık uygulamayı kullanabilirsiniz. Yönlendiriliyor…</string>
     <string name="try_again">Tekrar dene</string>
 
     <!-- Errors -->
 
     <!-- Device flow -->
-    <string name="enter_code_on_github">Kodu GitHub'da gir</string>
+    <string name="enter_code_on_github">Kodu GitHub'da girin</string>
     <string name="copy_code">Kodu kopyala</string>
-    <string name="open_github">Github'ı aç</string>
+    <string name="open_github">GitHub'ı aç</string>
 
     <!-- Logged out -->
     <string name="unlock_full_experience">Tam Deneyimi Keşfedin</string>
 
     <string name="more_requests">Daha Fazla İstek</string>
-    <string name="more_requests_description">
-        Daha yüksek API hız sınırları elde etmek ve kesintileri önlemek için oturum açın. </string>
+    <string name="more_requests_description">Daha yüksek API hız sınırları ve kesintisiz kullanım için giriş yapın.</string>
 
-    <string name="sign_in_with_github">Github ile giriş yap</string>
+    <string name="sign_in_with_github">GitHub ile giriş yap</string>
 
     <string name="error_unknown">Bilinmeyen hata</string>
 
 
-    <string name="search_repositories_hint">Repo, açıklama ara...</string>
+    <string name="search_repositories_hint">Repo, açıklama ara…</string>
 
     <!-- Filters -->
     <string name="filter_by_language">Dil ile filtrele</string>
@@ -67,24 +66,24 @@
     <string name="results_found">%1$d sonuç bulundu</string>
     <string name="search_results_hidden_by_seen_filter">Tüm sonuçlar 'Görüleni gizle' filtresiyle gizlendi</string>
     <string name="show_all_results">'Görüleni gizle' filtresini devre dışı bırak</string>
-    <string name="searching_for_unseen_repos">Görülmemiş depolar aranıyor…</string>
+    <string name="searching_for_unseen_repos">Görülmemiş repolar aranıyor…</string>
 
 
     <!-- Sorting -->
     <string name="sort_by">Sırala</string>
     <string name="close">Kapat</string>
 
-    <string name="sort_most_stars">En Çok Yıldız</string>
-    <string name="sort_most_forks">En Çok Fork</string>
-    <string name="sort_best_match">En İyi Eşleşme</string>
-    <string name="sort_recently_released">Yeni Yayımlanmış</string>
+    <string name="sort_most_stars">En çok yıldız</string>
+    <string name="sort_most_forks">En çok fork</string>
+    <string name="sort_best_match">En iyi eşleşme</string>
+    <string name="sort_recently_released">Yeni yayımlanmış</string>
 
     <string name="sort_order_descending">Azalan</string>
     <string name="sort_order_ascending">Artan</string>
     <string name="sort_label">Sırala</string>
 
     <!-- Programming languages -->
-    <string name="language_all">Tüm Diller</string>
+    <string name="language_all">Tüm diller</string>
     <string name="language_kotlin">Kotlin</string>
     <string name="language_java">Java</string>
     <string name="language_javascript">JavaScript</string>
@@ -100,31 +99,31 @@
     <string name="language_ruby">Ruby</string>
     <string name="language_php">PHP</string>
 
-    <string name="search_failed">Arama Başarısız</string>
+    <string name="search_failed">Arama başarısız</string>
     <string name="no_repositories_found">Repo bulunamadı</string>
 
     <!-- Settings -->
     <string name="profile_title">Profil</string>
 
-    <string name="language_follow_system">Sistemi izle</string>
+    <string name="language_follow_system">Sistem dilini kullan</string>
     <string name="language_restart_required">Yeni dili uygulamak için yeniden başlatın.</string>
     <string name="language_restart_action">Yeniden başlat</string>
 
     <!-- Appearance -->
     <string name="theme_color">Tema Rengi</string>
     <string name="amoled_black_theme">AMOLED Siyah Tema</string>
-    <string name="amoled_black_description">Karanlık mod için saf siyah arka plan</string>
+    <string name="amoled_black_description">Saf siyah arka plan — OLED ekranlarda güç tasarrufu sağlar.</string>
 
 
     <!-- Account -->
     <string name="logout">Çıkış Yap</string>
 
     <!-- Snackbar -->
-    <string name="logout_success">Başarılı şekilde çıkış yapıldı</string>
+    <string name="logout_success">Başarıyla çıkış yapıldı</string>
 
     <!-- Dialog -->
     <string name="warning">Uyarı!</string>
-    <string name="logout_confirmation">Çıkmak istediğinden emin misin?</string>
+    <string name="logout_confirmation">Çıkış yapmak istediğinizden emin misiniz?</string>
 
     <!-- Theme names -->
     <string name="theme_forest">Orman</string>
@@ -133,7 +132,7 @@
     <string name="theme_plum">Plum</string>
 
     <!-- Navigation & actions -->
-    <string name="open_repository">Repoyu Aç</string>
+    <string name="open_repository">Repoyu aç</string>
     <string name="open_in_browser">Tarayıcıda aç</string>
     <string name="cancel_download">İndirmeyi iptal et</string>
     <string name="pause">Duraklat</string>
@@ -143,7 +142,7 @@
 
     <string name="retry">Tekrar dene</string>
     <string name="no_description">Açıklama sağlanmadı.</string>
-    <string name="no_release_notes">Sürüm notu yok</string>
+    <string name="no_release_notes">Sürüm notu yok.</string>
     <string name="report_issue">Sorun bildir</string>
 
     <!-- Headers -->
@@ -165,9 +164,9 @@
 
     <!-- Install helpers -->
     <string name="open_in_obtainium">Obtainium'da aç</string>
-    <string name="obtainium_description">Uygulamaları otomatik güncelle</string>
+    <string name="obtainium_description">Güncellemeleri otomatik yönet</string>
     <string name="inspect_with_appmanager">AppManager ile incele</string>
-    <string name="appmanager_description">İzinleri, izleyici ve güvenliği kontrol et</string>
+    <string name="appmanager_description">İzinleri, izleyicileri ve güvenliği kontrol et</string>
 
     <!-- Author -->
     <string name="profile">Profil</string>
@@ -179,10 +178,10 @@
     <string name="downloads">İndirmeler</string>
     <string name="license">Lisans</string>
     <string name="license_none">—</string>
-    <string name="fetch_more_from_github">GitHub'tan daha fazla getir</string>
-    <string name="fetching_from_github">GitHub'tan getiriliyor…</string>
-    <string name="no_more_github_results">GitHub'ta başka sonuç yok</string>
-    <string name="explore_error">GitHub'tan getirilemedi. Tekrar deneyin.</string>
+    <string name="fetch_more_from_github">GitHub'dan daha fazla getir</string>
+    <string name="fetching_from_github">GitHub'dan getiriliyor…</string>
+    <string name="no_more_github_results">GitHub'da başka sonuç yok</string>
+    <string name="explore_error">GitHub'dan getirilemedi. Tekrar deneyin.</string>
 
     <string name="architecture_compatible">Mimari uyumlu</string>
     <string name="update_to_version">%1$s'e güncelle</string>
@@ -196,7 +195,7 @@
     <string name="log_installed">Yüklendi</string>
     <string name="log_updated">Güncellendi</string>
     <string name="log_cancelled">İptal edildi</string>
-    <string name="log_install_started">Yükleme Başladı</string>
+    <string name="log_install_started">Yükleme başladı</string>
     <string name="log_error">Hata</string>
     <string name="log_error_with_message">Hata: %1$s</string>
 
@@ -248,11 +247,11 @@
     <string name="added_days_ago">%1$d gün önce eklendi</string>
     <string name="added_on_date">%1$s tarihinde eklendi</string>
 
-    <string name="starred_repositories">Yıldızlı Repolar</string>
+    <string name="starred_repositories">Yıldızlı repolar</string>
     <string name="repository_starred">Repo yıldızlandı</string>
     <string name="repository_not_starred">Repo yıldızlanmadı</string>
     <string name="star_from_github">GitHub'dan repo yıldızlayabilirsiniz</string>
-    <string name="unstar_from_github">GitHub'dan repo yıldız kaldırabilirsiniz</string>
+    <string name="unstar_from_github">GitHub'dan reponun yıldızını kaldırabilirsiniz</string>
 
     <string name="sign_in_required">Giriş gerekli</string>
     <string name="sign_in_with_github_for_stars">GitHub ile oturum açarak yıldızlı repolarınızı görüntüleyin</string>
@@ -283,18 +282,18 @@
     <!-- Developer Profile - Stats -->
     <string name="repositories">Repolar</string>
     <string name="followers">Takipçiler</string>
-    <string name="following">Takip edilenler</string>
+    <string name="following">Takip</string>
 
     <!-- Developer Profile - Filter & Sort -->
     <string name="search_repositories">Repo ara…</string>
     <string name="clear_search">Aramayı temizle</string>
-    <string name="filter_with_releases">Yayınlanmış</string>
-    <string name="filter_installed">İndirilmiş</string>
+    <string name="filter_with_releases">Sürümlü</string>
+    <string name="filter_installed">Yüklü</string>
     <string name="filter_favorites">Favoriler</string>
     <string name="sort">Sırala</string>
-    <string name="sort_recently_updated">Yeni Güncellenmiş</string>
+    <string name="sort_recently_updated">Yeni güncellenmiş</string>
     <string name="sort_name">Ad</string>
-    <string name="sort_recently_added">Son Eklenenler</string>
+    <string name="sort_recently_added">Son eklenenler</string>
     <string name="sort_selected">Seçili</string>
 
     <!-- Developer Profile - Repository Count -->
@@ -302,28 +301,28 @@
     <string name="showing_x_of_y_repositories">%2$d repodan %1$d tanesi gösteriliyor</string>
 
     <!-- Developer Profile - Empty States -->
-    <string name="no_repos_with_releases">Yüklenebilir sürümleri olan repo yok</string>
+    <string name="no_repos_with_releases">Sürümü olan repo yok</string>
     <string name="no_installed_repos">Yüklü repo yok</string>
     <string name="no_favorite_repos">Favori repo yok</string>
 
-    <string name="has_release">Yayınlanmış</string>
+    <string name="has_release">Sürümü var</string>
 
     <string name="time_years_ago">%1$d y önce</string>
     <string name="time_months_ago">%1$d ay önce</string>
     <string name="time_days_ago">%1$d g önce</string>
     <string name="time_weeks_ago">%1$d hafta önce</string>
-    <string name="time_hours_ago">%1$d s önce</string>
-    <string name="time_minutes_ago">%1$d d önce</string>
+    <string name="time_hours_ago">%1$d sa önce</string>
+    <string name="time_minutes_ago">%1$d dk önce</string>
 
     <!-- Developer Profile - Count Formatting -->
     <string name="count_millions">%1$dM</string>
     <string name="count_thousands">%1$dk</string>
 
-    <string name="released_just_now">Az önce yayınlandı</string>
-    <string name="released_hours_ago">%1$d saat önce yayınlandı</string>
-    <string name="released_yesterday">Dün yayınlandı</string>
-    <string name="released_days_ago">%1$d gün önce yayınlandı</string>
-    <string name="released_on_date">%1$s tarihinde yayınlandı</string>
+    <string name="released_just_now">Az önce yayımlandı</string>
+    <string name="released_hours_ago">%1$d saat önce yayımlandı</string>
+    <string name="released_yesterday">Dün yayımlandı</string>
+    <string name="released_days_ago">%1$d gün önce yayımlandı</string>
+    <string name="released_on_date">%1$s tarihinde yayımlandı</string>
     <string name="details_last_push">Son push %1$s</string>
 
     <string name="bottom_nav_explore_title">Keşfet</string>
@@ -331,7 +330,7 @@
     <string name="bottom_nav_apps_title">Kütüphane</string>
     <string name="bottom_nav_profile_title">Profil</string>
 
-    <string name="forked_repository">Çatalla</string>
+    <string name="forked_repository">Fork</string>
 
     <string name="category_stable">Kararlı</string>
     <string name="category_pre_release">Ön sürüm</string>
@@ -369,7 +368,7 @@
     <string name="proxy_port">Port</string>
     <string name="proxy_username">Kullanıcı adı (isteğe bağlı)</string>
     <string name="proxy_password">Şifre (isteğe bağlı)</string>
-    <string name="proxy_save">Proxy'yi Kaydet</string>
+    <string name="proxy_save">Kaydet</string>
     <string name="proxy_saved">Proxy ayarları kaydedildi</string>
     <string name="failed_to_save_proxy_settings">Proxy ayarları kaydedilemedi</string>
     <string name="proxy_host_required">Proxy ana bilgisayarı gerekli</string>
@@ -394,7 +393,7 @@
     <string name="profile_repos">Repolar</string>
     <string name="profile_login">Giriş yap</string>
     <string name="profile_stars_description">GitHub'daki yıldızlı repolarınız</string>
-    <string name="profile_favourites_description">Yerel olarak kaydedilen favori repolarınız</string>
+    <string name="profile_favourites_description">Cihazdaki favori repolarınız</string>
 
     <!-- Session expired dialog -->
     <string name="session_expired_title">Oturum Süresi Doldu</string>
@@ -421,7 +420,7 @@
     <string name="read_more">Devamını oku</string>
     <string name="show_less">Daha az göster</string>
 
-    <string name="share_repository">Depoyu paylaş</string>
+    <string name="share_repository">Repoyu paylaş</string>
     <string name="failed_to_share_link">Bağlantı paylaşılamadı</string>
     <string name="link_copied_to_clipboard">Bağlantı panoya kopyalandı</string>
 
@@ -454,8 +453,8 @@
 
 
 
-    <string name="installer_type_default">Varsayılan</string>
-    <string name="installer_type_default_description">Standart sistem kurulum penceresi</string>
+    <string name="installer_type_default">Sistem yükleyicisi</string>
+    <string name="installer_type_default_description">Her seferinde sorar. Tüm cihazlarda çalışır.</string>
     <string name="installer_type_shizuku">Shizuku</string>
     <string name="installer_type_shizuku_description">Onay gerektirmeyen sessiz kurulum</string>
     <string name="shizuku_status_not_installed">Shizuku yüklü değil</string>
@@ -467,40 +466,40 @@
     <string name="shizuku_start_hint">Sessiz kurulumu etkinleştirmek için Shizuku'yu başlatın</string>
     <string name="shizuku_install_failed_fallback">Shizuku kurulumu başarısız, standart yükleyici kullanılıyor</string>
 
-    <string name="auto_update_title">Uygulamaları otomatik güncelle</string>
-    <string name="auto_update_description">Shizuku aracılığıyla arka planda otomatik olarak güncellemeleri indirin ve yükleyin</string>
+    <string name="auto_update_title">Güncellemeleri arka planda yükle</string>
+    <string name="auto_update_description">İndirilen güncellemeleri her seferinde bildirmeden uygulayın.</string>
 
     <string name="update_check_interval_title">Güncelleme kontrol aralığı</string>
     <string name="update_check_interval_description">Arka planda uygulama güncellemelerinin ne sıklıkla kontrol edileceği</string>
     <string name="update_check_enabled_title">Arka planda güncelleme kontrolü</string>
-    <string name="update_check_enabled_description">Arka planda düzenli aralıklarla güncellemeleri kontrol eder. Pil tasarrufu için kapatın — her zaman uygulamanın detay ekranından manuel olarak kontrol edebilirsiniz.</string>
+    <string name="update_check_enabled_description">Arka planda düzenli aralıklarla güncellemeleri kontrol eder. Pil tasarrufu için kapatın — her zaman uygulamanın ayrıntılar ekranından elle kontrol edebilirsiniz.</string>
     <string name="battery_optimization_card_title">Arka planda güncellemelere izin ver</string>
-    <string name="battery_optimization_card_description">Cihazın arka plan görevlerini agresif şekilde kapatıyor. Komi Store'u pil optimizasyonundan hariç tut ki zamanlanmış güncelleme kontrolleri ve sessiz kurulumlar güvenilir biçimde çalışsın.</string>
+    <string name="battery_optimization_card_description">Cihazınız arka plan görevlerini agresif şekilde kapatıyor. Zamanlanmış güncelleme kontrollerinin ve sessiz kurulumların güvenilir çalışması için Komi Store'u pil optimizasyonundan hariç tutun.</string>
     <string name="battery_optimization_card_open">Ayarları aç</string>
     <string name="battery_optimization_card_dismiss">Sonra</string>
 
     <string name="add_by_link">Uygulama izle</string>
-    <string name="link_app_title">Uygulamayı depoya bağla</string>
-    <string name="pick_installed_app">GitHub deposuna bağlamak için yüklü bir uygulama seçin</string>
+    <string name="link_app_title">Uygulamayı repoya bağla</string>
+    <string name="pick_installed_app">GitHub reposuna bağlamak için yüklü bir uygulama seçin</string>
     <string name="search_apps_hint">Uygulama ara…</string>
-    <string name="enter_repo_url">GitHub depo URL'si</string>
+    <string name="enter_repo_url">GitHub repo URL'si</string>
     <string name="repo_url_hint">github.com/owner/repo</string>
     <string name="validating_repo">Doğrulanıyor…</string>
     <string name="link_and_track">Bağla ve takip et</string>
     <string name="checking_release">Son sürüm kontrol ediliyor…</string>
     <string name="verifying_signing_key">İmza anahtarı doğrulanıyor…</string>
     <string name="package_name_mismatch">Paket adı uyuşmuyor: APK %1$s, ancak seçilen uygulama %2$s</string>
-    <string name="signing_key_mismatch_link">İmza anahtarı uyuşmuyor: bu depodaki APK farklı bir geliştirici tarafından imzalanmış</string>
+    <string name="signing_key_mismatch_link">İmza anahtarı uyuşmuyor: bu repodaki APK farklı bir geliştirici tarafından imzalanmış</string>
     <string name="select_asset_title">Yükleyici seçin</string>
     <string name="select_asset_description">Yüklü uygulamanızla doğrulamak için APK seçin</string>
-    <string name="export_apps">Dışa aktar</string>
-    <string name="import_apps">İçe aktar</string>
+    <string name="export_apps">Kütüphaneyi dışa aktar</string>
+    <string name="import_apps">Dosyadan içe aktar</string>
     <string name="include_pre_releases_title">Varsayılan beta kanalı</string>
-    <string name="include_pre_releases_description">Yeni takip edilen uygulamalar varsayılan olarak beta sürümleri içerir. Önceden takip edilen uygulamalar kendi ayarını korur (uygulamanın Ayrıntılar ekranından değiştirin).</string>
+    <string name="include_pre_releases_description">Yeni takip edilen uygulamalar varsayılan olarak beta sürümleri içerir. Önceden takip edilen uygulamalar kendi kanal ayarını korur (uygulamanın Ayrıntılar ekranından değiştirin).</string>
     <string name="confirm_uninstall_title">Uygulama kaldırılsın mı?</string>
     <string name="confirm_uninstall_message">%1$s uygulamasını kaldırmak istediğinizden emin misiniz? Bu işlem geri alınamaz ve uygulama verileri kaybolabilir.</string>
     <string name="invalid_github_url">Geçersiz GitHub URL'si. Biçim: github.com/owner/repo</string>
-    <string name="repo_not_found">Depo bulunamadı: %1$s/%2$s</string>
+    <string name="repo_not_found">Repo bulunamadı: %1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub API istek sınırı aşıldı. Daha sonra tekrar deneyin.</string>
     <string name="failed_to_link">Bağlama başarısız: %1$s</string>
     <string name="failed_to_load_apps">Yüklü uygulamalar yüklenemedi</string>
@@ -517,7 +516,7 @@
     <string name="no_assets_in_list">Bu sürümle ilişkili dosya yok</string>
     <string name="assets_selection_label">Dosya seçeneği belirleyin</string>
     <string name="multiple_assets_info_dialog_title">Birden fazla dosya mevcut</string>
-    <string name="multiple_assets_info_dialog_text">Bu sürüm için birden fazla kurulabilir dosya mevcut. Listeyi inceleyin ve cihazınıza uygun olanı seçin.</string>
+    <string name="multiple_assets_info_dialog_text">Bu sürüm için birden fazla kurulabilir dosya ve uygulama indirici mevcut. Listeyi inceleyin ve cihazınızın gereksinimlerine uygun olanı seçin.</string>
     <string name="icon_content_description_info">Bilgi</string>
     <string name="select_language">Dil seçin</string>
     <string name="update_package_mismatch">Paket uyumsuzluğu: APK %1$s, ancak yüklü uygulama %2$s. Güncelleme engellendi.</string>
@@ -526,26 +525,26 @@
     <string name="scrollbar_option_title">Kaydırma çubuğu</string>
     <string name="scrollbar_option_description">Kaydırılabilir listelerde kaydırma çubuğunu göster (masaüstü)</string>
     <string name="content_width_title">İçerik genişliği</string>
-    <string name="content_width_description">Detay ekranının maksimum sütun genişliği (masaüstü)</string>
+    <string name="content_width_description">Ayrıntılar ekranının maksimum sütun genişliği (masaüstü)</string>
     <string name="content_width_compact">Kompakt</string>
     <string name="content_width_wide">Geniş</string>
     <string name="content_width_extra_wide">Çok geniş</string>
 
     <string name="seen_history_cleared">Görüntüleme geçmişi temizlendi</string>
     <string name="seen_badge">Görüntülendi</string>
-    <string name="self_owned_badge">Bu deponun sahibisin</string>
-    <string name="hide_repository">Depoyu gizle</string>
+    <string name="self_owned_badge">Bu reponun sahibisiniz</string>
+    <string name="hide_repository">Repoyu gizle</string>
 
     <string name="recently_viewed">Son görüntülenenler</string>
     <string name="recently_viewed_remove_cd">Geçmişten kaldır</string>
-    <string name="profile_recently_viewed_description">Ziyaret ettiğiniz depolar</string>
+    <string name="profile_recently_viewed_description">Ziyaret ettiğiniz repolar</string>
     <string name="delete_all">Tümünü sil</string>
     <string name="delete_downloads_confirmation_title">Tüm indirmeler silinsin mi?</string>
     <string name="delete_downloads_confirmation_message">Bu işlem tüm APK ve kurulum dosyalarını kalıcı olarak silecek (%1$s). İstediğiniz zaman yeniden indirebilirsiniz.</string>
     <string name="downloads_cleared">Tüm indirilen paketler silindi.</string>
     <string name="unable_to_verify_attestation">Doğrulanamadı</string>
-    <string name="details_attestation_verified_explainer">Bu dosyanın SHA-256 değeri, deponun GitHub'da yayımladığı bir yapı onayıyla eşleşiyor; yani dosya deponun kendi yapısından geliyor.</string>
-    <string name="details_attestation_unverified_explainer">Komi Store bu dosyayı deponun yapı onaylarıyla karşılaştıramadı. Bu tek başına dosyayı güvensiz yapmaz.</string>
+    <string name="details_attestation_verified_explainer">Bu dosyanın SHA-256 değeri, reponun GitHub'da yayımladığı bir yapı onayıyla eşleşiyor; yani dosya reponun kendi yapısından geliyor.</string>
+    <string name="details_attestation_unverified_explainer">Komi Store bu dosyayı reponun yapı onaylarıyla karşılaştıramadı. Bu tek başına dosyayı güvensiz yapmaz.</string>
 
     <string name="recent_searches">Son aramalar</string>
     <string name="clear_all_history">Tümünü temizle</string>
@@ -554,37 +553,37 @@
     <string name="tweaks_title">İnce Ayarlar</string>
 
     <!-- Monorepo support -->
-    <string name="asset_filter_label">Varlık filtresi</string>
-    <string name="asset_filter_placeholder">örn. ente-auth</string>
-    <string name="asset_filter_help">Yalnızca bu desene (regex) uyan varlıklar yüklenir. Birden fazla uygulama içeren monorepolar için kullanışlıdır.</string>
+    <string name="asset_filter_label">Dosya filtresi</string>
+    <string name="asset_filter_placeholder">ör. ente-auth</string>
+    <string name="asset_filter_help">Yalnızca bu desene (regex) uyan dosyalar yüklenir. Birden fazla uygulama içeren monorepolar için kullanışlıdır.</string>
     <string name="asset_filter_invalid">Geçersiz regex</string>
-    <string name="asset_filter_no_match">Bu filtreye uyan varlık yok</string>
-    <string name="asset_none_available">Bu sürümde yüklenebilir varlık yok</string>
+    <string name="asset_filter_no_match">Bu filtreye uyan dosya yok</string>
+    <string name="asset_none_available">Bu sürümde yüklenebilir dosya yok</string>
     <plurals name="asset_filter_visible_count">
-        <item quantity="one">%2$d varlığın %1$d tanesi gösteriliyor</item>
-        <item quantity="other">%2$d varlığın %1$d tanesi gösteriliyor</item>
+        <item quantity="one">%2$d dosyanın %1$d tanesi gösteriliyor</item>
+        <item quantity="other">%2$d dosyanın %1$d tanesi gösteriliyor</item>
     </plurals>
     <string name="fallback_older_releases_title">Eski sürümlere geri dön</string>
-    <string name="fallback_older_releases_description">Filtreye uyan biri bulunana kadar önceki sürümlere göz at. Son sürümün başka bir uygulamaya ait olduğu monorepolar için gereklidir.</string>
+    <string name="fallback_older_releases_description">Filtreye uyan biri bulunana kadar önceki sürümlere göz atın. Son sürümün başka bir uygulamaya ait olduğu monorepolar için gereklidir.</string>
     <string name="advanced_settings_title">Gelişmiş filtre</string>
-    <string name="advanced_settings_description">Bu uygulamanın depoda nasıl eşleştiğini yapılandırın. Depo birden fazla uygulama dağıttığında bu ayarları kullanın.</string>
+    <string name="advanced_settings_description">Bu uygulamanın repoda nasıl eşleştiğini yapılandırın. Repo birden fazla uygulama dağıttığında bu ayarları kullanın.</string>
     <string name="advanced_settings_open">Gelişmiş filtreyi aç</string>
     <string name="advanced_save">Kaydet</string>
     <string name="advanced_preview_title">Önizleme</string>
     <string name="advanced_preview_refresh">Önizlemeyi yenile</string>
-    <string name="advanced_preview_pending">Eşleşen varlıkları önizlemek için bir filtre yazın.</string>
-    <string name="advanced_preview_no_match">Son sürümlerde eşleşen varlık yok. Eski sürümlere geri dönmeyi etkinleştirin veya regex'i ayarlayın.</string>
+    <string name="advanced_preview_pending">Eşleşen dosyaları önizlemek için bir filtre yazın.</string>
+    <string name="advanced_preview_no_match">Son sürümlerde eşleşen dosya yok. Eski sürümlere geri dönmeyi etkinleştirin veya regex'i ayarlayın.</string>
     <string name="advanced_preview_failed">Önizleme yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
     <plurals name="advanced_preview_release">
-        <item quantity="one">%1$s sürümünde eşleşti · %2$d varlık</item>
-        <item quantity="other">%1$s sürümünde eşleşti · %2$d varlık</item>
+        <item quantity="one">%1$s sürümünde eşleşti · %2$d dosya</item>
+        <item quantity="other">%1$s sürümünde eşleşti · %2$d dosya</item>
     </plurals>
 
     <!-- Preferred-variant feature -->
     <string name="variant_picker_title">Tercih edilen varyant</string>
     <string name="variant_picker_description">Güncellemeler için hangi APK varyantının yüklenmesini istediğinizi seçin. Seçim sürümler arası hatırlanır.</string>
-    <string name="variant_picker_no_assets">En son sürümde yüklenebilir varlık yok.</string>
-    <string name="variant_picker_no_pinnable">Bu sürümde sabitlenebilecek sürüm etiketli varyant yok. Otomatik seçici cihazınız için en iyi varlığı seçmeye devam edecek.</string>
+    <string name="variant_picker_no_assets">En son sürümde yüklenebilir dosya yok.</string>
+    <string name="variant_picker_no_pinnable">Bu sürümde sabitlenebilecek sürüm etiketli varyant yok. Otomatik seçici cihazınız için en iyi dosyayı seçmeye devam edecek.</string>
     <string name="variant_picker_load_failed">Varyantlar yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="variant_picker_save_failed">Seçiminiz kaydedilemedi. Tekrar deneyin.</string>
     <string name="variant_picker_stale_title">Varyant değişti — tekrar seçin</string>
@@ -619,7 +618,7 @@
     <string name="translation_provider_google">Google</string>
     <string name="translation_provider_youdao">Youdao</string>
     <string name="translation_provider_saved">Çeviri hizmeti güncellendi</string>
-    <string name="translation_youdao_help">App Key ve App Secret almak için ai.youdao.com'a kaydolun. Ücretsiz katman olağan kullanım için yeterlidir.</string>
+    <string name="translation_youdao_help">App Key ve App Secret almak için ai.youdao.com adresine kaydolun. Ücretsiz plan günlük kullanım için yeterlidir.</string>
     <string name="translation_youdao_app_key">App Key</string>
     <string name="translation_youdao_app_secret">App Secret</string>
     <string name="translation_youdao_save">Kimlik bilgilerini kaydet</string>
@@ -639,7 +638,7 @@
     <string name="installer_category_vendor_store">Üretici mağazası</string>
     <string name="installer_category_play_store">Play Store</string>
     <string name="installer_category_system_update">Sistem güncellemesi</string>
-    <string name="link_smart_search_title">Eşleşen depoyu bul</string>
+    <string name="link_smart_search_title">Eşleşen repoyu bul</string>
     <string name="link_smart_search_searching">GitHub'da eşleşme aranıyor…</string>
     <string name="link_smart_search_no_matches">Otomatik eşleşme bulunamadı.</string>
     <string name="link_smart_search_failed">Eşleşmeler aranamadı.</string>
@@ -650,7 +649,7 @@
     <string name="match_source_manual">Elle</string>
     <string name="match_source_starred">Yıldızlı</string>
     <string name="pat_sheet_title">Personal Access Token ile giriş yap</string>
-    <string name="pat_sheet_description">GitHub'a erişebilen herhangi bir cihazda Personal Access Token (classic veya fine-grained) oluşturun ve aşağıya yapıştırın. Depolara ve profilinize okuma erişimi gerekir.</string>
+    <string name="pat_sheet_description">GitHub'a erişebilen herhangi bir cihazda Personal Access Token (classic veya fine-grained) oluşturun ve aşağıya yapıştırın. Repolara ve profilinize okuma erişimi gerekir.</string>
     <string name="pat_open_settings">GitHub token ayarlarını aç</string>
     <string name="pat_input_label">Personal Access Token</string>
     <string name="pat_input_placeholder">ghp_… veya github_pat_…</string>
@@ -679,7 +678,7 @@
     <string name="action_switch_to_stable">%1$s kararlı sürümüne geç</string>
     <string name="stalled_project_warning_months">%1$d aydır kararlı sürüm yok</string>
     <string name="stalled_project_warning_days">%1$d gündür kararlı sürüm yok</string>
-    <string name="stalled_project_warning_description">Etkin ön sürümler mevcut, ancak proje bir süredir kararlı bir derleme yayınlamadı. Beta sürümler kararlı bir sürüme ulaşmayabilir.</string>
+    <string name="stalled_project_warning_description">Etkin ön sürümler var, ancak proje bir süredir kararlı sürüm yayımlamadı. Beta sürümler kararlı bir sürüme dönüşmeyebilir.</string>
     <string name="merged_whats_changed_title">%1$s sürümünden bu yana değişenler</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -701,7 +700,7 @@
     <string name="external_import_card_action_more">Daha fazla eşleşme</string>
     <string name="external_import_card_action_less">Eşleşmeleri gizle</string>
     <string name="external_import_card_installer_chip">%1$s aracılığıyla yüklendi</string>
-    <string name="external_import_card_preselect_unknown">Depo bulmak için dokun</string>
+    <string name="external_import_card_preselect_unknown">Repo bulmak için dokunun</string>
     <string name="external_import_card_expand_label">Diğer eşleşmeleri görmek için genişlet</string>
     <string name="external_import_card_collapse_label">Kartı daralt</string>
     <string name="external_import_search_icon_label">GitHub'da ara</string>
@@ -722,7 +721,7 @@
     <string name="external_import_empty_ok">Tamam</string>
     <string name="external_import_empty_add_manually">Başka bir mağazadan uygulama ekle</string>
     <string name="external_import_permission_title">GitHub uygulamalarınızı bulun</string>
-    <string name="external_import_permission_body">Yüklü uygulamalarınızı tarayıp GitHub sürümleriyle eşleştirebiliriz; böylece güncellemeler ve algılama otomatik çalışır.\n\nBunun için hangi uygulamaların yüklü olduğunu görmemiz gerekiyor. İzin vermeden yalnızca yaklaşık 5 uygulama görebiliriz; izinle tümünü görebiliriz.\n\nUygulama listenizi izniniz olmadan hiçbir yere göndermiyoruz. Eşleştirme işlemi cihazınızda gerçekleşir. İsteğe bağlı sunucu araması yalnızca paket adını ve uygulama etiketini, varsa imza parmak izini, kurulum kaynağını ve uygulama manifest'inde belirtilen GitHub depo ipucunu gönderir; yüklü uygulamaların tam listesini asla göndermez.</string>
+    <string name="external_import_permission_body">Yüklü uygulamalarınızı tarayıp GitHub sürümleriyle eşleştirebiliriz; böylece güncellemeler ve algılama otomatik çalışır.\n\nBunun için hangi uygulamaların yüklü olduğunu görmemiz gerekiyor. İzin vermeden yalnızca yaklaşık 5 uygulama görebiliriz; izinle tümünü görebiliriz.\n\nUygulama listenizi izniniz olmadan hiçbir yere göndermiyoruz. Eşleştirme işlemi cihazınızda gerçekleşir. İsteğe bağlı sunucu araması yalnızca paket adını ve uygulama etiketini, varsa imza parmak izini, kurulum kaynağını ve uygulama manifest'inde belirtilen GitHub repo ipucunu gönderir; yüklü uygulamaların tam listesini asla göndermez.</string>
     <string name="external_import_permission_continue">Devam et</string>
     <string name="external_import_permission_not_now">Şimdi değil</string>
     <plurals name="external_import_proposal_banner_headline">
@@ -751,12 +750,12 @@
         <item quantity="one">İncelenecek %1$d uygulama</item>
         <item quantity="other">İncelenecek %1$d uygulama</item>
     </plurals>
-    <string name="external_import_list_add_manually">Uygulamanızı görmüyor musunuz? Manuel olarak ekleyin</string>
+    <string name="external_import_list_add_manually">Uygulamanızı görmüyor musunuz? Elle ekleyin</string>
     <plurals name="external_import_auto_summary_headline">
         <item quantity="one">%1$d uygulama otomatik olarak bağlandı</item>
         <item quantity="other">%1$d uygulama otomatik olarak bağlandı</item>
     </plurals>
-    <string name="external_import_auto_summary_body">Yüksek güvenle tanındılar. Bireysel eşleşmeleri her uygulamanın detaylarından geri alabilir ya da hepsini şimdi geri alabilirsiniz.</string>
+    <string name="external_import_auto_summary_body">Yüksek güvenle tanındılar. Bireysel eşleşmeleri her uygulamanın ayrıntılarından geri alabilir ya da hepsini şimdi geri alabilirsiniz.</string>
     <plurals name="external_import_auto_summary_review_hint">
         <item quantity="one">%1$d tanesi daha incelemenizi bekliyor.</item>
         <item quantity="other">%1$d tanesi daha incelemenizi bekliyor.</item>
@@ -769,23 +768,23 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">Bu depodan bağlantıyı kes</string>
+    <string name="details_unlink_external_app_menu">Bu repodan bağlantıyı kes</string>
     <string name="details_unlink_external_app_dialog_title">Bu uygulamanın bağlantısı kesilsin mi?</string>
-    <string name="details_unlink_external_app_dialog_body">%1$s uygulamasını bu depodan yüklü olarak takip etmeyi bırakacağız. Uygulama cihazınızda kalır — yalnızca bağlantı kaldırılır.</string>
+    <string name="details_unlink_external_app_dialog_body">%1$s uygulamasını bu repodan yüklü olarak takip etmeyi bırakacağız. Uygulama cihazınızda kalır — yalnızca bağlantı kaldırılır.</string>
     <string name="details_unlink_external_app_dialog_confirm">Bağlantıyı kes</string>
     <string name="details_unlink_external_app_success">Bağlantı kesildi. Bir sonraki taramada eşleşme önereceğiz.</string>
     <string name="details_unlink_external_app_failure">Bağlantı kesilemedi — tekrar deneyin.</string>
     <string name="details_linked_repo_banner_title">%1$s/%2$s ile bağlantılı</string>
-    <string name="details_linked_repo_banner_body">Manuel bağlandı — sizin tarafınızdan doğrulandı. Yeniden taramak için bağlantıyı kaldırın.</string>
+    <string name="details_linked_repo_banner_body">Elle bağlandı — sizin tarafınızdan doğrulandı. Yeniden taramak için bağlantıyı kaldırın.</string>
 
     <!-- Details manual refresh -->
     <string name="details_refresh">Yenile</string>
-    <string name="details_refresh_cooldown">Yenile (%1$dsn)</string>
+    <string name="details_refresh_cooldown">Yenile (%1$d sn)</string>
     <string name="details_refresh_more_options">Diğer seçenekler</string>
     <string name="details_refresh_snackbar_cooldown">Az önce yenilediniz — %1$d sn sonra tekrar deneyin.</string>
     <string name="details_refresh_snackbar_budget_exhausted">Yenileme hizmeti meşgul — %1$d sn sonra tekrar deneyin.</string>
-    <string name="details_refresh_snackbar_archived">Bu depo GitHub'da arşivlenmiş.</string>
-    <string name="details_refresh_snackbar_not_found">Bu depo artık GitHub'da bulunmuyor.</string>
+    <string name="details_refresh_snackbar_archived">Bu repo GitHub'da arşivlenmiş.</string>
+    <string name="details_refresh_snackbar_not_found">Bu repo artık GitHub'da bulunmuyor.</string>
     <string name="details_refresh_snackbar_upstream">Yenileme başarısız. Birazdan tekrar deneyin.</string>
     <string name="details_refresh_snackbar_generic">Yenileme başarısız. Tekrar deneyin.</string>
 
@@ -801,9 +800,9 @@
     <string name="feedback_category_other">Diğer</string>
     <string name="feedback_topic_label">Konu</string>
     <string name="feedback_topic_install_update">Kurulum / Güncelleme</string>
-    <string name="feedback_topic_search">Arama &amp; Keşif</string>
-    <string name="feedback_topic_details">Depo ayrıntıları</string>
-    <string name="feedback_topic_auth">Kimlik Doğrulama &amp; Hesap</string>
+    <string name="feedback_topic_search">Arama ve Keşif</string>
+    <string name="feedback_topic_details">Repo ayrıntıları</string>
+    <string name="feedback_topic_auth">Kimlik Doğrulama ve Hesap</string>
     <string name="feedback_topic_ui">Arayüz / UX</string>
     <string name="feedback_topic_translation">Çeviri / Dil</string>
     <string name="feedback_topic_performance">Performans</string>
@@ -830,7 +829,7 @@
     <!-- Tweaks - Custom forges -->
     <string name="custom_forges_entry_label">Özel forgeler</string>
     <string name="custom_forges_dialog_title">Özel forgeler</string>
-    <string name="custom_forges_dialog_help">Bir Forgejo veya Gitea örneğinin host adını gir (örn. git.example.com). GHS, manuel bağlama sayfasında bu hostlardan URL kabul eder.</string>
+    <string name="custom_forges_dialog_help">Bir Forgejo veya Gitea sunucusunun alan adını girin (ör. git.example.com). GHS, elle bağlama sayfasında bu sunuculardan URL kabul eder.</string>
     <string name="custom_forges_add_button">Ekle</string>
     <string name="custom_forges_empty">Henüz özel forge yok.</string>
     <string name="done">Bitti</string>
@@ -853,17 +852,17 @@
     <string name="mirror_status_unknown">?</string>
     <string name="mirror_custom_label">Özel ayna…</string>
     <string name="mirror_custom_dialog_title">Özel ayna</string>
-    <string name="mirror_custom_dialog_hint">https://ayaniniz.ornek/{url}</string>
+    <string name="mirror_custom_dialog_hint">https://aynaniz.ornek/{url}</string>
     <string name="mirror_custom_validation_https">Şablon https:// ile başlamalıdır</string>
     <string name="mirror_custom_validation_template">Şablon {url} ifadesini tam olarak bir kez içermelidir</string>
     <string name="mirror_custom_save">Kaydet</string>
     <string name="mirror_test_button">Seçileni test et</string>
-    <string name="mirror_test_success">%1$dms'de ulaşıldı</string>
+    <string name="mirror_test_success">%1$d ms içinde ulaşıldı</string>
     <string name="mirror_test_http_error">Ayna %1$d döndürdü</string>
-    <string name="mirror_test_timeout">5s sonra zaman aşımı</string>
+    <string name="mirror_test_timeout">5 sn sonra zaman aşımı</string>
     <string name="mirror_test_dns_fail">Ana bilgisayar çözümlenemedi</string>
     <string name="mirror_test_failed">Bağlantı başarısız</string>
-    <string name="mirror_deploy_your_own_hint">Tüm aynalar mı çöktü? 5 dakikada kendinizinkini barındırabilirsiniz — belgelere bakın.</string>
+    <string name="mirror_deploy_your_own_hint">Tüm aynalar çalışmıyor mu? 5 dakikada kendi aynanızı kurabilirsiniz — belgelere bakın.</string>
     <string name="mirror_removed_toast">%1$s artık kullanılamıyor, Doğrudan GitHub'a geçildi.</string>
 
     <!-- ───── 1.8.1 backlog ───── -->
@@ -877,9 +876,9 @@
     <string name="announcements_category_survey">Anketler</string>
     <string name="announcements_empty">Şu anda paylaşılacak bir şey yok.</string>
     <string name="announcements_mute_locked">Devre dışı bırakılamaz</string>
-    <string name="announcements_mute_settings_title">Şuradan öğeleri göster</string>
+    <string name="announcements_mute_settings_title">Gösterilecek kategoriler</string>
     <string name="announcements_open_mute_settings">Sessize alma ayarlarını aç</string>
-    <string name="announcements_profile_description">Haberler, anketler ve önemli bildirimler.</string>
+    <string name="announcements_profile_description">Haberler, anketler ve duyurular.</string>
     <string name="announcements_read_more">Devamını oku</string>
     <string name="announcements_refresh_failed">Yenilenemedi — önbellekteki öğeler gösteriliyor.</string>
     <string name="announcements_severity_critical">Kritik</string>
@@ -893,7 +892,7 @@
     <string name="apk_inspect_coachmark_title">Yüklemeden önce içine bakın</string>
     <string name="apk_inspect_compatibility">Uyumluluk</string>
     <string name="apk_inspect_components">Bileşenler</string>
-    <string name="apk_inspect_debuggable">Debuggable yapı — bir release ise şüpheli.</string>
+    <string name="apk_inspect_debuggable">Hata ayıklanabilir yapı — yayımlanmış bir sürümse şüpheli.</string>
     <string name="apk_inspect_empty">Bu uygulama için henüz incelenecek bir şey yok.</string>
     <string name="apk_inspect_file_info">Dosya</string>
     <string name="apk_inspect_identity">Kimlik</string>
@@ -932,7 +931,7 @@
     <string name="apps_section_state_expanded">Genişletilmiş</string>
     <string name="apps_section_up_to_date">Güncel</string>
     <string name="confirm_discard_pending_message">%1$s için park edilmiş yükleyiciyi silip uygulama listenizden satırı kaldırmak istiyor musunuz? İndirilen APK silinecek.</string>
-    <string name="confirm_discard_pending_title">Bekleyen kurulumu sil?</string>
+    <string name="confirm_discard_pending_title">Bekleyen kurulum silinsin mi?</string>
     <string name="dhizuku_grant_permission">İzin ver</string>
     <string name="dhizuku_install_hint">Sessiz kurulumları etkinleştirmek için Dhizuku'yu yükleyin ve Device Owner olarak etkinleştirin</string>
     <string name="dhizuku_start_hint">Sessiz kurulumları etkinleştirmek için Dhizuku'yu Device Owner olarak etkinleştirin</string>
@@ -956,7 +955,7 @@
     <string name="discard_pending_install">Sil</string>
     <string name="delete_task">Görevi sil</string>
     <string name="error_state_go_back">Geri dön</string>
-    <string name="error_state_subtitle_generic">Bu repo yüklenemedi. Aşağıdaki Yeniden Dene düğmesini kullanın.</string>
+    <string name="error_state_subtitle_generic">Bu repo yüklenemedi. Aşağıdaki Tekrar dene düğmesini kullanın.</string>
     <string name="error_state_subtitle_not_found">Repo özel, yeniden adlandırılmış veya silinmiş olabilir.</string>
     <string name="error_state_subtitle_offline">Bağlantınızı kontrol edin ve tekrar deneyin.</string>
     <string name="error_state_subtitle_rate_limit">GitHub veya arka uç kotaya ulaştı. Birazdan tekrar deneyin.</string>
@@ -966,7 +965,7 @@
     <string name="error_state_title_rate_limit">Hız sınırına ulaşıldı</string>
     <string name="export_apps_obtainium">Obtainium için dışa aktar</string>
     <string name="external_import_card_owner_byline">%1$s tarafından</string>
-    <string name="external_import_card_preselect_known_prefix">Sanırız bu</string>
+    <string name="external_import_card_preselect_known_prefix">Önerilen eşleşme</string>
     <string name="failed_to_discard_pending">%1$s için bekleyen kurulum silinemedi</string>
     <string name="import_summary_already_tracked">%1$d zaten takip ediliyor</string>
     <string name="import_summary_close">Tamam</string>
@@ -979,7 +978,7 @@
     <string name="import_summary_non_github">%1$d GitHub değil</string>
     <string name="import_summary_non_github_caption">Henüz GitLab, F-Droid veya HTML kaynaklarını takip etmiyoruz.</string>
     <string name="import_summary_not_installed">%1$d tanesi bu telefonda yok</string>
-    <string name="import_summary_not_installed_caption">Yalnızca bu telefonda zaten olan uygulamalar içe aktarılır. Diğerlerini yükleyin, ardından bu dosyayı yeniden içe aktarın.</string>
+    <string name="import_summary_not_installed_caption">Yalnızca bu telefonda yüklü uygulamalar içe aktarılır. Diğerlerini yükleyin, ardından bu dosyayı yeniden içe aktarın.</string>
     <string name="import_summary_title">İçe aktarma sonuçları — %1$s</string>
     <string name="import_summary_unknown_caption">Bu, bir Komi Store veya Obtainium dışa aktarımına benzemiyor. Dosyanın başlangıcı şöyle:</string>
     <string name="import_summary_unknown_format">Bu dosya okunamadı</string>
@@ -1003,10 +1002,10 @@
     <string name="starred_picker_apk_badge">APK</string>
     <string name="starred_picker_empty">Yıldızlı repo yok. Burada görmek için GitHub'da repolara yıldız verin.</string>
     <string name="starred_picker_filter_show_all">APK sürümü olmayan repoları göster</string>
-    <string name="starred_picker_header_counts">%1$d yıldızlı · %2$d APK yayınlıyor · %3$d zaten takipte</string>
+    <string name="starred_picker_header_counts">%1$d yıldızlı · %2$d APK yayımlıyor · %3$d zaten takipte</string>
     <string name="starred_picker_no_match">Eşleşen yok.</string>
     <string name="starred_picker_progress">Kontrol ediliyor %1$d / %2$d…</string>
-    <string name="starred_picker_rate_limited">GitHub hız sınırına ulaşıldı. Kontrol etmeye devam etmek için sürdür.</string>
+    <string name="starred_picker_rate_limited">GitHub hız sınırına ulaşıldı. Kontrol etmeye devam etmek için sürdürün.</string>
     <string name="starred_picker_resume">Sürdür</string>
     <string name="starred_picker_search_hint">Sahip / repo / açıklama ara</string>
     <string name="starred_picker_sign_in_required">Yıldızlı repolarınızı görmek için GitHub'a giriş yapın.</string>
@@ -1014,14 +1013,14 @@
     <string name="starred_picker_sort_recent">Son yıldızlananlar</string>
     <string name="starred_picker_sort_stars">En çok yıldız</string>
     <string name="starred_picker_star_dedup_tooltip">GitHub'da yıldızı kaldırmak uygulamanın takibini bırakmaz.</string>
-    <string name="starred_picker_cd_ships_apk">APK yayınlıyor</string>
+    <string name="starred_picker_cd_ships_apk">APK yayımlıyor</string>
     <string name="starred_picker_cd_already_tracked">zaten takipte</string>
     <string name="starred_picker_cd_latest">son sürüm %1$s</string>
-    <string name="import_stars_title">Kullanıcı adıyla yıldızlı depoları içe aktar</string>
-    <string name="import_stars_subtitle">Herhangi bir GitHub kullanıcı adı gir, herkese açık yıldızlı repolarına göz at ve favorilerine ekle. Giriş yapmana gerek yok.</string>
+    <string name="import_stars_title">Kullanıcı adıyla yıldızlı repoları içe aktar</string>
+    <string name="import_stars_subtitle">Herhangi bir GitHub kullanıcı adı girin, herkese açık yıldızlı repolarına göz atın ve favorilerinize ekleyin. Giriş yapmanıza gerek yok.</string>
     <string name="import_stars_hint">GitHub kullanıcı adı</string>
-    <string name="import_stars_button">Yıldızlı depoları göster</string>
-    <string name="import_stars_header_count">@%1$s · %2$d yıldızlı depo</string>
+    <string name="import_stars_button">Yıldızlı repoları göster</string>
+    <string name="import_stars_header_count">@%1$s · %2$d yıldızlı repo</string>
     <string name="import_stars_search_hint">Sahip / repo / açıklama ara</string>
     <string name="import_stars_add_all">%1$d tanesini favorilere ekle</string>
     <string name="import_stars_empty">@%1$s'in yıldızlı reposu yok.</string>
@@ -1029,11 +1028,11 @@
     <string name="import_stars_add">Favorilere ekle</string>
     <string name="import_stars_added">Zaten favorilerde</string>
     <string name="import_stars_try_another">Başkasını dene</string>
-    <string name="import_stars_entry">Kullanıcı adıyla yıldızlı depoları içe aktar</string>
+    <string name="import_stars_entry">Kullanıcı adıyla yıldızlı repoları içe aktar</string>
     <string name="starred_picker_title">Yıldızlılardan ekle</string>
     <string name="whats_new_cta_dismiss">Anladım</string>
     <string name="whats_new_cta_history">Önceki sürümleri göster</string>
-    <string name="whats_new_history_empty">Henüz changelog girişi yok.</string>
+    <string name="whats_new_history_empty">Henüz değişiklik günlüğü kaydı yok.</string>
     <string name="whats_new_profile_description">Son sürümlerden öne çıkanlar.</string>
     <string name="whats_new_section_fixed">Düzeltildi</string>
     <string name="whats_new_section_heads_up">Dikkat</string>
@@ -1051,24 +1050,24 @@
     <string name="apps_skip_version_error">Tercih güncellenemedi</string>
     <string name="apps_unskip_version_error">Güncelleme bildirimi geri yüklenemedi</string>
     <string name="skipped_updates_entry_title">Atlanan güncellemeler</string>
-    <string name="skipped_updates_entry_description">Yoksaymayı seçtiğin sürümler</string>
+    <string name="skipped_updates_entry_description">Yok saymayı seçtiğiniz sürümler</string>
     <string name="skipped_updates_title">Atlanan güncellemeler</string>
     <string name="skipped_updates_empty_title">Atlanan sürüm yok</string>
-    <string name="skipped_updates_empty_description">Uygulamalar ekranında bir güncellemeyi atladığında kayıt geri almak için burada görünür.</string>
+    <string name="skipped_updates_empty_description">Uygulamalar ekranında bir güncellemeyi atladığınızda, geri alabilmeniz için burada görünür.</string>
     <string name="skipped_updates_skipped_label">Atlandı: %1$s</string>
     <string name="skipped_updates_installed_label">Yüklü: %1$s</string>
     <string name="skipped_updates_unskip_action">Atlamayı kaldır</string>
     <string name="skipped_updates_unskipped_snackbar">%1$s için güncelleme bildirimi yeniden açıldı</string>
     <string name="skipped_updates_unskip_failure">Tercih güncellenemedi</string>
-    <string name="hidden_repositories_title">Gizli depolar</string>
-    <string name="hidden_repositories_entry_description">Ana ekran ve Arama'da gizlediğin depoları yönet.</string>
-    <string name="hidden_repositories_empty_title">Gizli depo yok</string>
-    <string name="hidden_repositories_empty_description">Ana ekran veya Arama'da bir depo kartına basılı tutarak keşiften gizleyin.</string>
+    <string name="hidden_repositories_title">Gizli repolar</string>
+    <string name="hidden_repositories_entry_description">Ana ekran ve Arama'da gizlediğiniz repoları yönetin.</string>
+    <string name="hidden_repositories_empty_title">Gizli repo yok</string>
+    <string name="hidden_repositories_empty_description">Ana ekran veya Arama'da bir repo kartına basılı tutarak keşiften gizleyin.</string>
     <string name="hidden_repositories_unhide_action">Göster</string>
     <string name="hidden_repositories_unhide_all">Tümünü göster</string>
     <string name="hidden_repositories_unhidden_snackbar">%1$s yeniden görünür</string>
-    <string name="hidden_repositories_unhidden_all_snackbar">Tüm depolar yeniden görünür</string>
-    <string name="hidden_repositories_unhide_failure">Gösterilemedi. Tekrar dene.</string>
+    <string name="hidden_repositories_unhidden_all_snackbar">Tüm repolar yeniden görünür</string>
+    <string name="hidden_repositories_unhide_failure">Gösterilemedi. Tekrar deneyin.</string>
     <string name="open_on_github">GitHub'da aç</string>
     <string name="mark_as_viewed">Görüldü olarak işaretle</string>
     <string name="mark_as_unviewed">Görülmedi olarak işaretle</string>
@@ -1098,13 +1097,13 @@
         <item quantity="other">%1$d uygulama</item>
     </plurals>
     <string name="adaptive_pick_repo_subtitle">Ayrıntılarını burada görüntülemek için soldaki herhangi bir karta dokunun.</string>
-    <string name="adaptive_pick_repo_title">Bir depo seçin</string>
+    <string name="adaptive_pick_repo_title">Bir repo seçin</string>
     <string name="apps_section_pending_installs">Kurulmaya hazır</string>
     <string name="apps_section_in_progress">Devam ediyor</string>
     <string name="download_failed">İndirme başarısız</string>
     <string name="apps_updates_banner_hide">Listeyi gizle</string>
     <string name="apps_updates_banner_show">Listeyi gör</string>
-    <string name="apps_updates_banner_subtitle">Tümünü tek seferde incele veya güncelle.</string>
+    <string name="apps_updates_banner_subtitle">Tümünü tek seferde inceleyin veya güncelleyin.</string>
     <string name="apps_updates_banner_title_one">1 güncelleme mevcut</string>
     <string name="apps_updates_banner_title_other">%1$d güncelleme mevcut</string>
     <string name="cd_back">Geri</string>
@@ -1183,7 +1182,8 @@
     <string name="profile_tweaks_description">Uygulama ayarları, tema, ağ, çeviri, gelişmiş seçenekler.</string>
     <string name="restart_banner_body">Bazı değişikliklerin uygulanması için yeniden başlatma gerekir.</string>
     <string name="restart_banner_later">Sonra</string>
-    <string name="restart_banner_reason_language">dil</string>    <string name="restart_banner_reason_theme">tema</string>
+    <string name="restart_banner_reason_language">dil</string>
+    <string name="restart_banner_reason_theme">tema</string>
     <string name="restart_banner_reasons_prefix">Etkilenen: %1$s</string>
     <string name="restart_banner_restart_now">Şimdi yeniden başlat</string>
     <string name="search_clear_filter_cd">Filtreyi kaldır</string>
@@ -1200,10 +1200,10 @@
     <string name="section_installs_and_updates">Kurulum ve güncellemeler</string>
     <string name="section_look_and_feel">Görünüm</string>
     <string name="section_privacy_and_data">Gizlilik ve veri</string>
-    <string name="translation_auto_subtitle">Bir depo açıldığında README ve sürüm notları otomatik çevrilir. Uygulama dilinizi hedef olarak kullanır.</string>
-    <string name="translation_auto_target_followup">Uygulama dilini izle (%1$s)</string>
+    <string name="translation_auto_subtitle">Bir repo açıldığında README ve sürüm notları otomatik çevrilir. Uygulama dilinizi hedef olarak kullanır.</string>
+    <string name="translation_auto_target_followup">Uygulama dilini kullan (%1$s)</string>
     <string name="translation_auto_target_label">Şuna çevir</string>
-    <string name="translation_auto_title">Depoları otomatik çevir</string>
+    <string name="translation_auto_title">Repoları otomatik çevir</string>
     <string name="translation_card_cancel">İptal</string>
     <string name="translation_card_change_language">Dili değiştir</string>
     <string name="translation_card_detected_source">Algılanan kaynak: %1$s</string>
@@ -1219,16 +1219,16 @@
     <string name="translation_card_translate_to">%1$s diline çevir</string>
     <string name="translation_deepl_auth_key">Yetkilendirme anahtarı</string>
     <string name="translation_deepl_get_free_key">Ücretsiz DeepL anahtarı alın →</string>
-    <string name="translation_deepl_help">deepl.com/pro-api adresinden kaydolun. Ücretsiz anahtarlar :fx ile biter ve otomatik olarak ücretsiz uç noktayı kullanır. Pro katmanı metninizi gizli tutar; Ücretsiz katman gönderilen metni model geliştirmek için kullanabilir.</string>
+    <string name="translation_deepl_help">deepl.com/pro-api adresinden kaydolun. Ücretsiz anahtarlar :fx ile biter ve otomatik olarak ücretsiz uç noktayı kullanır. Pro planı metninizi gizli tutar; ücretsiz plan gönderilen metni model geliştirmek için kullanabilir.</string>
     <string name="translation_deepl_save">Anahtarı kaydet</string>
     <string name="translation_deepl_saved">DeepL anahtarı kaydedildi</string>
     <string name="translation_libre_api_key">API anahtarı (isteğe bağlı)</string>
     <string name="translation_libre_base_url">Sunucu URL'si</string>
-    <string name="translation_libre_help">Public Disroot aynası aracılığıyla kutudan çıkar çıkmaz çalışır — kullanmak için alanları boş bırakın. Daha fazla gizlilik için kendi self-hosted URL'nizi yapıştırın. API anahtarı yalnızca sunucu istiyorsa gereklidir.</string>
+    <string name="translation_libre_help">Herkese açık Disroot aynasıyla doğrudan çalışır — kullanmak için alanları boş bırakın. Daha fazla gizlilik için kendi barındırdığınız sunucunun URL'sini yapıştırın. API anahtarı yalnızca sunucu gerektiriyorsa istenir.</string>
     <string name="translation_libre_save">Ayarları kaydet</string>
     <string name="translation_libre_saved">LibreTranslate ayarları kaydedildi</string>
     <string name="translation_microsoft_get_free_key">Ücretsiz Azure anahtarı alın →</string>
-    <string name="translation_microsoft_help">Azure Translator gizliliğe saygılıdır (varsayılan olarak No-Trace — metniniz asla saklanmaz veya eğitim için kullanılmaz). Ücretsiz katman aylık 2M karakteri kapsar. Bölge yalnızca global olmayan kaynaklar için gereklidir.</string>
+    <string name="translation_microsoft_help">Azure Translator gizliliğe saygılıdır (varsayılan olarak izleme kapalı — metniniz asla saklanmaz veya eğitim için kullanılmaz). Ücretsiz plan aylık 2 milyon karakteri kapsar. Bölge yalnızca global olmayan kaynaklar için gereklidir.</string>
     <string name="translation_microsoft_key">Abonelik anahtarı</string>
     <string name="translation_microsoft_region">Bölge (ör. westeurope, Global için boş bırakın)</string>
     <string name="translation_microsoft_save">Kimlik bilgilerini kaydet</string>
@@ -1239,17 +1239,17 @@
     <string name="tweaks_app_info_app_name">Komi Store</string>
     <string name="tweaks_app_info_licenses_subtitle">Uygulamada kullanılan kütüphaneler.</string>
     <string name="tweaks_app_info_licenses_title">Açık kaynak lisansları</string>
-    <string name="tweaks_app_info_privacy_policy_subtitle">github-store.org üzerinde gör.</string>
+    <string name="tweaks_app_info_privacy_policy_subtitle">github-store.org adresinde görüntüleyin.</string>
     <string name="tweaks_app_info_privacy_policy_title">Gizlilik politikası</string>
-    <string name="tweaks_app_info_source_code_subtitle">Bu uygulamanın kaynağını gör.</string>
+    <string name="tweaks_app_info_source_code_subtitle">Uygulamanın kaynak kodunu görüntüleyin.</string>
     <string name="tweaks_app_info_source_code_title">GitHub'da kaynak kodu</string>
     <string name="tweaks_app_info_tagline">GitHub, Codeberg ve Forgejo sürümleri için çapraz platform uygulama mağazası.</string>
     <string name="tweaks_app_info_whats_new_subtitle">Geçmiş sürüm notları.</string>
     <string name="tweaks_app_info_whats_new_title">Neler yeni</string>
-    <string name="tweaks_connection_applies_to_all">Aşağıdan geçersiz kılınmadıkça tüm trafiğe uygulanır.</string>
+    <string name="tweaks_connection_applies_to_all">Aşağıda değiştirilmedikçe tüm trafiğe uygulanır.</string>
     <string name="tweaks_connection_custom">Özel</string>
     <string name="tweaks_connection_intro_body">Aşağıdan bir bağlantı modu seçin. Çoğu kullanıcı bunu Proxy yok olarak bırakır.</string>
-    <string name="tweaks_connection_intro_title">Uygulama internete nasıl ulaşır</string>
+    <string name="tweaks_connection_intro_title">Uygulama internete nasıl bağlanır</string>
     <string name="tweaks_connection_main_section">Ana bağlantı</string>
     <string name="tweaks_connection_mode_http">HTTP/HTTPS</string>
     <string name="tweaks_connection_mode_http_caption">Çoğu kurumsal proxy.</string>
@@ -1258,7 +1258,7 @@
     <string name="tweaks_connection_mode_socks_caption">Tor, SSH tünelleri.</string>
     <string name="tweaks_connection_mode_system">Sistem</string>
     <string name="tweaks_connection_overrides_body">Her kapsam varsayılan olarak ana bağlantıyı kullanır. Kendi ayarlarını korumak için 'Özel'i seçin.</string>
-    <string name="tweaks_connection_overrides_section">Kapsama göre geçersiz kılmalar</string>
+    <string name="tweaks_connection_overrides_section">Kapsam bazlı ayarlar</string>
     <string name="tweaks_connection_paste_url">Tam URL yapıştır</string>
     <string name="tweaks_connection_paste_url_body">Tam bir proxy URL'si yapıştırın, formu sizin için dolduralım.</string>
     <string name="tweaks_connection_paste_url_cta">Bu URL'yi kullan</string>
@@ -1289,21 +1289,22 @@
     <string name="tweaks_install_method_desktop_empty_body">Sessiz yükleyiciler ve yükleyici atfı yalnızca Android özellikleridir. Masaüstü kurulumlar işletim sistemi paket yöneticisi üzerinden yapılır.</string>
     <string name="tweaks_install_method_desktop_empty_title">Kurulum yöntemi yalnızca Android</string>
     <string name="tweaks_language_intro_body">Dili değiştirdiğinizde uygulama yeniden başlar.</string>
-    <string name="tweaks_licenses_intro_body">Proje sayfasını açmak için herhangi bir girişe dokunun.</string>
-    <string name="tweaks_licenses_intro_title">Komi Store bu kütüphaneler üzerinde yükselir.</string>
+    <string name="tweaks_licenses_intro_body">Proje sayfasını açmak için herhangi bir öğeye dokunun.</string>
+    <string name="tweaks_licenses_intro_title">Komi Store bu kütüphanelerin üzerine kuruludur.</string>
     <string name="tweaks_licenses_title">Açık kaynak lisansları</string>
-    <string name="tweaks_privacy_browsing_history_section">Tarama geçmişi</string>
-    <string name="tweaks_privacy_clear_viewed_body">Hangi repoları açtığınızı unut.</string>
+    <string name="tweaks_privacy_browsing_history_section">Gezinme geçmişi</string>
+    <string name="tweaks_privacy_clear_viewed_body">Açtığınız repoların kaydını siler.</string>
     <string name="tweaks_privacy_clear_viewed_dialog_body">Bu işlem hiçbir şeyin yıldızını veya favorisini kaldırmaz.</string>
     <string name="tweaks_privacy_clear_viewed_dialog_confirm">Temizle</string>
     <string name="tweaks_privacy_clear_viewed_dialog_title">Görüntüleme geçmişi temizlensin mi?</string>
     <string name="tweaks_privacy_clear_viewed_title">Görüntüleme geçmişini temizle</string>
-    <string name="tweaks_privacy_clipboard_body">github.com veya codeberg.org bağlantısı kopyaladığınızda, açmanız için size soracağız.</string>
+    <string name="tweaks_privacy_clipboard_body">github.com veya codeberg.org bağlantısı kopyaladığınızda açmak isteyip istemediğinizi sorarız.</string>
     <string name="tweaks_privacy_clipboard_title">Panodaki repo bağlantılarını algıla</string>
     <string name="tweaks_privacy_hidden_repos_body">Akışlardan ve aramadan sessize aldığınız repolar.</string>
-    <string name="tweaks_privacy_hidden_repos_title">Gizli depolar</string>
+    <string name="tweaks_privacy_hidden_repos_title">Gizli repolar</string>
     <string name="tweaks_privacy_hide_seen_body">Akışlarda ve aramada görülen repoları atla.</string>
-    <string name="tweaks_privacy_hide_seen_title">Daha önce görüntülediğim repoları gizle</string>    <string name="tweaks_privacy_telemetry_collect_no_identifiers">Tanımlayıcı yok.</string>    <string name="tweaks_privacy_telemetry_collect_os">İşletim sistemi ve platform.</string>    <string name="tweaks_search_empty">'%1$s' ile eşleşen ayar yok.</string>
+    <string name="tweaks_privacy_hide_seen_title">Daha önce görüntülediğim repoları gizle</string>
+    <string name="tweaks_search_empty">'%1$s' ile eşleşen ayar yok.</string>
     <string name="tweaks_search_placeholder">Ayarları ara</string>
     <string name="tweaks_sources_add_a_host">Bir Forgejo veya Gitea hostu ekle</string>
     <string name="tweaks_sources_added_hosts_section">Eklenen hostlar</string>
@@ -1320,11 +1321,11 @@
     <string name="tweaks_stub_coming_soon_title">Yakında bir sonraki sürümde</string>
     <string name="tweaks_app_info_community_section">Bağlan</string>
     <string name="tweaks_app_info_community_title">Topluluğa katıl</string>
-    <string name="tweaks_app_info_community_subtitle">6 yer</string>
-    <string name="tweaks_app_info_community_business_title">Ticari sorular</string>
+    <string name="tweaks_app_info_community_subtitle">6 kanal</string>
+    <string name="tweaks_app_info_community_business_title">İş birliği talepleri</string>
     <string name="tweaks_app_info_community_business_subtitle">Ortaklıklar, basın, entegrasyonlar.</string>
     <string name="tweaks_app_info_community_business_cta">İletişim</string>
-    <string name="profile_section_library">Kitaplık</string>
+    <string name="profile_section_library">Kütüphane</string>
     <string name="profile_section_updates">Güncellemeler</string>
     <string name="profile_section_account">Hesap</string>
     <string name="appearance_section_mode">Mod</string>
@@ -1339,11 +1340,11 @@
     <string name="auth_more_signin_options">Diğer giriş seçenekleri</string>
     <string name="auth_hide_signin_options">Seçenekleri gizle</string>
     <string name="tweaks_sources_platforms_title">Keşif platformları</string>
-    <string name="tweaks_sources_platforms_body">Ana akışı platforma göre filtrele. Hepsini kapalı bırakırsan her şey gösterilir.</string>
+    <string name="tweaks_sources_platforms_body">Ana akışı platforma göre filtreleyin. Hepsini kapalı bırakırsanız her şey gösterilir.</string>
     <string name="profile_entry_about_title">Hakkında</string>
     <string name="profile_entry_about_subtitle">Sürüm, topluluk, yasal</string>
     <string name="filter_with_installable">Burada kurulabilir</string>
-    <string name="no_repos_with_installable">Bu platform için kurulabilir varlığı olan depo yok</string>
+    <string name="no_repos_with_installable">Bu platform için kurulabilir dosyası olan repo yok</string>
     <string name="interval_every_hours">%1$d saatte bir</string>
     <string name="interval_daily">Günlük</string>
     <string name="interval_every_days">%1$d günde bir</string>
@@ -1352,7 +1353,7 @@
     <string name="interval_monthly">30 günde bir</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_palette_title">Paletini seç</string>
+    <string name="onboarding_palette_title">Paletinizi seçin</string>
     <string name="onboarding_palette_subtitle">Dört palet × Aydınlık, Karanlık, AMOLED, Sistem.</string>
     <string name="onboarding_signin_subtitle">Yıldızlar, profil ve daha geniş hız sınırı. İsteğe bağlı — anonim gezinmek için atlayın.</string>
     <string name="onboarding_signin_button">Giriş yap</string>
@@ -1401,8 +1402,8 @@
 
     <!-- Repo pages: security -->
     <string name="repo_pages_security_title">Güvenlik</string>
-    <string name="repo_pages_security_advisories_header">Güvenlik danışma bültenleri</string>
-    <string name="repo_pages_security_no_advisories">Yayımlanmış danışma bülteni yok.</string>
+    <string name="repo_pages_security_advisories_header">Güvenlik bültenleri</string>
+    <string name="repo_pages_security_no_advisories">Yayımlanmış güvenlik bülteni yok.</string>
     <string name="repo_pages_security_policy_header">Güvenlik politikası</string>
     <string name="repo_pages_security_no_policy">Yayımlanmış güvenlik politikası yok.</string>
     <string name="repo_pages_severity_critical">Kritik</string>
@@ -1466,7 +1467,7 @@
     <string name="feed_masthead_title_accent">Store</string>
     <string name="platform_section_ios">iOS</string>
     <string name="paper_nord">Nord</string>
-    <string name="appearance_section_paper">Kağıt</string>
+    <string name="appearance_section_paper">Kâğıt</string>
     <string name="bottom_nav_top_charts_title">En Popüler</string>
     <string name="cd_more_actions">Diğer işlemler</string>
     <string name="feed_category_ai">Yapay Zeka</string>
@@ -1485,7 +1486,7 @@
     <string name="feed_browsing">Göz at</string>
     <string name="feed_loading">En yenisi yükleniyor…</string>
     <string name="feed_offline">Çevrimdışı — kayıtlı bir akış gösteriliyor</string>
-    <string name="feed_platform_all">Tüm Platformlar</string>
+    <string name="feed_platform_all">Tüm platformlar</string>
     <string name="feed_platform_picker_title">İşletim sisteminizi seçin</string>
     <string name="home_chart_popular">Popüler</string>
     <string name="home_chart_releases">Sürümler</string>
@@ -1494,7 +1495,7 @@
     <string name="paper_day">Gündüz</string>
     <string name="paper_night">Gece</string>
     <string name="repo_card_details">Ayrıntılar</string>
-    <string name="sidebar_browse">Gözat</string>
+    <string name="sidebar_browse">Göz at</string>
     <string name="sidebar_categories">Kategoriler</string>
     <string name="sidebar_platform">Platform</string>
     <string name="tweaks_privacy_usage_data_section">Kullanım verileri</string>
@@ -1509,12 +1510,12 @@
     <string name="display_mode_auto">Otomatik</string>
     <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
     <string name="show_tabs">Sekmeleri göster</string>
-    <string name="repo_layout_title">Depo düzeni</string>
+    <string name="repo_layout_title">Repo düzeni</string>
     <string name="repo_layout_list">Liste</string>
     <string name="repo_layout_grid">Izgara</string>
     <string name="apps_tag_updates_ignored">Güncellemeler yok sayıldı</string>
     <string name="apps_tag_skipped">%1$s atlandı</string>
-    <string name="apps_tag_asset_filter">Varlık filtresi</string>
+    <string name="apps_tag_asset_filter">Dosya filtresi</string>
     <string name="apps_variant_stale_pick">Varyant değişti. Yeniden seçin.</string>
     <string name="apps_no_release_found">Yüklenecek bir sürüm bulunamadı.</string>
 
@@ -1565,7 +1566,7 @@
     <string name="reviews_see_all">Tüm yorumları gör</string>
     <string name="reviews_sign_in">Yorum yapmak için GitHub ile giriş yapın</string>
     <string name="reviews_cannot_account_too_new">Yorum yapabilmek için GitHub hesabınız en az 30 günlük olmalıdır.</string>
-    <string name="reviews_cannot_own_repo">Bu deponun bakımını siz yapıyorsunuz, bu yüzden puan veremezsiniz.</string>
+    <string name="reviews_cannot_own_repo">Bu reponun bakımını siz yapıyorsunuz, bu yüzden puan veremezsiniz.</string>
     <string name="reviews_cannot_banned">Yorum yapamazsınız.</string>
     <string name="reviews_sort_top">En iyiler</string>
     <string name="reviews_sort_newest">En yeni</string>
@@ -1590,7 +1591,7 @@
     <string name="reviews_average">%1$d,%2$d</string>
     <string name="reviews_compact_rating">%1$s (%2$s)</string>
     <string name="reviews_composer_count">%1$d/%2$d</string>
-    <string name="reviews_composer_post">Yayınla</string>
+    <string name="reviews_composer_post">Yayımla</string>
     <string name="reviews_composer_save">Kaydet</string>
     <string name="reviews_report_title">Bu yorumu bildir</string>
     <string name="reviews_report_spam">Spam veya reklam</string>
@@ -1606,10 +1607,10 @@
     <string name="reviews_delete_title">Yorumunuz silinsin mi?</string>
     <string name="reviews_delete_body">Puanınız ve metniniz kaldırılacak.</string>
     <string name="reviews_cancel">İptal et</string>
-    <string name="reviews_posted">Yorum yayınlandı</string>
+    <string name="reviews_posted">Yorum yayımlandı</string>
     <string name="reviews_saved">Yorum güncellendi</string>
     <string name="reviews_deleted">Yorum silindi</string>
-    <string name="reviews_reply_posted">Yanıt yayınlandı</string>
+    <string name="reviews_reply_posted">Yanıt yayımlandı</string>
     <string name="reviews_report_done">Rapor gönderildi</string>
     <string name="reviews_error_generic">Bir şeyler ters gitti. Tekrar deneyin.</string>
     <string name="reviews_error_rate_limited">Aynı anda çok fazla değişiklik. Bir dakika sonra tekrar deneyin.</string>
@@ -1617,7 +1618,7 @@
     <string name="reviews_error_network">Bağlantı yok. Ağınızı kontrol edip tekrar deneyin.</string>
     <string name="reviews_error_too_long">Bu çok uzun.</string>
     <string name="reviews_error_own_review">Kendi yorumunuza oy veremez veya onu bildiremezsiniz.</string>
-    <string name="reviews_error_not_maintainer">Yalnızca bu deponun bakımını yapanlar yanıt verebilir.</string>
+    <string name="reviews_error_not_maintainer">Yalnızca bu reponun bakımını yapanlar yanıt verebilir.</string>
     <string name="reviews_error_not_moderator">Bunu yalnızca moderatörler yapabilir.</string>
     <string name="reviews_moderation_open">Moderasyon kuyruğu</string>
     <string name="reviews_moderation_title">Moderasyon</string>
