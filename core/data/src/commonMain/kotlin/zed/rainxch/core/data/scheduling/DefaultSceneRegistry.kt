@@ -152,7 +152,7 @@ class DefaultSceneRegistry(
         if (inactiveSince.size > MAX_INACTIVE_TRACKED) {
             val iterator = inactiveSince.entries.iterator()
             if (iterator.hasNext()) {
-                iterator.next()
+                val _ = iterator.next()
                 iterator.remove()
             }
         }

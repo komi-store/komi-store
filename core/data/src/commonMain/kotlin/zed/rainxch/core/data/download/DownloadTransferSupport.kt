@@ -404,7 +404,7 @@ internal object DownloadTransferSupport {
                         writeIdentity(files.metaFile, identitySnapshot.copy(offset = base))
                         return@run opened
                     } catch (e: IOException) {
-                        runCatching { opened?.close() }
+                        val _ = runCatching { opened?.close() }
                         val local =
                             if (e is LocalIoFailure) {
                                 e
@@ -425,7 +425,7 @@ internal object DownloadTransferSupport {
             try {
                 response.openBodyStream()
             } catch (e: Throwable) {
-                runCatching { output.close() }
+                val _ = runCatching { output.close() }
                 throw e
             }
         input.use { stream ->

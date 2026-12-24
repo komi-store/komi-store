@@ -74,8 +74,9 @@ class MirrorRepositoryImpl(
 
     init {
         appScope.launch {
-            runCatching {
-                migrateDataStoreToKSafe(
+            val _ =
+                runCatching {
+                    migrateDataStoreToKSafe(
                     legacy = legacyDataStore,
                     ksafe = ksafe,
                     markerKey = MIGRATION_MARKER,

@@ -160,7 +160,6 @@ private fun MangaTextField(
     personality: MangaPersonality,
     value: String,
     onValueChange: (String) -> Unit,
-    modifier: Modifier,
     label: String?,
     helper: String?,
     error: String?,
@@ -177,6 +176,7 @@ private fun MangaTextField(
     keyboardType: KeyboardType,
     onCommit: (() -> Unit)?,
     onPreviewKeyEvent: (KeyEvent) -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val colors = personality.colors
     val metrics = fieldMetrics(size)
@@ -189,6 +189,8 @@ private fun MangaTextField(
     val focusRequester = remember { FocusRequester() }
     val shellInteraction = remember { MutableInteractionSource() }
     var passwordVisible by remember { mutableStateOf(false) }
+
+    @Suppress("DEPRECATION")
     val visualTransformation =
         if (password && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None
 
@@ -261,7 +263,8 @@ private fun MangaTextField(
                         if (multiline) {
                             Modifier.padding(10.dp)
                         } else {
-                            Modifier.heightIn(min = metrics.height)
+                            Modifier
+                                .heightIn(min = metrics.height)
                                 .padding(horizontal = metrics.paddingX)
                         },
                     ),
@@ -273,9 +276,10 @@ private fun MangaTextField(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     modifier = Modifier.size(metrics.icon),
-                    tint = iconColor
+                    tint = iconColor,
                 )
             }
+            @Suppress("DEPRECATION")
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -305,7 +309,7 @@ private fun MangaTextField(
                             role = KomiTextRole.Reading,
                             color = colors.onSurfaceVariant,
                             maxLines = if (multiline) Int.MAX_VALUE else 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     inner()
@@ -324,7 +328,8 @@ private fun MangaTextField(
                 ClearButton(
                     colors = colors,
                     iconSize = metrics.icon,
-                    onClear = { onValueChange("") })
+                    onClear = { onValueChange("") },
+                )
             }
         }
 
@@ -417,7 +422,7 @@ private fun PreviewFields() {
             onValueChange = {},
             label = "Owner",
             required = true,
-            helper = "GitHub org or user."
+            helper = "GitHub org or user.",
         )
         KomiTextField(
             value = "not-an-email",
@@ -433,7 +438,7 @@ private fun PreviewFields() {
             onValueChange = {},
             label = "Disabled",
             enabled = false,
-            helper = "Read-only."
+            helper = "Read-only.",
         )
     }
 }
@@ -450,8 +455,8 @@ private fun KomiTextFieldMangaNightPreview() {
     PersonalityPreview(
         mangaPersonality(
             paper = MangaPaper.NIGHT,
-            accent = MangaAccent.FROST
-        )
+            accent = MangaAccent.FROST,
+        ),
     ) { PreviewFields() }
 }
 

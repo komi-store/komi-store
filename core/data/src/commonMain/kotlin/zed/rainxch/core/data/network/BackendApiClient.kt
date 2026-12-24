@@ -73,7 +73,7 @@ class BackendApiClient(
                         httpClient = replacement
                         old
                     }
-                runCatching { previous.close() }
+                val _ = runCatching { previous.close() }
             }.launchIn(scope)
     }
 

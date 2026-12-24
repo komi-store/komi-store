@@ -46,7 +46,7 @@ class CacheManager(
         appScope?.launch {
             while (true) {
                 delay(CLEANUP_INTERVAL_MS)
-                runCatching { cleanupExpired() }
+                val _ = runCatching { cleanupExpired() }
             }
         }
     }

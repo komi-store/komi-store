@@ -33,20 +33,20 @@ open class ShizukuServiceManager(
 
     private val binderReceivedListener =
         Shizuku.OnBinderReceivedListener {
-            Logger.d(TAG) { "Shizuku binder received" }
+            Logger.d(tag = TAG) { "Shizuku binder received" }
             refreshStatus()
         }
 
     private val binderDeadListener =
         Shizuku.OnBinderDeadListener {
-            Logger.d(TAG) { "Shizuku binder dead" }
+            Logger.d(tag = TAG) { "Shizuku binder dead" }
             installerService = null
             refreshStatus()
         }
 
     private val permissionResultListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            Logger.d(TAG) {
+            Logger.d(tag = TAG) {
                 "Shizuku permission result: requestCode=$requestCode," +
                     " granted=${grantResult == PackageManager.PERMISSION_GRANTED}"
             }
@@ -59,7 +59,7 @@ open class ShizukuServiceManager(
             Shizuku.addBinderDeadListener(binderDeadListener)
             Shizuku.addRequestPermissionResultListener(permissionResultListener)
         } catch (e: Exception) {
-            Logger.w(TAG) { "Failed to register Shizuku listeners: ${e.message}" }
+            Logger.w(tag = TAG) { "Failed to register Shizuku listeners: ${e.message}" }
         }
         refreshStatus()
     }
@@ -76,25 +76,25 @@ open class ShizukuServiceManager(
     private fun computeStatus(): ShizukuStatus =
         try {
             val binderAlive = Shizuku.pingBinder()
-            Logger.d(TAG) { "computeStatus() — pingBinder=$binderAlive" }
+            Logger.d(tag = TAG) { "computeStatus() - pingBinder=$binderAlive" }
             if (binderAlive) {
                 val permResult = Shizuku.checkSelfPermission()
-                Logger.d(TAG) {
-                    "computeStatus() — checkSelfPermission=$permResult (GRANTED=${PackageManager.PERMISSION_GRANTED})"
+                Logger.d(tag = TAG) {
+                    "computeStatus() - checkSelfPermission=$permResult (GRANTED=${PackageManager.PERMISSION_GRANTED})"
                 }
                 if (permResult != PackageManager.PERMISSION_GRANTED) {
                     ShizukuStatus.PERMISSION_NEEDED
                 } else {
-                    Logger.d(TAG) { "computeStatus() — READY" }
+                    Logger.d(tag = TAG) { "computeStatus() - READY" }
                     ShizukuStatus.READY
                 }
             } else {
                 val installed = isShizukuOrSuiInstalled()
-                Logger.d(TAG) { "computeStatus() — binder dead, shizukuOrSuiInstalled=$installed" }
+                Logger.d(tag = TAG) { "computeStatus() - binder dead, shizukuOrSuiInstalled=$installed" }
                 if (installed) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
             }
         } catch (e: Exception) {
-            Logger.w(TAG) { "Error checking Shizuku status: ${e.javaClass.simpleName}: ${e.message}" }
+            Logger.w(tag = TAG) { "Error checking Shizuku status: ${e.javaClass.simpleName}: ${e.message}" }
             ShizukuStatus.NOT_RUNNING
         }
 
@@ -116,14 +116,14 @@ open class ShizukuServiceManager(
                 Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST_CODE)
             }
         } catch (e: Exception) {
-            Logger.w(TAG) { "Failed to request Shizuku permission: ${e.message}" }
+            Logger.w(tag = TAG) { "Failed to request Shizuku permission: ${e.message}" }
         }
     }
 
     open suspend fun getService(): IShizukuInstallerService? {
-        Logger.d(TAG) { "getService() — current status=${_status.value}" }
+        Logger.d(tag = TAG) { "getService() - current status=${_status.value}" }
         if (_status.value != ShizukuStatus.READY) {
-            Logger.w(TAG) { "getService() — Shizuku not READY (status=${_status.value}), returning null" }
+            Logger.w(tag = TAG) { "getService() - Shizuku not READY (status=${_status.value}), returning null" }
             return null
         }
 
@@ -131,16 +131,16 @@ open class ShizukuServiceManager(
             installerService?.let { service ->
                 try {
                     val alive = service.asBinder().pingBinder()
-                    Logger.d(TAG) { "getService() — cached service ping=$alive" }
+                    Logger.d(tag = TAG) { "getService() - cached service ping=$alive" }
                     if (alive) return@withLock service
-                    Logger.w(TAG) { "getService() — cached service binder dead, rebinding..." }
+                    Logger.w(tag = TAG) { "getService() - cached service binder dead, rebinding..." }
                     installerService = null
                 } catch (e: Exception) {
-                    Logger.w(TAG) { "getService() — cached service error: ${e.message}, rebinding..." }
+                    Logger.w(tag = TAG) { "getService() - cached service error: ${e.message}, rebinding..." }
                     installerService = null
                 }
             } ?: run {
-                Logger.d(TAG) { "getService() — no cached service, binding..." }
+                Logger.d(tag = TAG) { "getService() - no cached service, binding..." }
             }
 
             bindService()
@@ -148,7 +148,7 @@ open class ShizukuServiceManager(
     }
 
     private suspend fun bindService(): IShizukuInstallerService? {
-        Logger.d(TAG) { "bindService() — attempting to bind Shizuku UserService..." }
+        Logger.d(tag = TAG) { "bindService() - attempting to bind Shizuku UserService..." }
         return try {
             withTimeoutOrNull(BIND_TIMEOUT_MS) {
                 suspendCancellableCoroutine { continuation ->
@@ -157,7 +157,7 @@ open class ShizukuServiceManager(
                             context.packageName,
                             ShizukuInstallerServiceImpl::class.java.name,
                         )
-                    Logger.d(TAG) { "bindService() — component: $componentName" }
+                    Logger.d(tag = TAG) { "bindService() - component: $componentName" }
 
                     val args =
                         Shizuku
@@ -172,14 +172,13 @@ open class ShizukuServiceManager(
                                 name: ComponentName?,
                                 binder: IBinder?,
                             ) {
-                                Logger.d(
-                                    TAG,
-                                ) {
-                                    "onServiceConnected() — name=$name, binder=${binder?.javaClass?.name}, binderAlive=${binder?.pingBinder()}"
+                                Logger.d(tag = TAG) {
+                                    "onServiceConnected() - name=$name, binder=${binder?.javaClass?.name}, " +
+                                        "binderAlive=${binder?.pingBinder()}"
                                 }
                                 val service = IShizukuInstallerService.Stub.asInterface(binder)
                                 installerService = service
-                                Logger.d(TAG) { "Shizuku installer service connected and cached" }
+                                Logger.d(tag = TAG) { "Shizuku installer service connected and cached" }
                                 if (continuation.isActive) {
                                     continuation.resume(service)
                                 }
@@ -187,19 +186,19 @@ open class ShizukuServiceManager(
 
                             override fun onServiceDisconnected(name: ComponentName?) {
                                 installerService = null
-                                Logger.d(TAG) { "Shizuku installer service disconnected: $name" }
+                                Logger.d(tag = TAG) { "Shizuku installer service disconnected: $name" }
                             }
                         }
 
                     serviceConnection = connection
                     boundUserServiceArgs = args
 
-                    Logger.d(TAG) { "Calling Shizuku.bindUserService()..." }
+                    Logger.d(tag = TAG) { "Calling Shizuku.bindUserService()..." }
                     Shizuku.bindUserService(args, connection)
-                    Logger.d(TAG) { "Shizuku.bindUserService() called, waiting for callback..." }
+                    Logger.d(tag = TAG) { "Shizuku.bindUserService() called, waiting for callback..." }
 
                     continuation.invokeOnCancellation {
-                        Logger.d(TAG) { "bindService() coroutine cancelled, unbinding..." }
+                        Logger.d(tag = TAG) { "bindService() coroutine cancelled, unbinding..." }
                         try {
                             Shizuku.unbindUserService(args, connection, true)
                         } catch (_: Exception) {
@@ -208,12 +207,12 @@ open class ShizukuServiceManager(
                 }
             }.also { service ->
                 if (service == null) {
-                    Logger.w(TAG) { "bindService() timed out after ${BIND_TIMEOUT_MS}ms" }
+                    Logger.w(tag = TAG) { "bindService() timed out after ${BIND_TIMEOUT_MS}ms" }
                 }
             }
         } catch (e: Exception) {
-            Logger.e(TAG) { "Failed to bind Shizuku service: ${e.javaClass.simpleName}: ${e.message}" }
-            Logger.e(TAG) { e.stackTraceToString() }
+            Logger.e(tag = TAG) { "Failed to bind Shizuku service: ${e.javaClass.simpleName}: ${e.message}" }
+            Logger.e(tag = TAG) { e.stackTraceToString() }
             null
         }
     }

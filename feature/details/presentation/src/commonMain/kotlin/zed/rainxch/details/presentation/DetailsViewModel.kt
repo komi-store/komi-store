@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.format
 import kotlinx.datetime.format.char
 import kotlinx.datetime.toLocalDateTime
@@ -3352,7 +3352,7 @@ class DetailsViewModel(
         val now =
             System
                 .now()
-                .toLocalDateTime(TimeZone.currentSystemDefault())
+                .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                 .format(
                     LocalDateTime.Format {
                         year()

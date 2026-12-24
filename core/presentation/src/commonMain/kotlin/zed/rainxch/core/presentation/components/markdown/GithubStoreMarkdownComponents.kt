@@ -68,7 +68,7 @@ private fun LinkAwareMarkdownImage(
             contentDescription = imageData.contentDescription,
             modifier =
                 blockModifier.clickable {
-                    runCatching { uriHandler.openUri(outerHref) }
+                    val _ = runCatching { uriHandler.openUri(outerHref) }
                 },
             alignment = imageData.alignment,
             contentScale = imageData.contentScale,

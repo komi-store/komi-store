@@ -126,13 +126,13 @@ fun AppInfoRoot(
                 Spacer(Modifier.height(8.dp))
 
                 CommunityCard(
-                    onTelegram = { runCatching { uriHandler.openUri(TELEGRAM_URL) } },
-                    onDiscord = { runCatching { uriHandler.openUri(DISCORD_URL) } },
-                    onMastodon = { runCatching { uriHandler.openUri(MASTODON_URL) } },
-                    onReddit = { runCatching { uriHandler.openUri(REDDIT_URL) } },
-                    onGithub = { runCatching { uriHandler.openUri(GITHUB_ORG_URL) } },
-                    onWebsite = { runCatching { uriHandler.openUri(WEBSITE_URL) } },
-                    onBusiness = { runCatching { uriHandler.openUri(BUSINESS_EMAIL) } },
+                    onTelegram = { val _ = runCatching { uriHandler.openUri(TELEGRAM_URL) } },
+                    onDiscord = { val _ = runCatching { uriHandler.openUri(DISCORD_URL) } },
+                    onMastodon = { val _ = runCatching { uriHandler.openUri(MASTODON_URL) } },
+                    onReddit = { val _ = runCatching { uriHandler.openUri(REDDIT_URL) } },
+                    onGithub = { val _ = runCatching { uriHandler.openUri(GITHUB_ORG_URL) } },
+                    onWebsite = { val _ = runCatching { uriHandler.openUri(WEBSITE_URL) } },
+                    onBusiness = { val _ = runCatching { uriHandler.openUri(BUSINESS_EMAIL) } },
                 )
                 Spacer(Modifier.height(20.dp))
 
@@ -151,7 +151,7 @@ fun AppInfoRoot(
                     subtitle = stringResource(Res.string.tweaks_app_info_privacy_policy_subtitle),
                     accent = LocalPersonality.current.colors.primary,
                     onClick = {
-                        runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) }
+                        val _ = runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) }
                     },
                 )
                 Spacer(Modifier.height(8.dp))
@@ -162,7 +162,7 @@ fun AppInfoRoot(
                     subtitle = stringResource(Res.string.tweaks_app_info_source_code_subtitle),
                     accent = LocalPersonality.current.colors.primary,
                     onClick = {
-                        runCatching { uriHandler.openUri(SOURCE_CODE_URL) }
+                        val _ = runCatching { uriHandler.openUri(SOURCE_CODE_URL) }
                     },
                 )
             }

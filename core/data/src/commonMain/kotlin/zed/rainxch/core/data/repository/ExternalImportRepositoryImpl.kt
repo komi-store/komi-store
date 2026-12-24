@@ -957,9 +957,10 @@ class ExternalImportRepositoryImpl(
             }.getOrNull() ?: return
         val putOk = ksafe.safePut(K_INITIAL_SCAN_AT, legacyValue)
         if (!putOk) return
-        runCatching {
-            legacyDataStore.edit { it.remove(longPreferencesKey("external_import_initial_scan_at")) }
-        }
+        val _ =
+            runCatching {
+                legacyDataStore.edit { it.remove(longPreferencesKey("external_import_initial_scan_at")) }
+            }
     }
 
     private suspend fun hasPositiveEvidence(candidate: ExternalAppCandidate): Boolean {

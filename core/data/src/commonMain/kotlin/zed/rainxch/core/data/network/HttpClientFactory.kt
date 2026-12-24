@@ -148,7 +148,7 @@ suspend inline fun <reified T> HttpClient.executeRequest(crossinline block: susp
             Result.success(response.body<T>())
         } else {
             val failure = HttpStatusException.fromResponse(response)
-            runCatching { response.bodyAsChannel().cancel(null) }
+            val _ = runCatching { response.bodyAsChannel().cancel(null) }
             Result.failure(failure)
         }
     } catch (e: RateLimitException) {

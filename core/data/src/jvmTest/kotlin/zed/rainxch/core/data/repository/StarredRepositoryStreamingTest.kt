@@ -216,9 +216,9 @@ class StarredRepositoryStreamingTest {
                 harness.github.pages = { _, page -> listOf(RepoFixture(300L + page, "page$page")) }
                 harness.backend.releases = { null }
 
-                harness.repository.syncStarredPage(1, forceRefresh = true).getOrThrow()
-                harness.repository.syncStarredPage(2, forceRefresh = true).getOrThrow()
-                harness.repository.syncStarredPage(3, forceRefresh = false).getOrThrow()
+                val _ = harness.repository.syncStarredPage(1, forceRefresh = true).getOrThrow()
+                val _ = harness.repository.syncStarredPage(2, forceRefresh = true).getOrThrow()
+                val _ = harness.repository.syncStarredPage(3, forceRefresh = false).getOrThrow()
                 harness.repository.awaitReleaseValidation()
 
                 val syncContexts =

@@ -1,3 +1,4 @@
+import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -92,6 +93,9 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "zed.rainxch.githubstore.DesktopAppKt"
+        buildTypes.release.aot {
+            mode = AotMode.AppCdsAuto
+        }
         nativeDistributions {
             packageName = "Komi-Store"
             packageVersion =

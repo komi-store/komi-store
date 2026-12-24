@@ -1,69 +1,68 @@
 [versions]
-agp = "9.4.1"
-composeBom = "2025.07.00"
-kermit = "2.0.8"
-kotlin = "2.4.20"
-ksp = "2.3.12"
+agp = "9.5.3"
+composeBom = "2026.12.00"
+kermit = "2.2.1"
+kotlin = "2.5.0"
+ksp = "2.3.16"
 
-androidTools = "32.0.1"
+androidTools = "32.5.3"
 
 # Compose
-compose-hot-reload = "1.2.0"
-compose-multiplatform = "1.12.2"
+compose-hot-reload = "1.3.0"
+compose-multiplatform = "1.13.0"
 compose-lifecycle = "2.11.0"
-navigation-compose = "2.9.2"
+navigation-compose = "2.10.0"
 jetbrains-core-bundle = "1.0.1"
 material-icons = "1.7.3"
 
 # AndroidX
-androidx-activity = "1.12.4"
+androidx-activity = "1.13.1"
 core-splashscreen = "1.2.0"
-core-ktx = "1.16.0"
+core-ktx = "1.20.0"
 androidx-test = "1.7.0"
 androidx-test-ext-junit = "1.3.0"
-androidx-test-uiautomator = "2.4.0"
-compose-ui-test = "1.12.1"
+androidx-test-uiautomator = "2.4.1"
+compose-ui-test = "1.13.1"
 
 # Kotlinx
 kotlinx-coroutines = "1.11.0"
-kotlinx-serialization = "1.11.0"
-kotlinx-datetime = "0.8.0"
+kotlinx-serialization = "1.13.0"
+kotlinx-datetime = "0.9.1"
 kotlinx-collections-immutable = "0.5.2"
 
 # Third party
 koin = "4.2.2"
-ktor = "3.6.0"
-room = "2.8.4"
+ktor = "3.6.3"
+okhttp = "5.5.1"
+room = "2.8.5"
 slf4jSimple = "2.0.20"
 jna = "5.19.1"
-sqlite = "2.6.2"
-datastore = "1.2.0"
-ksafe = "3.3.0"
-compose-jetbrains = "1.12.2"
-compose-jetbrains-material-you = "1.12.0-alpha03"
+sqlite = "2.7.1"
+datastore = "1.3.0"
+ksafe = "3.3.2"
+compose-jetbrains-material-you = "1.13.0"
 jetbrains-savedstate = "1.4.0"
-buildkonfig = "0.23.0"
+buildkonfig = "0.25.0"
 markdownRenderer = "0.46.0"
-coil3 = "3.6.3"
-highlights = "1.1.0"
+coil3 = "3.7.0"
+highlights = "1.2.0"
 materialKolor = "5.0.1"
 shizuku = "13.1.5"
 libsu = "6.0.0"
-dhizuku = "2.6.0"
-work = "2.11.1"
-resources="1.12.2"
+dhizuku = "2.8.0"
+work = "2.12.0"
 
 # Testing
 robolectric = "4.18.1"
 
 ktlint = "1.8.0"
-spotless = "8.10.4"
+spotless = "8.12.0"
 detekt = "1.23.8"
 kover = "0.9.11"
-stability-analyzer = "0.15.0"
+stability-analyzer = "0.16.0"
 konsist = "0.18.1"
-compose-rules = "0.6.0"
-flatpak-gradle-generator = "1.8.0"
+compose-rules = "0.6.10"
+flatpak-gradle-generator = "1.9.0"
 
 projectApplicationId = "zed.rainxch.githubstore"
 projectVersionName = "1.9.4"
@@ -116,6 +115,7 @@ ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "k
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 
 # DataStore
 datastore = { module = "androidx.datastore:datastore", version.ref = "datastore" }
@@ -148,17 +148,17 @@ buildkonfig-compiler = { group = "com.codingfeline.buildkonfig", name = "buildko
 
 touchlab-kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
 
-androidx-compose-ui-tooling-preview = { group = "org.jetbrains.compose.ui", name = "ui-tooling-preview", version.ref="resources" }
+androidx-compose-ui-tooling-preview = { group = "org.jetbrains.compose.ui", name = "ui-tooling-preview", version.ref = "compose-multiplatform" }
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 
 koin-bom = { group = "io.insert-koin", name = "koin-bom", version.ref = "koin" }
-jetbrains-compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-jetbrains" }
+jetbrains-compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
 jetbrains-compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose-jetbrains-material-you" }
 jetbrains-compose-material-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "material-icons" }
 jetbrains-compose-material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "material-icons" }
-jetbrains-compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-jetbrains" }
-jetbrains-compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-jetbrains" }
-jetbrains-compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-jetbrains" }
+jetbrains-compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-multiplatform" }
+jetbrains-compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
+jetbrains-compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-multiplatform" }
 
 jetbrains-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel", version.ref = "compose-lifecycle" }
 jetbrains-lifecycle-compose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "compose-lifecycle" }
@@ -172,7 +172,7 @@ highlights = { module = "dev.snipme:highlights", version.ref = "highlights" }
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 
 # WorkManager
-androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 
 # Shizuku

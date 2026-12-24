@@ -110,7 +110,7 @@ private fun Modifier.arrowKeyScrollInternal(
 
     if (autoFocus) {
         LaunchedEffect(Unit) {
-            runCatching { requester.requestFocus() }
+            val _ = runCatching { requester.requestFocus() }
         }
     }
 

@@ -40,16 +40,17 @@ object DesktopAppDataPaths {
     @Synchronized
     fun ksafeBaseDir(): File {
         val target = appDataDir()
-        runCatching {
-            val marker = File(target, ".ksafe_migrated")
-            if (!marker.exists()) {
-                val legacy = File(System.getProperty("user.home"), ".eu_anifantakis_ksafe")
-                if (legacy.isDirectory) {
-                    legacy.copyRecursively(target, overwrite = false)
+        val _ =
+            runCatching {
+                val marker = File(target, ".ksafe_migrated")
+                if (!marker.exists()) {
+                    val legacy = File(System.getProperty("user.home"), ".eu_anifantakis_ksafe")
+                    if (legacy.isDirectory) {
+                        legacy.copyRecursively(target, overwrite = false)
+                    }
+                    marker.createNewFile()
                 }
-                marker.createNewFile()
             }
-        }
         return target
     }
 

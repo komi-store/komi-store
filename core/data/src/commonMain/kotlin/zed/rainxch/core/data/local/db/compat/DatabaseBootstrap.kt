@@ -112,7 +112,7 @@ internal class DatabaseBootstrap(
             db.useWriterConnection { }
             return db
         } catch (failure: Exception) {
-            runCatching { db.close() }
+            val _ = runCatching { db.close() }
             throw failure
         }
     }

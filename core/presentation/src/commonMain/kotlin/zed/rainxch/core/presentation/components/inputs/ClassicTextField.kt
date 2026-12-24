@@ -67,6 +67,7 @@ import zed.rainxch.githubstore.core.presentation.res.show_password
 // with no underline (a card corner when it holds several lines). Focus springs in a ring, in the
 // error color when there is an error; clear and show-password are Material icon buttons that pop
 // in and swap with a bouncy scale.
+@Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ClassicTextField(
@@ -86,9 +87,9 @@ internal fun ClassicTextField(
     enabled: Boolean,
     password: Boolean,
     onCommit: (() -> Unit)?,
-    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     keyboardType: KeyboardType,
     modifier: Modifier = Modifier,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
 ) {
     val colors = personality.colors
     val hasError = error != null

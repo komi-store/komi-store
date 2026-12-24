@@ -616,31 +616,32 @@ internal suspend fun settlePendingInstallRow(
     historyDao: UpdateHistoryDao?,
 ) {
     var historyRecord: UpdateHistoryEntity? = null
-    rewriteRow(packageName) { current ->
-        val domain = current.toDomain()
-        if (!domain.isPendingInstall && !domain.hasPendingIdentity) {
-            return@rewriteRow current
+    val _ =
+        rewriteRow(packageName) { current ->
+            val domain = current.toDomain()
+            if (!domain.isPendingInstall && !domain.hasPendingIdentity) {
+                return@rewriteRow current
+            }
+            val settled = domain.settleInstallFromSystem(reached, at = at)
+            if (domain.isPendingInstall &&
+                domain.installedVersion.isNotBlank() &&
+                domain.installedVersion != settled.installedVersion
+            ) {
+                historyRecord =
+                    UpdateHistoryEntity(
+                        packageName = packageName,
+                        appName = domain.appName,
+                        repoOwner = domain.repoOwner,
+                        repoName = domain.repoName,
+                        fromVersion = domain.installedVersion,
+                        toVersion = settled.installedVersion,
+                        updatedAt = at,
+                        updateSource = InstallSource.THIS_APP,
+                        success = true,
+                    )
+            }
+            settled.toEntity()
         }
-        val settled = domain.settleInstallFromSystem(reached, at = at)
-        if (domain.isPendingInstall &&
-            domain.installedVersion.isNotBlank() &&
-            domain.installedVersion != settled.installedVersion
-        ) {
-            historyRecord =
-                UpdateHistoryEntity(
-                    packageName = packageName,
-                    appName = domain.appName,
-                    repoOwner = domain.repoOwner,
-                    repoName = domain.repoName,
-                    fromVersion = domain.installedVersion,
-                    toVersion = settled.installedVersion,
-                    updatedAt = at,
-                    updateSource = InstallSource.THIS_APP,
-                    success = true,
-                )
-        }
-        settled.toEntity()
-    }
     val record = historyRecord
     if (record != null && historyDao != null) {
         historyDao.insertHistory(record)

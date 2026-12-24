@@ -149,7 +149,7 @@ class GatewayNetworkRunner(
                 try {
                     decode(response)
                 } finally {
-                    runCatching { response.bodyAsChannel().cancel(null) }
+                    val _ = runCatching { response.bodyAsChannel().cancel(null) }
                 }
             },
         )

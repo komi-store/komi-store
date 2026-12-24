@@ -59,7 +59,7 @@ class HostTokenRepositoryLazyGatewayTest {
                 val eagerResult = assertNotNull(eagerRepo.validate("codeberg.org", "tok").getOrNull())
                 assertEquals(eagerResult, lazyResult)
 
-                repo.validate("codeberg.org", "tok").getOrThrow()
+                val _ = repo.validate("codeberg.org", "tok").getOrThrow()
                 repo.get("codeberg.org")
                 assertEquals(1, resolutions, "the gateway executor must stay lazy and reused")
             } finally {

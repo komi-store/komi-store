@@ -1098,7 +1098,7 @@ public fun zed.rainxch.core.presentation.components.icon.KomiIcon(painter: andro
     - tint: STABLE (marked @Stable or @Immutable)
 
 @Composable
-internal fun zed.rainxch.core.presentation.components.inputs.ClassicTextField(personality: zed.rainxch.core.presentation.personality.ClassicPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, onClear: kotlin.Function0<kotlin.Unit>?, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, enabled: kotlin.Boolean, password: kotlin.Boolean, onCommit: kotlin.Function0<kotlin.Unit>?, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>, keyboardType: androidx.compose.ui.text.input.KeyboardType, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+internal fun zed.rainxch.core.presentation.components.inputs.ClassicTextField(personality: zed.rainxch.core.presentation.personality.ClassicPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, onClear: kotlin.Function0<kotlin.Unit>?, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, enabled: kotlin.Boolean, password: kotlin.Boolean, onCommit: kotlin.Function0<kotlin.Unit>?, keyboardType: androidx.compose.ui.text.input.KeyboardType, modifier: androidx.compose.ui.Modifier, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1118,9 +1118,9 @@ internal fun zed.rainxch.core.presentation.components.inputs.ClassicTextField(pe
     - enabled: STABLE (primitive type)
     - password: STABLE (primitive type)
     - onCommit: STABLE (function type)
-    - onPreviewKeyEvent: STABLE (function type)
     - keyboardType: RUNTIME (requires runtime check)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - onPreviewKeyEvent: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.inputs.ClearButton(visible: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -1231,14 +1231,13 @@ private fun zed.rainxch.core.presentation.components.inputs.MangaSwitch(personal
     - enabled: STABLE (primitive type)
 
 @Composable
-private fun zed.rainxch.core.presentation.components.inputs.MangaTextField(personality: zed.rainxch.core.presentation.personality.MangaPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, clearable: kotlin.Boolean, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, size: zed.rainxch.core.presentation.components.inputs.KomiTextFieldSize, enabled: kotlin.Boolean, password: kotlin.Boolean, keyboardType: androidx.compose.ui.text.input.KeyboardType, onCommit: kotlin.Function0<kotlin.Unit>?, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>): kotlin.Unit
+private fun zed.rainxch.core.presentation.components.inputs.MangaTextField(personality: zed.rainxch.core.presentation.personality.MangaPersonality, value: kotlin.String, onValueChange: kotlin.Function1<kotlin.String, kotlin.Unit>, label: kotlin.String?, helper: kotlin.String?, error: kotlin.String?, placeholder: kotlin.String?, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector?, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?, clearable: kotlin.Boolean, multiline: kotlin.Boolean, rows: kotlin.Int, required: kotlin.Boolean, size: zed.rainxch.core.presentation.components.inputs.KomiTextFieldSize, enabled: kotlin.Boolean, password: kotlin.Boolean, keyboardType: androidx.compose.ui.text.input.KeyboardType, onCommit: kotlin.Function0<kotlin.Unit>?, onPreviewKeyEvent: kotlin.Function1<androidx.compose.ui.input.key.KeyEvent, kotlin.Boolean>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - personality: STABLE (marked @Stable or @Immutable)
     - value: STABLE (String is immutable)
     - onValueChange: STABLE (function type)
-    - modifier: STABLE (marked @Stable or @Immutable)
     - label: STABLE (class with no mutable properties)
     - helper: STABLE (class with no mutable properties)
     - error: STABLE (class with no mutable properties)
@@ -1255,6 +1254,7 @@ private fun zed.rainxch.core.presentation.components.inputs.MangaTextField(perso
     - keyboardType: RUNTIME (requires runtime check)
     - onCommit: STABLE (function type)
     - onPreviewKeyEvent: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.inputs.PasswordButton(visible: kotlin.Boolean, onToggle: kotlin.Function0<kotlin.Unit>): kotlin.Unit

@@ -61,14 +61,15 @@ class TweaksRepositoryImpl(
 
     init {
         migrationScope.launch {
-            runCatching {
-                migrateDataStoreToKSafe(
-                    legacy = legacyDataStore,
-                    ksafe = ksafe,
-                    markerKey = MIGRATION_MARKER,
-                    entries = legacyEntries(),
-                )
-            }
+            val _ =
+                runCatching {
+                    migrateDataStoreToKSafe(
+                        legacy = legacyDataStore,
+                        ksafe = ksafe,
+                        markerKey = MIGRATION_MARKER,
+                        entries = legacyEntries(),
+                    )
+                }
             migrationDeferred.complete(Unit)
         }
     }
@@ -564,13 +565,15 @@ class TweaksRepositoryImpl(
         migrationDeferred.await()
         // Plaintext is intentional: this is non-sensitive routing state, and it must remain
         // readable even when the keystore-backed store is temporarily unavailable.
-        runCatching {
-            ksafe.putDirect(K_INTERNAL_DOWNLOAD_FALLBACK, active, KSafeWriteMode.Plain)
-        }
+        val _ =
+            runCatching {
+                ksafe.putDirect(K_INTERNAL_DOWNLOAD_FALLBACK, active, KSafeWriteMode.Plain)
+            }
         internalDownloadFallbackState.value = active
-        runCatching {
-            fileLocationsProvider?.setInternalDownloadFallbackActive(active)
-        }
+        val _ =
+            runCatching {
+                fileLocationsProvider?.setInternalDownloadFallbackActive(active)
+            }
     }
 
     private fun readInternalDownloadFallback(): Boolean =
@@ -591,17 +594,18 @@ class TweaksRepositoryImpl(
         migrationDeferred.await()
         val normalized = path?.trim()?.takeIf { it.isNotEmpty() }
         // Non-sensitive routing state, kept plaintext for the same reason as the sticky fallback.
-        runCatching {
-            if (normalized == null) {
-                ksafe.deleteDirect(K_CUSTOM_DOWNLOAD_DIRECTORY)
-            } else {
-                ksafe.putDirect(
-                    K_CUSTOM_DOWNLOAD_DIRECTORY,
-                    normalized,
-                    KSafeWriteMode.Plain,
-                )
+        val _ =
+            runCatching {
+                if (normalized == null) {
+                    ksafe.deleteDirect(K_CUSTOM_DOWNLOAD_DIRECTORY)
+                } else {
+                    ksafe.putDirect(
+                        K_CUSTOM_DOWNLOAD_DIRECTORY,
+                        normalized,
+                        KSafeWriteMode.Plain,
+                    )
+                }
             }
-        }
         customDownloadDirectoryState.value = normalized
     }
 

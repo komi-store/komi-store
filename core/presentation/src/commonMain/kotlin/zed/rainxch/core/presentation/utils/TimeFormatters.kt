@@ -1,7 +1,7 @@
 package zed.rainxch.core.presentation.utils
 
 import androidx.compose.runtime.Composable
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -16,10 +16,10 @@ import kotlin.time.Instant
 private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     val trimmed = isoInstant.trim()
     if (trimmed.isEmpty()) return null
-    runCatching { return Instant.parse(trimmed) }
+    val _ = runCatching { return Instant.parse(trimmed) }
 
     if (trimmed.length == 10 && trimmed[4] == '-' && trimmed[7] == '-') {
-        runCatching { return Instant.parse(trimmed + "T00:00:00Z") }
+        val _ = runCatching { return Instant.parse(trimmed + "T00:00:00Z") }
     }
 
     var s = trimmed
@@ -32,7 +32,7 @@ private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     ) {
         s += ":00"
     }
-    runCatching { return Instant.parse(s) }
+    val _ = runCatching { return Instant.parse(s) }
 
     val normalized =
         runCatching {
@@ -109,7 +109,7 @@ fun formatRelativeLong(isoInstant: String): String {
 @OptIn(ExperimentalTime::class)
 fun formatIsoDate(isoTimestamp: String?): String? {
     val instant = isoTimestamp?.let { parseIsoInstantLenient(it) } ?: return null
-    return instant.toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
+    return instant.toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date.toString()
 }
 
 @OptIn(ExperimentalTime::class)
@@ -120,7 +120,7 @@ fun formatEpochDate(timestamp: Long): String? {
     if (timestamp <= 0L) return null
     return Instant
         .fromEpochMilliseconds(timestamp)
-        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
         .date
         .toString()
 }
@@ -167,7 +167,7 @@ suspend fun formatAddedAt(epochMillis: Long): String {
         else -> {
             val date =
                 updated
-                    .toLocalDateTime(TimeZone.currentSystemDefault())
+                    .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                     .date
             getString(Res.string.added_on_date, date.toString())
         }

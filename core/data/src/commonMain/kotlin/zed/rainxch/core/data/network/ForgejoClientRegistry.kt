@@ -47,7 +47,7 @@ class ForgejoClientRegistry(
                         old
                     }
                 previous.forEach { client ->
-                    runCatching { client.close() }
+                    val _ = runCatching { client.close() }
                 }
             }.launchIn(scope)
     }

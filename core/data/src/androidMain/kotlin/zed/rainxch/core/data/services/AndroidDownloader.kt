@@ -511,7 +511,7 @@ class AndroidDownloader(
         buildList {
             add(File(files.appDownloadsDir()))
             add(File(files.internalDownloadsDir()))
-            runCatching { add(File(files.externalDownloadsDir())) }
+            val _ = runCatching { add(File(files.externalDownloadsDir())) }
         }.distinctBy { it.absolutePath }
 
     private fun candidateDownloadDirectories(targetDirSnapshot: String?): List<File> {
@@ -523,7 +523,7 @@ class AndroidDownloader(
             add(File(files.appDownloadsDir()))
             if (snapshot != null) add(File(snapshot))
             add(File(files.internalDownloadsDir()))
-            runCatching { add(File(files.externalDownloadsDir())) }
+            val _ = runCatching { add(File(files.externalDownloadsDir())) }
         }.distinctBy { it.absolutePath }
     }
 

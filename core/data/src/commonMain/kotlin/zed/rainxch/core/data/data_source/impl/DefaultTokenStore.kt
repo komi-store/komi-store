@@ -40,7 +40,7 @@ class DefaultTokenStore(
 
     init {
         migrationScope.launch {
-            runCatching { migrateIfNeeded() }
+            val _ = runCatching { migrateIfNeeded() }
             migrationDeferred.complete(Unit)
         }
     }
@@ -72,7 +72,7 @@ class DefaultTokenStore(
         migrationDeferred.await()
 
         ksafe.safeDelete(tokenKey)
-        runCatching { legacyDataStore.edit { it.remove(legacyKey) } }
+        val _ = runCatching { legacyDataStore.edit { it.remove(legacyKey) } }
     }
 
     override suspend fun isTokenExpired(): Boolean {

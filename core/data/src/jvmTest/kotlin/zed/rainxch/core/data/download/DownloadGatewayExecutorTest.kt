@@ -597,23 +597,24 @@ class DownloadGatewayExecutorTest {
                 val executor = DownloadGatewayExecutor(digestVerifier = PassDigestVerifier, delayFn = {})
                 val job =
                     launch(Dispatchers.Default) {
-                        runCatching {
-                            executor.executeDownload(
-                                request =
-                                    DownloadTransferRequest(
-                                        downloadId = "dl-blocking",
-                                        initialUrl = "https://objects.githubusercontent.com/block.apk",
-                                        safeName = "block.apk",
-                                        targetDir = dir,
-                                        bypassMirror = true,
-                                        identity = null,
-                                    ),
-                                isCancelled = { false },
-                                registerCall = {},
-                                callFactory = { call },
-                                emit = {},
-                            )
-                        }
+                        val _ =
+                            runCatching {
+                                executor.executeDownload(
+                                    request =
+                                        DownloadTransferRequest(
+                                            downloadId = "dl-blocking",
+                                            initialUrl = "https://objects.githubusercontent.com/block.apk",
+                                            safeName = "block.apk",
+                                            targetDir = dir,
+                                            bypassMirror = true,
+                                            identity = null,
+                                        ),
+                                    isCancelled = { false },
+                                    registerCall = {},
+                                    callFactory = { call },
+                                    emit = {},
+                                )
+                            }
                     }
 
                 withTimeout(2_000L) { call.started.await() }

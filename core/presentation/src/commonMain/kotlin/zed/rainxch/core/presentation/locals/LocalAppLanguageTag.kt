@@ -3,6 +3,7 @@ package zed.rainxch.core.presentation.locals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.intl.Locale
 
 val LocalAppLanguageTag = staticCompositionLocalOf<String?> { null }
@@ -11,4 +12,4 @@ val LocalAppLanguageTag = staticCompositionLocalOf<String?> { null }
 // "i" would lose its dot.
 @Composable
 @ReadOnlyComposable
-fun appLocale(): Locale = LocalAppLanguageTag.current?.let(::Locale) ?: Locale.current
+fun appLocale(): Locale = LocalAppLanguageTag.current?.let(::Locale) ?: LocalLocale.current

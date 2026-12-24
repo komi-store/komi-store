@@ -190,7 +190,7 @@ class UserSessionRepositoryImpl(
             }
 
             if (_consecutiveFailures < REQUIRED_CONSECUTIVE_FAILURES) {
-                Logger.w(TAG) {
+                Logger.w(tag = TAG) {
                     "notifySessionExpired: 401 count=$_consecutiveFailures (need " +
                         "$REQUIRED_CONSECUTIVE_FAILURES); deferring sign-out"
                 }
@@ -199,7 +199,7 @@ class UserSessionRepositoryImpl(
 
             val current = tokenStore.currentToken()?.accessToken
             if (current != tokenKey) {
-                Logger.w(TAG) {
+                Logger.w(tag = TAG) {
                     "notifySessionExpired: stored token rotated since the failing " +
                         "request; skipping clear"
                 }
@@ -207,7 +207,7 @@ class UserSessionRepositoryImpl(
                 return@withLock
             }
 
-            Logger.w(TAG) {
+            Logger.w(tag = TAG) {
                 "notifySessionExpired: $_consecutiveFailures consecutive 401s within " +
                     "window; clearing token"
             }

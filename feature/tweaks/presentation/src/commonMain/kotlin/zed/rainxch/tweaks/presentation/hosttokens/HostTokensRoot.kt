@@ -111,8 +111,9 @@ fun HostTokensRoot(
         when (event) {
             is HostTokensEvent.Message ->
                 coroutineScope.launch { toastState.show(event.text) }
-            is HostTokensEvent.OpenUrl ->
-                runCatching { uriHandler.openUri(event.url) }
+            is HostTokensEvent.OpenUrl -> {
+                val _ = runCatching { uriHandler.openUri(event.url) }
+            }
             is HostTokensEvent.TokenDeletedWithUndo ->
                 coroutineScope.launch {
                     toastState.warning(

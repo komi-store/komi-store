@@ -945,7 +945,7 @@ class AppsViewModel(
                 localBannerDismissedAtCount = maxOf(localBannerDismissedAtCount, current)
                 _state.update { it.copy(showImportProposalBanner = false) }
                 viewModelScope.launch {
-                    runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(current) }
+                    val _ = runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(current) }
                     _events.send(AppsEvent.NavigateToExternalImport)
                 }
             }
@@ -955,7 +955,7 @@ class AppsViewModel(
                 localBannerDismissedAtCount = maxOf(localBannerDismissedAtCount, current)
                 _state.update { it.copy(showImportProposalBanner = false) }
                 viewModelScope.launch {
-                    runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(current) }
+                    val _ = runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(current) }
                 }
             }
 
@@ -963,7 +963,7 @@ class AppsViewModel(
                 localBannerDismissedAtCount = 0
                 _state.update { it.copy(showImportProposalBanner = false) }
                 viewModelScope.launch {
-                    runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(0) }
+                    val _ = runCatching { tweaksRepository.setExternalImportBannerDismissedAtCount(0) }
                     _events.send(AppsEvent.NavigateToExternalImport)
                 }
             }

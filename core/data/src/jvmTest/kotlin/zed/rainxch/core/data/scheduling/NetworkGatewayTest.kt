@@ -743,7 +743,7 @@ class NetworkGatewayTest {
                     withTimeout(2_000L) { frozenWaiter.await() },
                 )
             } finally {
-                runCatching { freeze?.release() }
+                val _ = runCatching { freeze?.release() }
                 scope.cancel()
             }
         }

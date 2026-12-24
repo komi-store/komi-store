@@ -430,7 +430,7 @@ internal class ChannelGate {
     }
 
     fun onTargetTerminal(host: String) {
-        entries[host]
+        val _ = entries[host]
     }
 
     fun onRateLimited(host: String) {

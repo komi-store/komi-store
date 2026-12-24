@@ -58,12 +58,13 @@ actual fun loadArchiveDestinationUri(): String? =
         ?.takeIf { it.isNotBlank() }
 
 actual fun saveArchiveDestinationUri(uri: String?) {
-    runCatching {
-        val prefs = Preferences.userRoot().node("komi")
-        if (uri.isNullOrBlank()) {
-            prefs.remove("archive_destination_uri")
-        } else {
-            prefs.put("archive_destination_uri", uri)
+    val _ =
+        runCatching {
+            val prefs = Preferences.userRoot().node("komi")
+            if (uri.isNullOrBlank()) {
+                prefs.remove("archive_destination_uri")
+            } else {
+                prefs.put("archive_destination_uri", uri)
+            }
         }
-    }
 }

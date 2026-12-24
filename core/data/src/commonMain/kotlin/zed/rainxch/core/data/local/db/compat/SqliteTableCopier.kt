@@ -18,11 +18,11 @@ internal class SqliteTableCopier(
                     connection.execute(DatabaseSql.COMMIT_TRANSACTION)
                     copied
                 } catch (e: Exception) {
-                    runCatching { connection.execute(DatabaseSql.ROLLBACK_TRANSACTION) }
+                    val _ = runCatching { connection.execute(DatabaseSql.ROLLBACK_TRANSACTION) }
                     throw e
                 }
             } finally {
-                runCatching { connection.execute(DatabaseSql.detach()) }
+                val _ = runCatching { connection.execute(DatabaseSql.detach()) }
             }
         }
 

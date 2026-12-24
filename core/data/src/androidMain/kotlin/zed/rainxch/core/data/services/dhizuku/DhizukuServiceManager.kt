@@ -35,7 +35,7 @@ open class DhizukuServiceManager(
 
     fun initialize() {
         runCatching { Dhizuku.init(context) }
-            .onFailure { Logger.w(TAG) { "warm-up Dhizuku.init() threw: ${it.message}" } }
+            .onFailure { Logger.w(tag = TAG) { "warm-up Dhizuku.init() threw: ${it.message}" } }
         refreshStatus()
     }
 
@@ -51,17 +51,17 @@ open class DhizukuServiceManager(
     private fun computeStatus(): DhizukuStatus =
         try {
             if (!isPackageInstalled(DHIZUKU_PACKAGE)) {
-                Logger.d(TAG) { "computeStatus() — Dhizuku package not installed" }
+                Logger.d(tag = TAG) { "computeStatus() - Dhizuku package not installed" }
                 DhizukuStatus.NOT_INSTALLED
             } else {
                 val initialized =
                     try {
                         Dhizuku.init(context)
                     } catch (e: Exception) {
-                        Logger.w(TAG) { "Dhizuku.init() threw: ${e.message}" }
+                        Logger.w(tag = TAG) { "Dhizuku.init() threw: ${e.message}" }
                         false
                     }
-                Logger.d(TAG) { "computeStatus() — Dhizuku.init=$initialized" }
+                Logger.d(tag = TAG) { "computeStatus() - Dhizuku.init=$initialized" }
                 if (!initialized) {
                     DhizukuStatus.NOT_RUNNING
                 } else {
@@ -69,11 +69,11 @@ open class DhizukuServiceManager(
                         try {
                             Dhizuku.isPermissionGranted()
                         } catch (e: Exception) {
-                            Logger.w(TAG) { "Dhizuku.isPermissionGranted() threw: ${e.message}" }
+                            Logger.w(tag = TAG) { "Dhizuku.isPermissionGranted() threw: ${e.message}" }
                             false
                         }
                     if (granted) {
-                        Logger.d(TAG) { "computeStatus() — READY" }
+                        Logger.d(tag = TAG) { "computeStatus() - READY" }
                         DhizukuStatus.READY
                     } else {
                         DhizukuStatus.PERMISSION_NEEDED
@@ -81,7 +81,7 @@ open class DhizukuServiceManager(
                 }
             }
         } catch (e: Exception) {
-            Logger.w(TAG) { "Error checking Dhizuku status: ${e.javaClass.simpleName}: ${e.message}" }
+            Logger.w(tag = TAG) { "Error checking Dhizuku status: ${e.javaClass.simpleName}: ${e.message}" }
             DhizukuStatus.NOT_RUNNING
         }
 
@@ -98,7 +98,7 @@ open class DhizukuServiceManager(
     fun requestPermission() {
         try {
             if (!Dhizuku.init(context)) {
-                Logger.w(TAG) { "requestPermission() — Dhizuku.init() failed, cannot request" }
+                Logger.w(tag = TAG) { "requestPermission() - Dhizuku.init() failed, cannot request" }
                 refreshStatus()
                 return
             }
@@ -110,7 +110,7 @@ open class DhizukuServiceManager(
                 object : DhizukuRequestPermissionListener() {
                     @Throws(RemoteException::class)
                     override fun onRequestPermission(grantResult: Int) {
-                        Logger.d(TAG) {
+                        Logger.d(tag = TAG) {
                             "Dhizuku permission result: granted=${grantResult == PackageManager.PERMISSION_GRANTED}"
                         }
                         refreshStatus()
@@ -118,14 +118,14 @@ open class DhizukuServiceManager(
                 },
             )
         } catch (e: Exception) {
-            Logger.w(TAG) { "Failed to request Dhizuku permission: ${e.message}" }
+            Logger.w(tag = TAG) { "Failed to request Dhizuku permission: ${e.message}" }
         }
     }
 
     open suspend fun getService(): IDhizukuInstallerService? {
-        Logger.d(TAG) { "getService() — current status=${_status.value}" }
+        Logger.d(tag = TAG) { "getService() - current status=${_status.value}" }
         if (_status.value != DhizukuStatus.READY) {
-            Logger.w(TAG) { "getService() — Dhizuku not READY (status=${_status.value}), returning null" }
+            Logger.w(tag = TAG) { "getService() - Dhizuku not READY (status=${_status.value}), returning null" }
             return null
         }
 
@@ -133,16 +133,16 @@ open class DhizukuServiceManager(
             installerService?.let { service ->
                 try {
                     val alive = service.asBinder().pingBinder()
-                    Logger.d(TAG) { "getService() — cached service ping=$alive" }
+                    Logger.d(tag = TAG) { "getService() - cached service ping=$alive" }
                     if (alive) return@withLock service
-                    Logger.w(TAG) { "getService() — cached service binder dead, rebinding..." }
+                    Logger.w(tag = TAG) { "getService() - cached service binder dead, rebinding..." }
                     installerService = null
                 } catch (e: Exception) {
-                    Logger.w(TAG) { "getService() — cached service error: ${e.message}, rebinding..." }
+                    Logger.w(tag = TAG) { "getService() - cached service error: ${e.message}, rebinding..." }
                     installerService = null
                 }
             } ?: run {
-                Logger.d(TAG) { "getService() — no cached service, binding..." }
+                Logger.d(tag = TAG) { "getService() - no cached service, binding..." }
             }
 
             bindService()
@@ -150,7 +150,7 @@ open class DhizukuServiceManager(
     }
 
     private suspend fun bindService(): IDhizukuInstallerService? {
-        Logger.d(TAG) { "bindService() — attempting to bind Dhizuku UserService..." }
+        Logger.d(tag = TAG) { "bindService() - attempting to bind Dhizuku UserService..." }
         return try {
             withTimeoutOrNull(BIND_TIMEOUT_MS) {
                 suspendCancellableCoroutine { continuation ->
@@ -159,7 +159,7 @@ open class DhizukuServiceManager(
                             context.packageName,
                             DhizukuInstallerServiceImpl::class.java.name,
                         )
-                    Logger.d(TAG) { "bindService() — component: $componentName" }
+                    Logger.d(tag = TAG) { "bindService() - component: $componentName" }
 
                     val args = DhizukuUserServiceArgs(componentName)
 
@@ -169,12 +169,12 @@ open class DhizukuServiceManager(
                                 name: ComponentName?,
                                 binder: IBinder?,
                             ) {
-                                Logger.d(TAG) {
-                                    "onServiceConnected() — name=$name, binderAlive=${binder?.pingBinder()}"
+                                Logger.d(tag = TAG) {
+                                    "onServiceConnected() - name=$name, binderAlive=${binder?.pingBinder()}"
                                 }
                                 val service = IDhizukuInstallerService.Stub.asInterface(binder)
                                 installerService = service
-                                Logger.d(TAG) { "Dhizuku installer service connected and cached" }
+                                Logger.d(tag = TAG) { "Dhizuku installer service connected and cached" }
                                 if (continuation.isActive) {
                                     continuation.resume(service)
                                 }
@@ -182,21 +182,21 @@ open class DhizukuServiceManager(
 
                             override fun onServiceDisconnected(name: ComponentName?) {
                                 installerService = null
-                                Logger.d(TAG) { "Dhizuku installer service disconnected: $name" }
+                                Logger.d(tag = TAG) { "Dhizuku installer service disconnected: $name" }
                             }
                         }
 
                     serviceConnection = connection
 
-                    Logger.d(TAG) { "Calling Dhizuku.bindUserService()..." }
+                    Logger.d(tag = TAG) { "Calling Dhizuku.bindUserService()..." }
                     val bound = Dhizuku.bindUserService(args, connection)
-                    Logger.d(TAG) { "Dhizuku.bindUserService() returned: $bound" }
+                    Logger.d(tag = TAG) { "Dhizuku.bindUserService() returned: $bound" }
                     if (!bound && continuation.isActive) {
                         continuation.resume(null)
                     }
 
                     continuation.invokeOnCancellation {
-                        Logger.d(TAG) { "bindService() coroutine cancelled, unbinding..." }
+                        Logger.d(tag = TAG) { "bindService() coroutine cancelled, unbinding..." }
                         try {
                             Dhizuku.unbindUserService(connection)
                         } catch (_: Exception) {
@@ -205,12 +205,12 @@ open class DhizukuServiceManager(
                 }
             }.also { service ->
                 if (service == null) {
-                    Logger.w(TAG) { "bindService() timed out or failed after ${BIND_TIMEOUT_MS}ms" }
+                    Logger.w(tag = TAG) { "bindService() timed out or failed after ${BIND_TIMEOUT_MS}ms" }
                 }
             }
         } catch (e: Exception) {
-            Logger.e(TAG) { "Failed to bind Dhizuku service: ${e.javaClass.simpleName}: ${e.message}" }
-            Logger.e(TAG) { e.stackTraceToString() }
+            Logger.e(tag = TAG) { "Failed to bind Dhizuku service: ${e.javaClass.simpleName}: ${e.message}" }
+            Logger.e(tag = TAG) { e.stackTraceToString() }
             null
         }
     }

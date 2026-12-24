@@ -101,7 +101,7 @@ class ForgejoApiClient private constructor(
         }
 
     fun close() {
-        runCatching { client.close() }
+        val _ = runCatching { client.close() }
     }
 
     companion object {

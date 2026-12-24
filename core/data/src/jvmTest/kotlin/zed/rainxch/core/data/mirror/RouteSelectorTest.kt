@@ -205,7 +205,7 @@ class RouteSelectorTest {
                     withTimeout(3_000L) { repo.observePreference().first { it == MirrorPreference.DirectOnly } },
                 )
                 assertEquals("https://my.mirror.test/{url}", repo.observeCustomTemplate().first())
-                repo.measureLatencies(userInitiated = true).getOrThrow()
+                val _ = repo.measureLatencies(userInitiated = true).getOrThrow()
                 assertEquals(listOf(MirrorConfig.DIRECT_ID), probedIds.last())
 
                 // AutoPool with direct unchecked: measureLatencies must probe ONLY enabledIds, zero probes to direct/gh_proxy_com.
@@ -216,7 +216,7 @@ class RouteSelectorTest {
                         repo.observePreference().first { it is MirrorPreference.AutoPool }
                     },
                 )
-                repo.measureLatencies(userInitiated = true).getOrThrow()
+                val _ = repo.measureLatencies(userInitiated = true).getOrThrow()
                 assertEquals(setOf("ghfast_top", MirrorConfig.CUSTOM_ID), probedIds.last().toSet())
 
                 // Attempting to remove the last RELEASE_ASSET route (keeping only RAW_FILE fastly_jsdelivr) must be rejected.

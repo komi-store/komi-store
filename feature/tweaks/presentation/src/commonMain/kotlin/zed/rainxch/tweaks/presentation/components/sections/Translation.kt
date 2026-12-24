@@ -266,7 +266,7 @@ private fun DeeplCredentialsForm(
             color = LocalPersonality.current.colors.onSurfaceVariant,
         )
         KomiButton(
-            onClick = { runCatching { uriHandler.openUri("https://www.deepl.com/pro-api") } },
+            onClick = { val _ = runCatching { uriHandler.openUri("https://www.deepl.com/pro-api") } },
             label = stringResource(Res.string.translation_deepl_get_free_key),
             variant = KomiButtonVariant.Text,
             size = KomiButtonSize.Sm,
@@ -308,7 +308,12 @@ private fun MicrosoftCredentialsForm(
             color = LocalPersonality.current.colors.onSurfaceVariant,
         )
         KomiButton(
-            onClick = { runCatching { uriHandler.openUri("https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation") } },
+            onClick = {
+                val _ =
+                    runCatching {
+                        uriHandler.openUri("https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation")
+                    }
+            },
             label = stringResource(Res.string.translation_microsoft_get_free_key),
             variant = KomiButtonVariant.Text,
             size = KomiButtonSize.Sm,

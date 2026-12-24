@@ -32,7 +32,7 @@ class AnnouncementsCacheStoreImpl(
 
     init {
         appScope.launch {
-            runCatching { migrateIfNeeded() }
+            val _ = runCatching { migrateIfNeeded() }
             migrationDeferred.complete(Unit)
         }
     }

@@ -141,7 +141,7 @@ class MirrorDeprecatedCleanupTest {
                     )
                 assertTrue(cached.mirrors.none { it.id in deadIds }, "cached JSON must not persist dead mirrors")
                 repository.setPreference(MirrorPreference.AutoPool(setOf("direct", "ghfast_top")))
-                repository.measureLatencies().getOrThrow()
+                val _ = repository.measureLatencies().getOrThrow()
             }
         }
 

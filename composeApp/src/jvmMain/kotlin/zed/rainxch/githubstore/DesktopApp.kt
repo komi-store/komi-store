@@ -118,9 +118,9 @@ fun main(args: Array<String>) {
 
         DisposableEffect(windowState) {
             val hook = Thread { WindowStateStore.save(windowState) }
-            runCatching { Runtime.getRuntime().addShutdownHook(hook) }
+            val _ = runCatching { Runtime.getRuntime().addShutdownHook(hook) }
             onDispose {
-                runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
+                val _ = runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
             }
         }
 
@@ -151,11 +151,12 @@ fun main(args: Array<String>) {
                     }
                 }
                 if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
-                    runCatching {
-                        desktop.setAboutHandler {
-                            deepLinkUri = "githubstore://tweaks/app-info"
+                    val _ =
+                        runCatching {
+                            desktop.setAboutHandler {
+                                deepLinkUri = "githubstore://tweaks/app-info"
+                            }
                         }
-                    }
                 }
             }
         }
@@ -236,13 +237,14 @@ fun main(args: Array<String>) {
                     Item(
                         text = stringResource(Res.string.menubar_help_privacy),
                         onClick = {
-                            runCatching {
-                                if (Desktop.isDesktopSupported() &&
-                                    Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
-                                ) {
-                                    Desktop.getDesktop().browse(URI(PRIVACY_POLICY_URL))
+                            val _ =
+                                runCatching {
+                                    if (Desktop.isDesktopSupported() &&
+                                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
+                                    ) {
+                                        Desktop.getDesktop().browse(URI(PRIVACY_POLICY_URL))
+                                    }
                                 }
-                            }
                         },
                     )
                 }

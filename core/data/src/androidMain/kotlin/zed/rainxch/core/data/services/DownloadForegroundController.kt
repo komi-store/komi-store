@@ -68,15 +68,17 @@ class DownloadForegroundController(
         foregroundPackage = null
         if (!serviceWasAlive && lastForegroundPackage == null) return
 
-        runCatching {
-            context.stopService(Intent(context, DownloadForegroundService::class.java))
-        }
-        if (!serviceWasAlive && lastForegroundPackage != null) {
+        val _ =
             runCatching {
-                NotificationManagerCompat
-                    .from(context)
-                    .cancel(DownloadNotificationFactory.notificationIdFor(lastForegroundPackage))
+                context.stopService(Intent(context, DownloadForegroundService::class.java))
             }
+        if (!serviceWasAlive && lastForegroundPackage != null) {
+            val _ =
+                runCatching {
+                    NotificationManagerCompat
+                        .from(context)
+                        .cancel(DownloadNotificationFactory.notificationIdFor(lastForegroundPackage))
+                }
         }
     }
 }

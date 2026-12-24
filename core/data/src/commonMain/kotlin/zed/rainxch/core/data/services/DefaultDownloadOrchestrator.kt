@@ -536,7 +536,7 @@ class DefaultDownloadOrchestrator(
         scopedName: String,
         targetDirSnapshot: String?,
     ) {
-        runCatching { java.io.File(failedFilePath).delete() }
+        val _ = runCatching { java.io.File(failedFilePath).delete() }
         try {
             if (targetDirSnapshot == null) {
                 downloader.discardPartial(scopedName)
@@ -684,7 +684,7 @@ class DefaultDownloadOrchestrator(
                 )
                 return null
             }
-            runCatching { java.io.File(refetchedPath).delete() }
+            val _ = runCatching { java.io.File(refetchedPath).delete() }
             markFailed(
                 spec.packageName,
                 "Checksum mismatch — file may have been tampered with",

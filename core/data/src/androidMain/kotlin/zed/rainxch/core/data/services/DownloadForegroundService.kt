@@ -62,7 +62,7 @@ class DownloadForegroundService : Service() {
                 "DownloadForegroundService: startForeground failed, stopping the guard " +
                     "(the download continues with its plain notification)"
             }
-            runCatching { stopSelf() }
+            val _ = runCatching { stopSelf() }
         }
 
         return START_NOT_STICKY

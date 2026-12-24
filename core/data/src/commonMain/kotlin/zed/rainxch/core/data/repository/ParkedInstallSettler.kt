@@ -70,7 +70,7 @@ internal class ParkedInstallSettler(
             historyDao = historyDao,
         )
         try {
-            discard(app.packageName, parkedPath)
+            val _ = discard(app.packageName, parkedPath)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -103,7 +103,7 @@ internal class ParkedInstallSettler(
     }
 
     private suspend fun clearDeadPark(app: InstalledAppEntity): InstalledAppEntity {
-        rewriteRow(app.packageName) { current -> current.toDomain().clearInstall().toEntity() }
+        val _ = rewriteRow(app.packageName) { current -> current.toDomain().clearInstall().toEntity() }
         return dao.getAppByPackage(app.packageName) ?: app
     }
 

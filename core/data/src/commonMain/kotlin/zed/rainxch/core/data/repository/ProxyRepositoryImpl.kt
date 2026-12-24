@@ -43,8 +43,8 @@ class ProxyRepositoryImpl(
 
     init {
         migrationScope.launch {
-            runCatching { migrateIfNeeded() }
-            runCatching { migrateMasterV2IfNeeded() }
+            val _ = runCatching { migrateIfNeeded() }
+            val _ = runCatching { migrateMasterV2IfNeeded() }
             migrationDeferred.complete(Unit)
         }
     }
@@ -318,7 +318,7 @@ class ProxyRepositoryImpl(
             }
 
             if (!anyFailure) {
-                runCatching { ksafe.safePut(MIGRATION_MARKER, true) }
+                val _ = runCatching { ksafe.safePut(MIGRATION_MARKER, true) }
                 migrated = true
             }
         }
@@ -342,14 +342,14 @@ class ProxyRepositoryImpl(
             configs.firstOrNull { it.first == scope && it.second in winners }?.second
         } ?: configs.first().second
 
-        runCatching { writeMasterConfig(winnerConfig) }
+        val _ = runCatching { writeMasterConfig(winnerConfig) }
 
         configs.forEach { (scope, config) ->
             val matches = config == winnerConfig
-            runCatching { writeUseMaster(scope, matches) }
+            val _ = runCatching { writeUseMaster(scope, matches) }
         }
 
-        runCatching { ksafe.safePut(MIGRATION_MARKER_MASTER_V2, true) }
+        val _ = runCatching { ksafe.safePut(MIGRATION_MARKER_MASTER_V2, true) }
     }
 
     private suspend fun readScopeConfigDirect(scope: ProxyScope): ProxyConfig {

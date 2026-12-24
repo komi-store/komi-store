@@ -27,8 +27,8 @@ object CrashReporter {
             }.getOrNull()
 
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { writeCrashDump(thread, throwable) }
-            runCatching { throwable.printStackTrace(System.err) }
+            val _ = runCatching { writeCrashDump(thread, throwable) }
+            val _ = runCatching { throwable.printStackTrace(System.err) }
         }
 
         if (teed != null) {
@@ -106,7 +106,7 @@ private class TeePrintStream(
 ) : PrintStream(primary) {
     override fun write(b: Int) {
         primary.write(b)
-        runCatching { secondary.write(b) }
+        val _ = runCatching { secondary.write(b) }
     }
 
     override fun write(
@@ -115,11 +115,11 @@ private class TeePrintStream(
         len: Int,
     ) {
         primary.write(buf, off, len)
-        runCatching { secondary.write(buf, off, len) }
+        val _ = runCatching { secondary.write(buf, off, len) }
     }
 
     override fun flush() {
         primary.flush()
-        runCatching { secondary.flush() }
+        val _ = runCatching { secondary.flush() }
     }
 }
