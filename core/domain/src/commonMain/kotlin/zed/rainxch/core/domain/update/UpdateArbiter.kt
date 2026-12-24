@@ -155,13 +155,7 @@ object UpdateArbiter {
             } else {
                 null
             }
-        val backfilledPublishedAt =
-            (state.binding as? InstallBindingState.VerifiedBound)?.releaseId?.let { boundId ->
-                narrowed.batch.releases
-                    .firstOrNull { it.id == boundId }
-                    ?.effectivePublishedAt
-                    ?.takeIf { it != state.app.installedReleasePublishedAt }
-            }
+        val backfilledPublishedAt = resolveBackfilledInstalledPublishedAt(narrowed, state)
         val codesMatch =
             signal is JudgeSignal.Veto &&
                 signal.kind == VetoKind.SAME_VERSION_CODE &&
@@ -337,6 +331,41 @@ private object LocalAheadDetector {
         return sameSystemReleases.all { release ->
             val cmp = VersionCoordinate.compareCore(instCoord, VersionCoordinate.classify(release.tagName))
             cmp != null && cmp > 0
+        }
+    }
+}
+
+private fun resolveBackfilledInstalledPublishedAt(
+    narrowed: NarrowedContext,
+    state: UpdateEvaluationInput,
+): String? {
+    val bound = state.binding as? InstallBindingState.VerifiedBound
+    val boundRelease =
+        if (state.app.installedReleasePublishedAt.isNullOrBlank() && bound?.releaseId != null) {
+            narrowed.batch.releases.firstOrNull { it.id == bound.releaseId }
+        } else {
+            null
+        }
+    return boundRelease?.let { release ->
+        val boundDigest = ArtifactDigest.canonical(bound?.assetDigest)
+        val boundAsset =
+            release.assets.firstOrNull { asset ->
+                val idMatches = bound?.assetId != null && asset.id == bound.assetId
+                val digestMatches = boundDigest != null && ArtifactDigest.matches(boundDigest, asset.artifactDigest)
+                idMatches || digestMatches
+            }
+        when {
+            boundAsset != null -> {
+                ScopeNarrower.effectiveSortTime(release, boundAsset).first
+            }
+
+            VersionCoordinate.classify(release.tagName) !is VersionCoordinate.OpaqueOrRolling -> {
+                release.effectivePublishedAt
+            }
+
+            else -> {
+                null
+            }
         }
     }
 }

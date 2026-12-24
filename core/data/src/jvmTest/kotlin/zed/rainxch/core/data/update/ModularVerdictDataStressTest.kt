@@ -12,21 +12,35 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
+import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.BackendException
+import zed.rainxch.core.data.network.ForgejoClientRegistry
+import zed.rainxch.core.data.network.createPlatformHttpClient
 import zed.rainxch.core.data.repository.FakeDigestVerifier
 import zed.rainxch.core.data.repository.FakePackageMonitor
+import zed.rainxch.core.data.repository.GithubWindowResponse
 import zed.rainxch.core.data.repository.NoopLogger
+import zed.rainxch.core.data.repository.OFFLINE_PROXY
 import zed.rainxch.core.data.repository.testApp
 import zed.rainxch.core.data.repository.testAsset
 import zed.rainxch.core.data.repository.testPackageInfo
 import zed.rainxch.core.data.repository.testRelease
+import zed.rainxch.core.data.scheduling.ActiveCooldown
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.AuthFreezeLease
+import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
+import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
+import zed.rainxch.core.data.scheduling.EgressCooldownSource
+import zed.rainxch.core.data.scheduling.FakeHostTokenRepository
 import zed.rainxch.core.data.scheduling.FakeMonotonicClock
+import zed.rainxch.core.data.scheduling.FakeTokenStore
+import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
 import zed.rainxch.core.data.scheduling.RepoWindowTarget
+import zed.rainxch.core.data.scheduling.UpdateEgress
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
 import zed.rainxch.core.data.scheduling.WindowFetchResult
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -34,6 +48,7 @@ import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
@@ -240,7 +255,72 @@ class ModularVerdictDataStressTest {
                     ingress.fetchWindow(RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = false)),
                 )
                 assertEquals(2, calls.get())
+
+                val authedGateway = RecordingGateway(githubGroup = "github-core:u_1")
+                val authedIngress = SourceObservationIngress(fetcher, authedGateway, FakeMonotonicClock(), scope)
+                assertIs<ObservationFetchOutcome.Success>(
+                    authedIngress.fetchWindow(RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = true)),
+                )
+                assertIs<ObservationFetchOutcome.Success>(
+                    authedIngress.fetchWindow(RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = false)),
+                )
+                assertEquals(3, calls.get(), "signed-in UpdateCheck and Browse must share one flight and TTL cache")
             } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun anonymous_update_check_falls_back_to_github_while_browse_is_denied_and_isolated() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val clock = FakeMonotonicClock()
+            val githubClient = createPlatformHttpClient(OFFLINE_PROXY)
+            try {
+                val cooldownSource =
+                    object : EgressCooldownSource {
+                        override fun activeCooldownFor(
+                            egress: NetworkEgress,
+                            nowMonotonicMs: Long,
+                        ): ActiveCooldown? = null
+                    }
+                val gateway = DefaultNetworkGateway(cooldownSource = cooldownSource, monotonicClock = clock, scope = scope)
+                val tokenStore = FakeTokenStore(initialToken = null)
+                val tracker = CredentialGenerationTracker(tokenStore, FakeHostTokenRepository())
+                val githubCalls = AtomicInteger(0)
+                val fetcher =
+                    GatewayWindowFetcher(
+                        backendApiClient = BackendApiClient(MutableStateFlow(OFFLINE_PROXY), tokenStore),
+                        githubClient = { githubClient },
+                        forgejoClientRegistry = ForgejoClientRegistry(MutableStateFlow(OFFLINE_PROXY), FakeHostTokenRepository()),
+                        gateway = gateway,
+                        updateEgress = UpdateEgress(tracker),
+                        logger = NoopLogger,
+                        backendFetch = { Result.failure(BackendException(503)) },
+                        githubFetch = {
+                            githubCalls.incrementAndGet()
+                            GithubWindowResponse.Success(
+                                listOf(testRelease(id = 11L, tag = "1.0.0", publishedAt = "2026-12-01T00:00:00Z")),
+                            )
+                        },
+                    )
+                val ingress = SourceObservationIngress(fetcher, gateway, clock, scope)
+                val browseTarget = RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = false)
+                val updateTarget = RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = true)
+
+                val browseDenied = assertIs<ObservationFetchOutcome.Failed>(ingress.fetchWindow(browseTarget))
+                assertEquals(FailureCode.AuthRequired, browseDenied.failure.code)
+                assertEquals(0, githubCalls.get())
+
+                val updateFallback = assertIs<ObservationFetchOutcome.Success>(ingress.fetchWindow(updateTarget))
+                assertEquals(1, updateFallback.batch.releases.size)
+                assertEquals(1, githubCalls.get())
+
+                val browseStillIsolated = assertIs<ObservationFetchOutcome.Failed>(ingress.fetchWindow(browseTarget))
+                assertEquals(FailureCode.AuthRequired, browseStillIsolated.failure.code)
+                assertEquals(1, githubCalls.get())
+            } finally {
+                githubClient.close()
                 scope.cancel()
             }
         }
@@ -392,6 +472,12 @@ class ModularVerdictDataStressTest {
                 assertEquals(assetUpdatedAt, row.installedReleasePublishedAt)
                 assertEquals("foss|nightly|universal", row.preferredAssetTokens)
                 assertEquals("app-nightly-universal-foss.apk", row.latestAssetName)
+
+                val snap2 = assertNotNull(store.snapshot(app.packageName))
+                val secondResult = gateway.check(snap2, batch, recordUnmatched = true, operationId = "op-nightly-second")
+                assertEquals(UpdateAvailability.UpToDate, secondResult.availability)
+                val row2 = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+                assertEquals(assetUpdatedAt, row2.installedReleasePublishedAt)
             } finally {
                 scope.cancel()
                 db.close()
@@ -447,7 +533,9 @@ class ModularVerdictDataStressTest {
         assertEquals(false, condition, message)
     }
 
-    private class RecordingGateway : NetworkGateway {
+    private class RecordingGateway(
+        private val githubGroup: String = "github-core:anon",
+    ) : NetworkGateway {
         val reevaluations = AtomicInteger(0)
         override val config = NetworkGatewayConfig()
         override val availabilitySignals = MutableSharedFlow<Unit>()
@@ -457,6 +545,8 @@ class ModularVerdictDataStressTest {
                     .GatewayUiStatus(),
             )
         override val networkGeneration = 0L
+
+        override fun githubCredentialGroup(): String = githubGroup
 
         override suspend fun admit(
             egress: NetworkEgress,

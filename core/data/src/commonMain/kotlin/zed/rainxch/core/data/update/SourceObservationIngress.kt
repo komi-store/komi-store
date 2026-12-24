@@ -337,13 +337,14 @@ private fun buildFlightKey(
         } else {
             gateway?.githubCredentialGroup() ?: "github-core:anon"
         }
+    val isAnon = credentialGroup.endsWith(":anon")
     return WindowFlightKey(
         sourceKind = sourceKind,
         host = host,
         owner = target.owner.trim().lowercase(),
         repo = target.repo.trim().lowercase(),
         credentialGroup = credentialGroup,
-        allowAnonGithubDirect = normalizedHost == null && target.allowAnonGithubDirect,
+        allowAnonGithubDirect = normalizedHost == null && (!isAnon || target.allowAnonGithubDirect),
         networkGeneration = gateway?.networkGeneration ?: 0L,
     )
 }

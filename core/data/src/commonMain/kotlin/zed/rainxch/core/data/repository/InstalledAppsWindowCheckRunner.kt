@@ -157,7 +157,7 @@ internal class InstalledAppsWindowCheckRunner(
                         sourceHost = snapshot.app.sourceHost,
                         owner = snapshot.app.repoOwner,
                         repo = snapshot.app.repoName,
-                        allowAnonGithubDirect = false,
+                        allowAnonGithubDirect = true,
                     ),
                 options =
                     ObservationFetchOptions(
@@ -267,7 +267,7 @@ internal class InstalledAppsWindowCheckRunner(
                         sourceHost = app.sourceHost,
                         owner = app.repoOwner,
                         repo = app.repoName,
-                        allowAnonGithubDirect = false,
+                        allowAnonGithubDirect = true,
                     ),
                 options =
                     ObservationFetchOptions(

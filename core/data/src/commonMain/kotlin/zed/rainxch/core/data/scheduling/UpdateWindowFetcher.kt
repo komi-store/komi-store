@@ -29,6 +29,7 @@ internal data class RepoWindowTarget(
                 sourceHost = app.sourceHost,
                 owner = app.repoOwner,
                 repo = app.repoName,
+                allowAnonGithubDirect = true,
             )
     }
 }

@@ -183,12 +183,10 @@ internal class GatewayWindowFetcher(
     private fun hasEligibleOverflowHop(
         hops: List<UpdateHop>,
         primaryIndex: Int,
-        allowAnonGithubDirect: Boolean,
     ): Boolean {
         for (candidateIndex in (primaryIndex + 1) until hops.size) {
             val candidate = hops[candidateIndex]
-            val githubEligible = allowAnonGithubDirect || updateEgress.isGithubAuthenticated()
-            if (candidate.kind != UpdateHopKind.GitHub || githubEligible) {
+            if (candidate.kind != UpdateHopKind.GitHub || updateEgress.isGithubAuthenticated()) {
                 return true
             }
         }
@@ -210,7 +208,7 @@ internal class GatewayWindowFetcher(
         beforeNetwork: suspend () -> Boolean,
         overflowResults: MutableMap<Int, HopResult>,
     ): HopResult {
-        if (smartOverflowEnabled && hasEligibleOverflowHop(hops, hopIndex, target.allowAnonGithubDirect)) {
+        if (smartOverflowEnabled && hasEligibleOverflowHop(hops, hopIndex)) {
             when (val admission = gateway.admit(egress, context)) {
                 is NetworkGateway.Admission.Grant -> {
                     onHostSelected(hop.host)
@@ -292,7 +290,7 @@ internal class GatewayWindowFetcher(
         overflowResults: MutableMap<Int, HopResult>,
     ): HopResult? {
         val primaryHost = hops[primaryIndex].host
-        val githubEligible = target.allowAnonGithubDirect || updateEgress.isGithubAuthenticated()
+        val githubEligible = updateEgress.isGithubAuthenticated()
         for (candidateIndex in (primaryIndex + 1) until hops.size) {
             val candidateHop = hops[candidateIndex]
             if (candidateHop.kind == UpdateHopKind.GitHub && !githubEligible) continue
@@ -416,13 +414,12 @@ internal class GatewayWindowFetcher(
             )
         }
         val error = result.exceptionOrNull()
-        val canFallbackGithub = target.allowAnonGithubDirect || updateEgress.isGithubAuthenticated()
         val signal =
             if (error != null) {
                 GatewayNetworkRunner.classifyBackendThrowableSignal(
                     error = error,
                     hasNextHop = hasNextHop,
-                    isSignedIn = canFallbackGithub,
+                    isSignedIn = updateEgress.isGithubAuthenticated(),
                 )
             } else {
                 AdapterSignal.HardFail(reason = "backendError", isConnectivityError = false)
@@ -473,7 +470,7 @@ internal class GatewayWindowFetcher(
         hop: UpdateHop,
         allowAnonGithubDirect: Boolean,
     ): NetworkEgress {
-        val source = if (allowAnonGithubDirect) NetworkSource.Browse else NetworkSource.UpdateCheck
+        val source = if (allowAnonGithubDirect) NetworkSource.UpdateCheck else NetworkSource.Browse
         return when (hop.kind) {
             UpdateHopKind.Backend -> updateEgress.backend(source)
             UpdateHopKind.GitHub -> updateEgress.github(source)
