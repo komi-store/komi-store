@@ -79,7 +79,7 @@ object ScopeNarrower {
         return byReleaseId ?: byDigest ?: byFixedTag
     }
 
-    internal fun effectiveSortTime(
+    fun effectiveSortTime(
         release: ReleaseCandidate,
         asset: AssetCandidate,
     ): Pair<String?, Long?> {

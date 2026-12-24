@@ -26,6 +26,8 @@ import zed.rainxch.core.data.scheduling.TokenFreeChannelProber
 import zed.rainxch.core.data.scheduling.UpdateEgress
 import zed.rainxch.core.data.scheduling.UpdateTasksImpl
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
+import zed.rainxch.core.data.update.LocalProbePort
+import zed.rainxch.core.data.update.SourceObservationIngress
 import zed.rainxch.core.data.update.UpdateStore
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.settings.ProxyScope
@@ -35,6 +37,7 @@ import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.update.ReleaseObservationPort
 
 private fun Module.registerSchedulingProber() {
     single<ChannelGate.Prober> {
@@ -155,15 +158,39 @@ private fun Module.registerSceneAndMediaPolicies() {
     }
 }
 
-internal fun Module.registerScheduling() {
-    registerSchedulingGateway()
-
+private fun Module.registerUpdatePorts() {
     single {
         UpdateStore(
             database = get(),
             reporter = get(),
         )
     }
+
+    single {
+        SourceObservationIngress(
+            windowFetcher = get(),
+            gateway = get(),
+            monotonicClock = get(),
+            appScope = get(),
+        )
+    }
+
+    single<ReleaseObservationPort> {
+        get<SourceObservationIngress>()
+    }
+
+    single {
+        LocalProbePort(
+            packageMonitor = get(),
+            digestVerifier = get(),
+            logger = get<KomiStoreLogger>().withTag("LocalProbePort"),
+        )
+    }
+}
+
+internal fun Module.registerScheduling() {
+    registerSchedulingGateway()
+    registerUpdatePorts()
 
     single {
         InstalledAppsWindowCheckRunner(
@@ -181,6 +208,10 @@ internal fun Module.registerScheduling() {
             gateway = get(),
             tokenStore = get(),
             historyDao = get(),
+            observationIngressOverride = get(),
+            localProbePortOverride = get(),
+            monotonicClock = get(),
+            appScope = get(),
         )
     }
 

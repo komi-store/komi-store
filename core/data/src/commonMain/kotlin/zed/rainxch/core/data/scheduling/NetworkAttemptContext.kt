@@ -14,6 +14,7 @@ data class NetworkAttemptContext(
     val demandProvider: (() -> TaskDemand)? = null,
     val userInitiatedProvider: (() -> Boolean)? = null,
     val residency: RequestResidency = RequestResidency.Unspecified,
+    val residencyProvider: (() -> RequestResidency)? = null,
 ) {
     val isComplete: Boolean
         get() = operationId.isNotBlank() && owner.isNotBlank()
@@ -21,4 +22,6 @@ data class NetworkAttemptContext(
     fun effectiveDemand(): TaskDemand = demandProvider?.invoke() ?: demand
 
     fun effectiveUserInitiated(): Boolean = userInitiatedProvider?.invoke() ?: userInitiated
+
+    fun effectiveResidency(): RequestResidency = residencyProvider?.invoke() ?: residency
 }

@@ -160,58 +160,6 @@ class VersionMathTest {
     }
 
     @Test
-    fun timestamp_update_retained_across_scans_without_install() {
-        val stillAvailable =
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly-def",
-                matchedPublishedAt = "2026-08-01T00:00:00Z",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = true,
-                previousLatestTag = "nightly-def",
-            )
-        assertTrue(stillAvailable)
-    }
-
-    @Test
-    fun timestamp_update_reports_newer_release() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly-def",
-                matchedPublishedAt = "2026-08-02T00:00:00Z",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly-abc",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_not_reported_after_install() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly-def",
-                matchedPublishedAt = "2026-08-01T00:00:00Z",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly-def",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_first_scan_with_no_baseline() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-08-02T00:00:00Z",
-                previousLatestPublishedAt = null,
-                previousWasUpdateAvailable = false,
-                previousLatestTag = null,
-            ),
-        )
-    }
-
-    @Test
     fun published_at_parses_z_and_numeric_offsets_to_the_same_instant() {
         val utc = VersionMath.parsePublishedAtToInstant("2026-09-17T15:27:32Z")
         val plusTwo = VersionMath.parsePublishedAtToInstant("2026-09-17T17:27:32+02:00")
@@ -257,109 +205,6 @@ class VersionMathTest {
     }
 
     @Test
-    fun timestamp_update_treats_equal_instants_across_offset_forms_as_not_newer() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-17T17:27:32+02:00",
-                previousLatestPublishedAt = "2026-09-17T15:27:32Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_reports_offset_form_that_is_truly_newer() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-17T18:27:32+02:00",
-                previousLatestPublishedAt = "2026-09-17T15:27:32Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_degrades_to_silent_when_either_side_is_unparseable() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "not-a-time",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-08-02T00:00:00Z",
-                previousLatestPublishedAt = "not-a-time",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-    }
-
-    @Test
-    fun release_identity_sees_a_rebuild_that_the_timestamp_cannot() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedReleaseId = 900L,
-                matchedAssetId = 901L,
-                previousReleaseId = 800L,
-                previousAssetId = 801L,
-            ),
-        )
-    }
-
-    @Test
-    fun release_identity_catches_an_asset_replaced_without_any_digest() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = null,
-                previousLatestPublishedAt = null,
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedReleaseId = 900L,
-                matchedAssetId = 999L,
-                previousReleaseId = 900L,
-                previousAssetId = 901L,
-            ),
-        )
-    }
-
-    @Test
-    fun release_identity_stays_quiet_when_nothing_was_replaced() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedReleaseId = 900L,
-                matchedAssetId = 901L,
-                previousReleaseId = 900L,
-                previousAssetId = 901L,
-                matchedAssetDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
-                matchedAssetSize = 1024L,
-                previousAssetDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
-                previousAssetSize = 1024L,
-            ),
-        )
-    }
-
-    @Test
     fun release_identity_says_nothing_without_both_sides() {
         assertTrue(
             VersionMath.releaseObjectChanged(
@@ -396,40 +241,6 @@ class VersionMathTest {
     }
 
     @Test
-    fun asset_identity_reports_a_swapped_asset_at_the_same_publish_time() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedAssetDigest = "sha256:81cc5b17018674b401b42f35ba07bb79e211239c23bffe658da1577e3e646877",
-                matchedAssetSize = 70_543_755L,
-                previousAssetDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
-                previousAssetSize = 70_543_755L,
-            ),
-        )
-    }
-
-    @Test
-    fun asset_identity_stays_quiet_when_the_asset_is_the_same_one() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedAssetDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
-                matchedAssetSize = 70_543_755L,
-                previousAssetDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
-                previousAssetSize = 70_543_755L,
-            ),
-        )
-    }
-
-    @Test
     fun asset_identity_falls_back_to_size_and_says_nothing_without_evidence() {
         assertTrue(
             VersionMath.assetIdentityChanged(
@@ -461,28 +272,6 @@ class VersionMathTest {
                 matchedSize = null,
                 storedDigest = null,
                 storedSize = null,
-            ),
-        )
-    }
-
-    @Test
-    fun a_blank_stored_baseline_reads_as_no_baseline() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-20T00:00:00Z",
-                previousLatestPublishedAt = "",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "",
-                previousLatestPublishedAt = null,
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
             ),
         )
     }

@@ -17,18 +17,43 @@ import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
-import zed.rainxch.core.domain.update.UpdateVerdict
+import zed.rainxch.core.domain.update.InstallBindingState
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.utils.VersionMath
+import kotlin.coroutines.cancellation.CancellationException
 
-// The row a check judges, together with the fence revision it read in the same transaction.
-// Reading both at once is what stops a write that lands during the network call from being
-// overwritten by the check that started before it.
+// The row, same-repo siblings, and fence revision captured in one immediate transaction.
 internal data class UpdateSnapshot(
     val app: InstalledAppEntity,
     val revision: Long,
-)
+    val repoSiblings: List<InstalledAppEntity> = emptyList(),
+) {
+    fun toBindingState(): InstallBindingState {
+        val canonicalDigest = ArtifactDigest.canonical(app.installedAssetDigest)
+        val validReleaseId = app.installedReleaseId?.takeIf { it > 0L }
+        val validAssetId = app.installedAssetId?.takeIf { it > 0L }
+        return when {
+            validReleaseId != null || validAssetId != null -> {
+                InstallBindingState.VerifiedBound(
+                    releaseId = validReleaseId,
+                    assetId = validAssetId,
+                    assetDigest = canonicalDigest,
+                    releasePublishedAt = VersionMath.publishedAtOrNull(app.installedReleasePublishedAt),
+                    boundAt = app.boundAt,
+                )
+            }
 
-// The release and asset a check decided on.
+            canonicalDigest != null -> {
+                InstallBindingState.LocalDigestOnly(localDigest = canonicalDigest)
+            }
+
+            else -> {
+                InstallBindingState.Unbound
+            }
+        }
+    }
+}
+
 internal data class ReleaseMatch(
     val release: GithubRelease,
     val asset: GithubAsset,
@@ -42,39 +67,44 @@ internal data class ClaimedVariantPin(
     val siblingCount: Int?,
 )
 
-// What a check decided, ready to commit under the revision its snapshot carried. The provenance
-// fields are repairs the evidence proved but must only land together with the write.
+internal data class ClaimedInstallWrite(
+    val release: GithubRelease,
+    val asset: GithubAsset,
+    val digest: String?,
+    val boundAt: Long?,
+    val claimedVariant: ClaimedVariantPin? = null,
+)
+
+// Separates group-3 latestMatch writes from group-2 claimedInstall rebinds inside one CAS commit.
 internal sealed interface UpdateWrite {
     data class Known(
-        val match: ReleaseMatch,
-        val verdict: UpdateVerdict.Decision,
+        val latestMatch: ReleaseMatch,
+        val isUpdateAvailable: Boolean,
         val outcome: UpdateCheckResult,
+        val skipBecameStale: Boolean = false,
+        val adoptMatchedTag: Boolean = false,
+        val claimedInstall: ClaimedInstallWrite? = null,
         val backfilledPublishedAt: String? = null,
-        val provenDigest: String? = null,
-        val provenInstalledAt: Long? = null,
-        val provenAssetName: String? = null,
         val localOnlyDigest: String? = null,
         val localOnlyInstalledAt: Long? = null,
-        val claimedVariant: ClaimedVariantPin? = null,
     ) : UpdateWrite
 
     data class Unverified(
         val outcome: UpdateCheckResult,
     ) : UpdateWrite
 
-    // No release in the window matches. It still settles the update flag through the fence.
-    data object Unmatched : UpdateWrite
+    data class Unmatched(
+        val outcome: UpdateCheckResult = UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
+    ) : UpdateWrite
 }
 
 private fun UpdateWrite.kind(): String =
     when (this) {
         is UpdateWrite.Known -> "updateKnown"
         is UpdateWrite.Unverified -> "updateUnverified"
-        UpdateWrite.Unmatched -> "updateUnmatched"
+        is UpdateWrite.Unmatched -> "updateUnmatched"
     }
 
-// A window check reports the preferred-variant staleness it observed. A forced selection names
-// its own release and asset, so it says nothing about the preferred variant and leaves it alone.
 internal sealed interface VariantReport {
     data object Keep : VariantReport
 
@@ -94,12 +124,15 @@ internal class UpdateStore(
     suspend fun snapshot(packageName: String): UpdateSnapshot? =
         inTransaction {
             installedAppsDao.getAppByPackage(packageName)?.let { app ->
-                UpdateSnapshot(app = app, revision = fenceDao.revisionOf(packageName))
+                val siblings = installedAppsDao.getAppsByRepoId(app.repoId)
+                UpdateSnapshot(
+                    app = app,
+                    revision = fenceDao.revisionOf(packageName),
+                    repoSiblings = siblings,
+                )
             }
         }
 
-    // The compare-and-set and the row write are one transaction: a check that read an older
-    // revision leaves the row to the winner instead of overwriting it.
     @Suppress("LongMethod", "TooGenericExceptionCaught")
     suspend fun commit(
         snapshot: UpdateSnapshot,
@@ -116,16 +149,12 @@ internal class UpdateStore(
             try {
                 inTransaction {
                     val app = snapshot.app
-                    // A deleted package cannot win the fence, and its row must not come back through
-                    // an update-metadata write.
                     val current = installedAppsDao.getAppByPackage(app.packageName)
                     if (current == null) {
                         commitStatus = "rowMissing"
                         reasonCode = "rowMissing"
                         return@inTransaction false
                     }
-                    // Checks switched off after the snapshot was read are the user's decision: an
-                    // in-flight check must not write its observation back over it.
                     if (!current.updateCheckEnabled) {
                         commitStatus = "checkDisabled"
                         reasonCode = "checkDisabled"
@@ -136,27 +165,7 @@ internal class UpdateStore(
                         reasonCode = "casMiss"
                         return@inTransaction false
                     }
-                    val wrote =
-                        when (write) {
-                            is UpdateWrite.Known -> {
-                                commitKnown(app, write, variantReport)
-                            }
-
-                            is UpdateWrite.Unverified -> {
-                                commitUnverified(app, write.outcome)
-                            }
-
-                            UpdateWrite.Unmatched -> {
-                                installedAppsDao.clearUpdateFlagKeepBaseline(
-                                    app.packageName,
-                                    System.currentTimeMillis(),
-                                    UpdateCheckMetadataCodec.encode(
-                                        UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE),
-                                        current.updateCheckMetadataJson,
-                                    ),
-                                ) > 0
-                            }
-                        }
+                    val wrote = applyWrite(app, current, write, variantReport)
                     if (wrote) {
                         commitStatus = "committed"
                     } else {
@@ -165,7 +174,7 @@ internal class UpdateStore(
                     }
                     wrote
                 }
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 reportWrite(
@@ -193,6 +202,435 @@ internal class UpdateStore(
         )
         return applied
     }
+
+    suspend fun saveInstalledApp(app: InstalledAppEntity) {
+        inTransaction {
+            installedAppsDao.insertApp(app)
+            fenceDao.advanceForInstall(app.packageName)
+        }
+    }
+
+    suspend fun writeUpdateState(
+        packageName: String,
+        block: suspend () -> Unit,
+    ) {
+        inTransaction {
+            if (installedAppsDao.getAppByPackage(packageName) != null) {
+                block()
+                fenceDao.advanceForInstall(packageName)
+            }
+        }
+    }
+
+    suspend fun setIncludePreReleases(
+        packageName: String,
+        enabled: Boolean,
+    ): Boolean =
+        inTransaction {
+            val current = installedAppsDao.getAppByPackage(packageName)
+            if (current == null || current.includePreReleases == enabled) {
+                false
+            } else {
+                installedAppsDao.updateIncludePreReleases(packageName, enabled)
+                installedAppsDao.clearLatestObservationSnapshot(packageName)
+                fenceDao.advanceForInstall(packageName)
+                true
+            }
+        }
+
+    suspend fun setAssetFilter(
+        packageName: String,
+        regex: String?,
+        fallbackToOlderReleases: Boolean,
+    ): Boolean =
+        inTransaction {
+            val current = installedAppsDao.getAppByPackage(packageName)
+            val unchanged =
+                current != null &&
+                    current.assetFilterRegex == regex &&
+                    current.fallbackToOlderReleases == fallbackToOlderReleases
+            if (current == null || unchanged) {
+                false
+            } else {
+                installedAppsDao.updateAssetFilter(packageName, regex, fallbackToOlderReleases)
+                installedAppsDao.clearLatestObservationSnapshot(packageName)
+                fenceDao.advanceForInstall(packageName)
+                true
+            }
+        }
+
+    suspend fun setDetectAssetRebuildsInRelease(
+        packageName: String,
+        enabled: Boolean,
+    ): Boolean =
+        inTransaction {
+            val current = installedAppsDao.getAppByPackage(packageName)
+            if (current == null || current.detectAssetRebuildsInRelease == enabled) {
+                false
+            } else {
+                installedAppsDao.updateDetectAssetRebuildsInRelease(packageName, enabled)
+                installedAppsDao.clearLatestObservationSnapshot(packageName)
+                fenceDao.advanceForInstall(packageName)
+                true
+            }
+        }
+
+    @Suppress("LongParameterList")
+    suspend fun setPreferredVariant(
+        packageName: String,
+        variant: String?,
+        tokens: String?,
+        glob: String?,
+        pickedIndex: Int?,
+        siblingCount: Int?,
+    ): Boolean =
+        inTransaction {
+            val current = installedAppsDao.getAppByPackage(packageName)
+            val normalizedSiblingCount = siblingCount?.takeIf { it > 0 }
+            val unchanged =
+                current != null &&
+                    current.preferredAssetVariant == variant &&
+                    current.preferredAssetTokens == tokens &&
+                    current.assetGlobPattern == glob &&
+                    current.pickedAssetIndex == pickedIndex &&
+                    current.pickedAssetSiblingCount == normalizedSiblingCount &&
+                    !current.preferredVariantStale
+            if (current == null || unchanged) {
+                false
+            } else {
+                installedAppsDao.updatePreferredVariant(
+                    packageName = packageName,
+                    variant = variant,
+                    tokens = tokens,
+                    glob = glob,
+                    pickedIndex = pickedIndex,
+                    siblingCount = normalizedSiblingCount,
+                )
+                installedAppsDao.clearLatestObservationSnapshot(packageName)
+                fenceDao.advanceForInstall(packageName)
+                true
+            }
+        }
+
+    suspend fun setUpdateCheckEnabled(
+        packageName: String,
+        enabled: Boolean,
+    ): Int =
+        inTransaction {
+            val updated = installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
+            if (updated > 0) {
+                if (!enabled) {
+                    installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
+                }
+                fenceDao.advanceForInstall(packageName)
+            }
+            updated
+        }
+
+    suspend fun updateSigningFingerprint(
+        packageName: String,
+        signingFingerprint: String,
+    ) {
+        writeUpdateState(packageName) {
+            installedAppsDao.updateSigningFingerprint(packageName, signingFingerprint)
+        }
+    }
+
+    suspend fun anchorInstallTimestampIfUnset(
+        packageName: String,
+        installedAt: Long,
+    ) {
+        writeUpdateState(packageName) {
+            installedAppsDao.anchorInstallTimestampIfUnset(packageName, installedAt)
+        }
+    }
+
+    suspend fun rewriteRow(
+        packageName: String,
+        transform: (InstalledAppEntity) -> InstalledAppEntity,
+    ): Boolean = rewriteRow(packageName, explicitAdvisory = null, clearMetadata = false, transform = transform)
+
+    suspend fun rewriteRow(
+        packageName: String,
+        explicitAdvisory: UpdateAdvisory? = null,
+        clearMetadata: Boolean = false,
+        transform: (InstalledAppEntity) -> InstalledAppEntity,
+    ): Boolean =
+        inTransaction {
+            val current = installedAppsDao.getAppByPackage(packageName)
+            if (current == null) {
+                false
+            } else {
+                val next = transform(current)
+                val metadata = resolveRewrittenMetadata(current, next, explicitAdvisory, clearMetadata)
+                installedAppsDao.updateApp(next.copy(updateCheckMetadataJson = metadata))
+                fenceDao.advanceForInstall(packageName)
+                true
+            }
+        }
+
+    suspend fun markChecked(packageName: String) {
+        inTransaction {
+            if (installedAppsDao.getAppByPackage(packageName) == null) return@inTransaction
+            installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
+            fenceDao.advanceForInstall(packageName)
+        }
+    }
+
+    suspend fun clearStoredUpdateState(packageName: String) {
+        writeUpdateState(packageName) {
+            installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun delete(packageName: String) {
+        inTransaction {
+            installedAppsDao.deleteByPackageName(packageName)
+            fenceDao.delete(packageName)
+        }
+    }
+
+    private suspend fun applyWrite(
+        app: InstalledAppEntity,
+        current: InstalledAppEntity,
+        write: UpdateWrite,
+        variantReport: VariantReport,
+    ): Boolean =
+        when (write) {
+            is UpdateWrite.Known -> {
+                commitKnown(app, write, variantReport)
+            }
+
+            is UpdateWrite.Unverified -> {
+                commitUnverified(app, write.outcome)
+            }
+
+            is UpdateWrite.Unmatched -> {
+                installedAppsDao.clearUpdateFlagKeepBaseline(
+                    app.packageName,
+                    System.currentTimeMillis(),
+                    UpdateCheckMetadataCodec.encode(write.outcome, current.updateCheckMetadataJson),
+                ) > 0
+            }
+        }
+
+    private fun resolveRewrittenMetadata(
+        current: InstalledAppEntity,
+        next: InstalledAppEntity,
+        explicitAdvisory: UpdateAdvisory?,
+        clearMetadata: Boolean,
+    ): String? =
+        when {
+            explicitAdvisory != null -> {
+                val availability =
+                    if (next.isUpdateAvailable) {
+                        UpdateAvailability.UpdateAvailable
+                    } else {
+                        UpdateAvailability.UpToDate
+                    }
+                UpdateCheckMetadataCodec.encode(
+                    UpdateCheckResult(
+                        availability = availability,
+                        reason = UpdateReason.UP_TO_DATE,
+                        advisory = explicitAdvisory,
+                    ),
+                    current.updateCheckMetadataJson,
+                )
+            }
+
+            clearMetadata -> {
+                null
+            }
+
+            next.updateCheckMetadataJson != null -> {
+                next.updateCheckMetadataJson
+            }
+
+            identityAndUpdateStatusUnchanged(current, next) -> {
+                current.updateCheckMetadataJson
+            }
+
+            else -> {
+                null
+            }
+        }
+
+    private fun identityAndUpdateStatusUnchanged(
+        current: InstalledAppEntity,
+        next: InstalledAppEntity,
+    ): Boolean =
+        current.isUpdateAvailable == next.isUpdateAvailable &&
+            current.installedVersion == next.installedVersion &&
+            current.installedVersionCode == next.installedVersionCode &&
+            current.installedAssetDigest == next.installedAssetDigest &&
+            current.boundAt == next.boundAt &&
+            current.signingFingerprint == next.signingFingerprint
+
+    private suspend fun <R> inTransaction(block: suspend () -> R): R =
+        database.useWriterConnection { writer ->
+            writer.immediateTransaction { block() }
+        }
+
+    private suspend fun commitUnverified(
+        app: InstalledAppEntity,
+        outcome: UpdateCheckResult,
+    ): Boolean =
+        installedAppsDao.updateCheckMetadata(
+            packageName = app.packageName,
+            updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(outcome, app.updateCheckMetadataJson),
+            timestamp = System.currentTimeMillis(),
+        ) > 0
+
+    private suspend fun commitKnown(
+        app: InstalledAppEntity,
+        write: UpdateWrite.Known,
+        variantReport: VariantReport,
+    ): Boolean {
+        val matchedRelease = write.latestMatch.release
+        val matchedAsset = write.latestMatch.asset
+        val canonicalMatchedDigest = ArtifactDigest.canonical(matchedAsset.digest)
+        val latestVersionCode = resolveLatestVersionCode(app, matchedRelease, matchedAsset, canonicalMatchedDigest)
+
+        val now = System.currentTimeMillis()
+        val written =
+            installedAppsDao.updateVersionInfo(
+                packageName = app.packageName,
+                available = write.isUpdateAvailable,
+                version = matchedRelease.tagName,
+                assetName = matchedAsset.name,
+                assetUrl = matchedAsset.downloadUrl,
+                assetSize = matchedAsset.size,
+                releaseId = matchedRelease.id,
+                assetId = matchedAsset.id,
+                assetDigest = canonicalMatchedDigest,
+                releaseNotes = matchedRelease.description ?: "",
+                timestamp = now,
+                latestVersionName = matchedRelease.tagName,
+                latestVersionCode = latestVersionCode,
+                latestReleasePublishedAt = matchedRelease.publishedAt,
+                updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(write.outcome, app.updateCheckMetadataJson),
+            )
+        if (written == 0) return false
+
+        if (write.skipBecameStale) {
+            installedAppsDao.setSkippedReleaseTag(app.packageName, null)
+        }
+
+        reconcileInstalledProvenance(app, write, now)
+
+        if (variantReport is VariantReport.Observed && variantReport.wasLost != app.preferredVariantStale) {
+            installedAppsDao.updateVariantStaleness(app.packageName, variantReport.wasLost)
+        }
+        return true
+    }
+
+    private fun resolveLatestVersionCode(
+        app: InstalledAppEntity,
+        matchedRelease: GithubRelease,
+        matchedAsset: GithubAsset,
+        canonicalMatchedDigest: String?,
+    ): Long? {
+        val assetChanged =
+            VersionMath.assetBuildChanged(
+                matchedReleaseId = matchedRelease.id,
+                matchedAssetId = matchedAsset.id,
+                matchedDigest = canonicalMatchedDigest,
+                matchedSize = matchedAsset.size,
+                storedReleaseId = app.latestReleaseId,
+                storedAssetId = app.latestAssetId,
+                storedDigest = app.latestAssetDigest,
+                storedSize = app.latestAssetSize,
+            )
+        return if (matchedRelease.tagName == app.latestVersion && !assetChanged) app.latestVersionCode else null
+    }
+
+    private suspend fun reconcileInstalledProvenance(
+        app: InstalledAppEntity,
+        write: UpdateWrite.Known,
+        now: Long,
+    ) {
+        val claimed = write.claimedInstall
+        val localOnlyDigest = ArtifactDigest.canonical(write.localOnlyDigest)
+        val storedDigest = ArtifactDigest.canonical(app.installedAssetDigest)
+        val canAdoptTag =
+            write.adoptMatchedTag &&
+                !identityContradicts(app, write.latestMatch.asset) &&
+                hasNoStoredIdentity(app, storedDigest)
+        when {
+            claimed != null -> {
+                applyClaimedInstall(app, claimed, now)
+            }
+
+            localOnlyDigest != null -> {
+                applyLocalOnlyDigest(app.packageName, localOnlyDigest, write)
+            }
+
+            canAdoptTag -> {
+                installedAppsDao.adoptMatchedTag(
+                    app = app,
+                    matchedTag = write.latestMatch.release.tagName,
+                    isUpdateAvailable = write.isUpdateAvailable,
+                )
+            }
+
+            write.backfilledPublishedAt != null -> {
+                installedAppsDao.setInstalledReleasePublishedAt(app.packageName, write.backfilledPublishedAt)
+            }
+        }
+    }
+
+    private suspend fun applyClaimedInstall(
+        app: InstalledAppEntity,
+        claimed: ClaimedInstallWrite,
+        now: Long,
+    ) {
+        val digest =
+            ArtifactDigest.canonical(claimed.digest)
+                ?: ArtifactDigest.canonical(claimed.asset.digest)
+                ?: return
+        installedAppsDao.adoptMatchedTagWithIdentity(
+            packageName = app.packageName,
+            installedVersion = claimed.release.tagName,
+            installedVersionName = app.installedVersionName,
+            installedVersionCode = app.installedVersionCode,
+            releaseId = claimed.release.id.takeIf { it > 0L },
+            assetId = claimed.asset.id.takeIf { it > 0L },
+            digest = digest,
+            publishedAt = claimed.release.publishedAt.takeIf { it.isNotBlank() },
+            boundAt = claimed.boundAt ?: app.boundAt ?: now,
+            assetName = claimed.asset.name,
+        )
+        claimed.claimedVariant?.let { pin ->
+            installedAppsDao.updatePreferredVariant(
+                packageName = app.packageName,
+                variant = pin.variant,
+                tokens = pin.tokens,
+                glob = pin.glob,
+                pickedIndex = pin.pickedIndex,
+                siblingCount = pin.siblingCount,
+            )
+        }
+    }
+
+    private suspend fun applyLocalOnlyDigest(
+        packageName: String,
+        localOnlyDigest: String,
+        write: UpdateWrite.Known,
+    ) {
+        installedAppsDao.setLocalInstalledDigest(
+            packageName = packageName,
+            digest = localOnlyDigest,
+            boundAt = write.localOnlyInstalledAt,
+        )
+        if (write.backfilledPublishedAt != null) {
+            installedAppsDao.setInstalledReleasePublishedAt(packageName, write.backfilledPublishedAt)
+        }
+    }
+
+    private fun hasNoStoredIdentity(
+        app: InstalledAppEntity,
+        storedInstalledDigest: String?,
+    ): Boolean = app.installedAssetId == null && storedInstalledDigest == null && app.installedReleaseId == null
 
     @Suppress("LongParameterList")
     private fun reportWrite(
@@ -242,272 +680,8 @@ internal class UpdateStore(
             ),
         )
     }
-
-    // Every write that changes the stored update state advances the fence as an install fact, so
-    // an in-flight check loses its compare-and-set instead of overwriting the observation.
-    suspend fun saveInstalledApp(app: InstalledAppEntity) {
-        inTransaction {
-            installedAppsDao.insertApp(app)
-            fenceDao.advanceForInstall(app.packageName)
-        }
-    }
-
-    suspend fun writeUpdateState(
-        packageName: String,
-        block: suspend () -> Unit,
-    ) {
-        inTransaction {
-            if (installedAppsDao.getAppByPackage(packageName) != null) {
-                block()
-                fenceDao.advanceForInstall(packageName)
-            }
-        }
-    }
-
-    // Read, transform and write one row in one transaction, so a full-row save carries no stale
-    // fields from before the transaction started. A transform that leaves the update flag and the
-    // installed version alone keeps the stored observation: the typed outcome describes it, and a
-    // row rebuilt from the domain model carries no outcome of its own.
-    suspend fun rewriteRow(
-        packageName: String,
-        transform: (InstalledAppEntity) -> InstalledAppEntity,
-    ): Boolean =
-        inTransaction {
-            val current = installedAppsDao.getAppByPackage(packageName)
-            if (current == null) {
-                false
-            } else {
-                val next = transform(current)
-                val metadata =
-                    next.updateCheckMetadataJson ?: current.updateCheckMetadataJson.takeIf {
-                        current.isUpdateAvailable == next.isUpdateAvailable &&
-                            current.installedVersion == next.installedVersion
-                    }
-                installedAppsDao.updateApp(next.copy(updateCheckMetadataJson = metadata))
-                fenceDao.advanceForInstall(packageName)
-                true
-            }
-        }
-
-    // Disabling checks throws the stored snapshot away; the fence advance keeps an in-flight check
-    // from writing it back.
-    suspend fun markChecked(packageName: String) {
-        inTransaction {
-            if (installedAppsDao.getAppByPackage(packageName) == null) return@inTransaction
-            installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
-            fenceDao.advanceForInstall(packageName)
-        }
-    }
-
-    suspend fun clearStoredUpdateState(packageName: String) {
-        writeUpdateState(packageName) {
-            installedAppsDao.clearUpdateCheckMetadata(packageName, System.currentTimeMillis())
-        }
-    }
-
-    // The row and its durable identity leave together, so a check that started before the delete
-    // cannot leave a fence behind for a package nobody tracks.
-    suspend fun delete(packageName: String) {
-        inTransaction {
-            installedAppsDao.deleteByPackageName(packageName)
-            fenceDao.delete(packageName)
-        }
-    }
-
-    private suspend fun <R> inTransaction(block: suspend () -> R): R =
-        database.useWriterConnection { writer ->
-            writer.immediateTransaction { block() }
-        }
-
-    private suspend fun commitUnverified(
-        app: InstalledAppEntity,
-        outcome: UpdateCheckResult,
-    ): Boolean =
-        installedAppsDao.updateCheckMetadata(
-            packageName = app.packageName,
-            updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(outcome, app.updateCheckMetadataJson),
-            timestamp = System.currentTimeMillis(),
-        ) > 0
-
-    private suspend fun commitKnown(
-        app: InstalledAppEntity,
-        write: UpdateWrite.Known,
-        variantReport: VariantReport,
-    ): Boolean {
-        val matchedRelease = write.match.release
-        val matchedAsset = write.match.asset
-        val verdict = write.verdict
-        val canonicalMatchedDigest = ArtifactDigest.canonical(matchedAsset.digest)
-        val latestVersionCode = resolveLatestVersionCode(app, matchedRelease, matchedAsset, canonicalMatchedDigest)
-
-        val now = System.currentTimeMillis()
-        val written =
-            installedAppsDao.updateVersionInfo(
-                packageName = app.packageName,
-                available = verdict.isUpdateAvailable,
-                version = matchedRelease.tagName,
-                assetName = matchedAsset.name,
-                assetUrl = matchedAsset.downloadUrl,
-                assetSize = matchedAsset.size,
-                releaseId = matchedRelease.id,
-                assetId = matchedAsset.id,
-                assetDigest = canonicalMatchedDigest,
-                releaseNotes = matchedRelease.description ?: "",
-                timestamp = now,
-                latestVersionName = matchedRelease.tagName,
-                latestVersionCode = latestVersionCode,
-                latestReleasePublishedAt = matchedRelease.publishedAt,
-                updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(write.outcome, app.updateCheckMetadataJson),
-            )
-        if (written == 0) return false
-
-        if (verdict.skipBecameStale) {
-            installedAppsDao.setSkippedReleaseTag(app.packageName, null)
-        }
-
-        val shouldAdoptTag =
-            UpdateVerdict.shouldAdoptMatchedTag(
-                codesAlreadyMatch = verdict.codesAlreadyMatch,
-                installedTag = app.installedVersion,
-                matchedTag = matchedRelease.tagName,
-                deviceRunsMatchedRelease = verdict.deviceRunsMatchedRelease,
-                identityContradicts = identityContradicts(app, matchedAsset),
-            )
-        reconcileInstalledProvenance(
-            app = app,
-            write = write,
-            matchedRelease = matchedRelease,
-            matchedAsset = matchedAsset,
-            isUpdateAvailable = verdict.isUpdateAvailable,
-            shouldAdoptTag = shouldAdoptTag,
-            now = now,
-        )
-
-        if (variantReport is VariantReport.Observed && variantReport.wasLost != app.preferredVariantStale) {
-            installedAppsDao.updateVariantStaleness(app.packageName, variantReport.wasLost)
-        }
-        return true
-    }
-
-    private fun resolveLatestVersionCode(
-        app: InstalledAppEntity,
-        matchedRelease: GithubRelease,
-        matchedAsset: GithubAsset,
-        canonicalMatchedDigest: String?,
-    ): Long? {
-        val assetChanged =
-            VersionMath.assetBuildChanged(
-                matchedReleaseId = matchedRelease.id,
-                matchedAssetId = matchedAsset.id,
-                matchedDigest = canonicalMatchedDigest,
-                matchedSize = matchedAsset.size,
-                storedReleaseId = app.latestReleaseId,
-                storedAssetId = app.latestAssetId,
-                storedDigest = app.latestAssetDigest,
-                storedSize = app.latestAssetSize,
-            )
-        return if (matchedRelease.tagName == app.latestVersion && !assetChanged) app.latestVersionCode else null
-    }
-
-    // The tag and the identity of the installed build move together or not at all. A proven digest
-    // rebinds every provenance field; a row that proves nothing but carries no identity at all may
-    // still adopt the tag; anything else only backfills the publish time the window resolved.
-    @Suppress("LongParameterList")
-    private suspend fun reconcileInstalledProvenance(
-        app: InstalledAppEntity,
-        write: UpdateWrite.Known,
-        matchedRelease: GithubRelease,
-        matchedAsset: GithubAsset,
-        isUpdateAvailable: Boolean,
-        shouldAdoptTag: Boolean,
-        now: Long,
-    ) {
-        val storedInstalledDigest = ArtifactDigest.canonical(app.installedAssetDigest)
-        val provenDigest = ArtifactDigest.canonical(write.provenDigest)
-        val verifiedDigest =
-            provenDigest ?: ArtifactDigest.canonical(matchedAsset.digest)?.takeIf {
-                storedInstalledDigest != null && storedInstalledDigest == it
-            }
-        val localOnlyDigest = ArtifactDigest.canonical(write.localOnlyDigest)
-        when {
-            provenDigest != null || (shouldAdoptTag && verifiedDigest != null) -> {
-                applyProvenIdentity(app, write, matchedRelease, matchedAsset, verifiedDigest!!, now)
-            }
-
-            localOnlyDigest != null -> {
-                applyLocalOnlyDigest(app.packageName, localOnlyDigest, write)
-            }
-
-            shouldAdoptTag && hasNoStoredIdentity(app, storedInstalledDigest) -> {
-                installedAppsDao.adoptMatchedTag(
-                    app = app,
-                    matchedTag = matchedRelease.tagName,
-                    isUpdateAvailable = isUpdateAvailable,
-                )
-            }
-
-            write.backfilledPublishedAt != null -> {
-                installedAppsDao.setInstalledReleasePublishedAt(app.packageName, write.backfilledPublishedAt)
-            }
-        }
-    }
-
-    @Suppress("LongParameterList")
-    private suspend fun applyProvenIdentity(
-        app: InstalledAppEntity,
-        write: UpdateWrite.Known,
-        matchedRelease: GithubRelease,
-        matchedAsset: GithubAsset,
-        verifiedDigest: String,
-        now: Long,
-    ) {
-        installedAppsDao.adoptMatchedTagWithIdentity(
-            packageName = app.packageName,
-            installedVersion = matchedRelease.tagName,
-            installedVersionName = app.installedVersionName,
-            installedVersionCode = app.installedVersionCode,
-            releaseId = matchedRelease.id,
-            assetId = matchedAsset.id,
-            digest = verifiedDigest,
-            publishedAt = matchedRelease.publishedAt,
-            boundAt = write.provenInstalledAt ?: app.boundAt ?: now,
-            assetName = write.provenAssetName ?: matchedAsset.name,
-        )
-        write.claimedVariant?.let { pin ->
-            installedAppsDao.updatePreferredVariant(
-                packageName = app.packageName,
-                variant = pin.variant,
-                tokens = pin.tokens,
-                glob = pin.glob,
-                pickedIndex = pin.pickedIndex,
-                siblingCount = pin.siblingCount,
-            )
-        }
-    }
-
-    private suspend fun applyLocalOnlyDigest(
-        packageName: String,
-        localOnlyDigest: String,
-        write: UpdateWrite.Known,
-    ) {
-        installedAppsDao.setLocalInstalledDigest(
-            packageName = packageName,
-            digest = localOnlyDigest,
-            boundAt = write.localOnlyInstalledAt,
-        )
-        if (write.backfilledPublishedAt != null) {
-            installedAppsDao.setInstalledReleasePublishedAt(packageName, write.backfilledPublishedAt)
-        }
-    }
-
-    private fun hasNoStoredIdentity(
-        app: InstalledAppEntity,
-        storedInstalledDigest: String?,
-    ): Boolean = app.installedAssetId == null && storedInstalledDigest == null && app.installedReleaseId == null
 }
 
-// Adoption may rewrite the tag only when the stored identity does not contradict the release it
-// is being relabelled with.
 internal fun identityContradicts(
     app: InstalledAppEntity,
     matchedAsset: GithubAsset,

@@ -276,11 +276,14 @@ class InstalledAppsRepositoryImpl internal constructor(
         packageName: String,
         installedAt: Long,
     ) {
-        installedAppsDao.anchorInstallTimestampIfUnset(packageName, installedAt)
+        updateStore.anchorInstallTimestampIfUnset(packageName, installedAt)
     }
 
     override suspend fun updateApp(app: InstalledApp) {
-        updateStore.rewriteRow(app.packageName) { app.toEntity() }
+        updateStore.rewriteRow(
+            packageName = app.packageName,
+            explicitAdvisory = app.advisory,
+        ) { app.toEntity() }
     }
 
     override suspend fun recordInstallHandoff(
@@ -349,7 +352,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         packageName: String,
         signingFingerprint: String,
     ) {
-        installedAppsDao.updateSigningFingerprint(packageName, signingFingerprint)
+        updateStore.updateSigningFingerprint(packageName, signingFingerprint)
     }
 
     override suspend fun updatePendingStatus(
@@ -377,9 +380,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         packageName: String,
         enabled: Boolean,
     ) {
-        updateStore.writeUpdateState(packageName) {
-            installedAppsDao.updateIncludePreReleases(packageName, enabled)
-        }
+        updateStore.setIncludePreReleases(packageName, enabled)
     }
 
     override suspend fun setUpdateCheckEnabled(
@@ -387,7 +388,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         enabled: Boolean,
     ) {
         val operationId = newDiagnosticOperationId()
-        val updated = installedAppsDao.updateUpdateCheckEnabled(packageName, enabled)
+        val updated = updateStore.setUpdateCheckEnabled(packageName, enabled)
         reportDbWrite(
             operationId = operationId,
             stage = "setUpdateCheckEnabled",
@@ -402,8 +403,6 @@ class InstalledAppsRepositoryImpl internal constructor(
             } catch (e: Exception) {
                 logger.warn("Failed to re-check after enabling update check for $packageName", e)
             }
-        } else {
-            updateStore.clearStoredUpdateState(packageName)
         }
     }
 
@@ -413,13 +412,11 @@ class InstalledAppsRepositoryImpl internal constructor(
         fallbackToOlderReleases: Boolean,
     ) {
         val normalized = regex?.trim()?.takeIf { it.isNotEmpty() }
-        updateStore.writeUpdateState(packageName) {
-            installedAppsDao.updateAssetFilter(
-                packageName = packageName,
-                regex = normalized,
-                fallback = fallbackToOlderReleases,
-            )
-        }
+        updateStore.setAssetFilter(
+            packageName = packageName,
+            regex = normalized,
+            fallbackToOlderReleases = fallbackToOlderReleases,
+        )
 
         try {
             checkForUpdates(packageName, userInitiated = true)
@@ -437,9 +434,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         packageName: String,
         enabled: Boolean,
     ) {
-        updateStore.writeUpdateState(packageName) {
-            installedAppsDao.updateDetectAssetRebuildsInRelease(packageName, enabled)
-        }
+        updateStore.setDetectAssetRebuildsInRelease(packageName, enabled)
 
         try {
             checkForUpdates(packageName, userInitiated = true)
@@ -464,16 +459,14 @@ class InstalledAppsRepositoryImpl internal constructor(
         val normalizedVariant = variant?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedTokens = tokens?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedGlob = glob?.trim()?.takeIf { it.isNotEmpty() }
-        updateStore.writeUpdateState(packageName) {
-            installedAppsDao.updatePreferredVariant(
-                packageName = packageName,
-                variant = normalizedVariant,
-                tokens = normalizedTokens,
-                glob = normalizedGlob,
-                pickedIndex = pickedIndex,
-                siblingCount = siblingCount?.takeIf { it > 0 },
-            )
-        }
+        updateStore.setPreferredVariant(
+            packageName = packageName,
+            variant = normalizedVariant,
+            tokens = normalizedTokens,
+            glob = normalizedGlob,
+            pickedIndex = pickedIndex,
+            siblingCount = siblingCount?.takeIf { it > 0 },
+        )
 
         try {
             checkForUpdates(packageName, userInitiated = true)

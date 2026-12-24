@@ -313,8 +313,15 @@ private class PreviewRecordingGateway(
         context: NetworkAttemptContext,
     ): NetworkGateway.Admission {
         admitted += egress to context
-        deny(context)?.let { return it }
-        return NetworkGateway.Admission.Grant(NetworkGateway.Lease(nextLeaseId.getAndIncrement()))
+        val denied = deny(context)
+        val anonGithub =
+            egress.host == zed.rainxch.core.data.scheduling.UpdateEgress.GITHUB_HOST &&
+                egress.credentialGroup.endsWith(":anon")
+        return when {
+            denied != null -> denied
+            anonGithub -> NetworkGateway.Admission.FailFast(FailureCode.AuthRequired, reason = "anonymousGithubDisabled")
+            else -> NetworkGateway.Admission.Grant(NetworkGateway.Lease(nextLeaseId.getAndIncrement()))
+        }
     }
 
     override suspend fun release(lease: NetworkGateway.Lease) = Unit

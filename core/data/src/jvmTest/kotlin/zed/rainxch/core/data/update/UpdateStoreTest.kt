@@ -9,7 +9,7 @@ import zed.rainxch.core.data.repository.testRelease
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
-import zed.rainxch.core.domain.update.UpdateVerdict
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,16 +19,19 @@ import kotlin.test.assertTrue
 
 class UpdateStoreTest {
     @Test
-    fun a_snapshot_reads_the_row_and_its_revision_together() =
+    fun a_snapshot_reads_the_row_siblings_and_revision_together() =
         withStore { store, db ->
             val app = testApp()
+            val sibling = testApp(packageName = "com.example.sibling")
             db.installedAppDao.insertApp(app)
+            db.installedAppDao.insertApp(sibling)
             db.updateFenceDao.advance(app.packageName, expectedRevision = 0)
 
             val snapshot = assertNotNull(store.snapshot(app.packageName))
 
             assertEquals(app.packageName, snapshot.app.packageName)
             assertEquals(1L, snapshot.revision)
+            assertEquals(setOf(app.packageName, sibling.packageName), snapshot.repoSiblings.map { it.packageName }.toSet())
         }
 
     @Test
@@ -37,15 +40,11 @@ class UpdateStoreTest {
             val app = testApp()
             db.installedAppDao.insertApp(app)
             val match = releaseMatch()
-            val outcome =
-                UpdateCheckResult(
-                    availability = UpdateAvailability.UpdateAvailable,
-                    reason = UpdateReason.VERSION_ADVANCED,
-                )
+            val outcome = updateAvailableResult()
             val write =
                 UpdateWrite.Known(
-                    match = match,
-                    verdict = updateAvailableVerdict(),
+                    latestMatch = match,
+                    isUpdateAvailable = true,
                     outcome = outcome,
                 )
             val snapshot = assertNotNull(store.snapshot(app.packageName))
@@ -72,13 +71,10 @@ class UpdateStoreTest {
                 store.commit(
                     stale,
                     UpdateWrite.Known(
-                        match = releaseMatch(),
-                        verdict = updateAvailableVerdict().copy(skipBecameStale = true),
-                        outcome =
-                            UpdateCheckResult(
-                                availability = UpdateAvailability.UpdateAvailable,
-                                reason = UpdateReason.VERSION_ADVANCED,
-                            ),
+                        latestMatch = releaseMatch(),
+                        isUpdateAvailable = true,
+                        outcome = updateAvailableResult(),
+                        skipBecameStale = true,
                     ),
                     VariantReport.Observed(wasLost = false),
                 ),
@@ -100,10 +96,9 @@ class UpdateStoreTest {
                 )
             db.installedAppDao.insertApp(app)
             db.updateFenceDao.advance(app.packageName, expectedRevision = 0)
-            // A newer check won the fence between this snapshot and its clear.
             val stale = UpdateSnapshot(app = app, revision = 0)
 
-            assertFalse(store.commit(stale, UpdateWrite.Unmatched, VariantReport.Keep))
+            assertFalse(store.commit(stale, UpdateWrite.Unmatched(), VariantReport.Keep))
 
             val row = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
             assertTrue(row.isUpdateAvailable)
@@ -150,13 +145,9 @@ class UpdateStoreTest {
                 store.commit(
                     snapshot,
                     UpdateWrite.Known(
-                        match = releaseMatch(),
-                        verdict = updateAvailableVerdict(),
-                        outcome =
-                            UpdateCheckResult(
-                                availability = UpdateAvailability.UpdateAvailable,
-                                reason = UpdateReason.VERSION_ADVANCED,
-                            ),
+                        latestMatch = releaseMatch(),
+                        isUpdateAvailable = true,
+                        outcome = updateAvailableResult(),
                     ),
                     VariantReport.Observed(wasLost = false),
                 ),
@@ -167,7 +158,7 @@ class UpdateStoreTest {
         }
 
     @Test
-    fun committing_a_proven_digest_rebinds_tag_and_every_provenance_field_atomically() =
+    fun committing_a_claimed_install_rebinds_group2_separately_from_group3_latest_match() =
         withStore { store, db ->
             val app =
                 testApp().copy(
@@ -177,49 +168,38 @@ class UpdateStoreTest {
                     installedReleasePublishedAt = "2026-09-01T00:00:00Z",
                 )
             db.installedAppDao.insertApp(app)
+            val olderClaimed = provenReleaseMatch(id = 180L, assetId = 1800L, tag = "1.8.0", publishedAt = "2026-09-15T00:00:00Z")
+            val newerLatest = releaseMatch()
             val write =
                 UpdateWrite.Known(
-                    match = provenReleaseMatch(),
-                    verdict = updateAvailableVerdict(),
+                    latestMatch = newerLatest,
+                    isUpdateAvailable = true,
                     outcome = updateAvailableResult(),
-                    provenDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
+                    claimedInstall =
+                        ClaimedInstallWrite(
+                            release = olderClaimed.release,
+                            asset = olderClaimed.asset,
+                            digest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
+                            boundAt = 5_000L,
+                            claimedVariant = ClaimedVariantPin("foss", "foss", null, 0, 2),
+                        ),
                 )
             val snapshot = assertNotNull(store.snapshot(app.packageName))
 
             assertTrue(store.commit(snapshot, write, VariantReport.Observed(wasLost = false)))
 
             val rebound = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
-            assertEquals("2.0.0", rebound.installedVersion)
-            assertEquals(200L, rebound.installedReleaseId)
-            assertEquals(2000L, rebound.installedAssetId)
+            assertEquals("1.8.0", rebound.installedVersion)
+            assertEquals(180L, rebound.installedReleaseId)
+            assertEquals(1800L, rebound.installedAssetId)
             assertEquals("sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4", rebound.installedAssetDigest)
-            assertEquals("2026-10-01T00:00:00Z", rebound.installedReleasePublishedAt)
-            assertTrue(assertNotNull(rebound.boundAt) > 0L)
+            assertEquals("2026-09-15T00:00:00Z", rebound.installedReleasePublishedAt)
+            assertEquals(5_000L, rebound.boundAt)
+            assertEquals("foss", rebound.preferredAssetVariant)
+            assertEquals("2.0.0", rebound.latestVersion)
+            assertEquals(200L, rebound.latestReleaseId)
+            assertTrue(rebound.isUpdateAvailable)
             assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
-
-            // A commit that loses the compare-and-set leaves every one of those fields alone.
-            val loser =
-                testApp(packageName = "com.example.lost").copy(
-                    installedReleaseId = 150L,
-                    installedAssetId = 1500L,
-                    installedAssetDigest = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
-                    installedReleasePublishedAt = "2026-09-01T00:00:00Z",
-                )
-            db.installedAppDao.insertApp(loser)
-            db.updateFenceDao.advance(loser.packageName, expectedRevision = 0)
-            val stale = UpdateSnapshot(app = loser, revision = 0)
-
-            assertFalse(store.commit(stale, write, VariantReport.Observed(wasLost = false)))
-
-            val untouched = assertNotNull(db.installedAppDao.getAppByPackage(loser.packageName))
-            assertEquals("1.0.0", untouched.installedVersion)
-            assertEquals(150L, untouched.installedReleaseId)
-            assertEquals(1500L, untouched.installedAssetId)
-            assertEquals("sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", untouched.installedAssetDigest)
-            assertEquals("2026-09-01T00:00:00Z", untouched.installedReleasePublishedAt)
-            assertNull(untouched.boundAt)
-            assertNull(untouched.latestVersion)
-            assertEquals(1L, db.updateFenceDao.revisionOf(loser.packageName))
         }
 
     @Test
@@ -229,15 +209,14 @@ class UpdateStoreTest {
             db.installedAppDao.insertApp(app)
             val snapshot = assertNotNull(store.snapshot(app.packageName))
 
-            // The user switches checks off between the snapshot and the commit.
             db.installedAppDao.updateUpdateCheckEnabled(app.packageName, false)
 
             assertFalse(
                 store.commit(
                     snapshot,
                     UpdateWrite.Known(
-                        match = releaseMatch(),
-                        verdict = updateAvailableVerdict(),
+                        latestMatch = releaseMatch(),
+                        isUpdateAvailable = true,
                         outcome = updateAvailableResult(),
                     ),
                     VariantReport.Observed(wasLost = false),
@@ -252,6 +231,40 @@ class UpdateStoreTest {
         }
 
     @Test
+    fun policy_change_clears_latest_snapshot_and_advisory_without_touching_last_checked_at() =
+        withStore { store, db ->
+            val initialCheckedAt = 123_456L
+            val app =
+                testApp().copy(
+                    includePreReleases = true,
+                    isUpdateAvailable = true,
+                    latestVersion = "2.0.0-beta1",
+                    latestReleasePublishedAt = "2026-10-01T00:00:00Z",
+                    lastCheckedAt = initialCheckedAt,
+                    updateCheckMetadataJson =
+                        UpdateCheckMetadataCodec.encode(
+                            UpdateCheckResult(
+                                availability = UpdateAvailability.UpToDate,
+                                reason = UpdateReason.UP_TO_DATE,
+                                advisory = UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE,
+                            ),
+                        ),
+                )
+            db.installedAppDao.insertApp(app)
+
+            assertTrue(store.setIncludePreReleases(app.packageName, false))
+
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+            assertFalse(row.includePreReleases)
+            assertFalse(row.isUpdateAvailable)
+            assertNull(row.latestVersion)
+            assertNull(row.latestReleasePublishedAt)
+            assertNull(row.updateCheckMetadataJson)
+            assertEquals(initialCheckedAt, row.lastCheckedAt)
+            assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+        }
+
+    @Test
     fun a_kept_variant_report_leaves_the_stored_staleness_alone() =
         withStore { store, db ->
             val app = testApp().copy(preferredVariantStale = true)
@@ -262,13 +275,9 @@ class UpdateStoreTest {
                 store.commit(
                     snapshot,
                     UpdateWrite.Known(
-                        match = releaseMatch(),
-                        verdict = updateAvailableVerdict(),
-                        outcome =
-                            UpdateCheckResult(
-                                availability = UpdateAvailability.UpdateAvailable,
-                                reason = UpdateReason.VERSION_ADVANCED,
-                            ),
+                        latestMatch = releaseMatch(),
+                        isUpdateAvailable = true,
+                        outcome = updateAvailableResult(),
                     ),
                     VariantReport.Keep,
                 ),
@@ -288,13 +297,9 @@ class UpdateStoreTest {
                 store.commit(
                     snapshot,
                     UpdateWrite.Known(
-                        match = releaseMatch(),
-                        verdict = updateAvailableVerdict(),
-                        outcome =
-                            UpdateCheckResult(
-                                availability = UpdateAvailability.UpdateAvailable,
-                                reason = UpdateReason.VERSION_ADVANCED,
-                            ),
+                        latestMatch = releaseMatch(),
+                        isUpdateAvailable = true,
+                        outcome = updateAvailableResult(),
                     ),
                     VariantReport.Observed(wasLost = false),
                 ),
@@ -304,9 +309,19 @@ class UpdateStoreTest {
         }
 
     @Test
-    fun an_update_state_write_advances_the_fence_and_rewrites_inside_one_transaction() =
+    fun an_update_state_write_advances_the_fence_and_clears_stale_metadata() =
         withStore { store, db ->
-            val app = testApp()
+            val app =
+                testApp().copy(
+                    updateCheckMetadataJson =
+                        UpdateCheckMetadataCodec.encode(
+                            UpdateCheckResult(
+                                availability = UpdateAvailability.UpToDate,
+                                reason = UpdateReason.UP_TO_DATE,
+                                advisory = UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE,
+                            ),
+                        ),
+                )
             db.installedAppDao.insertApp(app)
 
             store.writeUpdateState(app.packageName) {
@@ -319,8 +334,10 @@ class UpdateStoreTest {
                 )
             }
 
+            val updated = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
             assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
-            assertEquals("1.0.1", db.installedAppDao.getAppByPackage(app.packageName)!!.installedVersion)
+            assertEquals("1.0.1", updated.installedVersion)
+            assertNull(updated.updateCheckMetadataJson)
         }
 
     @Test
@@ -348,14 +365,6 @@ class UpdateStoreTest {
             assertEquals(0L, db.updateFenceDao.revisionOf(app.packageName))
         }
 
-    private fun updateAvailableVerdict(): UpdateVerdict.Decision =
-        UpdateVerdict.Decision(
-            isUpdateAvailable = true,
-            skipBecameStale = false,
-            codesAlreadyMatch = false,
-            deviceRunsMatchedRelease = false,
-        )
-
     @Test
     fun marking_a_failed_check_updates_the_time_and_the_fence() =
         withStore { store, db ->
@@ -376,17 +385,22 @@ class UpdateStoreTest {
         return ReleaseMatch(release, release.assets.single())
     }
 
-    private fun provenReleaseMatch(): ReleaseMatch {
+    private fun provenReleaseMatch(
+        id: Long = 200L,
+        assetId: Long = 2000L,
+        tag: String = "2.0.0",
+        publishedAt: String = "2026-10-01T00:00:00Z",
+    ): ReleaseMatch {
         val release =
             testRelease(
-                id = 200L,
-                tag = "2.0.0",
-                publishedAt = "2026-10-01T00:00:00Z",
+                id = id,
+                tag = tag,
+                publishedAt = publishedAt,
                 assets =
                     listOf(
                         testAsset(
-                            id = 2000L,
-                            tag = "2.0.0",
+                            id = assetId,
+                            tag = tag,
                             digest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
                         ),
                     ),

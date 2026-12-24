@@ -6,29 +6,32 @@ import zed.rainxch.core.data.network.BACKEND_ORIGIN
 internal class UpdateEgress(
     private val credentialTracker: CredentialGenerationTracker,
 ) {
-    fun backend(): NetworkEgress =
+    fun backend(source: NetworkSource = NetworkSource.UpdateCheck): NetworkEgress =
         NetworkEgress(
             host = BACKEND_HOST,
             credentialGroup = BACKEND_GROUP,
             trafficClass = NetworkTrafficClass.Metadata,
-            source = NetworkSource.UpdateCheck,
+            source = source,
         )
 
-    fun github(): NetworkEgress =
+    fun github(source: NetworkSource = NetworkSource.UpdateCheck): NetworkEgress =
         NetworkEgress(
             host = GITHUB_HOST,
             credentialGroup = credentialTracker.githubCredentialGroup(),
             trafficClass = NetworkTrafficClass.Metadata,
-            source = NetworkSource.UpdateCheck,
+            source = source,
         )
 
-    fun forgejo(host: String): NetworkEgress {
+    fun forgejo(
+        host: String,
+        source: NetworkSource = NetworkSource.UpdateCheck,
+    ): NetworkEgress {
         val normalized = host.trim().lowercase()
         return NetworkEgress(
             host = normalized,
             credentialGroup = credentialTracker.forgejoCredentialGroup(normalized),
             trafficClass = NetworkTrafficClass.Metadata,
-            source = NetworkSource.UpdateCheck,
+            source = source,
         )
     }
 

@@ -52,6 +52,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
@@ -348,6 +349,23 @@ class AutoUpdateWorker(
                     "Signing fingerprint verification failed for ${app.appName}, blocking auto-update",
                 )
             }
+        }
+
+        val installedCode = currentApp?.installedVersionCode ?: 0L
+        val downloadedCode = apkInfo?.versionCode ?: 0L
+        if (currentApp != null && installedCode > 0L && downloadedCode in 1L until installedCode) {
+            Logger.w {
+                "AutoUpdateWorker: Blocking downgrade for ${app.appName}: " +
+                    "downloaded versionCode=$downloadedCode < installed=$installedCode"
+            }
+            File(filePath).delete()
+            installedAppsRepository.updateApp(
+                currentApp.copy(
+                    isUpdateAvailable = false,
+                    advisory = UpdateAdvisory.DOWNGRADE_REQUIRED,
+                ),
+            )
+            return
         }
 
         if (apkInfo == null) {

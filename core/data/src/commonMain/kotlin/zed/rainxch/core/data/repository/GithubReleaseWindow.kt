@@ -21,7 +21,6 @@ import zed.rainxch.core.data.network.discardBody
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.domain.model.account.github.GithubRelease
-import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.utils.VersionMath
 import java.io.IOException
@@ -69,20 +68,16 @@ internal suspend fun fetchGithubReleaseWindow(
     client: HttpClient,
     owner: String,
     repo: String,
-    includePreReleases: Boolean,
     perPage: Int,
-    installedVersion: String? = null,
 ): List<GithubRelease> =
-    fetchGithubReleaseWindowResult(client, owner, repo, includePreReleases, perPage, installedVersion)
+    fetchGithubReleaseWindowResult(client, owner, repo, perPage)
         .getOrElse { emptyList() }
 
 internal suspend fun fetchGithubReleaseWindowResult(
     client: HttpClient,
     owner: String,
     repo: String,
-    includePreReleases: Boolean,
     perPage: Int,
-    installedVersion: String? = null,
 ): Result<List<GithubRelease>> =
     client
         .executeRequest<List<ReleaseNetwork>> {
@@ -91,7 +86,7 @@ internal suspend fun fetchGithubReleaseWindowResult(
                 parameter("per_page", perPage)
             }
         }.map { releases ->
-            normalizeReleaseWindow(releases, owner, repo, includePreReleases, installedVersion)
+            normalizeRawReleaseWindow(releases, owner, repo)
         }.onFailure { error ->
             Logger.e { "Failed to fetch releases for $owner/$repo: ${error.message}" }
         }
@@ -100,14 +95,12 @@ internal suspend fun fetchGithubReleaseWindowDetailed(
     client: HttpClient,
     owner: String,
     repo: String,
-    includePreReleases: Boolean,
     perPage: Int,
-    installedVersion: String? = null,
 ): GithubWindowResponse {
     val fetched = executeGithubWindowGet(client, owner, repo, perPage)
     val response = fetched.response ?: return fetched.error!!
     return if (response.status.isSuccess()) {
-        decodeSuccessResponse(response, owner, repo, includePreReleases, installedVersion)
+        decodeSuccessResponse(response, owner, repo)
     } else {
         val mapped = mapGithubErrorStatus(response)
         response.discardBody()
@@ -155,8 +148,6 @@ private suspend fun decodeSuccessResponse(
     response: HttpResponse,
     owner: String,
     repo: String,
-    includePreReleases: Boolean,
-    installedVersion: String? = null,
 ): GithubWindowResponse {
     val contentType = response.contentType()
     if (contentType != null && contentType.match(ContentType.Text.Html)) {
@@ -178,7 +169,7 @@ private suspend fun decodeSuccessResponse(
     }
     return try {
         val decoded = gitHubJson.decodeFromString<List<ReleaseNetwork>>(rawBody)
-        GithubWindowResponse.Success(normalizeReleaseWindow(decoded, owner, repo, includePreReleases, installedVersion))
+        GithubWindowResponse.Success(normalizeRawReleaseWindow(decoded, owner, repo))
     } catch (e: Exception) {
         Logger.w(e) { "Failed to decode GitHub releases JSON for $owner/$repo" }
         GithubWindowResponse.NetworkFailure(isConnectivityError = false, detail = e::class.simpleName)
@@ -231,12 +222,10 @@ private fun mapGithubErrorStatus(response: HttpResponse): GithubWindowResponse {
     }
 }
 
-private fun normalizeReleaseWindow(
+private fun normalizeRawReleaseWindow(
     releases: List<ReleaseNetwork>,
     owner: String,
     repo: String,
-    includePreReleases: Boolean,
-    installedVersion: String? = null,
 ): List<GithubRelease> =
     releases
         .asSequence()
@@ -254,10 +243,6 @@ private fun normalizeReleaseWindow(
                         "treating as pre-release=true"
                 }
             }
-        }.filter { release ->
-            includePreReleases ||
-                !release.isEffectivelyPreRelease() ||
-                VersionMath.isExactSameVersion(release.tagName, installedVersion)
         }.toList()
 
 private class FetchAttempt(

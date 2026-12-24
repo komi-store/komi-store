@@ -49,10 +49,13 @@ import zed.rainxch.core.data.scheduling.GatewayNetworkGenerationBridge
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.UpdateTasksImpl
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.data.update.LocalProbePort
+import zed.rainxch.core.data.update.SourceObservationIngress
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.scheduling.UpdateTasks
+import zed.rainxch.core.domain.update.ReleaseObservationPort
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -99,29 +102,38 @@ class ProductionKoinGraphSmokeTest {
             assertEquals("https://mirror.example/{url}", activeTemplate)
 
             val koin = app.koin
-            assertIs<DefaultNetworkGateway>(koin.get<NetworkGateway>())
-            koin.get<CredentialGenerationTracker>()
-            val hostTokens = assertIs<HostTokenRepositoryImpl>(koin.get<HostTokenRepository>())
-            val tokenStore = koin.get<TokenStore>()
-            assertIs<UpdateTasksImpl>(koin.get<UpdateTasks>())
-            assertIs<InstalledAppsRepositoryImpl>(koin.get<InstalledAppsRepository>())
-            koin.get<InstalledAppsWindowCheckRunner>()
-            koin.get<GatewayNetworkGenerationBridge>()
-
-            resources.githubClientProvider = koin.get<GitHubClientProvider>()
-            resources.backendApiClient = koin.get<BackendApiClient>()
-            resources.forgejoClientRegistry = koin.get<ForgejoClientRegistry>()
-            resources.coilHttpClientProvider = koin.get<CoilHttpClientProvider>()
-            resources.discoveryAuxClientProvider = koin.get<DiscoveryAuxClientProvider>()
-
-            runBlocking {
-                assertNull(hostTokens.get("codeberg.org"))
-                assertNull(tokenStore.currentToken())
-            }
+            verifyResolvedGraph(koin, resources)
         } finally {
             resources.close(koinScope, app)
             ProxyManager.restoreTestSnapshot(savedProxySnapshot)
             tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    private fun verifyResolvedGraph(
+        koin: org.koin.core.Koin,
+        resources: TestResources,
+    ) {
+        assertIs<DefaultNetworkGateway>(koin.get<NetworkGateway>())
+        koin.get<CredentialGenerationTracker>()
+        val hostTokens = assertIs<HostTokenRepositoryImpl>(koin.get<HostTokenRepository>())
+        val tokenStore = koin.get<TokenStore>()
+        assertIs<UpdateTasksImpl>(koin.get<UpdateTasks>())
+        assertIs<InstalledAppsRepositoryImpl>(koin.get<InstalledAppsRepository>())
+        assertIs<SourceObservationIngress>(koin.get<ReleaseObservationPort>())
+        koin.get<LocalProbePort>()
+        koin.get<InstalledAppsWindowCheckRunner>()
+        koin.get<GatewayNetworkGenerationBridge>()
+
+        resources.githubClientProvider = koin.get<GitHubClientProvider>()
+        resources.backendApiClient = koin.get<BackendApiClient>()
+        resources.forgejoClientRegistry = koin.get<ForgejoClientRegistry>()
+        resources.coilHttpClientProvider = koin.get<CoilHttpClientProvider>()
+        resources.discoveryAuxClientProvider = koin.get<DiscoveryAuxClientProvider>()
+
+        runBlocking {
+            assertNull(hostTokens.get("codeberg.org"))
+            assertNull(tokenStore.currentToken())
         }
     }
 }

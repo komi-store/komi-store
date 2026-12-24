@@ -1,6 +1,17 @@
 package zed.rainxch.core.domain.model.installation
 
-import zed.rainxch.core.domain.update.UpdateVerdict
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.update.ArbiterDecision
+import zed.rainxch.core.domain.update.AssetCandidate
+import zed.rainxch.core.domain.update.InstallBindingState
+import zed.rainxch.core.domain.update.NarrowedContext
+import zed.rainxch.core.domain.update.ObservationBatch
+import zed.rainxch.core.domain.update.ReleaseCandidate
+import zed.rainxch.core.domain.update.SelectedAssetMatch
+import zed.rainxch.core.domain.update.SourceContractProfile
+import zed.rainxch.core.domain.update.UpdateArbiter
+import zed.rainxch.core.domain.update.UpdateEvaluationInput
+import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -502,6 +513,9 @@ class InstalledAppUpdatesTest {
         val afterInstall =
             offeredWithNightlyAvailable.confirmInstall(
                 tag = "nightly",
+                releaseId = 100L,
+                assetId = 101L,
+                releasePublishedAt = "2026-09-01T00:00:00Z",
                 assetName = "a",
                 assetUrl = "u",
                 versionName = "26.09.01",
@@ -511,58 +525,57 @@ class InstalledAppUpdatesTest {
             )
 
         val verdict =
-            UpdateVerdict.decide(
-                UpdateVerdict.Evidence(
-                    installed =
-                        UpdateVerdict.InstalledRelease(
-                            tag = afterInstall.installedVersion,
-                            versionCode = afterInstall.installedVersionCode,
-                        ),
-                    stored =
-                        UpdateVerdict.StoredRelease(
-                            latestTag = afterInstall.latestVersion,
-                            latestVersionCode = afterInstall.latestVersionCode,
-                            publishedAt = "2026-09-01T00:00:00Z",
-                            wasUpdateAvailable = afterInstall.isUpdateAvailable,
-                        ),
-                    matched =
-                        UpdateVerdict.MatchedRelease(
-                            tag = "nightly",
-                            publishedAt = "2026-09-01T00:00:00Z",
-                            isPrerelease = true,
-                        ),
-                    skippedTag = null,
-                ),
+            decideWithArbiter(
+                app = afterInstall,
+                matchedTag = "nightly",
+                matchedPublishedAt = "2026-09-01T00:00:00Z",
+                matchedReleaseId = 100L,
+                matchedAssetId = 101L,
+                matchedVersionCode = 500L,
+                isPrerelease = true,
+                binding =
+                    InstallBindingState.VerifiedBound(
+                        releaseId = 100L,
+                        assetId = 101L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-09-01T00:00:00Z",
+                        boundAt = 5_000L,
+                    ),
             )
 
-        assertFalse(verdict.isUpdateAvailable)
+        assertFalse(verdict)
     }
 
     @Test
     fun anUninstalledNightlyStaysOfferedAcrossScans() {
+        val installed =
+            app(
+                installedVersion = "nightly",
+                installedVersionCode = 400L,
+                latestVersion = "nightly",
+                latestVersionCode = 500L,
+                isUpdateAvailable = true,
+            )
         val verdict =
-            UpdateVerdict.decide(
-                UpdateVerdict.Evidence(
-                    installed =
-                        UpdateVerdict.InstalledRelease(tag = "nightly", versionCode = 400L),
-                    stored =
-                        UpdateVerdict.StoredRelease(
-                            latestTag = "nightly",
-                            latestVersionCode = 500L,
-                            publishedAt = "2026-09-01T00:00:00Z",
-                            wasUpdateAvailable = true,
-                        ),
-                    matched =
-                        UpdateVerdict.MatchedRelease(
-                            tag = "nightly",
-                            publishedAt = "2026-09-01T00:00:00Z",
-                            isPrerelease = true,
-                        ),
-                    skippedTag = null,
-                ),
+            decideWithArbiter(
+                app = installed,
+                matchedTag = "nightly",
+                matchedPublishedAt = "2026-09-02T00:00:00Z",
+                matchedReleaseId = 200L,
+                matchedAssetId = 201L,
+                matchedVersionCode = 500L,
+                isPrerelease = true,
+                binding =
+                    InstallBindingState.VerifiedBound(
+                        releaseId = 100L,
+                        assetId = 101L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-09-01T00:00:00Z",
+                        boundAt = 1_000L,
+                    ),
             )
 
-        assertTrue(verdict.isUpdateAvailable)
+        assertTrue(verdict)
     }
 
     @Test
@@ -865,21 +878,13 @@ class InstalledAppUpdatesTest {
                 versionCode = 200L,
             )
         val verdict =
-            UpdateVerdict.decide(
-                UpdateVerdict.Evidence(
-                    installed = UpdateVerdict.InstalledRelease(observed.installedVersion, observed.installedVersionCode),
-                    stored =
-                        UpdateVerdict.StoredRelease(
-                            latestTag = observed.latestVersion,
-                            latestVersionCode = observed.latestVersionCode,
-                            publishedAt = "2026-09-01T00:00:00Z",
-                            wasUpdateAvailable = observed.isUpdateAvailable,
-                        ),
-                    matched = UpdateVerdict.MatchedRelease(tag = "2.0.0", publishedAt = "2026-09-01T00:00:00Z", isPrerelease = false),
-                    skippedTag = null,
-                ),
+            decideWithArbiter(
+                app = observed,
+                matchedTag = "2.0.0",
+                matchedPublishedAt = "2026-09-01T00:00:00Z",
+                isPrerelease = false,
             )
-        assertFalse(verdict.isUpdateAvailable)
+        assertFalse(verdict)
     }
 
     @Test
@@ -1041,21 +1046,13 @@ class InstalledAppUpdatesTest {
             app(installedVersion = "1.0.0", latestVersion = "2.0.0", latestVersionCode = null)
 
         val preFix =
-            UpdateVerdict.decide(
-                UpdateVerdict.Evidence(
-                    installed = UpdateVerdict.InstalledRelease("1.0.0", 200L),
-                    stored =
-                        UpdateVerdict.StoredRelease(
-                            latestTag = "2.0.0",
-                            latestVersionCode = null,
-                            publishedAt = "2026-08-01T00:00:00Z",
-                            wasUpdateAvailable = false,
-                        ),
-                    matched = UpdateVerdict.MatchedRelease("2.0.0", "2026-08-01T00:00:00Z", false),
-                    skippedTag = null,
-                ),
+            decideWithArbiter(
+                app = afterExternalInstall.copy(installedVersionCode = 200L),
+                matchedTag = "2.0.0",
+                matchedPublishedAt = "2026-08-01T00:00:00Z",
+                isPrerelease = false,
             )
-        assertTrue(preFix.isUpdateAvailable)
+        assertTrue(preFix)
 
         assertFalse(
             afterExternalInstall.externalInstallUpdateFlag(
@@ -1115,5 +1112,72 @@ class InstalledAppUpdatesTest {
                 info(updatedAt = 1_797_000_178_122L, versionName = "1.9.4", versionCode = 23L),
             )
         assertEquals(PendingInstallResolution.Keep, resolution)
+    }
+
+    @Suppress("LongParameterList")
+    private fun decideWithArbiter(
+        app: InstalledApp,
+        matchedTag: String,
+        matchedPublishedAt: String,
+        matchedReleaseId: Long = 200L,
+        matchedAssetId: Long = 201L,
+        matchedVersionCode: Long? = null,
+        isPrerelease: Boolean = false,
+        binding: InstallBindingState = InstallBindingState.Unbound,
+    ): Boolean {
+        val epochMs = VersionMath.parsePublishedAtToInstant(matchedPublishedAt)?.toEpochMilliseconds()
+        val asset =
+            AssetCandidate(
+                id = matchedAssetId,
+                name = "app-$matchedTag.apk",
+                contentType = "application/vnd.android.package-archive",
+                downloadUrl = "https://example.invalid/app-$matchedTag.apk",
+                downloadSize = 1024L,
+                downloadDigest = null,
+                artifactSize = 1024L,
+                artifactDigest = null,
+                versionCode = matchedVersionCode,
+            )
+        val release =
+            ReleaseCandidate(
+                id = matchedReleaseId,
+                tagName = matchedTag,
+                name = matchedTag,
+                description = null,
+                isPrerelease = isPrerelease,
+                isEffectivelyPreRelease = isPrerelease,
+                effectivePublishedAt = matchedPublishedAt,
+                effectivePublishedAtEpochMs = epochMs,
+                assets = listOf(asset),
+            )
+        val batch =
+            ObservationBatch(
+                batchId = "test-batch",
+                observedAtMonotonicMs = 1L,
+                sourceProfile = SourceContractProfile.githubDirect(),
+                releases = listOf(release),
+            )
+        val narrowed =
+            NarrowedContext(
+                batch = batch,
+                appOwnedReleases = listOf(release),
+                installedAnchor = null,
+                installedIsPreRelease = VersionMath.isPreReleaseTag(app.installedVersion),
+                matchedTarget = SelectedAssetMatch(release, asset, false, matchedPublishedAt, epochMs),
+            )
+        val decision =
+            assertIs<ArbiterDecision.Final>(
+                UpdateArbiter.decide(
+                    narrowed = narrowed,
+                    state =
+                        UpdateEvaluationInput(
+                            app = app,
+                            binding = binding,
+                            systemVersionCode = app.installedVersionCode,
+                            canReadInstalledFile = false,
+                        ),
+                ),
+            )
+        return decision.result.availability == UpdateAvailability.UpdateAvailable
     }
 }

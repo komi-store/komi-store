@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.mappers
 
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
+import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.domain.model.installation.InstalledApp
 
 fun InstalledApp.toEntity(): InstalledAppEntity =
@@ -131,4 +132,5 @@ fun InstalledAppEntity.toDomain(): InstalledApp =
         pendingInstallVersionCode = pendingInstallVersionCode,
         pendingInstallStartedAt = pendingInstallStartedAt,
         detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+        advisory = updateCheckMetadataJson?.let { UpdateCheckMetadataCodec.decode(it)?.advisory },
     )

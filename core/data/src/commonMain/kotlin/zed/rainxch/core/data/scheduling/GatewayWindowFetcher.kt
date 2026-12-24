@@ -7,23 +7,25 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
-import zed.rainxch.core.data.mappers.toReleaseWindow
+import zed.rainxch.core.data.mappers.toRawReleaseWindow
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.repository.GithubWindowResponse
 import zed.rainxch.core.data.repository.fetchGithubReleaseWindowDetailed
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
+import zed.rainxch.core.domain.update.SourceKind
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 private const val RELEASE_WINDOW = 50
 
-// Executes the full route inside one call. Each hop is admitted by the gateway, the hop request
-// finishes before the lease is released, and AdapterSignal is reported before the next hop starts.
+// Executes the full route inside one call for a lightweight repo target, returning the raw
+// non-draft 50-release window so callers can share observations across channel policies.
 @Suppress("TooGenericExceptionCaught", "LongParameterList")
 internal class GatewayWindowFetcher(
     private val backendApiClient: BackendApiClient,
@@ -33,32 +35,30 @@ internal class GatewayWindowFetcher(
     private val updateEgress: UpdateEgress,
     private val logger: KomiStoreLogger,
     private val smartOverflowEnabled: Boolean = false,
-    private val backendFetch: suspend (InstalledAppEntity) -> Result<List<ReleaseNetwork>> = { app ->
+    private val backendFetch: suspend (RepoWindowTarget) -> Result<List<ReleaseNetwork>> = { target ->
         backendApiClient.getReleases(
-            owner = app.repoOwner,
-            name = app.repoName,
+            owner = target.owner,
+            name = target.repo,
             perPage = RELEASE_WINDOW,
         )
     },
-    private val githubFetch: suspend (InstalledAppEntity) -> GithubWindowResponse = { app ->
+    private val githubFetch: suspend (RepoWindowTarget) -> GithubWindowResponse = { target ->
         fetchGithubReleaseWindowDetailed(
             client = githubClient(),
-            owner = app.repoOwner,
-            repo = app.repoName,
-            includePreReleases = app.includePreReleases,
+            owner = target.owner,
+            repo = target.repo,
             perPage = RELEASE_WINDOW,
-            installedVersion = app.installedVersion,
         )
     },
-    private val forgejoFetch: suspend (String, InstalledAppEntity) -> Result<List<ReleaseNetwork>> = { host, app ->
+    private val forgejoFetch: suspend (String, RepoWindowTarget) -> Result<List<ReleaseNetwork>> = { host, target ->
         forgejoClientRegistry
             .clientFor(host)
-            .getReleases(app.repoOwner, app.repoName, perPage = RELEASE_WINDOW)
+            .getReleases(target.owner, target.repo, perPage = RELEASE_WINDOW)
     },
 ) : UpdateWindowFetcher {
-    override fun routeFor(app: InstalledAppEntity): List<UpdateHop> =
-        if (app.sourceHost != null) {
-            listOf(UpdateHop(UpdateHopKind.Forgejo, app.sourceHost.trim().lowercase()))
+    override fun routeFor(target: RepoWindowTarget): List<UpdateHop> =
+        if (target.sourceHost != null) {
+            listOf(UpdateHop(UpdateHopKind.Forgejo, target.sourceHost.trim().lowercase()))
         } else {
             listOf(
                 UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
@@ -71,16 +71,12 @@ internal class GatewayWindowFetcher(
         context: NetworkAttemptContext,
         onHostSelected: (String) -> Unit,
     ): WindowFetchResult =
-        fetchWindowWithCallbacks(
-            app = app,
+        fetchRawWindowWithCallbacks(
+            target = RepoWindowTarget.fromApp(app),
             context = context,
             onHostSelected = onHostSelected,
-            onWait = {},
-            onGranted = {},
-            beforeNetwork = { true },
         )
 
-    @Suppress("ReturnCount", "LongParameterList")
     override suspend fun fetchWindowWithCallbacks(
         app: InstalledAppEntity,
         context: NetworkAttemptContext,
@@ -88,17 +84,36 @@ internal class GatewayWindowFetcher(
         onWait: (TaskWaitReason) -> Unit,
         onGranted: () -> Unit,
         beforeNetwork: suspend () -> Boolean,
+    ): WindowFetchResult =
+        fetchRawWindowWithCallbacks(
+            target = RepoWindowTarget.fromApp(app),
+            context = context,
+            onHostSelected = onHostSelected,
+            onWait = onWait,
+            onGranted = onGranted,
+            beforeNetwork = beforeNetwork,
+        )
+
+    @Suppress("ReturnCount", "LongParameterList")
+    override suspend fun fetchRawWindowWithCallbacks(
+        target: RepoWindowTarget,
+        context: NetworkAttemptContext,
+        onHostSelected: (String) -> Unit,
+        onWait: (TaskWaitReason) -> Unit,
+        onGranted: () -> Unit,
+        beforeNetwork: suspend () -> Boolean,
     ): WindowFetchResult {
-        val hops = routeFor(app)
+        val hops = routeFor(target)
         if (hops.isEmpty()) {
             return WindowFetchResult.TerminalFailure(
                 TaskFailure(FailureCode.NetworkUnreachable, detail = "routeExhausted"),
             )
         }
         val overflowResults = mutableMapOf<Int, HopResult>()
+        var priorSwitchHop: HopResult.SwitchHop? = null
         for ((hopIndex, hop) in hops.withIndex()) {
             val hasNextHop = hopIndex + 1 < hops.size
-            val egress = egressFor(hop)
+            val egress = egressFor(hop, target.allowAnonGithubDirect)
             val attemptContext =
                 context.copy(
                     attemptId = "${context.attemptId ?: "hop"}-$hopIndex-${hop.kind.name.lowercase()}",
@@ -107,7 +122,7 @@ internal class GatewayWindowFetcher(
             val hopResult =
                 overflowResults.remove(hopIndex)
                     ?: executeHopWithAdmission(
-                        app = app,
+                        target = target,
                         hops = hops,
                         hopIndex = hopIndex,
                         hop = hop,
@@ -120,41 +135,60 @@ internal class GatewayWindowFetcher(
                         beforeNetwork = beforeNetwork,
                         overflowResults = overflowResults,
                     )
-            when (hopResult) {
-                is HopResult.Releases -> {
-                    return WindowFetchResult.Releases(hopResult.releases)
-                }
-
-                is HopResult.TerminalFailure -> {
-                    return WindowFetchResult.TerminalFailure(hopResult.failure)
-                }
-
-                HopResult.CheckDisabled -> {
-                    return WindowFetchResult.CheckDisabled
-                }
-
-                is HopResult.SwitchHop -> {
-                    if (!hasNextHop) {
-                        return WindowFetchResult.TerminalFailure(
-                            TaskFailure(hopResult.code, hopResult.retryAfterMs),
-                        )
-                    }
-                    onWait(TaskWaitReason.RetryingHop)
-                }
-            }
+            val terminal = mapHopResultOrNull(hopResult, hasNextHop, priorSwitchHop, onWait)
+            if (terminal != null) return terminal
+            if (hopResult is HopResult.SwitchHop) priorSwitchHop = hopResult
         }
         return WindowFetchResult.TerminalFailure(
             TaskFailure(FailureCode.NetworkUnreachable, detail = "routeExhausted"),
         )
     }
 
+    private fun mapHopResultOrNull(
+        hopResult: HopResult,
+        hasNextHop: Boolean,
+        priorSwitchHop: HopResult.SwitchHop?,
+        onWait: (TaskWaitReason) -> Unit,
+    ): WindowFetchResult? =
+        when (hopResult) {
+            is HopResult.Releases -> {
+                WindowFetchResult.Releases(hopResult.releases, hopResult.sourceKind, hopResult.sourceHost)
+            }
+
+            is HopResult.TerminalFailure -> {
+                val preserveCooldown =
+                    priorSwitchHop?.code == FailureCode.CooldownActive &&
+                        hopResult.failure.code == FailureCode.AuthRequired
+                if (preserveCooldown) {
+                    WindowFetchResult.TerminalFailure(TaskFailure(priorSwitchHop.code, priorSwitchHop.retryAfterMs))
+                } else {
+                    WindowFetchResult.TerminalFailure(hopResult.failure)
+                }
+            }
+
+            HopResult.CheckDisabled -> {
+                WindowFetchResult.CheckDisabled
+            }
+
+            is HopResult.SwitchHop -> {
+                if (!hasNextHop) {
+                    WindowFetchResult.TerminalFailure(TaskFailure(hopResult.code, hopResult.retryAfterMs))
+                } else {
+                    onWait(TaskWaitReason.RetryingHop)
+                    null
+                }
+            }
+        }
+
     private fun hasEligibleOverflowHop(
         hops: List<UpdateHop>,
         primaryIndex: Int,
+        allowAnonGithubDirect: Boolean,
     ): Boolean {
         for (candidateIndex in (primaryIndex + 1) until hops.size) {
             val candidate = hops[candidateIndex]
-            if (candidate.kind != UpdateHopKind.GitHub || updateEgress.isGithubAuthenticated()) {
+            val githubEligible = allowAnonGithubDirect || updateEgress.isGithubAuthenticated()
+            if (candidate.kind != UpdateHopKind.GitHub || githubEligible) {
                 return true
             }
         }
@@ -163,7 +197,7 @@ internal class GatewayWindowFetcher(
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun executeHopWithAdmission(
-        app: InstalledAppEntity,
+        target: RepoWindowTarget,
         hops: List<UpdateHop>,
         hopIndex: Int,
         hop: UpdateHop,
@@ -176,20 +210,20 @@ internal class GatewayWindowFetcher(
         beforeNetwork: suspend () -> Boolean,
         overflowResults: MutableMap<Int, HopResult>,
     ): HopResult {
-        if (smartOverflowEnabled && hasEligibleOverflowHop(hops, hopIndex)) {
+        if (smartOverflowEnabled && hasEligibleOverflowHop(hops, hopIndex, target.allowAnonGithubDirect)) {
             when (val admission = gateway.admit(egress, context)) {
                 is NetworkGateway.Admission.Grant -> {
                     onHostSelected(hop.host)
                     return executeUnderLease(egress, context) {
                         gateway.useGrantedLease(admission.lease, onGranted) {
-                            executeHopRequest(app, hop, hasNextHop)
+                            executeHopRequest(target, hop, hasNextHop)
                         }
                     }
                 }
 
                 is NetworkGateway.Admission.WaitSignal -> {
                     trySmartOverflow(
-                        app = app,
+                        target = target,
                         hops = hops,
                         primaryIndex = hopIndex,
                         context = context,
@@ -235,7 +269,7 @@ internal class GatewayWindowFetcher(
                         null
                     } else {
                         onHostSelected(hop.host)
-                        executeHopRequest(app, hop, hasNextHop)
+                        executeHopRequest(target, hop, hasNextHop)
                     }
                 }
             } catch (e: CancellationException) {
@@ -248,9 +282,8 @@ internal class GatewayWindowFetcher(
         }
     }
 
-    // Overflow probes subsequent eligible idle hops when the primary healthy hop is slot-saturated.
     private suspend fun trySmartOverflow(
-        app: InstalledAppEntity,
+        target: RepoWindowTarget,
         hops: List<UpdateHop>,
         primaryIndex: Int,
         context: NetworkAttemptContext,
@@ -259,11 +292,12 @@ internal class GatewayWindowFetcher(
         overflowResults: MutableMap<Int, HopResult>,
     ): HopResult? {
         val primaryHost = hops[primaryIndex].host
+        val githubEligible = target.allowAnonGithubDirect || updateEgress.isGithubAuthenticated()
         for (candidateIndex in (primaryIndex + 1) until hops.size) {
             val candidateHop = hops[candidateIndex]
-            if (candidateHop.kind == UpdateHopKind.GitHub && !updateEgress.isGithubAuthenticated()) continue
+            if (candidateHop.kind == UpdateHopKind.GitHub && !githubEligible) continue
             val candidateHasNext = candidateIndex + 1 < hops.size
-            val candidateEgress = egressFor(candidateHop)
+            val candidateEgress = egressFor(candidateHop, target.allowAnonGithubDirect)
             val candidateContext =
                 context.copy(
                     attemptId = "${context.attemptId ?: "hop"}-$candidateIndex-${candidateHop.kind.name.lowercase()}-overflow",
@@ -275,7 +309,7 @@ internal class GatewayWindowFetcher(
                 val result =
                     executeUnderLease(candidateEgress, candidateContext) {
                         gateway.useGrantedLease(candidateAdmission.lease, onGranted) {
-                            executeHopRequest(app, candidateHop, candidateHasNext)
+                            executeHopRequest(target, candidateHop, candidateHasNext)
                         }
                     }
                 if (result is HopResult.Releases) return result
@@ -348,23 +382,23 @@ internal class GatewayWindowFetcher(
         }
 
     private suspend fun executeHopRequest(
-        app: InstalledAppEntity,
+        target: RepoWindowTarget,
         hop: UpdateHop,
         hasNextHop: Boolean,
     ): HopOutcome =
         when (hop.kind) {
-            UpdateHopKind.Backend -> runBackendHop(app, hasNextHop)
-            UpdateHopKind.GitHub -> classifyGithubResponse(githubFetch(app))
-            UpdateHopKind.Forgejo -> runForgejoHop(hop.host, app)
+            UpdateHopKind.Backend -> runBackendHop(target, hasNextHop)
+            UpdateHopKind.GitHub -> classifyGithubResponse(githubFetch(target))
+            UpdateHopKind.Forgejo -> runForgejoHop(hop.host, target)
         }
 
     private suspend fun runBackendHop(
-        app: InstalledAppEntity,
+        target: RepoWindowTarget,
         hasNextHop: Boolean,
     ): HopOutcome {
         val result =
             try {
-                backendFetch(app)
+                backendFetch(target)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -374,16 +408,21 @@ internal class GatewayWindowFetcher(
         if (releases != null) {
             return HopOutcome(
                 AdapterSignal.Ok,
-                HopResult.Releases(releases.toReleaseWindow(app.includePreReleases, app.installedVersion)),
+                HopResult.Releases(
+                    releases = releases.toRawReleaseWindow(),
+                    sourceKind = SourceKind.KOMI_BACKEND,
+                    sourceHost = UpdateEgress.BACKEND_HOST,
+                ),
             )
         }
         val error = result.exceptionOrNull()
+        val canFallbackGithub = target.allowAnonGithubDirect || updateEgress.isGithubAuthenticated()
         val signal =
             if (error != null) {
                 GatewayNetworkRunner.classifyBackendThrowableSignal(
                     error = error,
                     hasNextHop = hasNextHop,
-                    isSignedIn = updateEgress.isGithubAuthenticated(),
+                    isSignedIn = canFallbackGithub,
                 )
             } else {
                 AdapterSignal.HardFail(reason = "backendError", isConnectivityError = false)
@@ -396,11 +435,11 @@ internal class GatewayWindowFetcher(
 
     private suspend fun runForgejoHop(
         host: String,
-        app: InstalledAppEntity,
+        target: RepoWindowTarget,
     ): HopOutcome {
         val result =
             try {
-                forgejoFetch(host, app)
+                forgejoFetch(host, target)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -410,7 +449,11 @@ internal class GatewayWindowFetcher(
         if (releases != null) {
             return HopOutcome(
                 AdapterSignal.Ok,
-                HopResult.Releases(releases.toReleaseWindow(app.includePreReleases, app.installedVersion)),
+                HopResult.Releases(
+                    releases = releases.toRawReleaseWindow(),
+                    sourceKind = SourceKind.FORGEJO,
+                    sourceHost = host,
+                ),
             )
         }
         val error = result.exceptionOrNull()
@@ -426,17 +469,24 @@ internal class GatewayWindowFetcher(
         return HopOutcome(signal, mapSignalToHopResult(signal, hasNextHop = false))
     }
 
-    private fun egressFor(hop: UpdateHop): NetworkEgress =
-        when (hop.kind) {
-            UpdateHopKind.Backend -> updateEgress.backend()
-            UpdateHopKind.GitHub -> updateEgress.github()
-            UpdateHopKind.Forgejo -> updateEgress.forgejo(hop.host)
+    private fun egressFor(
+        hop: UpdateHop,
+        allowAnonGithubDirect: Boolean,
+    ): NetworkEgress {
+        val source = if (allowAnonGithubDirect) NetworkSource.Browse else NetworkSource.UpdateCheck
+        return when (hop.kind) {
+            UpdateHopKind.Backend -> updateEgress.backend(source)
+            UpdateHopKind.GitHub -> updateEgress.github(source)
+            UpdateHopKind.Forgejo -> updateEgress.forgejo(hop.host, source)
         }
+    }
 }
 
 private sealed interface HopResult {
     data class Releases(
-        val releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
+        val releases: List<GithubRelease>,
+        val sourceKind: SourceKind,
+        val sourceHost: String?,
     ) : HopResult
 
     data class SwitchHop(
@@ -513,7 +563,14 @@ private fun mapSignalToHopResult(
 private fun classifyGithubResponse(response: GithubWindowResponse): HopOutcome =
     when (response) {
         is GithubWindowResponse.Success -> {
-            HopOutcome(AdapterSignal.Ok, HopResult.Releases(response.releases))
+            HopOutcome(
+                AdapterSignal.Ok,
+                HopResult.Releases(
+                    releases = response.releases,
+                    sourceKind = SourceKind.GITHUB_DIRECT,
+                    sourceHost = UpdateEgress.GITHUB_HOST,
+                ),
+            )
         }
 
         GithubWindowResponse.NotFound -> {

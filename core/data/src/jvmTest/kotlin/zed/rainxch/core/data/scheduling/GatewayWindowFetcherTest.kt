@@ -943,14 +943,14 @@ class GatewayWindowFetcherTest {
         githubClient: HttpClient = createPlatformHttpClient(OFFLINE_PROXY),
         smartOverflowEnabled: Boolean = false,
         backendFetch: suspend (
-            zed.rainxch.core.data.local.db.entities.InstalledAppEntity,
+            RepoWindowTarget,
         ) -> Result<List<zed.rainxch.core.data.dto.ReleaseNetwork>> = {
             Result.failure(BackendException(500))
         },
-        githubFetch: (suspend (zed.rainxch.core.data.local.db.entities.InstalledAppEntity) -> GithubWindowResponse)? = null,
+        githubFetch: (suspend (RepoWindowTarget) -> GithubWindowResponse)? = null,
         forgejoFetch: suspend (
             String,
-            zed.rainxch.core.data.local.db.entities.InstalledAppEntity,
+            RepoWindowTarget,
         ) -> Result<List<zed.rainxch.core.data.dto.ReleaseNetwork>> = { _, _ ->
             Result.failure(Exception("HTTP 500: Error"))
         },

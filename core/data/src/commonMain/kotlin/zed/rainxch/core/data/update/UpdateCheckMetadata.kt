@@ -10,9 +10,10 @@ import zed.rainxch.core.domain.model.update.EvidenceGap
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.update.UpdateAdvisory
 
 private const val UPDATE_CHECK_METADATA_SCHEMA_VERSION = 1
-private val PERSISTED_KEYS = setOf("schemaVersion", "availability", "reason", "missing")
+private val PERSISTED_KEYS = setOf("schemaVersion", "availability", "reason", "missing", "advisory")
 
 @Serializable
 private data class PersistedUpdateResult(
@@ -20,6 +21,7 @@ private data class PersistedUpdateResult(
     val availability: String,
     val reason: String,
     val missing: List<String> = emptyList(),
+    val advisory: String? = null,
 )
 
 internal object UpdateCheckMetadataCodec {
@@ -41,6 +43,7 @@ internal object UpdateCheckMetadataCodec {
                             },
                         reason = outcome.reason.name,
                         missing = outcome.missing.map { gap -> gap.field.name },
+                        advisory = outcome.advisory?.name,
                     ),
                 ).jsonObject
         val previousFields = previous?.let(::unknownFields) ?: emptyMap()
@@ -61,9 +64,14 @@ internal object UpdateCheckMetadataCodec {
                 json.decodeFromString<PersistedUpdateResult>(value)
             }.getOrNull()
         if (stored == null || stored.schemaVersion < 1) return null
+        val advisory = stored.advisory?.let { name -> UpdateAdvisory.entries.firstOrNull { it.name == name } }
         return availabilityOf(stored)?.let { availability ->
             reasonOf(stored)?.let { reason ->
-                UpdateCheckResult(availability = availability, reason = reason)
+                UpdateCheckResult(
+                    availability = availability,
+                    reason = reason,
+                    advisory = advisory,
+                )
             }
         }
     }

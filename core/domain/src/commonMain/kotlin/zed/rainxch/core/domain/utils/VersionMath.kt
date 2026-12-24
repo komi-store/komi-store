@@ -238,41 +238,6 @@ object VersionMath {
         return false
     }
 
-    fun shouldReportTimestampUpdate(
-        matchedTag: String?,
-        matchedPublishedAt: String?,
-        previousLatestPublishedAt: String?,
-        previousWasUpdateAvailable: Boolean,
-        previousLatestTag: String?,
-        matchedAssetDigest: String? = null,
-        matchedAssetSize: Long? = null,
-        previousAssetDigest: String? = null,
-        previousAssetSize: Long? = null,
-        matchedReleaseId: Long? = null,
-        matchedAssetId: Long? = null,
-        previousReleaseId: Long? = null,
-        previousAssetId: Long? = null,
-        installedTag: String? = null,
-    ): Boolean {
-        if (previousLatestPublishedAt.isNullOrBlank() && matchedPublishedAt != null) {
-            return !isExactSameVersion(matchedTag, installedTag)
-        }
-        val newerByTimestamp = isPublishedAtAfter(matchedPublishedAt, previousLatestPublishedAt)
-        val newerByBuild =
-            assetBuildChanged(
-                matchedReleaseId = matchedReleaseId,
-                matchedAssetId = matchedAssetId,
-                matchedDigest = matchedAssetDigest,
-                matchedSize = matchedAssetSize,
-                storedReleaseId = previousReleaseId,
-                storedAssetId = previousAssetId,
-                storedDigest = previousAssetDigest,
-                storedSize = previousAssetSize,
-            )
-        return newerByTimestamp || newerByBuild ||
-            (previousWasUpdateAvailable && isExactSameVersion(matchedTag, previousLatestTag))
-    }
-
     fun compareVersions(
         a: String?,
         b: String?,

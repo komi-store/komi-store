@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 class DigestSovereigntyReplayTest {
     @Test
-    fun same_tag_prerelease_is_preserved_in_window_even_when_include_prereleases_is_false() =
+    fun prerelease_is_excluded_when_include_prereleases_is_false_and_rebuilt_detected_when_true() =
         withRepo { repo, db ->
             db.installedAppDao.insertApp(
                 testApp(installed = "1.0.0-beta.1", installedCode = 100L).copy(
@@ -38,6 +38,10 @@ class DigestSovereigntyReplayTest {
                     assets = listOf(testAsset(id = 5001L, tag = "v1.0.0-beta.1", digest = DIGEST_B)),
                 )
 
+            val excluded = repo.checkForUpdatesWithReleases(PKG, listOf(rebuiltPreRelease))
+            assertFalse(excluded)
+
+            repo.setIncludePreReleases(PKG, true)
             val hasUpdate = repo.checkForUpdatesWithReleases(PKG, listOf(rebuiltPreRelease))
 
             assertTrue(hasUpdate)

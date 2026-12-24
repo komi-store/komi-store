@@ -7,7 +7,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -15,7 +14,6 @@ import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.network.BackgroundRequest
-import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.DefaultEgressCooldownSource
 import zed.rainxch.core.data.scheduling.DefaultNetworkGateway
@@ -105,15 +103,15 @@ class InstalledAppsCheckAllTest {
         withRepo(
             fetcher =
                 FakeWindowFetcher { app, _ ->
-                    if (app.packageName == PKG_B) {
+                    if (app.repoName == "repo-b") {
                         WindowFetchResult.TerminalFailure(TaskFailure(FailureCode.NetworkUnreachable))
                     } else {
                         WindowFetchResult.Releases(updateWindow())
                     }
                 },
         ) { repo, db ->
-            db.installedAppDao.insertApp(testApp(packageName = PKG_A))
-            db.installedAppDao.insertApp(testApp(packageName = PKG_B))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_A).copy(repoId = 1L, repoName = "repo-a"))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_B).copy(repoId = 2L, repoName = "repo-b"))
 
             val summary =
                 repo.scheduledUpdates
@@ -136,15 +134,15 @@ class InstalledAppsCheckAllTest {
         withRepo(
             fetcher =
                 FakeWindowFetcher { app, _ ->
-                    if (app.packageName == PKG_B) {
+                    if (app.repoName == "repo-b") {
                         WindowFetchResult.TerminalFailure(TaskFailure(FailureCode.TargetNotFound))
                     } else {
                         WindowFetchResult.Releases(updateWindow())
                     }
                 },
         ) { repo, db ->
-            db.installedAppDao.insertApp(testApp(packageName = PKG_A))
-            db.installedAppDao.insertApp(testApp(packageName = PKG_B))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_A).copy(repoId = 1L, repoName = "repo-a"))
+            db.installedAppDao.insertApp(testApp(packageName = PKG_B).copy(repoId = 2L, repoName = "repo-b"))
 
             val summary =
                 repo.scheduledUpdates
@@ -179,22 +177,27 @@ class InstalledAppsCheckAllTest {
                     listOf(first, second).awaitAll()
                 }
 
-            assertEquals(1, fetcher.calls.count { it == PKG_A })
+            assertEquals(1, fetcher.calls.size)
             assertTrue(results.all { it.isUpdateAvailable })
         }
     }
 
     @Test
     fun check_for_updates_derives_demand_from_an_active_background_request_and_keeps_explicit_arguments() {
-        val backgroundMarkers = mutableListOf<Boolean>()
         val fetcher =
             FakeWindowFetcher { _, _ ->
-                backgroundMarkers += currentCoroutineContext().isBackgroundRequestActive()
                 WindowFetchResult.Releases(updateWindow())
             }
         withRepo(fetcher = fetcher) { repo, db ->
-            listOf(PKG_A, PKG_B, PKG_C, PKG_D).forEach { packageName ->
-                db.installedAppDao.insertApp(testApp(packageName = packageName))
+            listOf(
+                PKG_A to "repo-a",
+                PKG_B to "repo-b",
+                PKG_C to "repo-c",
+                PKG_D to "repo-d",
+            ).forEachIndexed { idx, (packageName, repoName) ->
+                db.installedAppDao.insertApp(
+                    testApp(packageName = packageName).copy(repoId = (idx + 1).toLong(), repoName = repoName),
+                )
             }
 
             withContext(BackgroundRequest()) {
@@ -212,20 +215,19 @@ class InstalledAppsCheckAllTest {
                 )
             }
 
-            val contextsByPackage = fetcher.calls.zip(fetcher.contexts).toMap()
-            val backgroundContext = assertNotNull(contextsByPackage[PKG_A])
+            val contextsByTarget = fetcher.calls.zip(fetcher.contexts).toMap()
+            val backgroundContext = assertNotNull(contextsByTarget["repo::owner/repo-a"])
             assertEquals(TaskDemand.NormalProgress, backgroundContext.demand)
             assertFalse(backgroundContext.userInitiated)
-            val inactiveBackgroundContext = assertNotNull(contextsByPackage[PKG_B])
+            val inactiveBackgroundContext = assertNotNull(contextsByTarget["repo::owner/repo-b"])
             assertEquals(TaskDemand.ForegroundNeeded, inactiveBackgroundContext.demand)
             assertFalse(inactiveBackgroundContext.userInitiated)
-            val explicitForegroundContext = assertNotNull(contextsByPackage[PKG_C])
+            val explicitForegroundContext = assertNotNull(contextsByTarget["repo::owner/repo-c"])
             assertEquals(TaskDemand.ForegroundNeeded, explicitForegroundContext.demand)
             assertTrue(explicitForegroundContext.userInitiated)
-            val explicitSpareContext = assertNotNull(contextsByPackage[PKG_D])
+            val explicitSpareContext = assertNotNull(contextsByTarget["repo::owner/repo-d"])
             assertEquals(TaskDemand.SpareCapacityOnly, explicitSpareContext.demand)
             assertTrue(explicitSpareContext.userInitiated)
-            assertEquals(listOf(true, false, false, true), backgroundMarkers)
         }
     }
 

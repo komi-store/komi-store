@@ -208,7 +208,7 @@ internal class GatewayWaitQueue(
     }
 
     private fun orphanDeadlineAtMs(node: WaiterNode): Long? {
-        val residency = node.context.residency as? RequestResidency.SceneBound
+        val residency = node.context.effectiveResidency() as? RequestResidency.SceneBound
         val registry = gateway.sceneRegistry
         val inactiveSince =
             if (residency != null && registry != null && !registry.isVisible(residency.ticket)) {
@@ -232,7 +232,7 @@ internal class GatewayWaitQueue(
     }
 
     private fun isSceneDeactivated(context: NetworkAttemptContext): Boolean {
-        val residency = context.residency
+        val residency = context.effectiveResidency()
         return residency is RequestResidency.SceneBound && gateway.sceneRegistry?.isDeactivated(residency.ticket) == true
     }
 
@@ -293,7 +293,7 @@ internal class GatewayWaitQueue(
         node: WaiterNode,
         nowMs: Long,
     ): OrphanSweepVerdict {
-        val residency = node.context.residency as? RequestResidency.SceneBound
+        val residency = node.context.effectiveResidency() as? RequestResidency.SceneBound
         val registry = gateway.sceneRegistry
         val inactiveSince =
             if (residency != null && registry != null && !registry.isVisible(residency.ticket)) {
@@ -553,7 +553,7 @@ internal class GatewayWaitQueue(
         isMedia: Boolean,
     ): NetworkGateway.Admission? =
         when {
-            !isControl && context.residency is RequestResidency.SceneBound -> {
+            !isControl && context.effectiveResidency() is RequestResidency.SceneBound -> {
                 checkForegroundQueueAdmissionLocked(
                     gateway = gateway,
                     egress = egress,

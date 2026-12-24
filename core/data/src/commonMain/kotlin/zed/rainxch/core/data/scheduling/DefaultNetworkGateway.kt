@@ -340,7 +340,7 @@ internal class DefaultNetworkGateway(
         pool: String,
     ): Admission? {
         val registry = sceneRegistry ?: return null
-        val residency = context.residency
+        val residency = context.effectiveResidency()
         var refusal: Admission? = null
         if (residency is RequestResidency.SceneBound && registry.isDeactivated(residency.ticket)) {
             refusal =

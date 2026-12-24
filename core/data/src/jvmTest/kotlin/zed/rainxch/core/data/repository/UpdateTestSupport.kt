@@ -15,14 +15,22 @@ import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.DesktopDigestVerifier
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.scheduling.AdapterSignal
+import zed.rainxch.core.data.scheduling.AuthFreezeLease
+import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
 import zed.rainxch.core.data.scheduling.FakeHostTokenRepository
 import zed.rainxch.core.data.scheduling.FakeMonotonicClock
 import zed.rainxch.core.data.scheduling.FakeRateLimitRepository
 import zed.rainxch.core.data.scheduling.FakeTokenStore
 import zed.rainxch.core.data.scheduling.FakeWindowFetcher
+import zed.rainxch.core.data.scheduling.GatewayWindowFetcher
 import zed.rainxch.core.data.scheduling.MonotonicClock
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
 import zed.rainxch.core.data.scheduling.PackageTarget
+import zed.rainxch.core.data.scheduling.UpdateEgress
 import zed.rainxch.core.data.scheduling.UpdateTasksImpl
 import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
 import zed.rainxch.core.data.update.UpdateStore
@@ -112,7 +120,7 @@ internal fun testRepository(
     packageMonitor: PackageMonitor = FakePackageMonitor(),
     digestVerifier: DigestVerifier = DesktopDigestVerifier(),
     logger: KomiStoreLogger = NoopLogger,
-    windowFetcher: UpdateWindowFetcher = FakeWindowFetcher(),
+    windowFetcher: UpdateWindowFetcher? = null,
     applicationScope: CoroutineScope = testAppScope,
     monotonicClock: MonotonicClock = FakeMonotonicClock(),
     gateway: NetworkGateway? = null,
@@ -142,6 +150,21 @@ internal fun testRepository(
             proxyConfigFlow = MutableStateFlow(OFFLINE_PROXY),
             hostTokenRepository = hostTokenRepo,
         )
+    val effectiveWindowFetcher =
+        windowFetcher
+            ?: if (backendApiClientOverride != null || httpClientOverride != null) {
+                val tracker = CredentialGenerationTracker(tokenStore, hostTokenRepo)
+                GatewayWindowFetcher(
+                    backendApiClient = backendApiClient,
+                    githubClient = { httpClientOverride ?: clientProvider.client },
+                    forgejoClientRegistry = forgejoRegistry,
+                    gateway = gateway ?: DirectGrantTestGateway,
+                    updateEgress = UpdateEgress(tracker),
+                    logger = logger,
+                )
+            } else {
+                FakeWindowFetcher()
+            }
     val runner =
         InstalledAppsWindowCheckRunner(
             installedAppsDao = db.installedAppDao,
@@ -152,13 +175,15 @@ internal fun testRepository(
             packageMonitor = packageMonitor,
             digestVerifier = digestVerifier,
             logger = logger,
-            windowFetcher = windowFetcher,
+            windowFetcher = effectiveWindowFetcher,
             updateStore = updateStore,
             diagnosticReporter = diagnosticReporter,
             gateway = gateway,
             tokenStore = tokenStore,
             httpClientOverride = httpClientOverride,
             historyDao = db.updateHistoryDao,
+            monotonicClock = monotonicClock,
+            appScope = applicationScope,
         )
     val updateTasks =
         UpdateTasksImpl(
@@ -314,6 +339,49 @@ private class TestInstaller : Installer {
     override fun openApp(packageName: String): Boolean = false
 
     override fun openWithExternalInstaller(filePath: String) = Unit
+}
+
+private object DirectGrantTestGateway : NetworkGateway {
+    override val config = NetworkGatewayConfig()
+    override val availabilitySignals = MutableSharedFlow<Unit>()
+    override val statusFlow =
+        MutableStateFlow(
+            zed.rainxch.core.domain.scheduling
+                .GatewayUiStatus(),
+        )
+    override val networkGeneration = 0L
+
+    override suspend fun admit(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+    ): NetworkGateway.Admission =
+        if (egress.host == UpdateEgress.GITHUB_HOST && egress.credentialGroup.endsWith(":anon")) {
+            NetworkGateway.Admission.FailFast(
+                zed.rainxch.core.domain.scheduling.FailureCode.AuthRequired,
+                reason = "anonymousGithubDisabled",
+            )
+        } else {
+            NetworkGateway.Admission.Grant(NetworkGateway.Lease(1L))
+        }
+
+    override suspend fun release(lease: NetworkGateway.Lease) = Unit
+
+    override suspend fun reportSignal(
+        egress: NetworkEgress,
+        signal: AdapterSignal,
+        context: NetworkAttemptContext?,
+    ) = Unit
+
+    override suspend fun acquireAuthFreeze(
+        scope: AuthFreezeLease.Scope,
+        timeoutMs: Long,
+    ): AuthFreezeLease = throw UnsupportedOperationException()
+
+    override suspend fun onNetworkGenerationChanged() = Unit
+
+    override suspend fun resetSoftState() = Unit
+
+    override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean = true
 }
 
 private class TestUserSessionRepository : UserSessionRepository {
