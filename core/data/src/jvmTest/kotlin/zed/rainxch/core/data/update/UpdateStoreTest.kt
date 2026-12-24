@@ -478,6 +478,35 @@ class UpdateStoreTest {
             assertEquals(DIGEST_CURRENT, updatedRow.installedAssetDigest)
         }
 
+    @Test
+    fun skipping_older_tag_does_not_clear_concurrently_committed_newer_update() =
+        withStore { store, db ->
+            val metadata = UpdateCheckMetadataCodec.encode(updateAvailableResult())
+            val app =
+                testApp().copy(
+                    latestVersion = "3.0.0",
+                    isUpdateAvailable = true,
+                    updateCheckMetadataJson = metadata,
+                )
+            db.installedAppDao.insertApp(app)
+
+            store.setSkippedReleaseTag(app.packageName, "2.0.0")
+
+            val afterStaleSkip = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+            assertEquals("2.0.0", afterStaleSkip.skippedReleaseTag)
+            assertTrue(afterStaleSkip.isUpdateAvailable)
+            assertEquals(metadata, afterStaleSkip.updateCheckMetadataJson)
+            assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+
+            store.setSkippedReleaseTag(app.packageName, "3.0.0")
+
+            val afterMatchingSkip = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+            assertEquals("3.0.0", afterMatchingSkip.skippedReleaseTag)
+            assertFalse(afterMatchingSkip.isUpdateAvailable)
+            assertNull(afterMatchingSkip.updateCheckMetadataJson)
+            assertEquals(2L, db.updateFenceDao.revisionOf(app.packageName))
+        }
+
     private fun boundRollingCiEntity(installedDigest: String) =
         testApp().copy(
             installedVersion = "CI",

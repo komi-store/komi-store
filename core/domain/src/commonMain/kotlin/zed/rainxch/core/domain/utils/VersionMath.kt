@@ -167,6 +167,20 @@ object VersionMath {
         return trimmed.takeIf { it.isNotEmpty() && parsePublishedAtToInstant(it) != null }
     }
 
+    fun resolveEffectivePublishedAt(
+        tagName: String?,
+        releasePublishedAt: String?,
+        assetUpdatedAt: String?,
+        assetCreatedAt: String?,
+    ): String? =
+        if (VersionCoordinate.classify(tagName).isMutableRollingSlot) {
+            publishedAtOrNull(assetUpdatedAt)
+                ?: publishedAtOrNull(assetCreatedAt)
+                ?: releasePublishedAt
+        } else {
+            releasePublishedAt
+        }
+
     fun isPublishedAtAfter(
         candidate: String?,
         baseline: String?,

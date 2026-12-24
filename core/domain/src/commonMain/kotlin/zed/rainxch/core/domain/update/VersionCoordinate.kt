@@ -493,7 +493,7 @@ private object CoordinateOrdering {
     private val GIT_DESCRIBE_TAIL = Regex("""^(\d+)-g([0-9a-f]{6,40})(?:[-.].*)?$""", RegexOption.IGNORE_CASE)
 
     private val KNOWN_PRE_PREFIXES =
-        "alpha beta rc preview prerelease snapshot canary nightly rolling milestone ea dev pre".split(' ')
+        "alpha beta rc preview prerelease snapshot canary nightly rolling continuous ci milestone ea dev pre".split(' ')
 
     private val SINGLE_CHAR_VARIANT_LITERALS = setOf("f", "m", "l", "r", "d", "x")
 

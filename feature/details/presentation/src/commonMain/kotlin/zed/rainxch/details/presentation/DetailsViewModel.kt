@@ -84,7 +84,6 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.phase
-import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetOwnership
@@ -3175,13 +3174,12 @@ class DetailsViewModel(
         val assetId = sourceAsset?.id.takeIf { identityKnown }
         val resolvedDigest = sourceAsset?.digest.takeIf { identityKnown } ?: fallbackAssetDigest
         val effectiveReleasePublishedAt =
-            if (VersionCoordinate.classify(releaseTag).isMutableRollingSlot) {
-                VersionMath.publishedAtOrNull(sourceAsset?.updatedAt)
-                    ?: VersionMath.publishedAtOrNull(sourceAsset?.createdAt)
-                    ?: sourceRelease?.publishedAt
-            } else {
-                sourceRelease?.publishedAt
-            }
+            VersionMath.resolveEffectivePublishedAt(
+                tagName = releaseTag,
+                releasePublishedAt = sourceRelease?.publishedAt,
+                assetUpdatedAt = sourceAsset?.updatedAt,
+                assetCreatedAt = sourceAsset?.createdAt,
+            )
 
         if (isUpdate) {
             installationManager.updateInstalledAppVersion(

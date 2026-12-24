@@ -222,6 +222,12 @@ class UpdateVerdictCouplingRulesTest {
                 ".clearLatestObservationSnapshot(" to Regex("""\.clearLatestObservationSnapshot\s*\("""),
                 "dao.setSkippedReleaseTag(" to Regex("""(?<!updateStore)\.setSkippedReleaseTag\s*\("""),
                 "fenceDao.advance*" to Regex("""\b(?:fenceDao|updateFenceDao)\.advance\w*\s*\("""),
+                ".updateCheckMetadata(" to Regex("""\.updateCheckMetadata\s*\("""),
+                ".clearUpdateFlagKeepBaseline(" to Regex("""\.clearUpdateFlagKeepBaseline\s*\("""),
+                ".clearUpdateCheckMetadata(" to Regex("""\.clearUpdateCheckMetadata\s*\("""),
+                ".adoptMatchedTag(" to Regex("""(?<!InstalledAppDao)\.adoptMatchedTag\s*\("""),
+                ".setLocalInstalledDigest(" to Regex("""\.setLocalInstalledDigest\s*\("""),
+                ".updateVariantStaleness(" to Regex("""\.updateVariantStaleness\s*\("""),
             )
 
         val BLOCK_COMMENT_REGEX = Regex("""/\*[\s\S]*?\*/""")

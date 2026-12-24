@@ -204,14 +204,15 @@ interface InstalledAppDao {
         """
         UPDATE installed_apps
            SET skippedReleaseTag = :tag,
-               isUpdateAvailable = CASE WHEN :tag IS NULL THEN isUpdateAvailable ELSE 0 END,
-               updateCheckMetadataJson = CASE WHEN :tag IS NULL THEN updateCheckMetadataJson ELSE NULL END
+               isUpdateAvailable = CASE WHEN :clearAvailableAndMetadata THEN 0 ELSE isUpdateAvailable END,
+               updateCheckMetadataJson = CASE WHEN :clearAvailableAndMetadata THEN NULL ELSE updateCheckMetadataJson END
          WHERE packageName = :packageName
         """,
     )
     suspend fun setSkippedReleaseTag(
         packageName: String,
         tag: String?,
+        clearAvailableAndMetadata: Boolean = false,
     )
 
     @Query(

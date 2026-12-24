@@ -19,7 +19,6 @@ import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.InstallBindingState
 import zed.rainxch.core.domain.update.UpdateAdvisory
-import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -391,10 +390,18 @@ internal class UpdateStore(
         tag: String?,
     ) {
         inTransaction {
-            if (installedAppsDao.getAppByPackage(packageName) != null) {
-                installedAppsDao.setSkippedReleaseTag(packageName, tag?.trim()?.takeIf { it.isNotEmpty() })
-                fenceDao.advanceForInstall(packageName)
-            }
+            val current = installedAppsDao.getAppByPackage(packageName) ?: return@inTransaction
+            val normalized = tag?.trim()?.takeIf { it.isNotEmpty() }
+            val clearAvailableAndMetadata =
+                normalized != null &&
+                    current.latestVersion != null &&
+                    VersionMath.isExactSameVersion(current.latestVersion, normalized)
+            installedAppsDao.setSkippedReleaseTag(
+                packageName = packageName,
+                tag = normalized,
+                clearAvailableAndMetadata = clearAvailableAndMetadata,
+            )
+            fenceDao.advanceForInstall(packageName)
         }
     }
 
@@ -563,15 +570,13 @@ internal class UpdateStore(
     private fun resolveEffectivePublishedAt(
         release: GithubRelease,
         asset: GithubAsset,
-    ): String {
-        val rollingAssetTime =
-            if (VersionCoordinate.classify(release.tagName).isMutableRollingSlot) {
-                VersionMath.publishedAtOrNull(asset.updatedAt) ?: VersionMath.publishedAtOrNull(asset.createdAt)
-            } else {
-                null
-            }
-        return rollingAssetTime ?: release.publishedAt
-    }
+    ): String =
+        VersionMath.resolveEffectivePublishedAt(
+            tagName = release.tagName,
+            releasePublishedAt = release.publishedAt,
+            assetUpdatedAt = asset.updatedAt,
+            assetCreatedAt = asset.createdAt,
+        ) ?: release.publishedAt
 
     private suspend fun reconcileInstalledProvenance(
         app: InstalledAppEntity,
