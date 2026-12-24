@@ -93,7 +93,13 @@ class AppsListDeriver(
             } else {
                 reconcileStaleDerived(base, versioned.output)
             }
-        return applyDerivedAndProgress(base, effectiveDerived, progressByPackage)
+        val applied = applyDerivedAndProgress(base, effectiveDerived, progressByPackage)
+        val awaitingInitialDerivation = base.apps.isNotEmpty() && versioned.input.apps.isEmpty()
+        return if (awaitingInitialDerivation && !applied.isLoading) {
+            applied.copy(isLoading = true)
+        } else {
+            applied
+        }
     }
 
     fun applyDerivedAndProgress(

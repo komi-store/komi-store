@@ -288,22 +288,7 @@ private object LocalAheadDetector {
                     val cmp = VersionCoordinate.compareCore(instCoord, VersionCoordinate.classify(release.tagName))
                     cmp != null && cmp > 0
                 }
-        val sysInstallMs = state.systemLastUpdateTimeMs
-        val timelineClear =
-            if (otherSystem.isEmpty()) {
-                sysInstallMs == null ||
-                    narrowed.appOwnedReleases.none { release ->
-                        val t = release.effectivePublishedAtEpochMs
-                        t != null && t > sysInstallMs
-                    }
-            } else {
-                sysInstallMs != null &&
-                    narrowed.appOwnedReleases.all { release ->
-                        val t = release.effectivePublishedAtEpochMs
-                        t != null && t <= sysInstallMs
-                    }
-            }
-        return codeAhead || (sameSystemStrictlySmaller && timelineClear)
+        return codeAhead || (otherSystem.isEmpty() && sameSystemStrictlySmaller)
     }
 
     private fun allSameSystemOwnedCoresStrictlySmaller(

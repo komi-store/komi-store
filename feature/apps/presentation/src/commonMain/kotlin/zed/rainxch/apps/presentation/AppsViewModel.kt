@@ -159,7 +159,9 @@ class AppsViewModel(
             windowMs = progressCoalesceWindowMs,
         )
 
-    private val _state = MutableStateFlow(AppsState())
+    private val initialSyncInFlight = MutableStateFlow(true)
+
+    private val _state = MutableStateFlow(AppsState(isLoading = true))
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val derivedStateFlow =
@@ -185,7 +187,7 @@ class AppsViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = AppsState(),
+            initialValue = AppsState(isLoading = true),
         )
 
     init {
@@ -310,51 +312,57 @@ class AppsViewModel(
     private val _events = Channel<AppsEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
-    private fun loadApps() {
-        autoUpdateCheckController?.onLibraryEntered()
+    private fun runInitialInstalledAppsSync() {
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true) }
-
             try {
                 val syncResult = syncInstalledAppsUseCase()
                 if (syncResult.isFailure) {
                     logger.error("Sync had issues but continuing: ${syncResult.exceptionOrNull()?.message}")
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Initial sync failed: ${e.message}")
+            } finally {
+                initialSyncInFlight.value = false
+            }
+        }
+    }
 
+    private fun loadApps() {
+        autoUpdateCheckController?.onLibraryEntered()
+        runInitialInstalledAppsSync()
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true) }
+
+            try {
                 combine(
                     appsRepository.getApps(),
                     tweaksRepository.getAppsSortRule(),
+                    initialSyncInFlight,
                     TimeZoneChangeSignal.revision,
-                ) { apps, sortStored, _ ->
-                    apps to AppSortRule.fromName(sortStored)
-                }.collect { (apps, sortRule) ->
+                ) { apps, sortStored, syncInFlight, _ ->
+                    Triple(apps, AppSortRule.fromName(sortStored), syncInFlight)
+                }.collect { (apps, sortRule, syncInFlight) ->
+                    val existingByPkg = _state.value.apps.associateBy { it.installedApp.packageName }
                     val appItems =
-                        buildList {
-                            apps.forEach { domainApp ->
+                        apps
+                            .map { domainApp ->
                                 val app = domainApp.toUi()
-                                val existing =
-                                    _state.value.apps.find {
-                                        it.installedApp.packageName == app.packageName
-                                    }
-                                add(
-                                    app.toAppItem(
-                                        updateState = existing?.updateState ?: UpdateState.Idle,
-                                        downloadProgress = existing?.downloadProgress,
-                                        error = existing?.error,
-                                    ),
+                                val existing = existingByPkg[app.packageName]
+                                app.toAppItem(
+                                    updateState = existing?.updateState ?: UpdateState.Idle,
+                                    downloadProgress = existing?.downloadProgress,
+                                    error = existing?.error,
                                 )
-                            }
-                        }.toImmutableList()
+                            }.toImmutableList()
 
                     _state.update {
                         it.copy(
                             apps = appItems.map { item -> item.withRating(ratingsByRepo[item.installedApp.repoId]) }.toImmutableList(),
                             sortRule = sortRule,
-                            isLoading = false,
-                            updateAllButtonEnabled =
-                                appItems.any { item ->
-                                    item.installedApp.hasActualUpdate
-                                },
+                            isLoading = apps.isEmpty() && syncInFlight,
+                            updateAllButtonEnabled = appItems.any { item -> item.installedApp.hasActualUpdate },
                         )
                     }
 
@@ -365,9 +373,7 @@ class AppsViewModel(
                 throw e
             } catch (e: Exception) {
                 logger.error("Failed to load apps: ${e.message}")
-                _state.update {
-                    it.copy(isLoading = false)
-                }
+                _state.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -1015,11 +1021,6 @@ class AppsViewModel(
             try {
                 installedAppsRepository.setSkippedReleaseTag(packageName, trimmed)
                 _events.send(AppsEvent.ShowSuccess(getString(Res.string.apps_skip_version_snackbar, trimmed)))
-                installedAppsRepository.checkForUpdates(
-                    packageName = packageName,
-                    demand = TaskDemand.ForegroundNeeded,
-                    userInitiated = true,
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

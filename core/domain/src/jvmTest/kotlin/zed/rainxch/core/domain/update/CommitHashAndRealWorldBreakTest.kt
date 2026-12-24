@@ -135,7 +135,41 @@ class CommitHashAndRealWorldBreakTest {
             assertIs<ArbiterDecision.Final>(
                 UpdateArbiter.decide(ScopeNarrower.narrow(mixedBatch, mixedInput, ApkMatcher), mixedInput),
             )
-        assertEquals(UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE, mixedFinal.result.advisory)
+        assertEquals(null, mixedFinal.result.advisory)
+    }
+
+    @Test
+    fun ciAndContinuousPreReleaseMarkersAndPureSameSystemAheadWork() {
+        assertTrue(VersionMath.isExactSameVersion("CI", "ci"))
+        assertTrue(VersionMath.isExactSameVersion("v1.2.0", "V1.2.0"))
+        assertTrue(VersionMath.isPreReleaseTag("CI"))
+        assertEquals("CI", VersionMath.preReleaseMarkerLabel("CI"))
+        assertTrue(VersionMath.isPreReleaseTag("continuous"))
+        assertEquals("Continuous", VersionMath.preReleaseMarkerLabel("continuous"))
+
+        val pureSameSystemBatch =
+            admit(
+                listOf(
+                    release(id = 805L, tag = "26.10", publishedAt = "2026-10-01T00:00:00Z"),
+                    release(id = 806L, tag = "26.09", publishedAt = "2026-09-01T00:00:00Z"),
+                ),
+            )
+        val pureSameSystemInput =
+            UpdateEvaluationInput(
+                app = domainApp(installedVersion = "26.11", includePreReleases = false),
+                binding = InstallBindingState.Unbound,
+                systemVersionCode = 100L,
+                systemLastUpdateTimeMs = 1_000L,
+                canReadInstalledFile = false,
+            )
+        val pureSameSystemFinal =
+            assertIs<ArbiterDecision.Final>(
+                UpdateArbiter.decide(
+                    ScopeNarrower.narrow(pureSameSystemBatch, pureSameSystemInput, ApkMatcher),
+                    pureSameSystemInput,
+                ),
+            )
+        assertEquals(UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE, pureSameSystemFinal.result.advisory)
     }
 
     private fun admit(releases: List<RawReleaseEntry>): ObservationBatch =

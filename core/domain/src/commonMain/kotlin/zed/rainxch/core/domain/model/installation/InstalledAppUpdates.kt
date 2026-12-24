@@ -548,6 +548,9 @@ private fun InstalledApp.updateFlagAgainstSnapshot(
     installedCode: Long,
     installedVersion: String?,
 ): Boolean {
+    if (!latestVersion.isNullOrBlank() && VersionMath.isExactSameVersion(latestVersion, skippedReleaseTag)) {
+        return false
+    }
     val snapshotCode = latestVersionCode
     return when {
         snapshotCode != null && snapshotCode > 0L && installedCode > 0L -> snapshotCode > installedCode

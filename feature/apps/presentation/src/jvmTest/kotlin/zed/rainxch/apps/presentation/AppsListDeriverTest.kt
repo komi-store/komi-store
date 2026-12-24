@@ -290,6 +290,121 @@ class AppsListDeriverTest {
         }
 
     @Test
+    fun coldStartWithCachedDbAppsRendersBeforeSlowSyncAndNeverFlashesEmptyState() =
+        runBlocking {
+            val syncEntered = CompletableDeferred<Unit>()
+            val releaseSync = CompletableDeferred<Unit>()
+            val workerPaused = java.util.concurrent.CountDownLatch(1)
+            val releaseWorker = java.util.concurrent.CountDownLatch(1)
+            val executor =
+                Executors.newSingleThreadExecutor { runnable ->
+                    Thread(runnable, "apps-cold-start-deriver").apply { isDaemon = true }
+                }
+            val workerDispatcher = executor.asCoroutineDispatcher()
+            val blockingPackageMonitor =
+                object : PackageMonitor {
+                    override suspend fun isPackageInstalled(packageName: String): Boolean = true
+
+                    override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? = null
+
+                    override suspend fun getAllInstalledPackageNames(): Set<String> {
+                        val _ = syncEntered.complete(Unit)
+                        releaseSync.await()
+                        return setOf("com.demo.alpha", "com.demo.beta")
+                    }
+
+                    override suspend fun getAllInstalledApps(): List<DeviceApp> = emptyList()
+
+                    override fun canEnumerateInstalledPackages(): Boolean = true
+                }
+
+            val cachedApps =
+                listOf(
+                    sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = true),
+                    sampleDomainApp("com.demo.beta", "Beta App", repoId = 20L, isUpdateAvailable = false),
+                )
+            val appsFlow = MutableStateFlow<List<InstalledApp>>(emptyList())
+            val downloadsFlow = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
+            val vm =
+                createAppsViewModel(
+                    appsFlow = appsFlow,
+                    downloadsFlow = downloadsFlow,
+                    derivationDispatcher = workerDispatcher,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 10L,
+                    customPackageMonitor = blockingPackageMonitor,
+                    syncAppsFlow = flowOf(cachedApps),
+                )
+            assertTrue(vm.state.value.isLoading, "Initial frame before collection must start in loading state")
+
+            val store = attachToStore(vm)
+            val observedFrames = CopyOnWriteArrayList<AppsState>()
+            val collectJob =
+                launch {
+                    vm.state.collect { frame ->
+                        observedFrames += frame
+                    }
+                }
+
+            try {
+                withTimeout(5_000L) { syncEntered.await() }
+                delay(40L)
+                assertTrue(
+                    vm.state.value.isLoading,
+                    "Empty DB while initial sync is in flight must stay in loading state",
+                )
+                assertTrue(
+                    observedFrames.none { !it.isLoading && it.filteredApps.isEmpty() },
+                    "Must never flash false empty state while initial sync is in flight",
+                )
+
+                executor.execute {
+                    workerPaused.countDown()
+                    val _ = releaseWorker.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                assertTrue(workerPaused.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+                appsFlow.value = cachedApps
+                withTimeout(5_000L) {
+                    while (vm.state.value.apps.size != 2) {
+                        delay(10L)
+                    }
+                }
+                delay(30L)
+                assertTrue(
+                    vm.state.value.isLoading,
+                    "While background derivation has not caught up to non-empty DB list, isLoading must stay true",
+                )
+                assertTrue(
+                    observedFrames.none { !it.isLoading && it.filteredApps.isEmpty() },
+                    "Async derivation catch-up gap must never emit !isLoading with empty filteredApps",
+                )
+
+                releaseWorker.countDown()
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading || vm.state.value.filteredApps.size != 2) {
+                        delay(10L)
+                    }
+                }
+                assertFalse(releaseSync.isCompleted, "Cached DB list must render before slow syncInstalledAppsUseCase finishes")
+                assertEquals(2, vm.state.value.filteredApps.size)
+
+                val _ = releaseSync.complete(Unit)
+                delay(40L)
+                assertTrue(
+                    observedFrames.none { !it.isLoading && it.filteredApps.isEmpty() },
+                    "Zero frames may satisfy !isLoading && filteredApps.isEmpty() when cached apps exist: $observedFrames",
+                )
+            } finally {
+                releaseWorker.countDown()
+                val _ = releaseSync.complete(Unit)
+                collectJob.cancel()
+                store.clear()
+                val _ = executor.shutdownNow()
+            }
+        }
+
+    @Test
     fun reconcileAndApplyProgressDropsDeletedAndHiddenRowsAndAppliesLatestUpdateStateImmediately() {
         val deriver = AppsListDeriver()
         val alphaDownloading =
@@ -814,6 +929,8 @@ class AppsListDeriverTest {
         onOrchestratorDowngrade: (String) -> Unit = { _ -> },
         onCheckForUpdates: (String) -> Unit = { _ -> },
         reconciler: SystemInstallReconciler? = null,
+        customPackageMonitor: PackageMonitor? = null,
+        syncAppsFlow: Flow<List<InstalledApp>> = appsFlow,
     ): AppsViewModel {
         val appsRepo =
             Proxy.newProxyInstance(
@@ -833,7 +950,7 @@ class AppsListDeriverTest {
             ) { _, method, args ->
                 when (method.name) {
                     "getAllInstalledApps" -> {
-                        appsFlow
+                        syncAppsFlow
                     }
 
                     "getAppByPackage" -> {
@@ -862,17 +979,18 @@ class AppsListDeriverTest {
             } as InstalledAppsRepository
 
         val packageMonitor =
-            object : PackageMonitor {
-                override suspend fun isPackageInstalled(packageName: String): Boolean = packageInstalled(packageName)
+            customPackageMonitor
+                ?: object : PackageMonitor {
+                    override suspend fun isPackageInstalled(packageName: String): Boolean = packageInstalled(packageName)
 
-                override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? = null
+                    override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? = null
 
-                override suspend fun getAllInstalledPackageNames(): Set<String> = emptySet()
+                    override suspend fun getAllInstalledPackageNames(): Set<String> = emptySet()
 
-                override suspend fun getAllInstalledApps(): List<DeviceApp> = emptyList()
+                    override suspend fun getAllInstalledApps(): List<DeviceApp> = emptyList()
 
-                override fun canEnumerateInstalledPackages(): Boolean = false
-            }
+                    override fun canEnumerateInstalledPackages(): Boolean = false
+                }
 
         val tweaksRepo =
             Proxy.newProxyInstance(

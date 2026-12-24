@@ -1,6 +1,7 @@
 package zed.rainxch.core.domain.update
 
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
+import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.utils.VersionMath
@@ -186,22 +187,26 @@ internal object AtomicJudges {
         state: UpdateEvaluationInput,
     ): Boolean {
         val app = state.app
-        val publishedAdvanced =
-            VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot &&
-                VersionMath.isPublishedAtAfter(matched.effectiveSortTimeIso, app.latestReleasePublishedAt)
-        val identityAdvanced =
-            app.detectAssetRebuildsInRelease &&
-                VersionMath.assetBuildChanged(
-                    matchedReleaseId = matched.release.id,
-                    matchedAssetId = matched.asset.id,
-                    matchedDigest = matched.asset.artifactDigest,
-                    matchedSize = matched.asset.artifactSize,
-                    storedReleaseId = app.latestReleaseId,
-                    storedAssetId = app.latestAssetId,
-                    storedDigest = app.latestAssetDigest,
-                    storedSize = app.latestAssetSize,
-                )
-        return publishedAdvanced || identityAdvanced
+        val isRolling = VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot
+        val storedPublishedAt = app.latestReleasePublishedAt?.takeIf { it.isNotBlank() }
+        val timeAdvanced =
+            isRolling &&
+                storedPublishedAt != null &&
+                VersionMath.isPublishedAtAfter(matched.effectiveSortTimeIso, storedPublishedAt)
+        return timeAdvanced &&
+            (
+                !JudgeEvidence.hasStoredComparableIdentity(matched, app) ||
+                    VersionMath.assetBuildChanged(
+                        matchedReleaseId = matched.release.id,
+                        matchedAssetId = matched.asset.id,
+                        matchedDigest = matched.asset.artifactDigest,
+                        matchedSize = matched.asset.artifactSize,
+                        storedReleaseId = app.latestReleaseId,
+                        storedAssetId = app.latestAssetId,
+                        storedDigest = app.latestAssetDigest,
+                        storedSize = app.latestAssetSize,
+                    )
+            )
     }
 
     private fun judgeEqualCoreOrder(
@@ -247,19 +252,20 @@ private object SameSlotJudge {
         val isFixedTag = !VersionCoordinate.classify(app.installedVersion).isMutableRollingSlot
         return when {
             bound != null -> judgeBoundSameSlot(narrowed, matched, state, bound, localProbe)
-            shouldRequestLocalProbe(state, localProbe, isFixedTag) -> JudgeSignal.NeedsLocalProbe
-            isFixedTag -> JudgeSignal.Veto(VetoKind.SAME_TAG_UNPROVEN)
-            else -> JudgeSignal.Abstain
+            shouldRequestLocalProbe(matched, state, localProbe, isFixedTag) -> JudgeSignal.NeedsLocalProbe
+            JudgeEvidence.hasNoComparableEvidence(matched) -> JudgeSignal.Veto(VetoKind.INSUFFICIENT_EVIDENCE)
+            else -> JudgeSignal.Veto(VetoKind.SAME_TAG_UNPROVEN)
         }
     }
 
     private fun shouldRequestLocalProbe(
+        matched: SelectedAssetMatch,
         state: UpdateEvaluationInput,
         localProbe: LocalProbeResult?,
         isFixedTag: Boolean,
     ): Boolean =
         localProbe == null &&
-            isFixedTag &&
+            (isFixedTag || matched.release.assets.any { it.artifactDigest != null }) &&
             state.binding is InstallBindingState.Unbound &&
             state.canReadInstalledFile &&
             !state.app.isPendingInstall &&
@@ -277,15 +283,20 @@ private object SameSlotJudge {
         }
         val canRebuild = state.app.detectAssetRebuildsInRelease
         val idsMonotonic = narrowed.batch.sourceProfile.idsAreMonotonic
+        val sameRelease = bound.releaseId != null && matched.release.id == bound.releaseId
         val provedRebuild =
-            canRebuild &&
-                (
-                    isSameReleaseTrackedRebuild(matched, bound, localProbe, idsMonotonic) ||
+            if (sameRelease) {
+                canRebuild && isSameReleaseTrackedRebuild(matched, state, bound, localProbe, idsMonotonic)
+            } else {
+                canRebuild &&
+                    (
                         isRecreatedReleaseRebuild(matched, bound, localProbe, idsMonotonic) ||
-                        isFilenameRebuildAdvanced(matched, state, bound)
-                )
+                            isFilenameRebuildAdvanced(matched, state, bound)
+                    )
+            }
         return when {
             provedRebuild -> JudgeSignal.ProveUpdate(UpdateReason.SAME_VERSION_REPUBLISHED)
+            sameRelease -> JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
             JudgeEvidence.isFilenameRegressed(state.app.installedAssetName, matched.asset.name) -> JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
             else -> JudgeSignal.Abstain
         }
@@ -307,16 +318,35 @@ private object SameSlotJudge {
 
     private fun isSameReleaseTrackedRebuild(
         matched: SelectedAssetMatch,
+        state: UpdateEvaluationInput,
         bound: InstallBindingState.VerifiedBound,
         localProbe: LocalProbeResult?,
         idsMonotonic: Boolean,
     ): Boolean {
-        val sameRelease = matched.release.id != null && bound.releaseId != null && matched.release.id == bound.releaseId
-        if (!sameRelease) return false
+        if (isSurvivingSiblingWithoutVersionAdvance(matched, state, bound)) {
+            return false
+        }
         val assetIdAdvanced = idsMonotonic && matched.asset.id != null && bound.assetId != null && matched.asset.id > bound.assetId
         val bytesDiffer = JudgeEvidence.hasProvenDifferentBytes(matched, bound, localProbe)
         val assetTimeAdvanced = VersionMath.isPublishedAtAfter(matched.asset.effectiveUpdatedAt, bound.releasePublishedAt)
-        return assetIdAdvanced || bytesDiffer || assetTimeAdvanced
+        val nameAdvanced = (JudgeEvidence.orderAssetVersions(state.app.installedAssetName, matched.asset.name) ?: 0) > 0
+        return assetIdAdvanced || bytesDiffer || assetTimeAdvanced || nameAdvanced
+    }
+
+    private fun isSurvivingSiblingWithoutVersionAdvance(
+        matched: SelectedAssetMatch,
+        state: UpdateEvaluationInput,
+        bound: InstallBindingState.VerifiedBound,
+    ): Boolean {
+        val boundDigest = ArtifactDigest.canonical(bound.assetDigest)
+        val boundId = bound.assetId?.takeIf { it > 0L }
+        val boundAssetStillPresent =
+            matched.release.assets.any { asset ->
+                (boundId != null && asset.id == boundId) ||
+                    (boundDigest != null && ArtifactDigest.matches(boundDigest, asset.artifactDigest))
+            }
+        val nameAdvanced = (JudgeEvidence.orderAssetVersions(state.app.installedAssetName, matched.asset.name) ?: 0) > 0
+        return boundAssetStillPresent && !nameAdvanced
     }
 
     private fun isRecreatedReleaseRebuild(
@@ -359,8 +389,6 @@ private object SameSlotJudge {
 }
 
 private object TimelineJudge {
-    private const val CAUSAL_CLOCK_SKEW_MS = 5L * 60L * 1000L
-
     fun judge(
         narrowed: NarrowedContext,
         matched: SelectedAssetMatch,
@@ -390,7 +418,7 @@ private object TimelineJudge {
             }
 
             else -> {
-                judgeUnboundOutOfWindow(matched, state)
+                judgeUnboundOutOfWindow(matched)
             }
         }
     }
@@ -416,33 +444,12 @@ private object TimelineJudge {
         }
     }
 
-    private fun judgeUnboundOutOfWindow(
-        matched: SelectedAssetMatch,
-        state: UpdateEvaluationInput,
-    ): JudgeSignal {
-        val installedRolling = VersionCoordinate.classify(state.app.installedVersion).hasCommitSnapshotLineage
-        val matchedTimeMs = matched.effectiveSortTimeMs
-        val sysInstallMs = state.systemLastUpdateTimeMs
-        val causalAdvance =
-            installedRolling &&
-                matchedTimeMs != null &&
-                sysInstallMs != null &&
-                matchedTimeMs > sysInstallMs + CAUSAL_CLOCK_SKEW_MS &&
-                !JudgeEvidence.isFilenameRegressed(state.app.installedAssetName, matched.asset.name)
-        return when {
-            causalAdvance -> JudgeSignal.ProveUpdate(UpdateReason.VERSION_ADVANCED)
-            hasNoComparableEvidence(matched) -> JudgeSignal.Veto(VetoKind.INSUFFICIENT_EVIDENCE)
-            else -> JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
+    private fun judgeUnboundOutOfWindow(matched: SelectedAssetMatch): JudgeSignal =
+        if (JudgeEvidence.hasNoComparableEvidence(matched)) {
+            JudgeSignal.Veto(VetoKind.INSUFFICIENT_EVIDENCE)
+        } else {
+            JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
         }
-    }
-
-    private fun hasNoComparableEvidence(matched: SelectedAssetMatch): Boolean {
-        val coord = VersionCoordinate.classify(matched.release.tagName)
-        return matched.asset.versionCode == null &&
-            matched.asset.artifactDigest == null &&
-            matched.effectiveSortTimeMs == null &&
-            coord is VersionCoordinate.OpaqueOrRolling
-    }
 
     private fun resolveInstalledTimeMs(
         narrowed: NarrowedContext,
@@ -513,5 +520,22 @@ private object JudgeEvidence {
     ): Boolean {
         val order = orderAssetVersions(installedAssetName, matchedAssetName)
         return order != null && order < 0
+    }
+
+    fun hasStoredComparableIdentity(
+        matched: SelectedAssetMatch,
+        app: InstalledApp,
+    ): Boolean =
+        (matched.asset.artifactDigest != null && !app.latestAssetDigest.isNullOrBlank()) ||
+            (matched.asset.id != null && app.latestAssetId != null) ||
+            (matched.release.id != null && app.latestReleaseId != null) ||
+            (matched.asset.artifactSize != null && app.latestAssetSize != null)
+
+    fun hasNoComparableEvidence(matched: SelectedAssetMatch): Boolean {
+        val coord = VersionCoordinate.classify(matched.release.tagName)
+        return matched.asset.versionCode == null &&
+            matched.asset.artifactDigest == null &&
+            matched.effectiveSortTimeMs == null &&
+            coord is VersionCoordinate.OpaqueOrRolling
     }
 }

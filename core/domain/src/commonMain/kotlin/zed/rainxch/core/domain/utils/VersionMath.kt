@@ -276,7 +276,7 @@ object VersionMath {
     ): Boolean {
         val cleanedA = stripCommonPrefixes(a) ?: return false
         val cleanedB = stripCommonPrefixes(b) ?: return false
-        return cleanedA == cleanedB
+        return cleanedA.equals(cleanedB, ignoreCase = true)
     }
 
     private fun stripCommonPrefixes(version: String?): String? {
@@ -348,6 +348,8 @@ object VersionMath {
             "canary",
             "nightly",
             "rolling",
+            "continuous",
+            "ci",
             "milestone",
             "ea",
             "dev",
@@ -383,6 +385,8 @@ object VersionMath {
             raw == "canary" -> "Canary"
             raw == "nightly" -> "Nightly"
             raw == "rolling" -> "Rolling"
+            raw == "continuous" -> "Continuous"
+            raw == "ci" -> "CI"
             raw == "milestone" || raw.startsWith("m") -> "Milestone"
             raw == "ea" -> "Early Access"
             raw == "dev" -> "Dev"
@@ -408,7 +412,7 @@ object VersionMath {
 
     private val PRE_RELEASE_MARKER_PATTERN =
         Regex(
-            "\\b(alpha|beta|rc|preview|prerelease|snapshot|canary|nightly|rolling|milestone|ea|dev|pre|m\\d+)\\d*\\b",
+            "\\b(alpha|beta|rc|preview|prerelease|snapshot|canary|nightly|rolling|continuous|ci|milestone|ea|dev|pre|m\\d+)\\d*\\b",
             RegexOption.IGNORE_CASE,
         )
 

@@ -326,6 +326,7 @@ class DialogProbeCancellationTest {
                 arrayOf(TweaksRepository::class.java),
             ) { _, method, _ ->
                 when (method.name) {
+                    "getAppsSortRule" -> flowOf(null)
                     "getCustomForgeHosts" -> flowOf(emptySet<String>())
                     else -> emptyFlow<Any>()
                 }

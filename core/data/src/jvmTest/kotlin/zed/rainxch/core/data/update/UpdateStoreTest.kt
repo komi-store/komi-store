@@ -3,13 +3,26 @@ package zed.rainxch.core.data.update
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
+import zed.rainxch.core.data.repository.FakeDigestVerifier
+import zed.rainxch.core.data.repository.FakePackageMonitor
+import zed.rainxch.core.data.repository.NoopLogger
 import zed.rainxch.core.data.repository.testApp
 import zed.rainxch.core.data.repository.testAsset
+import zed.rainxch.core.data.repository.testPackageInfo
 import zed.rainxch.core.data.repository.testRelease
+import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.system.InstallOutcome
+import zed.rainxch.core.domain.system.Installer
+import zed.rainxch.core.domain.system.InstallerInfoExtractor
+import zed.rainxch.core.domain.update.IngressGate
+import zed.rainxch.core.domain.update.RawWindowInput
+import zed.rainxch.core.domain.update.SourceContractProfile
 import zed.rainxch.core.domain.update.UpdateAdvisory
+import zed.rainxch.core.domain.update.toRawReleaseEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -383,6 +396,195 @@ class UpdateStoreTest {
     private fun releaseMatch(): ReleaseMatch {
         val release = testRelease(id = 200L, tag = "2.0.0", publishedAt = "2026-10-01T00:00:00Z")
         return ReleaseMatch(release, release.assets.single())
+    }
+
+    @Test
+    fun rolling_slot_skip_persists_asset_effective_time_and_never_self_erases_on_recheck() =
+        withStore { store, db ->
+            val app = boundRollingCiEntity(DIGEST_OLD)
+            db.installedAppDao.insertApp(app)
+            val gateway = testGateway(store)
+            val batch1 = admitSingleCiRelease("ci-1", 5001L, DIGEST_CURRENT, "2026-03-10T12:00:00Z")
+
+            val firstOutcome = gateway.check(assertNotNull(store.snapshot(app.packageName)), batch1, true, "op-ci-1")
+            assertEquals(UpdateAvailability.UpdateAvailable, firstOutcome.availability)
+            assertEquals(
+                "2026-03-10T12:00:00Z",
+                assertNotNull(db.installedAppDao.getAppByPackage(app.packageName)).latestReleasePublishedAt,
+            )
+
+            store.setSkippedReleaseTag(app.packageName, "ci")
+            val afterSkip = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+            assertFalse(afterSkip.isUpdateAvailable)
+            assertEquals("ci", afterSkip.skippedReleaseTag)
+
+            val recheckOutcome = gateway.check(assertNotNull(store.snapshot(app.packageName)), batch1, true, "op-ci-2")
+            assertEquals(UpdateAvailability.UpToDate, recheckOutcome.availability)
+            val afterRecheck = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+            assertFalse(afterRecheck.isUpdateAvailable)
+            assertEquals("ci", afterRecheck.skippedReleaseTag)
+
+            val batch2 = admitSingleCiRelease("ci-2", 5002L, DIGEST_NEXT, "2026-03-15T12:00:00Z")
+            val supersededOutcome = gateway.check(assertNotNull(store.snapshot(app.packageName)), batch2, true, "op-ci-3")
+            assertEquals(UpdateAvailability.UpdateAvailable, supersededOutcome.availability)
+            val afterSupersede = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+            assertTrue(afterSupersede.isUpdateAvailable)
+            assertNull(afterSupersede.skippedReleaseTag)
+        }
+
+    @Test
+    fun probe_claiming_unversioned_multi_apk_asset_updates_installed_asset_name_and_renarrows_cleanly() =
+        withStore { store, db ->
+            val unboundExternal =
+                testApp().copy(
+                    installedVersion = "CI",
+                    installedAssetName = null,
+                    installedReleaseId = null,
+                    installedAssetId = null,
+                    installedAssetDigest = null,
+                    installedReleasePublishedAt = null,
+                    boundAt = null,
+                    includePreReleases = true,
+                )
+            db.installedAppDao.insertApp(unboundExternal)
+            val gateway = testGateway(store, localSourceDir = "/data/app/ehviewer/base.apk", verifiedDigest = DIGEST_CURRENT)
+            val multiApkCi =
+                testRelease(
+                    id = 600L,
+                    tag = "CI",
+                    publishedAt = "2024-01-01T00:00:00Z",
+                    isPrerelease = true,
+                    assets =
+                        listOf(
+                            testAsset(id = 6001L, tag = "CI", name = "EhViewer-gms.apk", digest = DIGEST_OLD)
+                                .copy(updatedAt = "2026-03-10T12:00:00Z"),
+                            testAsset(id = 6002L, tag = "CI", name = "EhViewer-oss.apk", digest = DIGEST_CURRENT)
+                                .copy(updatedAt = "2026-03-10T12:00:00Z"),
+                        ),
+                )
+            val batch =
+                assertNotNull(
+                    IngressGate.admit(
+                        RawWindowInput("ci-claim", 1L, SourceContractProfile.githubDirect(), listOf(multiApkCi.toRawReleaseEntry())),
+                    ),
+                )
+
+            val outcome = gateway.check(assertNotNull(store.snapshot(unboundExternal.packageName)), batch, true, "op-claim")
+            assertEquals(UpdateAvailability.UpToDate, outcome.availability)
+            val updatedRow = assertNotNull(db.installedAppDao.getAppByPackage(unboundExternal.packageName))
+            assertFalse(updatedRow.isUpdateAvailable)
+            assertEquals("EhViewer-oss.apk", updatedRow.installedAssetName)
+            assertEquals(6002L, updatedRow.installedAssetId)
+            assertEquals(DIGEST_CURRENT, updatedRow.installedAssetDigest)
+        }
+
+    private fun boundRollingCiEntity(installedDigest: String) =
+        testApp().copy(
+            installedVersion = "CI",
+            installedReleaseId = 500L,
+            installedAssetId = 5000L,
+            installedAssetDigest = installedDigest,
+            installedReleasePublishedAt = "2026-03-01T00:00:00Z",
+            boundAt = 100L,
+            includePreReleases = true,
+            detectAssetRebuildsInRelease = true,
+        )
+
+    private fun testGateway(
+        store: UpdateStore,
+        localSourceDir: String? = null,
+        verifiedDigest: String? = null,
+    ): UpdateGateway {
+        val pkgInfo =
+            if (localSourceDir != null) {
+                testPackageInfo(apkPath = localSourceDir)
+            } else {
+                testPackageInfo()
+            }
+        return UpdateGateway(
+            LocalProbePort(FakePackageMonitor(pkgInfo), FakeDigestVerifier(verifiedDigest)),
+            FirstApkInstaller,
+            store,
+            NoopLogger,
+        )
+    }
+
+    private fun admitSingleCiRelease(
+        batchId: String,
+        assetId: Long,
+        digest: String,
+        updatedAt: String,
+    ) = assertNotNull(
+        IngressGate.admit(
+            RawWindowInput(
+                batchId = batchId,
+                observedAtMonotonicMs = 1L,
+                sourceProfile = SourceContractProfile.githubDirect(),
+                rawReleases =
+                    listOf(
+                        testRelease(
+                            id = 500L,
+                            tag = "CI",
+                            publishedAt = "2024-01-01T00:00:00Z",
+                            isPrerelease = true,
+                            assets =
+                                listOf(
+                                    testAsset(id = assetId, tag = "CI", name = "EhViewer-ci.apk", digest = digest)
+                                        .copy(updatedAt = updatedAt),
+                                ),
+                        ).toRawReleaseEntry(),
+                    ),
+            ),
+        ),
+    )
+
+    private companion object {
+        const val DIGEST_OLD = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        const val DIGEST_CURRENT = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4"
+        const val DIGEST_NEXT = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4"
+    }
+
+    private object FirstApkInstaller : Installer {
+        override suspend fun isSupported(extOrMime: String): Boolean = true
+
+        override suspend fun ensurePermissionsOrThrow(extOrMime: String) = Unit
+
+        override suspend fun install(
+            filePath: String,
+            extOrMime: String,
+        ): InstallOutcome = InstallOutcome.COMPLETED
+
+        override fun uninstall(packageName: String) = Unit
+
+        override fun isAssetInstallable(assetName: String): Boolean = assetName.endsWith(".apk", ignoreCase = true)
+
+        override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? = assets.firstOrNull()
+
+        override fun detectSystemArchitecture(): SystemArchitecture = SystemArchitecture.AARCH64
+
+        override fun isObtainiumInstalled(): Boolean = false
+
+        override fun openInObtainium(
+            repoOwner: String,
+            repoName: String,
+            onOpenInstaller: () -> Unit,
+        ) = Unit
+
+        override fun isAppManagerInstalled(): Boolean = false
+
+        override fun openInAppManager(
+            filePath: String,
+            onOpenInstaller: () -> Unit,
+        ) = Unit
+
+        override fun getApkInfoExtractor(): InstallerInfoExtractor =
+            object : InstallerInfoExtractor {
+                override suspend fun extractPackageInfo(filePath: String) = null
+            }
+
+        override fun openApp(packageName: String): Boolean = false
+
+        override fun openWithExternalInstaller(filePath: String) = Unit
     }
 
     private fun provenReleaseMatch(

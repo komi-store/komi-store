@@ -495,9 +495,7 @@ class InstalledAppsRepositoryImpl internal constructor(
         packageName: String,
         tag: String?,
     ) {
-        updateStore.writeUpdateState(packageName) {
-            installedAppsDao.setSkippedReleaseTag(packageName, tag?.takeIf { it.isNotBlank() })
-        }
+        updateStore.setSkippedReleaseTag(packageName, tag)
     }
 
     override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> =

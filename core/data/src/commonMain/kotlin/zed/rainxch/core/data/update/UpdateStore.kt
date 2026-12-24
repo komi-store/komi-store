@@ -19,6 +19,7 @@ import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.InstallBindingState
 import zed.rainxch.core.domain.update.UpdateAdvisory
+import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -82,6 +83,7 @@ internal sealed interface UpdateWrite {
         val latestMatch: ReleaseMatch,
         val isUpdateAvailable: Boolean,
         val outcome: UpdateCheckResult,
+        val latestEffectivePublishedAt: String? = null,
         val skipBecameStale: Boolean = false,
         val adoptMatchedTag: Boolean = false,
         val claimedInstall: ClaimedInstallWrite? = null,
@@ -384,6 +386,18 @@ internal class UpdateStore(
         }
     }
 
+    suspend fun setSkippedReleaseTag(
+        packageName: String,
+        tag: String?,
+    ) {
+        inTransaction {
+            if (installedAppsDao.getAppByPackage(packageName) != null) {
+                installedAppsDao.setSkippedReleaseTag(packageName, tag?.trim()?.takeIf { it.isNotEmpty() })
+                fenceDao.advanceForInstall(packageName)
+            }
+        }
+    }
+
     suspend fun delete(packageName: String) {
         inTransaction {
             installedAppsDao.deleteByPackageName(packageName)
@@ -508,7 +522,8 @@ internal class UpdateStore(
                 timestamp = now,
                 latestVersionName = matchedRelease.tagName,
                 latestVersionCode = latestVersionCode,
-                latestReleasePublishedAt = matchedRelease.publishedAt,
+                latestReleasePublishedAt =
+                    write.latestEffectivePublishedAt ?: resolveEffectivePublishedAt(matchedRelease, matchedAsset),
                 updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(write.outcome, app.updateCheckMetadataJson),
             )
         if (written == 0) return false
@@ -543,6 +558,19 @@ internal class UpdateStore(
                 storedSize = app.latestAssetSize,
             )
         return if (matchedRelease.tagName == app.latestVersion && !assetChanged) app.latestVersionCode else null
+    }
+
+    private fun resolveEffectivePublishedAt(
+        release: GithubRelease,
+        asset: GithubAsset,
+    ): String {
+        val rollingAssetTime =
+            if (VersionCoordinate.classify(release.tagName).isMutableRollingSlot) {
+                VersionMath.publishedAtOrNull(asset.updatedAt) ?: VersionMath.publishedAtOrNull(asset.createdAt)
+            } else {
+                null
+            }
+        return rollingAssetTime ?: release.publishedAt
     }
 
     private suspend fun reconcileInstalledProvenance(

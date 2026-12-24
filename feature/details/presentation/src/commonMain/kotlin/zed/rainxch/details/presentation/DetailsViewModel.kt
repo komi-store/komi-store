@@ -84,6 +84,7 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.phase
+import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetOwnership
@@ -3173,6 +3174,14 @@ class DetailsViewModel(
         val releaseId = sourceRelease?.id.takeIf { identityKnown }
         val assetId = sourceAsset?.id.takeIf { identityKnown }
         val resolvedDigest = sourceAsset?.digest.takeIf { identityKnown } ?: fallbackAssetDigest
+        val effectiveReleasePublishedAt =
+            if (VersionCoordinate.classify(releaseTag).isMutableRollingSlot) {
+                VersionMath.publishedAtOrNull(sourceAsset?.updatedAt)
+                    ?: VersionMath.publishedAtOrNull(sourceAsset?.createdAt)
+                    ?: sourceRelease?.publishedAt
+            } else {
+                sourceRelease?.publishedAt
+            }
 
         if (isUpdate) {
             installationManager.updateInstalledAppVersion(
@@ -3184,7 +3193,7 @@ class DetailsViewModel(
                     releaseId = releaseId,
                     assetId = assetId,
                     assetDigest = resolvedDigest,
-                    releasePublishedAt = sourceRelease?.publishedAt,
+                    releasePublishedAt = effectiveReleasePublishedAt,
                     isPendingInstall = isPending,
                     pendingInstallFilePath = pendingPath,
                     startedAt = startedAt,
@@ -3203,7 +3212,7 @@ class DetailsViewModel(
             releaseId = releaseId,
             assetId = assetId,
             resolvedDigest = resolvedDigest,
-            releasePublishedAt = sourceRelease?.publishedAt,
+            releasePublishedAt = effectiveReleasePublishedAt,
             isPending = isPending,
             pendingPath = pendingPath,
             startedAt = startedAt,

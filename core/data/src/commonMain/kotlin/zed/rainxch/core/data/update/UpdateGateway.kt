@@ -265,8 +265,9 @@ internal class UpdateGateway(
                 val upgradedInput = upgradeInputFromProbe(initialInput, probe, matcher)
                 val canRenarrow = !isForced && !probe.driftedDuringProbe
                 val newlyClaimedVariant = hasNewVariantPin(initialInput.app, upgradedInput.app)
+                val claimedAssetNameChanged = initialInput.app.installedAssetName != upgradedInput.app.installedAssetName
                 val renarrowed =
-                    if (canRenarrow && newlyClaimedVariant) {
+                    if (canRenarrow && (newlyClaimedVariant || claimedAssetNameChanged)) {
                         ScopeNarrower.narrow(batch, upgradedInput, matcher)
                     } else {
                         initialNarrowed
@@ -324,6 +325,7 @@ internal class UpdateGateway(
                     latestMatch = ReleaseMatch(matched.release.toGithubRelease(), matched.asset.toGithubAsset()),
                     isUpdateAvailable = decision.result.availability == UpdateAvailability.UpdateAvailable,
                     outcome = decision.result,
+                    latestEffectivePublishedAt = matched.effectiveSortTimeIso,
                     skipBecameStale = decision.skipBecameStale,
                     adoptMatchedTag = decision.adoptMatchedTag,
                     claimedInstall = claimedWrite,
@@ -403,7 +405,7 @@ private fun upgradeInputFromProbe(
                     claimedAsset = claimedAsset,
                     claimedVariant = probe.claimedVariant,
                     matcher = matcher,
-                )
+                ).copy(installedAssetName = claimedAsset.name)
             val effectivePublishedAt = ScopeNarrower.effectiveSortTime(claimedRelease, claimedAsset).first
             input.copy(
                 app = upgradedApp,

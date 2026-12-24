@@ -165,6 +165,8 @@ class AppsAdvisoryAndFilterTest {
             }
         val tweaksRepo =
             object : TweaksRepository by proxyStub(TweaksRepository::class.java) {
+                override fun getAppsSortRule(): Flow<String?> = flowOf(null)
+
                 override fun getCustomForgeHosts(): Flow<Set<String>> = flowOf(emptySet())
             }
         val externalImportRepo =
