@@ -25,6 +25,7 @@ import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.assetPlatformOf
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
@@ -124,7 +125,13 @@ fun LazyListScope.header(
             }
         }
 
-        if (state.allReleases.isNotEmpty() || state.installableAssets.isNotEmpty()) {
+        if (
+            state.allReleases.isNotEmpty() ||
+            state.installableAssets.isNotEmpty() ||
+            state.selectedRelease?.assets?.any {
+                isArchiveAsset(it.name, it.downloadUrl)
+            } == true
+        ) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -137,6 +144,15 @@ fun LazyListScope.header(
                                 ?.assets
                                 ?.filter {
                                     assetPlatformOf(it.name) != null
+                                }.orEmpty()
+                        }.toImmutableList()
+
+                    val archiveAssets =
+                        remember(state.selectedRelease) {
+                            state.selectedRelease
+                                ?.assets
+                                ?.filter {
+                                    isArchiveAsset(it.name, it.downloadUrl)
                                 }.orEmpty()
                         }.toImmutableList()
 
@@ -153,6 +169,7 @@ fun LazyListScope.header(
                         pinnedVariant = pinnedVariantLabel,
                         showAllPlatforms = state.showAllPlatforms,
                         crossPlatformAssets = crossPlatformAssets,
+                        archiveAssets = archiveAssets,
                         installedApps = state.installedApps,
                         selectedReleaseTag = state.selectedRelease?.tagName,
                         onAction = onAction,

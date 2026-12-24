@@ -13,4 +13,9 @@ interface ShareManager {
         mimeType: String = "application/json",
         onResult: (String?) -> Unit,
     )
+
+    fun pickDirectory(
+        title: String,
+        onResult: (String?) -> Unit,
+    )
 }

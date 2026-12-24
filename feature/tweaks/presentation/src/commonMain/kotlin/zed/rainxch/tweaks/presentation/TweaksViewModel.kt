@@ -19,7 +19,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 import zed.rainxch.core.domain.helpers.ShareManager
@@ -52,6 +55,7 @@ import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_timeout
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unknown
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unreachable
 import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_download_dir_pick_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
@@ -106,6 +110,8 @@ class TweaksViewModel(
                 if (!hasLoadedInitialData) {
                     loadCurrentTheme()
                     loadRepoLayout()
+                    loadDownloadDirectory()
+                    loadDetailsSeedColors()
                     loadVersionName()
                     loadProxyConfig()
                     loadInstallerPreference()
@@ -188,6 +194,36 @@ class TweaksViewModel(
         viewModelScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isRepoGridLayout = grid) }
+            }
+        }
+    }
+
+    private fun loadDownloadDirectory() {
+        viewModelScope.launch {
+            tweaksRepository.getDownloadDirectory().collect { path ->
+                _state.update { it.copy(downloadDirectory = path) }
+            }
+        }
+    }
+
+    private fun loadDetailsSeedColors() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailsSeedColorsEnabled().collect { enabled ->
+                _state.update { it.copy(detailsSeedColorsEnabled = enabled) }
+            }
+        }
+    }
+
+    private fun pickDownloadDirectory() {
+        viewModelScope.launch {
+            suspendCancellableCoroutine<String?> { continuation ->
+                shareManager.pickDirectory(
+                    title = runBlocking { getString(Res.string.tweaks_connection_download_dir_pick_title) },
+                ) { path ->
+                    if (continuation.isActive) continuation.resume(path)
+                }
+            }?.takeIf { it.isNotBlank() }?.let { path ->
+                tweaksRepository.setDownloadDirectory(path)
             }
         }
     }
@@ -642,6 +678,12 @@ class TweaksViewModel(
             is TweaksAction.OnRepoLayoutSelected -> {
                 viewModelScope.launch {
                     tweaksRepository.setRepoGridLayout(action.grid)
+                }
+            }
+
+            is TweaksAction.OnDetailsSeedColorsToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDetailsSeedColorsEnabled(action.enabled)
                 }
             }
 
@@ -1586,6 +1628,14 @@ class TweaksViewModel(
 
             TweaksAction.OnShareDiagnosticLogs -> {
                 viewModelScope.launch { shareDiagnostics() }
+            }
+
+            TweaksAction.OnPickDownloadDirectory -> {
+                pickDownloadDirectory()
+            }
+
+            TweaksAction.OnResetDownloadDirectory -> {
+                viewModelScope.launch { tweaksRepository.setDownloadDirectory(null) }
             }
         }
     }

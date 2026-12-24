@@ -464,6 +464,15 @@
     <string name="no_assets_selected">未选择资源</string>
     <string name="no_assets_in_list">此版本没有关联的资源</string>
     <string name="assets_selection_label">选择资源选项</string>
+    <string name="assets_section_zip">压缩包</string>
+    <string name="zip_section_chip">ZIP · 7Z · TAR.XZ</string>
+    <string name="zip_save_action">保存压缩包</string>
+    <string name="copy_link">复制链接</string>
+    <string name="tweaks_connection_download_dir_title">下载目录</string>
+    <string name="tweaks_connection_download_dir_default">默认位置</string>
+    <string name="tweaks_connection_download_dir_pick">更改目录</string>
+    <string name="tweaks_connection_download_dir_pick_title">选择下载目录</string>
+    <string name="tweaks_connection_download_dir_reset">恢复默认</string>
     <string name="multiple_assets_info_dialog_title">多个资源可用</string>
     <string name="multiple_assets_info_dialog_text">此版本包含多个可安装文件，请查看列表并选择适合你设备的文件。</string>
     <string name="icon_content_description_info">信息</string>
@@ -499,7 +508,7 @@
     <string name="clear_all_history">清除全部</string>
     <string name="remove_search_history_item">移除</string>
 
-    <string name="tweaks_title">调整</string>
+    <string name="tweaks_title">设置</string>
 
     <!-- Monorepo support -->
     <string name="asset_filter_label">资源筛选器</string>
@@ -1298,7 +1307,7 @@
     <string name="onboarding_signin_subtitle">星标、个人资料，以及更高的请求限额。可选，跳过即可匿名浏览。</string>
     <string name="onboarding_signin_button">登录</string>
     <string name="onboarding_permissions_title">两个快速授权</string>
-    <string name="onboarding_permissions_subtitle">两者均为可选，你随时可以在“调整”中更改。</string>
+    <string name="onboarding_permissions_subtitle">两者均为可选，你随时可以在“设置”中更改。</string>
     <string name="onboarding_permission_notifications">通知</string>
     <string name="onboarding_permission_notifications_desc">更新提醒与安装进度</string>
     <string name="onboarding_permission_install">安装未知应用</string>
@@ -1452,6 +1461,8 @@
     <string name="repo_layout_title">仓库布局</string>
     <string name="repo_layout_list">列表</string>
     <string name="repo_layout_grid">网格</string>
+    <string name="details_seed_colors_title">跟随图标取色</string>
+    <string name="details_seed_colors_description">详情页从应用图标或作者头像提取强调色</string>
     <string name="apps_tag_updates_ignored">已忽略更新</string>
     <string name="apps_tag_skipped">已跳过 %1$s</string>
     <string name="apps_tag_asset_filter">资源筛选</string>

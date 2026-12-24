@@ -212,6 +212,12 @@ class DownloadLifecycleTest {
             suggestedFileName: String?,
         ): String = error("unused")
 
+        override suspend fun saveAssetToDirectory(
+            url: String,
+            directoryPath: String,
+            fileName: String,
+        ): String = error("unused")
+
         override suspend fun getDownloadedFilePath(fileName: String): String? = File(dir, fileName).takeIf { it.exists() }?.absolutePath
 
         override suspend fun cancelDownload(fileName: String): Boolean = false

@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -58,6 +60,7 @@ import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.category_all
+import zed.rainxch.githubstore.core.presentation.res.favourites
 import zed.rainxch.githubstore.core.presentation.res.feed_category_ai
 import zed.rainxch.githubstore.core.presentation.res.feed_category_media
 import zed.rainxch.githubstore.core.presentation.res.feed_category_networking
@@ -103,7 +106,19 @@ fun DesktopSidebar(
     val category by store.category.collectAsStateWithLifecycle()
 
     val browseItems =
-        BottomNavigationUtils.items().filterNot { it.screen == GithubStoreGraph.AppsScreen }
+        BottomNavigationUtils
+            .items()
+            .filterNot { it.screen == GithubStoreGraph.AppsScreen }
+            .let { items ->
+                items.take(3) +
+                    BottomNavigationItem(
+                        titleRes = Res.string.favourites,
+                        iconOutlined = Icons.Outlined.BookmarkBorder,
+                        iconFilled = Icons.Filled.Bookmark,
+                        screen = GithubStoreGraph.FavouritesScreen,
+                    ) +
+                    items.drop(3)
+            }
     val isBrowseScreen =
         currentScreen != null &&
             (
@@ -332,21 +347,54 @@ private fun ClassicNavRow(
     badgeCount: Int,
     onClick: () -> Unit,
 ) {
-    WideNavigationRailItem(
-        selected = selected,
-        onClick = onClick,
-        icon = { NavIcon(icon, LocalContentColor.current, badgeCount) },
-        label = {
-            KomiText(
-                text = label,
-                role = if (rail) KomiTextRole.LabelSmall else KomiTextRole.Label,
-                color = LocalContentColor.current,
-                maxLines = 1,
-            )
-        },
-        railExpanded = !rail,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    val colors = LocalPersonality.current.colors
+    if (rail) {
+        WideNavigationRailItem(
+            selected = selected,
+            onClick = onClick,
+            icon = { NavIcon(icon, LocalContentColor.current, badgeCount) },
+            label = {
+                KomiText(
+                    text = label,
+                    role = KomiTextRole.LabelSmall,
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                )
+            },
+            railExpanded = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    // Expanded rail: a plain row so the icon lines up with the platform rows below, which the
+    // stock wide rail centres instead.
+    val fg = if (selected) colors.onPrimaryContainer else colors.onSurface
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall))
+                .then(
+                    if (selected) {
+                        Modifier.background(colors.primaryContainer)
+                    } else {
+                        Modifier.hoverWash(colors.onSurface)
+                    },
+                ).clickable(onClick = onClick)
+                .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NavIcon(icon, fg, badgeCount)
+        KomiText(
+            text = label,
+            role = KomiTextRole.Label,
+            color = fg,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable

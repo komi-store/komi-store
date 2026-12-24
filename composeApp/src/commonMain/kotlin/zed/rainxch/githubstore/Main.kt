@@ -19,9 +19,12 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 import kotlinx.coroutines.channels.Channel
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.core.data.services.FileLocationsProvider
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.presentation.ProfileAvatarSpec
 import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
 import zed.rainxch.core.presentation.personality.classicPersonality
@@ -49,6 +52,14 @@ fun App(
 ) {
     val mainViewModel: MainViewModel = koinViewModel()
     val whatsNewViewModel: WhatsNewViewModel = koinViewModel()
+
+    val tweaksRepository: TweaksRepository = koinInject()
+    val fileLocationsProvider: FileLocationsProvider = koinInject()
+    LaunchedEffect(tweaksRepository, fileLocationsProvider) {
+        tweaksRepository.getDownloadDirectory().collect { path ->
+            fileLocationsProvider.setUserDownloadsDirOverride(path)
+        }
+    }
 
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
 

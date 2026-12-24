@@ -1,7 +1,5 @@
 package zed.rainxch.details.presentation
 
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,11 +55,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -165,9 +164,14 @@ fun DetailsRoot(
         }
     }
 
-    // Classic takes the page's colors from the app's icon, sheets and dialogs included.
+    // Classic takes the page's colors from the app's icon, sheets and dialogs included, unless the
+    // user turned that off in the settings.
+    val tweaksRepository: TweaksRepository = koinInject()
+    val seedColorsEnabled by
+        remember(tweaksRepository) { tweaksRepository.getDetailsSeedColorsEnabled() }
+            .collectAsStateWithLifecycle(initialValue = true)
     val seed =
-        if (LocalPersonality.current is MangaPersonality) {
+        if (!seedColorsEnabled || LocalPersonality.current is MangaPersonality) {
             null
         } else {
             rememberIconSeedColor(
@@ -597,17 +601,12 @@ fun DetailsScreen(
         val contentWidthDp = contentWidthCap()
         val pullEnabled = remember { isPullToRefreshSupported() }
 
-        val isDesktop = remember { isDesktop() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scrollable(
-                    state = listState,
-                    orientation = Orientation.Vertical,
-
-                    reverseDirection = true,
-                    enabled = isDesktop,
-                )
+                // No scrollable modifier here: the list below already handles the wheel, and a
+                // second handler on the same state turned leftover wheel input at either end into
+                // a scroll the other way.
                 .onSizeChanged { size ->
 
                     val newHeight = with(density) { size.height.toDp() }

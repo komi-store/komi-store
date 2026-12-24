@@ -548,6 +548,24 @@ class TweaksRepositoryImpl(
             stored.mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
         }
 
+    override fun getDownloadDirectory(): Flow<String?> =
+        gatedGetFlow<String?>(K_DOWNLOAD_DIRECTORY, null).map { stored ->
+            stored?.trim()?.takeIf(String::isNotEmpty)
+        }
+
+    override suspend fun setDownloadDirectory(path: String?) {
+        migrationDeferred.await()
+        val normalized = path?.trim()?.takeIf(String::isNotEmpty)
+        if (normalized == null) ksafe.safeDelete(K_DOWNLOAD_DIRECTORY) else ksafe.safePut(K_DOWNLOAD_DIRECTORY, normalized)
+    }
+
+    override fun getDetailsSeedColorsEnabled(): Flow<Boolean> = gatedGetFlow(K_DETAILS_SEED_COLORS, true)
+
+    override suspend fun setDetailsSeedColorsEnabled(enabled: Boolean) {
+        migrationDeferred.await()
+        ksafe.safePut(K_DETAILS_SEED_COLORS, enabled)
+    }
+
     override suspend fun addCustomForgeHost(host: String) {
         migrationDeferred.await()
         val normalized = host.trim().lowercase()
@@ -573,6 +591,8 @@ class TweaksRepositoryImpl(
         private const val DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 12L
         private const val MIGRATION_MARKER = "__migrated_from_datastore_v1__"
 
+        private const val K_DOWNLOAD_DIRECTORY = "download_directory"
+        private const val K_DETAILS_SEED_COLORS = "details_seed_colors"
         private const val K_THEME = "app_theme"
         private const val K_AMOLED = "amoled_theme"
         private const val K_IS_DARK = "is_dark_theme"
