@@ -49,12 +49,14 @@ import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 import java.lang.reflect.Proxy
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -332,6 +334,41 @@ class AutoUpdateWorkerValidationTest {
             assertEquals(777L, latest?.latestReleaseId)
             assertEquals(999L, latest?.latestAssetId)
             assertEquals(newDigest, latest?.latestAssetDigest)
+        }
+
+    @Test
+    fun downloadedApkWithLowerVersionCodeIsBlockedAndMarkedDowngradeRequired() =
+        runBlocking {
+            stopKoin()
+            val delivered = File(context.cacheDir, AssetFileName.scoped("sample-owner", "sample", ASSET_NAME))
+            val downgradeDownloader =
+                CorruptedDownloader(
+                    payload = RELEASE_BYTES.toByteArray(),
+                    deliveredFile = delivered,
+                )
+            installer =
+                RecordingInstaller(
+                    ApkPackageInfo(
+                        packageName = PACKAGE_NAME,
+                        versionName = LATEST_VERSION,
+                        versionCode = 1L,
+                        appName = APP_NAME,
+                        signingFingerprint = SIGNING_FINGERPRINT,
+                    ),
+                )
+            val appHigherLocalCode = installedApp(declaredDigest).copy(installedVersionCode = 5L)
+            val repo = RecordingInstalledAppsRepository(appHigherLocalCode)
+            startAutoUpdateKoin(repo, rootServiceManager, downloaderOverride = downgradeDownloader)
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            assertTrue(installer.installs.isEmpty(), "downgrade APK must not be handed to installer")
+            assertTrue(repo.stagedInstalls.isEmpty(), "downgrade APK must not be staged")
+            assertFalse(delivered.exists(), "downgrade APK temp file must be deleted")
+            val updated = repo.lastUpdatedApp
+            assertEquals(false, updated?.isUpdateAvailable)
+            assertEquals(UpdateAdvisory.DOWNGRADE_REQUIRED, updated?.advisory)
         }
 
     @Suppress("LongParameterList")

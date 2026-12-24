@@ -1,0 +1,474 @@
+package zed.rainxch.core.data.update
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
+import zed.rainxch.core.data.repository.FakeDigestVerifier
+import zed.rainxch.core.data.repository.FakePackageMonitor
+import zed.rainxch.core.data.repository.NoopLogger
+import zed.rainxch.core.data.repository.testApp
+import zed.rainxch.core.data.repository.testAsset
+import zed.rainxch.core.data.repository.testPackageInfo
+import zed.rainxch.core.data.repository.testRelease
+import zed.rainxch.core.data.scheduling.AdapterSignal
+import zed.rainxch.core.data.scheduling.AuthFreezeLease
+import zed.rainxch.core.data.scheduling.FakeMonotonicClock
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
+import zed.rainxch.core.data.scheduling.RepoWindowTarget
+import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
+import zed.rainxch.core.data.scheduling.WindowFetchResult
+import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.system.SystemArchitecture
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
+import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskWaitReason
+import zed.rainxch.core.domain.system.InstallOutcome
+import zed.rainxch.core.domain.system.Installer
+import zed.rainxch.core.domain.system.InstallerInfoExtractor
+import zed.rainxch.core.domain.update.ObservationFetchOptions
+import zed.rainxch.core.domain.update.ObservationFetchOutcome
+import zed.rainxch.core.domain.update.RepoObservationTarget
+import zed.rainxch.core.domain.update.SourceContractProfile
+import zed.rainxch.core.domain.update.SourceKind
+import zed.rainxch.core.domain.update.UpdateAdvisory
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ModularVerdictDataStressTest {
+    @Test
+    fun six_subpackages_same_repo_share_single_http_flight_and_respect_ttl() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val clock = FakeMonotonicClock()
+                val calls = AtomicInteger(0)
+                val gate = CompletableDeferred<Unit>()
+                val fetcher =
+                    object : UpdateWindowFetcher {
+                        override suspend fun fetchRawWindowWithCallbacks(
+                            target: RepoWindowTarget,
+                            context: NetworkAttemptContext,
+                            onHostSelected: (String) -> Unit,
+                            onWait: (TaskWaitReason) -> Unit,
+                            onGranted: () -> Unit,
+                            beforeNetwork: suspend () -> Boolean,
+                        ): WindowFetchResult {
+                            calls.incrementAndGet()
+                            gate.await()
+                            return WindowFetchResult.Releases(
+                                releases = listOf(testRelease(id = 10L, tag = "2.0.0", publishedAt = "2026-12-01T00:00:00Z")),
+                                sourceKind = SourceKind.GITHUB_DIRECT,
+                            )
+                        }
+                    }
+                val ingress = SourceObservationIngress(fetcher, RecordingGateway(), clock, scope)
+                val target = RepoObservationTarget(owner = "fongmi", repo = "tv")
+
+                val jobs =
+                    (1..6).map { idx ->
+                        async {
+                            val demand = if (idx == 6) TaskDemand.ForegroundNeeded else TaskDemand.NormalProgress
+                            ingress.fetchWindow(target, ObservationFetchOptions(demand = demand))
+                        }
+                    }
+                delay(50L)
+                gate.complete(Unit)
+                val results = jobs.awaitAll()
+                assertEquals(6, results.count { it is ObservationFetchOutcome.Success })
+                assertEquals(1, calls.get())
+
+                clock.advanceMs(14_999L)
+                assertIs<ObservationFetchOutcome.Success>(ingress.fetchWindow(target))
+                assertEquals(1, calls.get())
+
+                clock.advanceMs(1L)
+                assertIs<ObservationFetchOutcome.Success>(ingress.fetchWindow(target))
+                assertEquals(2, calls.get())
+
+                assertIs<ObservationFetchOutcome.Success>(ingress.fetchWindow(target, ObservationFetchOptions(userInitiated = true)))
+                assertEquals(3, calls.get())
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun cancelling_scene_bound_waiter_does_not_cancel_background_peer_and_all_cancel_aborts_flight() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val clock = FakeMonotonicClock()
+                val gateway = RecordingGateway()
+                val started = CompletableDeferred<Unit>()
+                val releaseGate = CompletableDeferred<Unit>()
+                val cancelled = AtomicBoolean(false)
+                var capturedContext: NetworkAttemptContext? = null
+                val fetcher =
+                    object : UpdateWindowFetcher {
+                        override suspend fun fetchRawWindowWithCallbacks(
+                            target: RepoWindowTarget,
+                            context: NetworkAttemptContext,
+                            onHostSelected: (String) -> Unit,
+                            onWait: (TaskWaitReason) -> Unit,
+                            onGranted: () -> Unit,
+                            beforeNetwork: suspend () -> Boolean,
+                        ): WindowFetchResult {
+                            capturedContext = context
+                            started.complete(Unit)
+                            try {
+                                releaseGate.await()
+                            } catch (e: CancellationException) {
+                                cancelled.set(true)
+                                throw e
+                            }
+                            return WindowFetchResult.Releases(
+                                releases = listOf(testRelease(id = 1L, tag = "1.0.0", publishedAt = "2026-12-01T00:00:00Z")),
+                            )
+                        }
+                    }
+                val ingress = SourceObservationIngress(fetcher, gateway, clock, scope)
+                val target = RepoObservationTarget(owner = "o", repo = "r")
+                val scene = RequestResidency.SceneBound(SceneTicket(SceneSlot.DetailPane, "o/r"))
+                val sceneJob = async { ingress.fetchWindow(target, ObservationFetchOptions(residency = scene)) }
+                started.await()
+                val bgJob =
+                    async {
+                        ingress.fetchWindow(
+                            target,
+                            ObservationFetchOptions(
+                                demand = TaskDemand.ForegroundNeeded,
+                                residency = RequestResidency.BackgroundResident,
+                            ),
+                        )
+                    }
+                delay(50L)
+                assertTrue(gateway.reevaluations.get() >= 1)
+                assertEquals(RequestResidency.BackgroundResident, capturedContext?.residencyProvider?.invoke())
+
+                sceneJob.cancel()
+                delay(50L)
+                assertFalse(cancelled.get(), "cancelling SceneBound waiter must not kill BackgroundResident peer")
+
+                releaseGate.complete(Unit)
+                assertIs<ObservationFetchOutcome.Success>(bgJob.await())
+
+                val started2 = CompletableDeferred<Unit>()
+                val cancelled2 = AtomicBoolean(false)
+                val neverDone = CompletableDeferred<Unit>()
+                val fetcher2 =
+                    object : UpdateWindowFetcher {
+                        override suspend fun fetchRawWindowWithCallbacks(
+                            target: RepoWindowTarget,
+                            context: NetworkAttemptContext,
+                            onHostSelected: (String) -> Unit,
+                            onWait: (TaskWaitReason) -> Unit,
+                            onGranted: () -> Unit,
+                            beforeNetwork: suspend () -> Boolean,
+                        ): WindowFetchResult {
+                            started2.complete(Unit)
+                            try {
+                                neverDone.await()
+                            } catch (e: CancellationException) {
+                                cancelled2.set(true)
+                                throw e
+                            }
+                            return WindowFetchResult.CheckDisabled
+                        }
+                    }
+                val ingress2 = SourceObservationIngress(fetcher2, gateway, clock, scope)
+                val solo = async { ingress2.fetchWindow(target, ObservationFetchOptions(residency = scene)) }
+                started2.await()
+                solo.cancel()
+                delay(50L)
+                assertTrue(cancelled2.get(), "flight must cancel once last waiter detaches")
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun anonymous_browse_and_update_check_flights_do_not_share_key_or_cache() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val calls = AtomicInteger(0)
+                val fetcher =
+                    object : UpdateWindowFetcher {
+                        override suspend fun fetchRawWindowWithCallbacks(
+                            target: RepoWindowTarget,
+                            context: NetworkAttemptContext,
+                            onHostSelected: (String) -> Unit,
+                            onWait: (TaskWaitReason) -> Unit,
+                            onGranted: () -> Unit,
+                            beforeNetwork: suspend () -> Boolean,
+                        ): WindowFetchResult {
+                            calls.incrementAndGet()
+                            return WindowFetchResult.Releases(
+                                releases = listOf(testRelease(id = 1L, tag = "1.0.0", publishedAt = "2026-12-01T00:00:00Z")),
+                            )
+                        }
+                    }
+                val ingress = SourceObservationIngress(fetcher, RecordingGateway(), FakeMonotonicClock(), scope)
+                assertIs<ObservationFetchOutcome.Success>(
+                    ingress.fetchWindow(RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = true)),
+                )
+                assertIs<ObservationFetchOutcome.Success>(
+                    ingress.fetchWindow(RepoObservationTarget(owner = "o", repo = "r", allowAnonGithubDirect = false)),
+                )
+                assertEquals(2, calls.get())
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun all_four_policy_writes_clear_latest_snapshot_without_changing_last_checked_at_and_overwrite_clears_advisory() =
+        runBlocking {
+            val db = inMemoryDatabase()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val store = UpdateStore(db)
+                val baseCheckedAt = 123_456L
+                val advisoryJson =
+                    UpdateCheckMetadataCodec.encode(
+                        UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE, UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE),
+                    )
+
+                suspend fun seedApp() {
+                    db.installedAppDao.insertApp(
+                        testApp().copy(
+                            latestVersion = "2.0.0",
+                            latestReleaseId = 200L,
+                            latestAssetId = 2000L,
+                            isUpdateAvailable = true,
+                            lastCheckedAt = baseCheckedAt,
+                            updateCheckMetadataJson = advisoryJson,
+                        ),
+                    )
+                }
+
+                val ops: List<suspend () -> Boolean> =
+                    listOf(
+                        { store.setIncludePreReleases("com.example.app", true) },
+                        { store.setAssetFilter("com.example.app", ".*arm64.*", false) },
+                        { store.setPreferredVariant("com.example.app", "universal", "universal", null, 0, 2) },
+                        { store.setDetectAssetRebuildsInRelease("com.example.app", false) },
+                    )
+                for ((idx, op) in ops.withIndex()) {
+                    seedApp()
+                    assertTrue(op(), "policy op #$idx should report changed")
+                    val row = assertNotNull(db.installedAppDao.getAppByPackage("com.example.app"))
+                    assertEquals(baseCheckedAt, row.lastCheckedAt, "policy op #$idx must not mutate lastCheckedAt")
+                    assertNull(row.latestVersion)
+                    assertNull(row.latestReleaseId)
+                    assertNull(row.latestAssetId)
+                    assertNull(row.updateCheckMetadataJson)
+                    assertEquals(false, row.isUpdateAvailable)
+                }
+
+                seedApp()
+                db.installedAppDao.updateInstalledVersion("com.example.app", "3.0.0", "3.0.0", 300L, false)
+                assertNull(assertNotNull(db.installedAppDao.getAppByPackage("com.example.app")).updateCheckMetadataJson)
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun claiming_universal_variant_on_older_release_renarrows_latest_match_in_one_cas_commit() =
+        runBlocking {
+            val db = inMemoryDatabase()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val store = UpdateStore(db)
+                val app = testApp(installed = "1.0.0", installedCode = 100L)
+                db.installedAppDao.insertApp(app)
+                val universalDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                val probe =
+                    LocalProbePort(
+                        packageMonitor = FakePackageMonitor(testPackageInfo().copy(apkSizeBytes = 3072L)),
+                        digestVerifier = FakeDigestVerifier(universalDigest),
+                    )
+                val gateway = UpdateGateway(probe, PreferFirstApkInstaller, store, NoopLogger)
+                val ingress = SourceObservationIngress(disabledFetcher(), null, FakeMonotonicClock(), scope)
+                val batch =
+                    assertNotNull(
+                        ingress.admitMemoryReleases(
+                            universalClaimReleases(universalDigest),
+                            SourceContractProfile.githubDirect(),
+                            10L,
+                        ),
+                    )
+                val snap = assertNotNull(store.snapshot(app.packageName))
+                val result = gateway.check(snap, batch, recordUnmatched = true, operationId = "op-claim-renarrow")
+
+                assertEquals(UpdateAvailability.UpdateAvailable, result.availability)
+                val row = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+                assertEquals(100L, row.installedReleaseId)
+                assertEquals(1002L, row.installedAssetId)
+                assertEquals("universal", row.preferredAssetVariant)
+                assertEquals(200L, row.latestReleaseId)
+                assertEquals("app-2.0.0-universal.apk", row.latestAssetName)
+                assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+            } finally {
+                scope.cancel()
+                db.close()
+            }
+        }
+
+    private fun universalClaimReleases(universalDigest: String) =
+        listOf(
+            testRelease(
+                id = 200L,
+                tag = "2.0.0",
+                publishedAt = "2026-12-20T00:00:00Z",
+                assets =
+                    listOf(
+                        testAsset(id = 2001L, tag = "2.0.0", name = "app-2.0.0-arm64-v8a.apk", size = 2048L),
+                        testAsset(id = 2002L, tag = "2.0.0", name = "app-2.0.0-universal.apk", size = 4096L),
+                    ),
+            ),
+            testRelease(
+                id = 100L,
+                tag = "1.0.0",
+                publishedAt = "2026-11-01T00:00:00Z",
+                assets =
+                    listOf(
+                        testAsset(id = 1001L, tag = "1.0.0", name = "app-1.0.0-arm64-v8a.apk", size = 2048L),
+                        testAsset(
+                            id = 1002L,
+                            tag = "1.0.0",
+                            name = "app-1.0.0-universal.apk",
+                            digest = universalDigest,
+                            size = 3072L,
+                        ),
+                    ),
+            ),
+        )
+
+    private fun disabledFetcher(): UpdateWindowFetcher =
+        object : UpdateWindowFetcher {
+            override suspend fun fetchRawWindowWithCallbacks(
+                target: RepoWindowTarget,
+                context: NetworkAttemptContext,
+                onHostSelected: (String) -> Unit,
+                onWait: (TaskWaitReason) -> Unit,
+                onGranted: () -> Unit,
+                beforeNetwork: suspend () -> Boolean,
+            ): WindowFetchResult = WindowFetchResult.CheckDisabled
+        }
+
+    private fun assertFalse(
+        condition: Boolean,
+        message: String,
+    ) {
+        assertEquals(false, condition, message)
+    }
+
+    private class RecordingGateway : NetworkGateway {
+        val reevaluations = AtomicInteger(0)
+        override val config = NetworkGatewayConfig()
+        override val availabilitySignals = MutableSharedFlow<Unit>()
+        override val statusFlow =
+            MutableStateFlow(
+                zed.rainxch.core.domain.scheduling
+                    .GatewayUiStatus(),
+            )
+        override val networkGeneration = 0L
+
+        override suspend fun admit(
+            egress: NetworkEgress,
+            context: NetworkAttemptContext,
+        ): NetworkGateway.Admission = NetworkGateway.Admission.Grant(NetworkGateway.Lease(1L))
+
+        override suspend fun release(lease: NetworkGateway.Lease) = Unit
+
+        override suspend fun reportSignal(
+            egress: NetworkEgress,
+            signal: AdapterSignal,
+            context: NetworkAttemptContext?,
+        ) = Unit
+
+        override suspend fun reevaluateWaiters() {
+            reevaluations.incrementAndGet()
+        }
+
+        override suspend fun acquireAuthFreeze(
+            scope: AuthFreezeLease.Scope,
+            timeoutMs: Long,
+        ): AuthFreezeLease = throw UnsupportedOperationException()
+
+        override suspend fun onNetworkGenerationChanged() = Unit
+
+        override suspend fun resetSoftState() = Unit
+
+        override suspend fun updateConfig(config: NetworkGatewayConfig): Boolean = true
+    }
+
+    private object PreferFirstApkInstaller : Installer {
+        override suspend fun isSupported(extOrMime: String): Boolean = true
+
+        override suspend fun ensurePermissionsOrThrow(extOrMime: String) = Unit
+
+        override suspend fun install(
+            filePath: String,
+            extOrMime: String,
+        ): InstallOutcome = InstallOutcome.COMPLETED
+
+        override fun uninstall(packageName: String) = Unit
+
+        override fun isAssetInstallable(assetName: String): Boolean = assetName.endsWith(".apk", ignoreCase = true)
+
+        override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? = assets.firstOrNull()
+
+        override fun detectSystemArchitecture(): SystemArchitecture = SystemArchitecture.AARCH64
+
+        override fun isObtainiumInstalled(): Boolean = false
+
+        override fun openInObtainium(
+            repoOwner: String,
+            repoName: String,
+            onOpenInstaller: () -> Unit,
+        ) = Unit
+
+        override fun isAppManagerInstalled(): Boolean = false
+
+        override fun openInAppManager(
+            filePath: String,
+            onOpenInstaller: () -> Unit,
+        ) = Unit
+
+        override fun getApkInfoExtractor(): InstallerInfoExtractor =
+            object : InstallerInfoExtractor {
+                override suspend fun extractPackageInfo(filePath: String) = null
+            }
+
+        override fun openApp(packageName: String): Boolean = false
+
+        override fun openWithExternalInstaller(filePath: String) = Unit
+    }
+}
