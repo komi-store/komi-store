@@ -207,7 +207,7 @@ internal class LocalProbePort(
             return fingerprint?.let {
                 ClaimedVariantPin(
                     variant = it.variant,
-                    tokens = it.tokens.joinToString(",").takeIf { s -> s.isNotEmpty() },
+                    tokens = AssetVariant.serializeTokens(it.tokens),
                     glob = it.glob,
                     pickedIndex = pickedIndex,
                     siblingCount = siblingCount.takeIf { c -> c > 0 },

@@ -206,13 +206,7 @@ private class NarrowingSession(
         release: ReleaseCandidate,
         owned: List<AssetCandidate>,
     ): PickedAsset? {
-        val preferredTokens =
-            app.preferredAssetTokens
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?.toSet()
-                .orEmpty()
+        val preferredTokens = AssetVariant.deserializeTokens(app.preferredAssetTokens)
         val hasAnyPin =
             app.preferredAssetVariant != null ||
                 preferredTokens.isNotEmpty() ||

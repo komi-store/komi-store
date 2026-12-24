@@ -64,9 +64,10 @@ object UpdateArbiter {
             InstallBindingState.Unbound -> {
                 val anchorHasDigest =
                     narrowed.installedAnchor?.assets?.any { it.artifactDigest != null } == true
-                val rollingWithDigest =
-                    VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling &&
-                        matched.asset.artifactDigest != null
+                val rollingSlot =
+                    VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling ||
+                        VersionCoordinate.classify(matched.release.tagName) is VersionCoordinate.OpaqueOrRolling
+                val rollingWithDigest = rollingSlot && matched.release.assets.any { it.artifactDigest != null }
                 anchorHasDigest || rollingWithDigest
             }
 

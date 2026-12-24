@@ -552,6 +552,54 @@ class ModularVerdictCorpusAndMatrixTest {
             installedVersionCode = 100L,
         )
 
+    @Test
+    fun scopeNarrowerMatchesPipeSeparatedMultiTokenPin() {
+        val batch =
+            admit(
+                listOf(
+                    RawReleaseEntry(
+                        id = 700L,
+                        tagName = "v3.0.0",
+                        publishedAt = "2026-04-01T00:00:00Z",
+                        assets =
+                            listOf(
+                                RawAssetEntry(
+                                    id = 7001L,
+                                    name = "app-3.0.0-arm64-play.apk",
+                                    downloadUrl = "https://example.test/arm64-play.apk",
+                                    downloadSize = 1024L,
+                                ),
+                                RawAssetEntry(
+                                    id = 7002L,
+                                    name = "app-3.0.0-universal-play.apk",
+                                    downloadUrl = "https://example.test/universal-play.apk",
+                                    downloadSize = 1024L,
+                                ),
+                                RawAssetEntry(
+                                    id = 7003L,
+                                    name = "app-3.0.0-universal-foss.apk",
+                                    downloadUrl = "https://example.test/universal-foss.apk",
+                                    downloadSize = 1024L,
+                                ),
+                            ),
+                    ),
+                ),
+            )
+        val input =
+            UpdateEvaluationInput(
+                app =
+                    domainApp(installedVersion = "v2.0.0").copy(
+                        preferredAssetTokens = "universal|foss",
+                    ),
+                binding = InstallBindingState.Unbound,
+                systemVersionCode = 100L,
+            )
+        val narrowed = ScopeNarrower.narrow(batch, input, ApkTestMatcher)
+        val matched = assertNotNull(narrowed.matchedTarget)
+        assertEquals("app-3.0.0-universal-foss.apk", matched.asset.name)
+        assertEquals(false, matched.variantWasLost)
+    }
+
     private fun sign(v: Int): Int =
         when {
             v < 0 -> -1

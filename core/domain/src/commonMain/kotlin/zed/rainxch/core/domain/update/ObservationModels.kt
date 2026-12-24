@@ -279,7 +279,6 @@ data class RepoObservationTarget(
     val owner: String,
     val repo: String,
     val allowAnonGithubDirect: Boolean = false,
-    val preferBackend: Boolean = true,
 )
 
 data class ObservationFetchOptions(
@@ -287,7 +286,6 @@ data class ObservationFetchOptions(
     val userInitiated: Boolean = false,
     val residency: RequestResidency = RequestResidency.BackgroundResident,
     val bypassCache: Boolean = false,
-    val perPage: Int = DEFAULT_OBSERVATION_PER_PAGE,
     val onWait: ((TaskWaitReason) -> Unit)? = null,
     val onGranted: (() -> Unit)? = null,
     val beforeNetwork: (suspend () -> Boolean)? = null,
@@ -348,5 +346,3 @@ fun GithubAsset.toRawAssetEntry(): RawAssetEntry =
         uploader = uploader,
         downloadCount = downloadCount,
     )
-
-const val DEFAULT_OBSERVATION_PER_PAGE = 50

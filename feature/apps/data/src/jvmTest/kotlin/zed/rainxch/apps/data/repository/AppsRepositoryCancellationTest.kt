@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.apps.domain.model.GithubRepoInfo
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.data.network.BackendApiClient
@@ -22,7 +23,9 @@ import zed.rainxch.core.domain.model.account.HostToken
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.account.UserProfile
+import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.settings.ProxyConfig
@@ -32,9 +35,19 @@ import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.update.ObservationBatch
+import zed.rainxch.core.domain.update.ObservationFetchOptions
+import zed.rainxch.core.domain.update.ObservationFetchOutcome
+import zed.rainxch.core.domain.update.ReleaseObservationPort
+import zed.rainxch.core.domain.update.RepoObservationTarget
+import zed.rainxch.core.domain.update.SourceContractProfile
 import java.lang.reflect.Proxy
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AppsRepositoryCancellationTest {
@@ -121,6 +134,59 @@ class AppsRepositoryCancellationTest {
             }
         }
 
+    @Test
+    fun linkAppToRepoDoesNotClaimRollingTagForUnverifiedExternalInstall() =
+        runBlocking {
+            var savedApp: InstalledApp? = null
+            val fixture =
+                createRepository(
+                    onSaveApp = { savedApp = it },
+                    onPackageInfo = { pkg ->
+                        SystemPackageInfo(
+                            packageName = pkg,
+                            versionName = "1.2.3",
+                            versionCode = 123L,
+                            isInstalled = true,
+                            signingFingerprint = null,
+                            lastUpdateTime = 9_999L,
+                        )
+                    },
+                )
+            try {
+                fixture.repo.linkAppToRepo(
+                    deviceApp =
+                        DeviceApp(
+                            packageName = "com.acme.rolling",
+                            appName = "Rolling App",
+                            versionName = "1.2.3",
+                            versionCode = 123L,
+                            signingFingerprint = null,
+                        ),
+                    repoInfo =
+                        GithubRepoInfo(
+                            id = 42L,
+                            name = "rolling",
+                            owner = "acme",
+                            ownerAvatarUrl = "",
+                            description = null,
+                            language = "Kotlin",
+                            htmlUrl = "https://github.com/acme/rolling",
+                            latestReleaseTag = "nightly",
+                        ),
+                )
+                val saved = assertNotNull(savedApp)
+                assertEquals("1.2.3", saved.installedVersion)
+                assertEquals("nightly", saved.latestVersion)
+                assertFalse(saved.isUpdateAvailable)
+                assertNull(saved.installedReleaseId)
+                assertNull(saved.installedAssetId)
+                assertNull(saved.installedAssetDigest)
+                assertEquals(9_999L, saved.boundAt)
+            } finally {
+                fixture.close()
+            }
+        }
+
     private class Fixture(
         val repo: AppsRepositoryImpl,
         private val closeFn: suspend () -> Unit,
@@ -128,20 +194,36 @@ class AppsRepositoryCancellationTest {
         suspend fun close() = closeFn()
     }
 
-    private fun createRepository(onPackageInfo: suspend (String) -> SystemPackageInfo?): Fixture {
+    private fun createRepository(
+        onSaveApp: (InstalledApp) -> Unit = {},
+        onPackageInfo: suspend (String) -> SystemPackageInfo?,
+    ): Fixture {
         val (clientProvider, backendClient, forgejoRegistry) = createNetworkClients()
         val installedAppsRepo =
-            proxyOf<InstalledAppsRepository> { name ->
-                if (name ==
-                    "getAllInstalledApps"
-                ) {
-                    flowOf(emptyList<InstalledApp>())
-                } else {
-                    null
+            Proxy.newProxyInstance(
+                InstalledAppsRepository::class.java.classLoader,
+                arrayOf(InstalledAppsRepository::class.java),
+            ) { _, method, args ->
+                when (method.name) {
+                    "getAllInstalledApps" -> {
+                        flowOf(emptyList<InstalledApp>())
+                    }
+
+                    "saveInstalledApp" -> {
+                        (args?.firstOrNull() as? InstalledApp)?.let(onSaveApp)
+                        Unit
+                    }
+
+                    else -> {
+                        null
+                    }
                 }
-            }
+            } as InstalledAppsRepository
         val appLauncher = proxyOf<AppLauncher> { false }
-        val tweaksRepo = proxyOf<TweaksRepository> { emptyFlow<Any>() }
+        val tweaksRepo =
+            proxyOf<TweaksRepository> { name ->
+                if (name == "getIncludePreReleases") flowOf(false) else emptyFlow<Any>()
+            }
         val packageMonitor =
             object : PackageMonitor {
                 override suspend fun isPackageInstalled(packageName: String): Boolean = false
@@ -150,7 +232,7 @@ class AppsRepositoryCancellationTest {
 
                 override suspend fun getAllInstalledPackageNames(): Set<String> = emptySet()
 
-                override suspend fun getAllInstalledApps(): List<zed.rainxch.core.domain.model.installation.DeviceApp> = emptyList()
+                override suspend fun getAllInstalledApps(): List<DeviceApp> = emptyList()
 
                 override fun canEnumerateInstalledPackages(): Boolean = true
             }
@@ -164,6 +246,7 @@ class AppsRepositoryCancellationTest {
                 packageMonitor = packageMonitor,
                 tweaksRepository = tweaksRepo,
                 forgejoClientRegistry = forgejoRegistry,
+                releaseObservationPort = StubReleaseObservationPort,
                 gateway = null,
             )
         return Fixture(repo) {
@@ -277,5 +360,18 @@ class AppsRepositoryCancellationTest {
             message: String,
             throwable: Throwable?,
         ) = Unit
+    }
+
+    private object StubReleaseObservationPort : ReleaseObservationPort {
+        override suspend fun fetchWindow(
+            target: RepoObservationTarget,
+            options: ObservationFetchOptions,
+        ): ObservationFetchOutcome = ObservationFetchOutcome.Skipped
+
+        override fun admitMemoryReleases(
+            releases: List<GithubRelease>,
+            sourceProfile: SourceContractProfile,
+            observedAtMonotonicMs: Long,
+        ): ObservationBatch? = null
     }
 }

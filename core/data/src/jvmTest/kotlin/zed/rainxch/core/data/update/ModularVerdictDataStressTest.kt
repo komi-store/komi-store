@@ -340,6 +340,64 @@ class ModularVerdictDataStressTest {
             }
         }
 
+    @Test
+    fun claiming_rolling_nightly_slot_backfills_asset_effective_time_and_pipe_tokens() =
+        runBlocking {
+            val db = inMemoryDatabase()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val store = UpdateStore(db)
+                val app = testApp(installed = "1.0.0", installedCode = 100L).copy(includePreReleases = true)
+                db.installedAppDao.insertApp(app)
+                val fossDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                val probe =
+                    LocalProbePort(
+                        packageMonitor = FakePackageMonitor(testPackageInfo().copy(apkSizeBytes = 3072L)),
+                        digestVerifier = FakeDigestVerifier(fossDigest),
+                    )
+                val gateway = UpdateGateway(probe, PreferFirstApkInstaller, store, NoopLogger)
+                val ingress = SourceObservationIngress(disabledFetcher(), null, FakeMonotonicClock(), scope)
+                val assetUpdatedAt = "2026-12-20T12:00:00Z"
+                val releases =
+                    listOf(
+                        testRelease(
+                            id = 300L,
+                            tag = "nightly",
+                            publishedAt = "2024-01-01T00:00:00Z",
+                            assets =
+                                listOf(
+                                    testAsset(id = 3001L, tag = "nightly", name = "app-nightly-arm64-play.apk", size = 2048L)
+                                        .copy(updatedAt = assetUpdatedAt),
+                                    testAsset(
+                                        id = 3002L,
+                                        tag = "nightly",
+                                        name = "app-nightly-universal-foss.apk",
+                                        digest = fossDigest,
+                                        size = 3072L,
+                                    ).copy(updatedAt = assetUpdatedAt),
+                                ),
+                        ),
+                    )
+                val batch =
+                    assertNotNull(
+                        ingress.admitMemoryReleases(releases, SourceContractProfile.githubDirect(), 10L),
+                    )
+                val snap = assertNotNull(store.snapshot(app.packageName))
+                val result = gateway.check(snap, batch, recordUnmatched = true, operationId = "op-nightly-claim")
+
+                assertEquals(UpdateAvailability.UpToDate, result.availability)
+                val row = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
+                assertEquals(300L, row.installedReleaseId)
+                assertEquals(3002L, row.installedAssetId)
+                assertEquals(assetUpdatedAt, row.installedReleasePublishedAt)
+                assertEquals("foss|nightly|universal", row.preferredAssetTokens)
+                assertEquals("app-nightly-universal-foss.apk", row.latestAssetName)
+            } finally {
+                scope.cancel()
+                db.close()
+            }
+        }
+
     private fun universalClaimReleases(universalDigest: String) =
         listOf(
             testRelease(

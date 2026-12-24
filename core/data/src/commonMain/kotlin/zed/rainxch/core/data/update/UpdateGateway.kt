@@ -9,6 +9,7 @@ import zed.rainxch.core.domain.diagnostics.UpdateDecision
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
@@ -22,6 +23,7 @@ import zed.rainxch.core.domain.update.LocalProbeResult
 import zed.rainxch.core.domain.update.NarrowedContext
 import zed.rainxch.core.domain.update.ObservationBatch
 import zed.rainxch.core.domain.update.RawWindowInput
+import zed.rainxch.core.domain.update.ReleaseCandidate
 import zed.rainxch.core.domain.update.ScopeNarrower
 import zed.rainxch.core.domain.update.SelectedAssetMatch
 import zed.rainxch.core.domain.update.SourceContractProfile
@@ -159,7 +161,9 @@ internal class UpdateGateway(
         val evalInput = buildEvaluationInput(snapshot, forced == null)
         val baseNarrowed = buildInitialNarrowed(batch, evalInput, forced, matcher)
         val target = baseNarrowed.matchedTarget
-        return if (forced == null && target != null && windowRegressesStoredRelease(app, target)) {
+        return if (forced == null && target != null &&
+            windowRegressesStoredRelease(app, target, batch.sourceProfile.idsAreMonotonic)
+        ) {
             logger.debug("No progress for ${app.packageName}: the window is older than the stored release ${app.latestVersion}")
             storedResult(app)
         } else {
@@ -243,9 +247,9 @@ internal class UpdateGateway(
 
             is ArbiterDecision.NeedsLocalProbe -> {
                 val probe = localProbePort.probe(initialInput.app, first.request, matcher)
-                val upgradedInput = upgradeInputFromProbe(initialInput, probe)
+                val upgradedInput = upgradeInputFromProbe(initialInput, probe, matcher)
                 val canRenarrow = !isForced && !probe.driftedDuringProbe
-                val newlyClaimedVariant = probe.claimedVariant != null && initialInput.app.preferredAssetVariant == null
+                val newlyClaimedVariant = hasNewVariantPin(initialInput.app, upgradedInput.app)
                 val renarrowed =
                     if (canRenarrow && newlyClaimedVariant) {
                         ScopeNarrower.narrow(batch, upgradedInput, matcher)
@@ -286,13 +290,13 @@ internal class UpdateGateway(
                     decision.claimedInstall?.let { claimed ->
                         val shouldPinVariant =
                             app.preferredAssetVariant == null &&
-                                app.assetGlobPattern.isNullOrBlank() &&
-                                claimed.claimedVariant != null
+                                app.assetGlobPattern.isNullOrBlank()
                         ClaimedInstallWrite(
                             release = claimed.release.toGithubRelease(),
                             asset = claimed.asset.toGithubAsset(),
                             digest = claimed.localDigest,
                             boundAt = claimed.boundAt,
+                            effectivePublishedAt = ScopeNarrower.effectiveSortTime(claimed.release, claimed.asset).first,
                             claimedVariant =
                                 if (shouldPinVariant) {
                                     LocalProbePort.deriveVariantPin(claimed.release, claimed.asset, matcher)
@@ -369,6 +373,7 @@ private fun buildInitialNarrowed(
 private fun upgradeInputFromProbe(
     input: UpdateEvaluationInput,
     probe: LocalProbeResult,
+    matcher: AssetPlatformMatcher,
 ): UpdateEvaluationInput {
     if (probe.driftedDuringProbe) return input
     val claimedRelease = probe.claimedRelease
@@ -377,11 +382,14 @@ private fun upgradeInputFromProbe(
     return when {
         claimedRelease != null && claimedAsset != null -> {
             val upgradedApp =
-                if (probe.claimedVariant != null && input.app.preferredAssetVariant == null) {
-                    input.app.copy(preferredAssetVariant = probe.claimedVariant)
-                } else {
-                    input.app
-                }
+                applyClaimedVariantPin(
+                    app = input.app,
+                    claimedRelease = claimedRelease,
+                    claimedAsset = claimedAsset,
+                    claimedVariant = probe.claimedVariant,
+                    matcher = matcher,
+                )
+            val effectivePublishedAt = ScopeNarrower.effectiveSortTime(claimedRelease, claimedAsset).first
             input.copy(
                 app = upgradedApp,
                 binding =
@@ -389,7 +397,7 @@ private fun upgradeInputFromProbe(
                         releaseId = claimedRelease.id,
                         assetId = claimedAsset.id,
                         assetDigest = localDigest,
-                        releasePublishedAt = claimedRelease.effectivePublishedAt,
+                        releasePublishedAt = effectivePublishedAt,
                         boundAt = probe.observedInstalledAt ?: input.systemLastUpdateTimeMs,
                     ),
             )
@@ -406,6 +414,45 @@ private fun upgradeInputFromProbe(
         }
     }
 }
+
+private fun applyClaimedVariantPin(
+    app: InstalledApp,
+    claimedRelease: ReleaseCandidate,
+    claimedAsset: AssetCandidate,
+    claimedVariant: String?,
+    matcher: AssetPlatformMatcher,
+): InstalledApp {
+    val shouldPinVariant = app.preferredAssetVariant == null && app.assetGlobPattern.isNullOrBlank()
+    if (!shouldPinVariant) return app
+    val pin = LocalProbePort.deriveVariantPin(claimedRelease, claimedAsset, matcher)
+    return when {
+        pin != null -> {
+            app.copy(
+                preferredAssetVariant = pin.variant ?: claimedVariant,
+                preferredAssetTokens = pin.tokens,
+                assetGlobPattern = pin.glob,
+                pickedAssetIndex = pin.pickedIndex,
+                pickedAssetSiblingCount = pin.siblingCount,
+            )
+        }
+
+        claimedVariant != null -> {
+            app.copy(preferredAssetVariant = claimedVariant)
+        }
+
+        else -> {
+            app
+        }
+    }
+}
+
+private fun hasNewVariantPin(
+    before: InstalledApp,
+    after: InstalledApp,
+): Boolean =
+    after.preferredAssetVariant != before.preferredAssetVariant ||
+        after.preferredAssetTokens != before.preferredAssetTokens ||
+        after.assetGlobPattern != before.assetGlobPattern
 
 private class InstallerAssetMatcher(
     private val installer: Installer,
@@ -440,6 +487,7 @@ internal fun storedResult(app: InstalledAppEntity): UpdateCheckResult =
 private fun windowRegressesStoredRelease(
     app: InstalledAppEntity,
     matched: SelectedAssetMatch,
+    idsAreMonotonic: Boolean,
 ): Boolean {
     val storedPublishedAt = app.latestReleasePublishedAt
     val matchedPublishedAt = matched.effectiveSortTimeIso
@@ -449,10 +497,12 @@ private fun windowRegressesStoredRelease(
             VersionMath.isPublishedAtAfter(storedPublishedAt, matchedPublishedAt)
     val storedAssetId = app.latestAssetId
     val matchedAssetId = matched.asset.id
+    val sameRelease =
+        idsAreMonotonic &&
+            app.latestReleaseId != null &&
+            app.latestReleaseId == matched.release.id
     val sameReleaseAssetRegressed =
-        app.latestReleaseId != null &&
-            matched.release.id != null &&
-            app.latestReleaseId == matched.release.id &&
+        sameRelease &&
             storedAssetId != null &&
             matchedAssetId != null &&
             matchedAssetId < storedAssetId

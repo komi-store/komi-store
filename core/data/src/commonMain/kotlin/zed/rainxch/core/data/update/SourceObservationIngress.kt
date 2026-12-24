@@ -427,7 +427,7 @@ private class FlightEntry(
 
     fun computeDemand(): TaskDemand =
         synchronized(waitersLock) {
-            waiters.maxByOrNull { it.demandProvider().priority }?.demandProvider() ?: currentDemand
+            waiters.map { it.demandProvider() }.maxByOrNull { it.priority } ?: currentDemand
         }
 
     fun computeUserInitiated(): Boolean =
@@ -451,7 +451,7 @@ private class FlightEntry(
     }
 
     private fun recomputeLocked() {
-        currentDemand = waiters.maxByOrNull { it.demandProvider().priority }?.demandProvider() ?: TaskDemand.SpareCapacityOnly
+        currentDemand = waiters.map { it.demandProvider() }.maxByOrNull { it.priority } ?: TaskDemand.SpareCapacityOnly
         currentUserInitiated = waiters.any { it.userInitiatedProvider() }
         currentResidency = mergeResidency(waiters.map { it.residency })
     }

@@ -72,6 +72,7 @@ internal data class ClaimedInstallWrite(
     val asset: GithubAsset,
     val digest: String?,
     val boundAt: Long?,
+    val effectivePublishedAt: String? = null,
     val claimedVariant: ClaimedVariantPin? = null,
 )
 
@@ -596,7 +597,7 @@ internal class UpdateStore(
             releaseId = claimed.release.id.takeIf { it > 0L },
             assetId = claimed.asset.id.takeIf { it > 0L },
             digest = digest,
-            publishedAt = claimed.release.publishedAt.takeIf { it.isNotBlank() },
+            publishedAt = claimed.effectivePublishedAt ?: claimed.release.publishedAt.takeIf { it.isNotBlank() },
             boundAt = claimed.boundAt ?: app.boundAt ?: now,
             assetName = claimed.asset.name,
         )
