@@ -35,6 +35,8 @@ suspend fun InstalledAppUi.toAppItem(
             isPendingInstall = isPendingInstall,
             pendingInstallVersion = pendingInstallVersion,
             latestVersion = latestVersion,
+            installedPublishedAt = installedReleasePublishedAt,
+            targetPublishedAt = if (isPendingInstall) null else latestReleasePublishedAt,
         )
     val idleLine =
         resolveVersionLine(
@@ -42,6 +44,8 @@ suspend fun InstalledAppUi.toAppItem(
             isPendingInstall = isPendingInstall,
             pendingInstallVersion = pendingInstallVersion,
             latestVersion = null,
+            installedPublishedAt = installedReleasePublishedAt,
+            targetPublishedAt = null,
         )
 
     return AppItem(

@@ -57,9 +57,12 @@ import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
+import zed.rainxch.core.domain.model.installation.ApkInstallGate
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
@@ -87,6 +90,7 @@ import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
 import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.system.phase
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFileName
 import zed.rainxch.core.domain.utils.AssetFilter
@@ -349,7 +353,7 @@ class AppsViewModel(
                             isLoading = false,
                             updateAllButtonEnabled =
                                 appItems.any { item ->
-                                    item.installedApp.isUpdateAvailable
+                                    item.installedApp.hasActualUpdate
                                 },
                         )
                     }
@@ -1479,9 +1483,19 @@ class AppsViewModel(
                                 apkInfo?.versionName?.removePrefix("v")?.removePrefix("V") ?: ""
                             val normalizedLatest =
                                 latestVersion.removePrefix("v").removePrefix("V")
-                            if (normalizedExisting != normalizedLatest) {
+                            val gateBlocked =
+                                ApkInstallGate.evaluate(
+                                    expectedPackageName = app.packageName,
+                                    existingTarget = app.toDomain(),
+                                    apkInfo = apkInfo,
+                                    allowDowngrade = false,
+                                ) != ApkInstallDecision.Proceed
+                            if (normalizedExisting != normalizedLatest || gateBlocked) {
                                 val deleted = file.delete()
-                                logger.debug("Deleted mismatched existing file ($normalizedExisting != $normalizedLatest): $deleted")
+                                logger.debug(
+                                    "Deleted mismatched existing file ($normalizedExisting != $normalizedLatest, " +
+                                        "gateBlocked=$gateBlocked): $deleted",
+                                )
                             }
                         } catch (e: CancellationException) {
                             throw e
@@ -1525,6 +1539,7 @@ class AppsViewModel(
                             installPolicy = policy,
                             releaseTag = latestVersion,
                             releaseId = target.releaseId,
+                            enforceTargetPackage = true,
                         ),
                     )
 
@@ -1566,6 +1581,24 @@ class AppsViewModel(
                     val currentApp = installedAppsRepository.getAppByPackage(app.packageName)
                     val parkedBeforeHandoff =
                         currentApp?.takeIf { it.isPendingInstall && it.pendingInstallFilePath == filePath }
+                    val gateDecision =
+                        ApkInstallGate.evaluate(
+                            expectedPackageName = app.packageName,
+                            existingTarget = currentApp ?: app.toDomain(),
+                            apkInfo = apkInfo,
+                            allowDowngrade = false,
+                            allowSignerOverride = false,
+                        )
+                    if (gateDecision != ApkInstallDecision.Proceed) {
+                        handleBlockedApkGate(
+                            packageName = app.packageName,
+                            filePath = filePath,
+                            currentApp = currentApp,
+                            parkedBeforeHandoff = parkedBeforeHandoff,
+                            decision = gateDecision,
+                        )
+                        return@launch
+                    }
                     val handoffStartedAt = System.currentTimeMillis()
                     if (currentApp != null) {
                         installedAppsRepository.updateApp(
@@ -1727,7 +1760,7 @@ class AppsViewModel(
 
                     val appsToUpdate =
                         _state.value.apps.filter {
-                            it.installedApp.isUpdateAvailable &&
+                            it.installedApp.hasActualUpdate &&
                                 it.updateState !is UpdateState.Success
                         }
 
@@ -1850,6 +1883,72 @@ class AppsViewModel(
                 isUpdatingAll = false,
                 updateAllProgress = null,
             )
+        }
+    }
+
+    private suspend fun handleBlockedApkGate(
+        packageName: String,
+        filePath: String,
+        currentApp: InstalledApp?,
+        parkedBeforeHandoff: InstalledApp?,
+        decision: ApkInstallDecision,
+    ) {
+        try {
+            val file = File(filePath)
+            if (file.exists()) file.delete()
+        } catch (e: SecurityException) {
+            logger.warn("Failed to delete blocked APK $filePath: ${e.message}")
+        }
+        downloadOrchestrator.dismiss(packageName)
+        val clearedParked =
+            parkedBeforeHandoff?.clearInstall()?.copy(
+                pendingInstallFilePath = null,
+                pendingInstallVersion = null,
+                pendingInstallAssetName = null,
+            )
+        val baseRow = clearedParked ?: currentApp
+        when (decision) {
+            is ApkInstallDecision.PackageMismatch -> {
+                if (clearedParked != null) {
+                    installedAppsRepository.updateApp(clearedParked)
+                }
+                val message =
+                    getString(
+                        Res.string.update_package_mismatch,
+                        decision.actualPackageName,
+                        decision.expectedPackageName,
+                    )
+                logger.error(message)
+                updateAppState(packageName, UpdateState.Error(message))
+            }
+
+            is ApkInstallDecision.SignerConflict -> {
+                if (baseRow != null) {
+                    installedAppsRepository.updateApp(baseRow.copy(advisory = UpdateAdvisory.SIGNER_CONFLICT))
+                }
+                updateAppState(packageName, UpdateState.Error("Signing key mismatch"))
+            }
+
+            is ApkInstallDecision.VersionCodeDowngrade -> {
+                if (baseRow != null) {
+                    installedAppsRepository.updateApp(
+                        baseRow.copy(
+                            isUpdateAvailable = false,
+                            advisory = UpdateAdvisory.DOWNGRADE_REQUIRED,
+                        ),
+                    )
+                }
+                updateAppState(
+                    packageName,
+                    UpdateState.Error(
+                        "Downgrade blocked (${decision.candidateVersionCode} < ${decision.installedVersionCode})",
+                    ),
+                )
+            }
+
+            ApkInstallDecision.Proceed -> {
+                return
+            }
         }
     }
 

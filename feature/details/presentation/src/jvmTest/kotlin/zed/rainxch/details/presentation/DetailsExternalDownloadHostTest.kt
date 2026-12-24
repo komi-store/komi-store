@@ -34,6 +34,7 @@ import zed.rainxch.core.domain.model.account.github.GithubUserProfile
 import zed.rainxch.core.domain.model.apk.ApkInspection
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
+import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.reviews.RatingSummary
@@ -161,6 +162,35 @@ class DetailsExternalDownloadHostTest {
                     appName = "Acme App",
                     signingFingerprint = "new-fp",
                 )
+            val existingApp =
+                InstalledApp(
+                    packageName = "com.acme.app",
+                    repoId = 42L,
+                    repoName = "app",
+                    repoOwner = "acme",
+                    repoOwnerAvatarUrl = "https://example.invalid/a.png",
+                    repoDescription = "demo",
+                    primaryLanguage = "Kotlin",
+                    repoUrl = "https://github.com/acme/app",
+                    installedVersion = "v1.0.0",
+                    installedAssetName = "app-arm64.apk",
+                    installedAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
+                    latestVersion = "v1.0.0",
+                    latestAssetName = "app-arm64.apk",
+                    latestAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
+                    latestAssetSize = 4_096L,
+                    latestReleaseId = 101L,
+                    appName = "Acme App",
+                    installSource = InstallSource.MANUAL,
+                    installedAt = 1L,
+                    lastCheckedAt = 1L,
+                    lastUpdatedAt = 1L,
+                    isUpdateAvailable = false,
+                    signingFingerprint = "old-fp",
+                    systemArchitecture = "arm64-v8a",
+                    fileExtension = "apk",
+                    installedVersionCode = 90L,
+                )
             val installManager =
                 object : InstallationManager {
                     override suspend fun validateApk(
@@ -170,9 +200,9 @@ class DetailsExternalDownloadHostTest {
                     ): ApkValidationResult = ApkValidationResult.Valid(apkInfo)
 
                     override suspend fun checkSigningFingerprint(apkInfo: ApkPackageInfo): FingerprintCheckResult =
-                        FingerprintCheckResult.Mismatch("old-fp", "new-fp")
+                        FingerprintCheckResult.Ok
 
-                    override suspend fun saveNewInstalledApp(params: SaveInstalledAppParams): InstalledApp? = null
+                    override suspend fun saveNewInstalledApp(params: SaveInstalledAppParams): InstalledApp? = existingApp
 
                     override suspend fun updateInstalledAppVersion(params: UpdateInstalledAppParams) = Unit
                 }
@@ -197,6 +227,7 @@ class DetailsExternalDownloadHostTest {
                     appScope = appScope,
                     installer = gatedInstaller,
                     installationManager = installManager,
+                    existingInstalledApp = existingApp,
                 )
             val store = attachToStore(vm)
             val collectJob = launch { vm.state.collect {} }
@@ -255,8 +286,9 @@ class DetailsExternalDownloadHostTest {
         appScope: CoroutineScope,
         installer: Installer = stubInstaller(),
         installationManager: InstallationManager = proxyStub(InstallationManager::class.java),
+        existingInstalledApp: InstalledApp? = null,
     ): DetailsViewModel {
-        val installedRepo = stubInstalledAppsRepo()
+        val installedRepo = stubInstalledAppsRepo(existingInstalledApp)
         val packageMonitor = stubPackageMonitor()
         val logger = SilentDetailsLogger
         return DetailsViewModel(
@@ -357,15 +389,15 @@ class DetailsExternalDownloadHostTest {
                 )
         }
 
-    private fun stubInstalledAppsRepo(): InstalledAppsRepository =
+    private fun stubInstalledAppsRepo(existing: InstalledApp? = null): InstalledAppsRepository =
         object : InstalledAppsRepository by proxyStub(InstalledAppsRepository::class.java) {
-            override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
+            override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(listOfNotNull(existing))
 
-            override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
+            override suspend fun getAppByPackage(packageName: String): InstalledApp? = existing?.takeIf { it.packageName == packageName }
 
-            override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = null
+            override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = existing?.takeIf { it.repoId == repoId }
 
-            override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = emptyList()
+            override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = listOfNotNull(existing?.takeIf { it.repoId == repoId })
         }
 
     private fun stubTweaksRepo(): TweaksRepository =

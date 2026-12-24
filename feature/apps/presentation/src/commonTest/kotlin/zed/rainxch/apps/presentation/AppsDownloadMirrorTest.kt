@@ -127,6 +127,42 @@ class AppsDownloadMirrorTest {
         assertTrue(isVersionDowngrade(installedVersion = "v0.9.0", targetVersion = "v0.8.5"))
         assertFalse(isVersionDowngrade(installedVersion = "v0.9.0", targetVersion = "v0.9.1"))
         assertFalse(isVersionDowngrade(installedVersion = "v0.9.0", targetVersion = "v0.9.0"))
+        assertFalse(
+            isVersionDowngrade(
+                installedVersion = "0.1.3-983-g22f241b71",
+                targetVersion = "0.1.3-1001-gbb40a7307",
+            ),
+        )
+        assertFalse(
+            isVersionDowngrade(
+                installedVersion = "4.22.6",
+                targetVersion = "4.22.6-patch1",
+                installedPublishedAt = "2026-10-01T10:06:50Z",
+                targetPublishedAt = "2026-10-01T19:30:36Z",
+            ),
+        )
+        assertFalse(
+            isVersionDowngrade(
+                installedVersion = "v5.3.5",
+                targetVersion = "v5.3.5-nightly",
+                installedPublishedAt = "2026-12-10T00:00:00Z",
+                targetPublishedAt = "2026-12-20T00:00:00Z",
+            ),
+        )
+        assertFalse(
+            isVersionDowngrade(
+                installedVersion = "2025.11.07",
+                targetVersion = "26.05",
+                installedPublishedAt = "2025-11-07T00:00:00Z",
+                targetPublishedAt = "2026-05-30T00:00:00Z",
+            ),
+        )
+        assertFalse(
+            isVersionDowngrade(
+                installedVersion = "0.1.3-12-g22f241b",
+                targetVersion = "0.1.3-12-g9988776",
+            ),
+        )
     }
 
     @Test

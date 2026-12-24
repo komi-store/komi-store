@@ -151,7 +151,7 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
             staleStatus(app) to LibraryStatusTone.Error
         }
 
-        app.isUpdateAvailable && app.updateCheckEnabled -> {
+        app.hasActualUpdate -> {
             versionLabel to LibraryStatusTone.Accent
         }
 
@@ -164,10 +164,7 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
 // With an update, Update picks the variant again; without one, the row's main action does.
 @Composable
 private fun staleStatus(app: InstalledAppUi): String =
-    stringResource(if (app.hasUpdate) Res.string.variant_stale_hint else Res.string.apps_variant_stale_pick)
-
-private val InstalledAppUi.hasUpdate: Boolean
-    get() = isUpdateAvailable && updateCheckEnabled && !isPendingInstall
+    stringResource(if (app.hasActualUpdate) Res.string.variant_stale_hint else Res.string.apps_variant_stale_pick)
 
 // The sync keeps a file whose park was cleared until it can prove the install; that file is not
 // something to offer, so only a live park counts.
@@ -216,7 +213,7 @@ private fun MainAction(
             )
         }
 
-        app.hasUpdate -> {
+        app.hasActualUpdate -> {
             KomiButton(
                 onClick = { cooldown.run { onAction(AppsAction.OnUpdateApp(app)) } },
                 label = stringResource(Res.string.update),

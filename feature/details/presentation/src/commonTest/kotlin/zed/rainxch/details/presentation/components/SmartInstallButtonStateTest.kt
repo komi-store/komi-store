@@ -6,6 +6,7 @@ import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.details.presentation.DetailsState
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -151,6 +152,70 @@ class SmartInstallButtonStateTest {
 
         assertFalse(cta.isSameVersionInstalled)
         assertTrue(cta.showUpdateAffordance)
+    }
+
+    @Test
+    fun equivalent_variant_and_trailing_zero_tags_mark_same_version_installed() {
+        val a = asset(id = 10L, digest = null)
+        val flavorState =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = null,
+                        installedAssetId = null,
+                        installedAssetDigest = null,
+                        latestVersion = "1.8.6",
+                        isUpdateAvailable = false,
+                    ).copy(installedVersion = "1.8.6-f"),
+                selectedRelease = release(id = 10L, tag = "1.8.6", assets = listOf(a)),
+                primaryAsset = a,
+            )
+        assertTrue(resolveSmartInstallCtaState(flavorState, a).isSameVersionInstalled)
+
+        val zeroState =
+            flavorState.copy(
+                installedApp = flavorState.installedApp?.copy(installedVersion = "0.5", latestVersion = "0.5.0"),
+                selectedRelease = release(id = 11L, tag = "0.5.0", assets = listOf(a)),
+            )
+        assertTrue(resolveSmartInstallCtaState(zeroState, a).isSameVersionInstalled)
+    }
+
+    @Test
+    fun distinct_commit_hashes_and_smarttube_stable_suffix_are_never_same_version() {
+        val a = asset(id = 20L, digest = null)
+        val hashState =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = null,
+                        installedAssetId = null,
+                        installedAssetDigest = null,
+                        latestVersion = "0.1.3-12-g9988776",
+                        isUpdateAvailable = true,
+                    ).copy(installedVersion = "0.1.3-12-g22f241b"),
+                selectedRelease = release(id = 20L, tag = "0.1.3-12-g9988776", assets = listOf(a)),
+                primaryAsset = a,
+            )
+        assertFalse(resolveSmartInstallCtaState(hashState, a).isSameVersionInstalled)
+
+        val smartTubeState =
+            hashState.copy(
+                installedApp =
+                    hashState.installedApp?.copy(
+                        installedVersion = "32.56",
+                        latestVersion = "32.56s",
+                        isUpdateAvailable = true,
+                    ),
+                selectedRelease = release(id = 21L, tag = "32.56s", assets = listOf(a)),
+            )
+        assertFalse(resolveSmartInstallCtaState(smartTubeState, a).isSameVersionInstalled)
+
+        val disabledCheck =
+            hashState.copy(
+                installedApp = hashState.installedApp?.copy(updateCheckEnabled = false),
+            )
+        assertFalse(resolveSmartInstallCtaState(disabledCheck, a).showUpdateAffordance)
+        assertEquals(null, headerStatusOf(disabledCheck.installedApp, showAppSwitcher = true))
     }
 
     private fun asset(

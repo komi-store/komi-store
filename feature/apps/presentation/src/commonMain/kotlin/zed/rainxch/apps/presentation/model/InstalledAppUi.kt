@@ -34,6 +34,7 @@ data class InstalledAppUi(
     val isPendingInstall: Boolean = false,
     val installedVersionName: String? = null,
     val installedVersionCode: Long = 0L,
+    val installedReleasePublishedAt: String? = null,
     val latestVersionName: String? = null,
     val latestVersionCode: Long? = null,
     val latestReleasePublishedAt: String? = null,
@@ -55,4 +56,7 @@ data class InstalledAppUi(
 ) {
     val isReallyInstalled: Boolean
         get() = isReallyInstalled(isPendingInstall, installedVersion)
+
+    val hasActualUpdate: Boolean
+        get() = isUpdateAvailable && updateCheckEnabled && !isPendingInstall
 }

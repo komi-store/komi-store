@@ -114,4 +114,29 @@ class VersionHelperDowngradeTest {
             ),
         )
     }
+
+    @Test
+    fun legitimate_upgrades_and_distinct_hashes_never_trigger_downgrade() {
+        val mixed =
+            listOf(
+                release("nightly-0.1.3-1001-gbb40a7307-20261216-142454", "2026-12-16T14:24:59Z"),
+                release("4.22.6-patch1", "2026-10-01T19:30:36Z"),
+                release("4.22.6", "2026-10-01T10:06:50Z"),
+                release("v5.3.5-nightly", "2026-12-20T00:00:00Z"),
+                release("v5.3.5", "2026-12-10T00:00:00Z"),
+                release("26.05", "2026-05-30T00:00:00Z"),
+                release("2025.11.07", "2025-11-07T00:00:00Z"),
+            )
+        assertFalse(
+            VersionHelper.isDowngradeVersion(
+                candidate = "0.1.3-1001-gbb40a7307",
+                current = "0.1.3-983-g22f241b71",
+                allReleases = mixed,
+            ),
+        )
+        assertFalse(VersionHelper.isDowngradeVersion("4.22.6-patch1", "4.22.6", mixed))
+        assertFalse(VersionHelper.isDowngradeVersion("v5.3.5-nightly", "v5.3.5", mixed))
+        assertFalse(VersionHelper.isDowngradeVersion("26.05", "2025.11.07", mixed))
+        assertFalse(VersionHelper.isDowngradeVersion("0.1.3-12-g9988776", "0.1.3-12-g22f241b", mixed))
+    }
 }

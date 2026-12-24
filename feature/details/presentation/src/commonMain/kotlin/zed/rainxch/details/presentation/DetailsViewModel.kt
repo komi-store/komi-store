@@ -43,9 +43,12 @@ import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.error.RefreshException
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
+import zed.rainxch.core.domain.model.installation.ApkInstallGate
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
@@ -1442,9 +1445,9 @@ class DetailsViewModel(
         }
 
     private fun List<GithubRelease>.updateTargetOf(app: InstalledApp?): GithubRelease? {
-        if (app == null || !app.isUpdateAvailable) return null
-        return app.latestReleaseId?.let { id -> firstOrNull { it.id == id } }
-            ?: firstOrNull { VersionMath.isExactSameVersion(it.tagName, app.latestVersion) }
+        if (!app.hasActualUpdate()) return null
+        return app?.latestReleaseId?.let { id -> firstOrNull { it.id == id } }
+            ?: firstOrNull { VersionMath.isExactSameVersion(it.tagName, app?.latestVersion) }
     }
 
     private fun observeInstalledApp(repoId: Long) {
@@ -2099,15 +2102,9 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp
 
         if (primary != null && release != null) {
-            if (!ignoreDowngrade &&
-                installedApp != null &&
-                !installedApp.isPendingInstall &&
-                VersionHelper.normalizeVersion(release.tagName) !=
-                VersionHelper.normalizeVersion(
-                    installedApp.installedVersion,
-                ) &&
-                platform == Platform.ANDROID
-            ) {
+            val checkDowngrade =
+                platform == Platform.ANDROID && installedApp != null && !installedApp.isPendingInstall
+            if (!ignoreDowngrade && checkDowngrade) {
                 val isDowngrade =
                     VersionHelper.isDowngradeVersion(
                         candidate = release.tagName,
@@ -2135,6 +2132,7 @@ class DetailsViewModel(
                 assetName = primary.name,
                 sizeBytes = primary.size,
                 releaseTag = release.tagName,
+                allowDowngrade = ignoreDowngrade,
             )
         }
     }
@@ -2190,12 +2188,34 @@ class DetailsViewModel(
         }
     }
 
+    private data class DetailsInstallRequest(
+        val isUpdate: Boolean,
+        val allowDowngrade: Boolean = false,
+    )
+
+    private data class DetailsInstallPayload(
+        val downloadUrl: String,
+        val assetName: String,
+        val sizeBytes: Long,
+        val releaseTag: String,
+        val request: DetailsInstallRequest,
+    )
+
+    private sealed interface ApkGateOutcome {
+        data class Proceed(
+            val apkInfo: ApkPackageInfo?,
+        ) : ApkGateOutcome
+
+        data object Blocked : ApkGateOutcome
+    }
+
     private fun installAsset(
         downloadUrl: String,
         assetName: String,
         sizeBytes: Long,
         releaseTag: String,
         isUpdate: Boolean = false,
+        allowDowngrade: Boolean = false,
     ) {
         currentDownloadJob?.cancel()
         val packageKey = orchestratorKey()
@@ -2206,45 +2226,18 @@ class DetailsViewModel(
             return
         }
         currentAssetName = assetName
+        val payload =
+            DetailsInstallPayload(
+                downloadUrl = downloadUrl,
+                assetName = assetName,
+                sizeBytes = sizeBytes,
+                releaseTag = releaseTag,
+                request = DetailsInstallRequest(isUpdate = isUpdate, allowDowngrade = allowDowngrade),
+            )
 
         val parkedFilePath = parkedFilePathIfMatches(releaseTag, assetName)
         if (parkedFilePath != null) {
-            logger.debug("Reusing parked file for $releaseTag / $assetName")
-            currentDownloadJob =
-                sceneScope.launch {
-                    try {
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result = LogResult.Downloaded,
-                        )
-                        installAsset(
-                            isUpdate = isUpdate,
-                            filePath = parkedFilePath,
-                            assetName = assetName,
-                            downloadUrl = downloadUrl,
-                            sizeBytes = sizeBytes,
-                            releaseTag = releaseTag,
-                        )
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (t: Throwable) {
-                        logger.error("Install of parked file failed: ${t.message}")
-                        _state.value =
-                            _state.value.copy(
-                                downloadStage = DownloadStage.IDLE,
-                                installError = t.message,
-                            )
-                        currentAssetName = null
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result = Error(t.message),
-                        )
-                    }
-                }
+            launchParkedInstall(parkedFilePath, payload)
             return
         }
 
@@ -2252,32 +2245,80 @@ class DetailsViewModel(
             assetName = assetName,
             size = sizeBytes,
             tag = releaseTag,
-            result =
-                if (isUpdate) {
-                    LogResult.UpdateStarted
-                } else {
-                    LogResult.DownloadStarted
-                },
+            result = if (isUpdate) LogResult.UpdateStarted else LogResult.DownloadStarted,
         )
+        launchOrchestratedInstall(packageKey, repository, asset, payload)
+    }
 
+    private fun launchParkedInstall(
+        parkedFilePath: String,
+        payload: DetailsInstallPayload,
+    ) {
+        logger.debug("Reusing parked file for ${payload.releaseTag} / ${payload.assetName}")
         currentDownloadJob =
             sceneScope.launch {
                 try {
-                    val installerType =
-                        try {
-                            tweaksRepository.getInstallerType().first()
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            InstallerType.DEFAULT
-                        }
-                    val policy =
-                        when {
-                            platform != Platform.ANDROID -> InstallPolicy.AlwaysInstall
-                            installerType == InstallerType.SHIZUKU -> InstallPolicy.AlwaysInstall
-                            installerType == InstallerType.DHIZUKU -> InstallPolicy.AlwaysInstall
-                            else -> InstallPolicy.InstallWhileForeground
-                        }
+                    appendLog(
+                        assetName = payload.assetName,
+                        size = payload.sizeBytes,
+                        tag = payload.releaseTag,
+                        result = LogResult.Downloaded,
+                    )
+                    installAsset(
+                        request = payload.request,
+                        filePath = parkedFilePath,
+                        assetName = payload.assetName,
+                        downloadUrl = payload.downloadUrl,
+                        sizeBytes = payload.sizeBytes,
+                        releaseTag = payload.releaseTag,
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    logger.error("Install of parked file failed: ${t.message}")
+                    _state.value =
+                        _state.value.copy(
+                            downloadStage = DownloadStage.IDLE,
+                            installError = t.message,
+                        )
+                    currentAssetName = null
+                    appendLog(
+                        assetName = payload.assetName,
+                        size = payload.sizeBytes,
+                        tag = payload.releaseTag,
+                        result = Error(t.message),
+                    )
+                }
+            }
+    }
+
+    private suspend fun resolveForegroundInstallPolicy(): InstallPolicy {
+        val installerType =
+            try {
+                tweaksRepository.getInstallerType().first()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                InstallerType.DEFAULT
+            }
+        return when {
+            platform != Platform.ANDROID -> InstallPolicy.AlwaysInstall
+            installerType == InstallerType.SHIZUKU -> InstallPolicy.AlwaysInstall
+            installerType == InstallerType.DHIZUKU -> InstallPolicy.AlwaysInstall
+            else -> InstallPolicy.InstallWhileForeground
+        }
+    }
+
+    private fun launchOrchestratedInstall(
+        packageKey: String,
+        repository: GithubRepoSummary,
+        asset: GithubAsset,
+        payload: DetailsInstallPayload,
+    ) {
+        currentDownloadJob =
+            sceneScope.launch {
+                try {
+                    val policy = resolveForegroundInstallPolicy()
 
                     downloadOrchestrator.enqueue(
                         DownloadSpec(
@@ -2291,8 +2332,10 @@ class DetailsViewModel(
                             asset = asset,
                             displayAppName = repository.name,
                             installPolicy = policy,
-                            releaseTag = releaseTag,
-                            releaseId = findReleaseForTag(releaseTag)?.id,
+                            releaseTag = payload.releaseTag,
+                            releaseId = findReleaseForTag(payload.releaseTag)?.id,
+                            enforceTargetPackage = payload.request.isUpdate,
+                            allowDowngrade = payload.request.allowDowngrade,
                         ),
                     )
 
@@ -2303,16 +2346,13 @@ class DetailsViewModel(
                             downloadProgressPercent = null,
                             downloadStage = DownloadStage.DOWNLOADING,
                             downloadedBytes = 0L,
-                            totalBytes = sizeBytes,
+                            totalBytes = payload.sizeBytes,
                             attestationStatus = AttestationStatus.UNCHECKED,
                         )
 
                     observeOrchestratorEntry(
                         packageKey = packageKey,
-                        assetName = assetName,
-                        sizeBytes = sizeBytes,
-                        releaseTag = releaseTag,
-                        isUpdate = isUpdate,
+                        payload = payload,
                     )
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -2326,9 +2366,9 @@ class DetailsViewModel(
                         )
                     currentAssetName = null
                     appendLog(
-                        assetName = assetName,
-                        size = sizeBytes,
-                        tag = releaseTag,
+                        assetName = payload.assetName,
+                        size = payload.sizeBytes,
+                        tag = payload.releaseTag,
                         result = Error(t.message),
                     )
                 }
@@ -2436,10 +2476,7 @@ class DetailsViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun observeOrchestratorEntry(
         packageKey: String,
-        assetName: String,
-        sizeBytes: Long,
-        releaseTag: String,
-        isUpdate: Boolean,
+        payload: DetailsInstallPayload,
     ) {
         var installFired = false
         downloadOrchestrator
@@ -2452,249 +2489,228 @@ class DetailsViewModel(
                     entry.stage == OrchestratorStage.Paused
             }.collect { entry ->
                 if (entry == null) {
-                    if (_state.value.downloadStage != DownloadStage.IDLE) {
-                        _state.value =
-                            _state.value.copy(
-                                downloadStage = DownloadStage.IDLE,
-                                downloadProgressPercent = null,
-                            )
-                    }
-                    currentAssetName = null
+                    resetOnNullOrchestratorEntry()
                     return@collect
                 }
-
                 _state.value =
                     _state.value.copy(
                         downloadProgressPercent = entry.progressPercent,
                         downloadedBytes = entry.bytesDownloaded,
-                        totalBytes = entry.totalBytes ?: sizeBytes,
+                        totalBytes = entry.totalBytes ?: payload.sizeBytes,
                     )
-
-                when (entry.stage) {
-                    OrchestratorStage.Queued -> {
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.DOWNLOADING)
-                    }
-
-                    OrchestratorStage.Downloading -> {
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.DOWNLOADING)
-                    }
-
-                    OrchestratorStage.Installing -> {
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.INSTALLING)
-                    }
-
-                    OrchestratorStage.AwaitingInstall -> {
-                        if (installFired) return@collect
-                        installFired = true
-                        val filePath = entry.filePath ?: return@collect
-                        _state.value =
-                            _state.value.copy(downloadStage = DownloadStage.VERIFYING)
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result = LogResult.Downloaded,
-                        )
-
-                        try {
-                            installAsset(
-                                isUpdate = isUpdate,
-                                filePath = filePath,
-                                assetName = assetName,
-                                downloadUrl = entry.downloadUrl,
-                                sizeBytes = sizeBytes,
-                                releaseTag = entry.releaseTag,
-                            )
-
-                            if (_state.value.signingKeyWarning == null) {
-                                downloadOrchestrator.dismiss(packageKey)
-                            }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            logger.error("Foreground install failed: ${t.message}")
-                            _state.value =
-                                _state.value.copy(
-                                    downloadStage = DownloadStage.IDLE,
-                                    installError = t.message,
-                                )
-                            appendLog(
-                                assetName = assetName,
-                                size = sizeBytes,
-                                tag = releaseTag,
-                                result = Error(t.message),
-                            )
-                        }
-                    }
-
-                    OrchestratorStage.Completed -> {
-                        val resolvedOutcome = entry.installOutcome ?: InstallOutcome.COMPLETED
-                        val isCompleted = resolvedOutcome == InstallOutcome.COMPLETED
-
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
-                        currentAssetName = null
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result =
-                                when {
-                                    !isCompleted -> LogResult.Downloaded
-                                    isUpdate -> LogResult.Updated
-                                    else -> LogResult.Installed
-                                },
-                        )
-
-                        if (platform == Platform.ANDROID) {
-                            syncCompletedOrchestratorInstall(
-                                entry = entry,
-                                assetName = assetName,
-                                sizeBytes = sizeBytes,
-                                isUpdate = isUpdate,
-                                isCompleted = isCompleted,
-                            )
-                        }
-
-                        if (isCompleted) {
-                            if (_state.value.signingKeyWarning == null) {
-                                downloadOrchestrator.dismiss(packageKey)
-                            }
-                        }
-                        return@collect
-                    }
-
-                    OrchestratorStage.Paused -> {
-                        _state.value = _state.value.copy(downloadStage = DownloadStage.PAUSED)
-                    }
-
-                    OrchestratorStage.Cancelled -> {
-                        _state.value =
-                            _state.value.copy(
-                                downloadStage = DownloadStage.IDLE,
-                                downloadProgressPercent = null,
-                            )
-                        currentAssetName = null
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result = LogResult.Cancelled,
-                        )
-                        return@collect
-                    }
-
-                    OrchestratorStage.Failed -> {
-                        _state.value =
-                            _state.value.copy(
-                                downloadStage = DownloadStage.IDLE,
-                                downloadError = entry.errorMessage,
-                            )
-                        currentAssetName = null
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result = Error(entry.errorMessage),
-                        )
-                        _state.value.repository?.id?.let {
-                        }
-                        downloadOrchestrator.dismiss(packageKey)
-                        return@collect
-                    }
-                }
+                val shouldContinue =
+                    handleOrchestratorStage(
+                        packageKey = packageKey,
+                        entry = entry,
+                        payload = payload,
+                        shouldFireInstall = !installFired,
+                        markInstallFired = { installFired = true },
+                    )
+                if (!shouldContinue) return@collect
             }
     }
 
+    private fun resetOnNullOrchestratorEntry() {
+        if (_state.value.downloadStage != DownloadStage.IDLE) {
+            _state.value =
+                _state.value.copy(
+                    downloadStage = DownloadStage.IDLE,
+                    downloadProgressPercent = null,
+                )
+        }
+        currentAssetName = null
+    }
+
+    private suspend fun handleOrchestratorStage(
+        packageKey: String,
+        entry: OrchestratedDownload,
+        payload: DetailsInstallPayload,
+        shouldFireInstall: Boolean,
+        markInstallFired: () -> Unit,
+    ): Boolean =
+        when (entry.stage) {
+            OrchestratorStage.Queued,
+            OrchestratorStage.Downloading,
+            -> {
+                _state.value = _state.value.copy(downloadStage = DownloadStage.DOWNLOADING)
+                true
+            }
+
+            OrchestratorStage.Installing -> {
+                _state.value = _state.value.copy(downloadStage = DownloadStage.INSTALLING)
+                true
+            }
+
+            OrchestratorStage.Paused -> {
+                _state.value = _state.value.copy(downloadStage = DownloadStage.PAUSED)
+                true
+            }
+
+            OrchestratorStage.AwaitingInstall -> {
+                if (shouldFireInstall) {
+                    markInstallFired()
+                    handleAwaitingInstallStage(packageKey, entry, payload)
+                }
+                true
+            }
+
+            OrchestratorStage.Completed -> {
+                handleCompletedOrchestratorStage(packageKey, entry, payload)
+                false
+            }
+
+            OrchestratorStage.Cancelled -> {
+                handleCancelledOrchestratorStage(payload)
+                false
+            }
+
+            OrchestratorStage.Failed -> {
+                handleFailedOrchestratorStage(packageKey, entry, payload)
+                false
+            }
+        }
+
+    private suspend fun handleAwaitingInstallStage(
+        packageKey: String,
+        entry: OrchestratedDownload,
+        payload: DetailsInstallPayload,
+    ) {
+        val filePath = entry.filePath ?: return
+        _state.value = _state.value.copy(downloadStage = DownloadStage.VERIFYING)
+        appendLog(
+            assetName = payload.assetName,
+            size = payload.sizeBytes,
+            tag = payload.releaseTag,
+            result = LogResult.Downloaded,
+        )
+        try {
+            installAsset(
+                request = payload.request,
+                filePath = filePath,
+                assetName = payload.assetName,
+                downloadUrl = entry.downloadUrl,
+                sizeBytes = payload.sizeBytes,
+                releaseTag = entry.releaseTag,
+            )
+            if (_state.value.signingKeyWarning == null && _state.value.downgradeWarning == null) {
+                downloadOrchestrator.dismiss(packageKey)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.error("Foreground install failed: ${t.message}")
+            _state.value =
+                _state.value.copy(
+                    downloadStage = DownloadStage.IDLE,
+                    installError = t.message,
+                )
+            appendLog(
+                assetName = payload.assetName,
+                size = payload.sizeBytes,
+                tag = payload.releaseTag,
+                result = Error(t.message),
+            )
+        }
+    }
+
+    private suspend fun handleCompletedOrchestratorStage(
+        packageKey: String,
+        entry: OrchestratedDownload,
+        payload: DetailsInstallPayload,
+    ) {
+        val resolvedOutcome = entry.installOutcome ?: InstallOutcome.COMPLETED
+        val isCompleted = resolvedOutcome == InstallOutcome.COMPLETED
+        _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
+        currentAssetName = null
+        appendLog(
+            assetName = payload.assetName,
+            size = payload.sizeBytes,
+            tag = payload.releaseTag,
+            result =
+                when {
+                    !isCompleted -> LogResult.Downloaded
+                    payload.request.isUpdate -> LogResult.Updated
+                    else -> LogResult.Installed
+                },
+        )
+        if (platform == Platform.ANDROID) {
+            syncCompletedOrchestratorInstall(
+                entry = entry,
+                assetName = payload.assetName,
+                sizeBytes = payload.sizeBytes,
+                isUpdate = payload.request.isUpdate,
+                isCompleted = isCompleted,
+            )
+        }
+        if (isCompleted && _state.value.signingKeyWarning == null) {
+            downloadOrchestrator.dismiss(packageKey)
+        }
+    }
+
+    private fun handleCancelledOrchestratorStage(payload: DetailsInstallPayload) {
+        _state.value =
+            _state.value.copy(
+                downloadStage = DownloadStage.IDLE,
+                downloadProgressPercent = null,
+            )
+        currentAssetName = null
+        appendLog(
+            assetName = payload.assetName,
+            size = payload.sizeBytes,
+            tag = payload.releaseTag,
+            result = LogResult.Cancelled,
+        )
+    }
+
+    private fun handleFailedOrchestratorStage(
+        packageKey: String,
+        entry: OrchestratedDownload,
+        payload: DetailsInstallPayload,
+    ) {
+        _state.value =
+            _state.value.copy(
+                downloadStage = DownloadStage.IDLE,
+                downloadError = entry.errorMessage,
+            )
+        currentAssetName = null
+        appendLog(
+            assetName = payload.assetName,
+            size = payload.sizeBytes,
+            tag = payload.releaseTag,
+            result = Error(entry.errorMessage),
+        )
+        downloadOrchestrator.dismiss(packageKey)
+    }
+
     private suspend fun installAsset(
-        isUpdate: Boolean,
+        request: DetailsInstallRequest,
         filePath: String,
         assetName: String,
         downloadUrl: String,
         sizeBytes: Long,
         releaseTag: String,
     ) {
+        val isUpdate = request.isUpdate
         _state.value = _state.value.copy(downloadStage = DownloadStage.INSTALLING)
 
         val ext = assetName.substringAfterLast('.', "").lowercase()
-        val isApk = ext == "apk"
-        var validatedApkInfo: ApkPackageInfo? = null
-
-        if (isApk) {
-            val validationResult =
-                installationManager.validateApk(
-                    filePath = filePath,
-                    isUpdate = isUpdate,
-                    trackedPackageName = _state.value.installedApp?.packageName,
-                )
-
-            when (validationResult) {
-                is ApkValidationResult.ExtractionFailed -> {
-                    logger.warn(
-                        "Could not extract APK info for $assetName, " +
-                            "proceeding with unvalidated install",
-                    )
+        val payload =
+            DetailsInstallPayload(
+                downloadUrl = downloadUrl,
+                assetName = assetName,
+                sizeBytes = sizeBytes,
+                releaseTag = releaseTag,
+                request = request,
+            )
+        val validatedApkInfo =
+            if (ext == "apk") {
+                when (val gate = validateAndGateApk(filePath, payload)) {
+                    ApkGateOutcome.Blocked -> return
+                    is ApkGateOutcome.Proceed -> gate.apkInfo
                 }
-
-                is ApkValidationResult.PackageMismatch -> {
-                    logger.error(
-                        "Package name mismatch on update: " +
-                            "APK=${validationResult.apkPackageName}, " +
-                            "installed=${validationResult.installedPackageName}",
-                    )
-                    _state.value =
-                        _state.value.copy(
-                            downloadStage = DownloadStage.IDLE,
-                            installError =
-                                getString(
-                                    Res.string.update_package_mismatch,
-                                    validationResult.apkPackageName,
-                                    validationResult.installedPackageName,
-                                ),
-                        )
-                    currentAssetName = null
-                    appendLog(
-                        assetName = assetName,
-                        size = sizeBytes,
-                        tag = releaseTag,
-                        result = Error("Package name mismatch"),
-                    )
-                    return
-                }
-
-                is ApkValidationResult.Valid -> {
-                    validatedApkInfo = validationResult.apkInfo
-                    val fpResult =
-                        installationManager.checkSigningFingerprint(validationResult.apkInfo)
-                    if (fpResult is FingerprintCheckResult.Mismatch) {
-                        _state.update { state ->
-                            state.copy(
-                                downloadStage = DownloadStage.IDLE,
-                                signingKeyWarning =
-                                    SigningKeyWarning(
-                                        packageName = validationResult.apkInfo.packageName,
-                                        expectedFingerprint = fpResult.expectedFingerprint,
-                                        actualFingerprint = fpResult.actualFingerprint,
-                                        pendingDownloadUrl = downloadUrl,
-                                        pendingAssetName = assetName,
-                                        pendingSizeBytes = sizeBytes,
-                                        pendingReleaseTag = releaseTag,
-                                        pendingIsUpdate = isUpdate,
-                                        pendingFilePath = filePath,
-                                        pendingApkInfo = validationResult.apkInfo,
-                                    ),
-                            )
-                        }
-                        appendLog(
-                            assetName = assetName,
-                            size = sizeBytes,
-                            tag = releaseTag,
-                            result = Error("Signing key changed"),
-                        )
-                        return
-                    }
-                }
+            } else {
+                null
             }
-        }
 
         if (platform == Platform.ANDROID && validatedApkInfo != null) {
             executeAndroidInstallWithPreStaging(
@@ -2724,13 +2740,54 @@ class DetailsViewModel(
             assetName = assetName,
             size = sizeBytes,
             tag = releaseTag,
-            result =
-                if (isUpdate) {
-                    LogResult.Updated
-                } else {
-                    LogResult.Installed
-                },
+            result = if (isUpdate) LogResult.Updated else LogResult.Installed,
         )
+    }
+
+    private suspend fun validateAndGateApk(
+        filePath: String,
+        payload: DetailsInstallPayload,
+    ): ApkGateOutcome {
+        val validationResult =
+            installationManager.validateApk(
+                filePath = filePath,
+                isUpdate = payload.request.isUpdate,
+                trackedPackageName = _state.value.installedApp?.packageName,
+            )
+        return when (validationResult) {
+            is ApkValidationResult.ExtractionFailed -> {
+                logger.warn(
+                    "Could not extract APK info for ${payload.assetName}, " +
+                        "proceeding with unvalidated install",
+                )
+                ApkGateOutcome.Proceed(null)
+            }
+
+            is ApkValidationResult.PackageMismatch -> {
+                logger.error(
+                    "Package name mismatch on update: " +
+                        "APK=${validationResult.apkPackageName}, " +
+                        "installed=${validationResult.installedPackageName}",
+                )
+                applyBlockedApkGateDecision(
+                    gateDecision =
+                        ApkInstallDecision.PackageMismatch(
+                            expectedPackageName = validationResult.installedPackageName,
+                            actualPackageName = validationResult.apkPackageName,
+                        ),
+                    apkInfo = null,
+                    existingTarget = null,
+                    filePath = filePath,
+                    payload = payload,
+                )
+                ApkGateOutcome.Blocked
+            }
+
+            is ApkValidationResult.Valid -> {
+                val allowed = evaluateDetailsApkGate(validationResult.apkInfo, filePath, payload)
+                if (allowed) ApkGateOutcome.Proceed(validationResult.apkInfo) else ApkGateOutcome.Blocked
+            }
+        }
     }
 
     private fun launchAttestationCheck(filePath: String) {
@@ -2761,6 +2818,101 @@ class DetailsViewModel(
     private fun findReleaseForTag(releaseTag: String): GithubRelease? =
         _state.value.selectedRelease?.takeIf { it.tagName == releaseTag }
             ?: _state.value.allReleases.firstOrNull { it.tagName == releaseTag }
+
+    private suspend fun evaluateDetailsApkGate(
+        apkInfo: ApkPackageInfo,
+        filePath: String,
+        payload: DetailsInstallPayload,
+    ): Boolean {
+        val existingTarget = installedAppsRepository.getAppByPackage(apkInfo.packageName)
+        val effectiveTarget =
+            if (existingTarget != null && existingTarget.signingFingerprint == null) {
+                val sysFp = packageMonitor.getInstalledPackageInfo(apkInfo.packageName)?.signingFingerprint
+                existingTarget.copy(signingFingerprint = sysFp)
+            } else {
+                existingTarget
+            }
+        val gateDecision =
+            ApkInstallGate.evaluate(
+                expectedPackageName = if (payload.request.isUpdate) _state.value.installedApp?.packageName else null,
+                existingTarget = effectiveTarget,
+                apkInfo = apkInfo,
+                allowDowngrade = payload.request.allowDowngrade,
+                allowSignerOverride = false,
+            )
+        if (gateDecision == ApkInstallDecision.Proceed) return true
+        applyBlockedApkGateDecision(gateDecision, apkInfo, existingTarget, filePath, payload)
+        return false
+    }
+
+    private suspend fun applyBlockedApkGateDecision(
+        gateDecision: ApkInstallDecision,
+        apkInfo: ApkPackageInfo?,
+        existingTarget: InstalledApp?,
+        filePath: String,
+        payload: DetailsInstallPayload,
+    ) {
+        when (gateDecision) {
+            ApkInstallDecision.Proceed -> {
+                return
+            }
+
+            is ApkInstallDecision.PackageMismatch -> {
+                _state.value =
+                    _state.value.copy(
+                        downloadStage = DownloadStage.IDLE,
+                        installError =
+                            getString(
+                                Res.string.update_package_mismatch,
+                                gateDecision.actualPackageName,
+                                gateDecision.expectedPackageName,
+                            ),
+                    )
+                currentAssetName = null
+                appendLog(payload.assetName, payload.sizeBytes, payload.releaseTag, Error("Package name mismatch"))
+            }
+
+            is ApkInstallDecision.SignerConflict -> {
+                apkInfo?.let { info ->
+                    _state.update { state ->
+                        state.copy(
+                            downloadStage = DownloadStage.IDLE,
+                            signingKeyWarning =
+                                SigningKeyWarning(
+                                    packageName = info.packageName,
+                                    expectedFingerprint = gateDecision.expectedFingerprint,
+                                    actualFingerprint = gateDecision.actualFingerprint.orEmpty(),
+                                    pendingDownloadUrl = payload.downloadUrl,
+                                    pendingAssetName = payload.assetName,
+                                    pendingSizeBytes = payload.sizeBytes,
+                                    pendingReleaseTag = payload.releaseTag,
+                                    pendingIsUpdate = payload.request.isUpdate,
+                                    pendingFilePath = filePath,
+                                    pendingApkInfo = info,
+                                ),
+                        )
+                    }
+                    appendLog(payload.assetName, payload.sizeBytes, payload.releaseTag, Error("Signing key changed"))
+                }
+            }
+
+            is ApkInstallDecision.VersionCodeDowngrade -> {
+                apkInfo?.let { info ->
+                    _state.update { state ->
+                        state.copy(
+                            downloadStage = DownloadStage.IDLE,
+                            downgradeWarning =
+                                DowngradeWarning(
+                                    packageName = info.packageName,
+                                    currentVersion = existingTarget?.installedVersion ?: info.versionName,
+                                    targetVersion = payload.releaseTag,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     @Suppress("LongParameterList")
     private suspend fun executeAndroidInstallWithPreStaging(
@@ -3156,14 +3308,20 @@ class DetailsViewModel(
                             installPolicy = InstallPolicy.DeferUntilUserAction,
                             releaseTag = releaseTag,
                             releaseId = findReleaseForTag(releaseTag)?.id,
+                            enforceTargetPackage = false,
+                            allowDowngrade = false,
                         ),
                     )
                     observeOrchestratorEntry(
                         packageKey = packageKey,
-                        assetName = assetName,
-                        sizeBytes = sizeBytes,
-                        releaseTag = releaseTag,
-                        isUpdate = false,
+                        payload =
+                            DetailsInstallPayload(
+                                downloadUrl = downloadUrl,
+                                assetName = assetName,
+                                sizeBytes = sizeBytes,
+                                releaseTag = releaseTag,
+                                request = DetailsInstallRequest(isUpdate = false),
+                            ),
                     )
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

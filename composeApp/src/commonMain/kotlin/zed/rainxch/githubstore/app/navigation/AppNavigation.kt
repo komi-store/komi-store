@@ -1243,7 +1243,7 @@ fun AppNavigation(
                                     restoreState = it != GithubStoreGraph.ExploreScreen
                                 }
                             },
-                            isUpdateAvailable = appsState.apps.any { it.installedApp.isUpdateAvailable },
+                            isUpdateAvailable = appsState.apps.any { it.installedApp.hasActualUpdate },
                             onSearch = { navController.navigate(GithubStoreGraph.SearchScreen()) },
                             hasUnreadAnnouncements = announcementsUnreadCount > 0,
                             tabCard = tabCard,

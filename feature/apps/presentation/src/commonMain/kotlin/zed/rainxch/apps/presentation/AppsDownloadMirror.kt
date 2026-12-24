@@ -177,10 +177,15 @@ internal fun InstalledApp.markDownloadedUpdate(
 internal fun isVersionDowngrade(
     installedVersion: String?,
     targetVersion: String?,
-): Boolean {
-    if (installedVersion.isNullOrBlank() || targetVersion.isNullOrBlank()) return false
-    return VersionMath.compareVersions(targetVersion, installedVersion) < 0
-}
+    installedPublishedAt: String? = null,
+    targetPublishedAt: String? = null,
+): Boolean =
+    VersionMath.isProvenVersionDowngrade(
+        installedVersion = installedVersion,
+        targetVersion = targetVersion,
+        installedPublishedAt = installedPublishedAt,
+        targetPublishedAt = targetPublishedAt,
+    )
 
 internal fun mirroredUpdateState(
     stage: DownloadStage,

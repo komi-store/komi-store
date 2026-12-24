@@ -161,12 +161,12 @@ fun SmartInstallButton(
         isInstalled &&
             normInstalled != null &&
             normSelected != null &&
-            !VersionMath.isExactSameVersion(normInstalled, normSelected) -> {
+            !isEquivalentTag(normInstalled, normSelected) -> {
             stringResource(Res.string.install_version, displaySelected ?: normSelected)
         }
         normSelected != null &&
             state.allReleases.firstOrNull()?.tagName?.let { latestTag ->
-                !VersionMath.isExactSameVersion(latestTag, normSelected)
+                !isEquivalentTag(latestTag, normSelected)
             } == true -> {
             stringResource(Res.string.install_version, displaySelected ?: normSelected)
         }

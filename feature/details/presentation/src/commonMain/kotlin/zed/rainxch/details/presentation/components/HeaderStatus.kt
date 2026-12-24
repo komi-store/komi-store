@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.overlays.KomiTooltip
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -101,7 +102,7 @@ internal fun headerStatusOf(
     when {
         app == null -> null
         app.isPendingInstall -> HeaderStatus.Pending
-        app.isUpdateAvailable -> HeaderStatus.Update
+        app.hasActualUpdate() -> HeaderStatus.Update
         showAppSwitcher -> null
         else -> HeaderStatus.Installed
     }

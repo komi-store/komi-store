@@ -198,14 +198,9 @@ class AppsListDeriver(
     private fun isPendingBucket(item: AppItem): Boolean =
         item.installedApp.isPendingInstall && item.installedApp.pendingInstallFilePath != null
 
-    private fun isUpdateBucket(item: AppItem): Boolean =
-        item.installedApp.isUpdateAvailable &&
-            item.installedApp.updateCheckEnabled &&
-            !item.installedApp.isPendingInstall
+    private fun isUpdateBucket(item: AppItem): Boolean = item.installedApp.hasActualUpdate
 
-    private fun isIdleBucket(item: AppItem): Boolean =
-        (!item.installedApp.isUpdateAvailable || !item.installedApp.updateCheckEnabled) &&
-            !item.installedApp.isPendingInstall
+    private fun isIdleBucket(item: AppItem): Boolean = !item.installedApp.hasActualUpdate && !item.installedApp.isPendingInstall
 
     private fun computeFilteredApps(
         apps: ImmutableList<AppItem>,
@@ -269,7 +264,7 @@ class AppsListDeriver(
     }
 
     private fun appComparator(sortRule: AppSortRule): Comparator<AppItem> {
-        val updatesFirst = compareByDescending<AppItem> { it.installedApp.isUpdateAvailable }
+        val updatesFirst = compareByDescending<AppItem> { it.installedApp.hasActualUpdate }
         return when (sortRule) {
             AppSortRule.UpdatesFirst -> {
                 updatesFirst
@@ -279,13 +274,13 @@ class AppsListDeriver(
 
             AppSortRule.RecentlyUpdated -> {
                 compareByDescending<AppItem> { it.installedApp.lastUpdatedAt }
-                    .thenByDescending { it.installedApp.isUpdateAvailable }
+                    .thenByDescending { it.installedApp.hasActualUpdate }
                     .thenBy { it.installedApp.appName.lowercase() }
             }
 
             AppSortRule.Name -> {
                 compareBy<AppItem> { it.installedApp.appName.lowercase() }
-                    .thenByDescending { it.installedApp.isUpdateAvailable }
+                    .thenByDescending { it.installedApp.hasActualUpdate }
             }
         }
     }
