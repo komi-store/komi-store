@@ -31,6 +31,7 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
@@ -308,7 +309,7 @@ class DeveloperProfileRepositoryImpl(
         return repo.toDomain(
             hasReleases = info.hasReleases,
             hasInstallableAssets = info.hasInstallable,
-            isInstalled = installedApps.any { !it.isPendingInstall },
+            isInstalled = installedApps.any { isReallyInstalled(it.isPendingInstall, it.installedVersion) },
             isFavorite = isFavorite,
             latestVersion = info.latestVersion,
             latestReleaseAt = info.publishedAt,

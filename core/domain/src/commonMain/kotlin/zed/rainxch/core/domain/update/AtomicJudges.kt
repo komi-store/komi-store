@@ -100,7 +100,9 @@ internal object AtomicJudges {
         val remoteCode = matched.asset.versionCode ?: 0L
         val systemCode = state.systemVersionCode
         if (remoteCode <= 0L || systemCode <= 0L) return JudgeSignal.Abstain
-        val sameTag = VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion)
+        val sameTag =
+            VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion) ||
+                VersionMath.isSameVersion(matched.release.tagName, state.app.installedVersion)
         val bytesDiffer = JudgeEvidence.hasProvenDifferentBytes(matched, state.binding, localProbe)
         return when {
             remoteCode < systemCode -> {
@@ -185,7 +187,7 @@ internal object AtomicJudges {
     ): Boolean {
         val app = state.app
         val publishedAdvanced =
-            VersionCoordinate.classify(matched.release.tagName) is VersionCoordinate.OpaqueOrRolling &&
+            VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot &&
                 VersionMath.isPublishedAtAfter(matched.effectiveSortTimeIso, app.latestReleasePublishedAt)
         val identityAdvanced =
             app.detectAssetRebuildsInRelease &&
@@ -236,11 +238,13 @@ private object SameSlotJudge {
         localProbe: LocalProbeResult?,
     ): JudgeSignal {
         val app = state.app
-        val sameTag = VersionMath.isExactSameVersion(matched.release.tagName, app.installedVersion)
+        val sameTag =
+            VersionMath.isExactSameVersion(matched.release.tagName, app.installedVersion) ||
+                VersionMath.isSameVersion(matched.release.tagName, app.installedVersion)
         val bound = state.binding as? InstallBindingState.VerifiedBound
         val sameRelease = bound?.releaseId != null && matched.release.id == bound.releaseId
         if (!sameTag && !sameRelease) return JudgeSignal.Abstain
-        val isFixedTag = VersionCoordinate.classify(app.installedVersion) !is VersionCoordinate.OpaqueOrRolling
+        val isFixedTag = !VersionCoordinate.classify(app.installedVersion).isMutableRollingSlot
         return when {
             bound != null -> judgeBoundSameSlot(narrowed, matched, state, bound, localProbe)
             shouldRequestLocalProbe(state, localProbe, isFixedTag) -> JudgeSignal.NeedsLocalProbe
@@ -366,7 +370,9 @@ private object TimelineJudge {
         val installedReleaseId =
             (state.binding as? InstallBindingState.VerifiedBound)?.releaseId ?: narrowed.installedAnchor?.id
         val matchedTimeMs = matched.effectiveSortTimeMs
-        val sameTag = VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion)
+        val sameTag =
+            VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion) ||
+                VersionMath.isSameVersion(matched.release.tagName, state.app.installedVersion)
         val updateReason = if (sameTag) UpdateReason.SAME_VERSION_REPUBLISHED else UpdateReason.VERSION_ADVANCED
         return when {
             installedTimeMs != null && matchedTimeMs != null -> {
@@ -414,7 +420,7 @@ private object TimelineJudge {
         matched: SelectedAssetMatch,
         state: UpdateEvaluationInput,
     ): JudgeSignal {
-        val installedRolling = VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling
+        val installedRolling = VersionCoordinate.classify(state.app.installedVersion).hasCommitSnapshotLineage
         val matchedTimeMs = matched.effectiveSortTimeMs
         val sysInstallMs = state.systemLastUpdateTimeMs
         val causalAdvance =

@@ -27,6 +27,7 @@ import zed.rainxch.core.domain.update.ReleaseCandidate
 import zed.rainxch.core.domain.update.ScopeNarrower
 import zed.rainxch.core.domain.update.SelectedAssetMatch
 import zed.rainxch.core.domain.update.SourceContractProfile
+import zed.rainxch.core.domain.update.SourceKind
 import zed.rainxch.core.domain.update.UpdateArbiter
 import zed.rainxch.core.domain.update.UpdateEvaluationInput
 import zed.rainxch.core.domain.update.toRawReleaseEntry
@@ -51,6 +52,7 @@ internal class UpdateGateway(
         batch: ObservationBatch,
         recordUnmatched: Boolean,
         operationId: String,
+        userInitiated: Boolean = false,
     ): UpdateCheckResult =
         try {
             runCheckAttempt(
@@ -59,6 +61,7 @@ internal class UpdateGateway(
                 recordUnmatched = recordUnmatched,
                 forced = null,
                 operationId = operationId,
+                userInitiated = userInitiated,
                 attemptsLeft = ATTEMPTS,
             )
         } catch (e: CancellationException) {
@@ -115,6 +118,7 @@ internal class UpdateGateway(
                         recordUnmatched = false,
                         forced = forcedMatch,
                         operationId = operationId,
+                        userInitiated = true,
                         attemptsLeft = ATTEMPTS,
                     )
                 }
@@ -154,6 +158,7 @@ internal class UpdateGateway(
         recordUnmatched: Boolean,
         forced: SelectedAssetMatch?,
         operationId: String,
+        userInitiated: Boolean,
         attemptsLeft: Int,
     ): UpdateCheckResult {
         val attemptId = (ATTEMPTS - attemptsLeft + 1).toString()
@@ -161,9 +166,8 @@ internal class UpdateGateway(
         val evalInput = buildEvaluationInput(snapshot, forced == null)
         val baseNarrowed = buildInitialNarrowed(batch, evalInput, forced, matcher)
         val target = baseNarrowed.matchedTarget
-        return if (forced == null && target != null &&
-            windowRegressesStoredRelease(app, target, batch.sourceProfile.idsAreMonotonic)
-        ) {
+        val guardRegression = WindowRegressionGuard.shouldGuard(app, batch, forced, userInitiated)
+        return if (guardRegression && WindowRegressionGuard.regressesStored(app, batch, target)) {
             logger.debug("No progress for ${app.packageName}: the window is older than the stored release ${app.latestVersion}")
             storedResult(app)
         } else {
@@ -176,7 +180,17 @@ internal class UpdateGateway(
             if (finalDecision.matchedTarget == null && !recordUnmatched) {
                 storedResult(app)
             } else {
-                commitOrRetry(snapshot, batch, finalDecision, recordUnmatched, forced, operationId, attemptId, attemptsLeft)
+                commitOrRetry(
+                    snapshot = snapshot,
+                    batch = batch,
+                    finalDecision = finalDecision,
+                    recordUnmatched = recordUnmatched,
+                    forced = forced,
+                    operationId = operationId,
+                    attemptId = attemptId,
+                    userInitiated = userInitiated,
+                    attemptsLeft = attemptsLeft,
+                )
             }
         }
     }
@@ -207,6 +221,7 @@ internal class UpdateGateway(
         forced: SelectedAssetMatch?,
         operationId: String,
         attemptId: String,
+        userInitiated: Boolean,
         attemptsLeft: Int,
     ): UpdateCheckResult {
         val matched = finalDecision.matchedTarget
@@ -228,7 +243,7 @@ internal class UpdateGateway(
         if (committed) return finalDecision.result
         val fresh = if (attemptsLeft > 1) store.snapshot(snapshot.app.packageName) else null
         return if (fresh != null && fresh.app.updateCheckEnabled) {
-            runCheckAttempt(fresh, batch, recordUnmatched, forced, operationId, attemptsLeft - 1)
+            runCheckAttempt(fresh, batch, recordUnmatched, forced, operationId, userInitiated, attemptsLeft - 1)
         } else {
             fresh?.let { storedResult(it.app) } ?: finalDecision.result
         }
@@ -484,27 +499,95 @@ internal fun storedResult(app: InstalledAppEntity): UpdateCheckResult =
                 },
         )
 
-private fun windowRegressesStoredRelease(
-    app: InstalledAppEntity,
-    matched: SelectedAssetMatch,
-    idsAreMonotonic: Boolean,
-): Boolean {
-    val storedPublishedAt = app.latestReleasePublishedAt
-    val matchedPublishedAt = matched.effectiveSortTimeIso
-    val publishedRegressed =
-        storedPublishedAt != null &&
-            matchedPublishedAt != null &&
-            VersionMath.isPublishedAtAfter(storedPublishedAt, matchedPublishedAt)
-    val storedAssetId = app.latestAssetId
-    val matchedAssetId = matched.asset.id
-    val sameRelease =
-        idsAreMonotonic &&
-            app.latestReleaseId != null &&
-            app.latestReleaseId == matched.release.id
-    val sameReleaseAssetRegressed =
-        sameRelease &&
-            storedAssetId != null &&
-            matchedAssetId != null &&
-            matchedAssetId < storedAssetId
-    return publishedRegressed || sameReleaseAssetRegressed
+private object WindowRegressionGuard {
+    fun shouldGuard(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+        forced: SelectedAssetMatch?,
+        userInitiated: Boolean,
+    ): Boolean {
+        val sourceKind = batch.sourceProfile.sourceKind
+        val authoritativeManualRefresh =
+            userInitiated &&
+                (sourceKind == SourceKind.GITHUB_DIRECT || sourceKind == SourceKind.FORGEJO)
+        return forced == null &&
+            !authoritativeManualRefresh &&
+            (app.isUpdateAvailable || sourceKind == SourceKind.KOMI_BACKEND)
+    }
+
+    fun regressesStored(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+        matched: SelectedAssetMatch?,
+    ): Boolean {
+        val idsAreMonotonic = batch.sourceProfile.idsAreMonotonic
+        return if (matched == null) {
+            unmatchedBatchRegressesStored(app, batch, idsAreMonotonic)
+        } else {
+            matchedTargetRegressesStored(app, matched, idsAreMonotonic)
+        }
+    }
+
+    private fun unmatchedBatchRegressesStored(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+        idsAreMonotonic: Boolean,
+    ): Boolean {
+        if (app.latestVersion.isNullOrBlank()) return false
+        val storedPublishedAt = VersionMath.publishedAtOrNull(app.latestReleasePublishedAt)
+        val timeRegressed =
+            storedPublishedAt != null &&
+                batch.releases.none { release ->
+                    val releasePublishedAt = VersionMath.publishedAtOrNull(release.effectivePublishedAt)
+                    releasePublishedAt != null && !VersionMath.isPublishedAtAfter(storedPublishedAt, releasePublishedAt)
+                }
+        val storedReleaseId = app.latestReleaseId
+        val idRegressed =
+            idsAreMonotonic &&
+                storedReleaseId != null &&
+                batch.releases.none { (it.id ?: Long.MIN_VALUE) >= storedReleaseId }
+        return timeRegressed || idRegressed
+    }
+
+    private fun matchedTargetRegressesStored(
+        app: InstalledAppEntity,
+        matched: SelectedAssetMatch,
+        idsAreMonotonic: Boolean,
+    ): Boolean {
+        val storedPublishedAt = app.latestReleasePublishedAt
+        val matchedPublishedAt = matched.effectiveSortTimeIso
+        val publishedRegressed =
+            storedPublishedAt != null &&
+                matchedPublishedAt != null &&
+                VersionMath.isPublishedAtAfter(storedPublishedAt, matchedPublishedAt)
+        val assetRegressed = isSameReleaseAssetRegressed(app, matched, idsAreMonotonic)
+        val versionRegressed = VersionMath.isVersionNewer(app.latestVersion, matched.release.tagName)
+        val releaseIdRegressed = isSameTagReleaseIdRegressed(app, matched, idsAreMonotonic)
+        return publishedRegressed || assetRegressed || versionRegressed || releaseIdRegressed
+    }
+
+    private fun isSameReleaseAssetRegressed(
+        app: InstalledAppEntity,
+        matched: SelectedAssetMatch,
+        idsAreMonotonic: Boolean,
+    ): Boolean {
+        val storedAssetId = app.latestAssetId
+        val matchedAssetId = matched.asset.id
+        val sameRelease = idsAreMonotonic && app.latestReleaseId != null && app.latestReleaseId == matched.release.id
+        return sameRelease && storedAssetId != null && matchedAssetId != null && matchedAssetId < storedAssetId
+    }
+
+    private fun isSameTagReleaseIdRegressed(
+        app: InstalledAppEntity,
+        matched: SelectedAssetMatch,
+        idsAreMonotonic: Boolean,
+    ): Boolean {
+        val storedReleaseId = app.latestReleaseId
+        val matchedReleaseId = matched.release.id
+        return idsAreMonotonic &&
+            VersionMath.isExactSameVersion(app.latestVersion, matched.release.tagName) &&
+            storedReleaseId != null &&
+            matchedReleaseId != null &&
+            matchedReleaseId < storedReleaseId
+    }
 }

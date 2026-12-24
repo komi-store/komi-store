@@ -4,9 +4,9 @@ import zed.rainxch.apps.presentation.mappers.computeIsBusy
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
+import zed.rainxch.core.domain.model.installation.DownloadedArtifact
 import zed.rainxch.core.domain.model.installation.InstalledApp
-import zed.rainxch.core.domain.model.installation.stageInstall
-import zed.rainxch.core.domain.model.installation.withLatestSnapshot
+import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.DownloadStagePhase
 import zed.rainxch.core.domain.system.OrchestratedDownload
@@ -159,22 +159,19 @@ internal fun InstalledApp.markDownloadedUpdate(
     startedAt: Long? = null,
     filePath: String? = pendingInstallFilePath,
 ): InstalledApp =
-    stageInstall(
-        releaseId = download.releaseId,
-        assetId = download.assetId,
-        assetDigest = download.assetDigest,
-        startedAt = startedAt,
-        pendingInstallVersionCode = versionCode?.takeIf { it > 0L } ?: pendingInstallVersionCode,
-    ).copy(
-        pendingInstallFilePath = filePath,
-        pendingInstallVersion = download.releaseTag,
-        pendingInstallAssetName = download.assetName,
-    ).withLatestSnapshot(
-        version = download.releaseTag,
-        assetName = download.assetName,
-        assetUrl = download.downloadUrl,
-        versionName = versionName ?: download.releaseTag,
-        versionCode = versionCode ?: 0L,
+    stageDownloadedArtifact(
+        DownloadedArtifact(
+            filePath = filePath,
+            releaseTag = download.releaseTag,
+            releaseId = download.releaseId,
+            assetId = download.assetId.takeIf { it > 0L },
+            assetName = download.assetName,
+            assetUrl = download.downloadUrl,
+            assetDigest = download.assetDigest,
+            versionName = versionName ?: download.releaseTag,
+            versionCode = versionCode,
+            startedAt = startedAt,
+        ),
     )
 
 internal fun isVersionDowngrade(

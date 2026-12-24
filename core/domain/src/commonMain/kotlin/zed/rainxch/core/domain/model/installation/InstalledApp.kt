@@ -76,4 +76,19 @@ fun isReallyInstalled(
 
 fun InstalledApp?.isReallyInstalled(): Boolean = this != null && isReallyInstalled(this.isPendingInstall, this.installedVersion)
 
-fun InstalledApp?.hasActualUpdate(): Boolean = this != null && this.isUpdateAvailable && !this.isPendingInstall
+fun InstalledApp?.hasActualUpdate(): Boolean = this != null && this.isUpdateAvailable && this.updateCheckEnabled && !this.isPendingInstall
+
+data class DownloadedArtifact(
+    val filePath: String?,
+    val releaseTag: String,
+    val releaseId: Long? = null,
+    val assetId: Long? = null,
+    val assetName: String? = null,
+    val assetUrl: String? = null,
+    val assetSize: Long? = null,
+    val assetDigest: String? = null,
+    val releasePublishedAt: String? = null,
+    val versionName: String? = null,
+    val versionCode: Long? = null,
+    val startedAt: Long? = null,
+)

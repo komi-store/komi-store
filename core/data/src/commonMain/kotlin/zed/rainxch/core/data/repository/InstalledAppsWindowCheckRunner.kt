@@ -181,6 +181,7 @@ internal class InstalledAppsWindowCheckRunner(
                         batch = outcome.batch,
                         recordUnmatched = true,
                         operationId = request.operationId,
+                        userInitiated = request.userInitiated,
                     ),
                 )
             }

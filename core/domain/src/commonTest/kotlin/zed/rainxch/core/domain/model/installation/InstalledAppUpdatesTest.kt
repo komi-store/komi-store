@@ -913,14 +913,20 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun withLatestSnapshotWritesOnlyCheckZone() {
+    fun stageDownloadedArtifactCombinesPendingAndCheckZonesWithoutMutatingInstalled() {
         val result =
-            app().withLatestSnapshot(
-                version = "nightly",
-                assetName = "app-nightly.apk",
-                assetUrl = "https://dl/app-nightly.apk",
-                versionName = "26.09.01",
-                versionCode = 999L,
+            app().stageDownloadedArtifact(
+                DownloadedArtifact(
+                    filePath = "/data/parked.apk",
+                    releaseTag = "nightly",
+                    releaseId = 7001L,
+                    assetId = 7002L,
+                    assetName = "app-nightly.apk",
+                    assetUrl = "https://dl/app-nightly.apk",
+                    assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+                    versionName = "26.09.01",
+                    versionCode = 999L,
+                ),
             )
         assertEquals("nightly", result.latestVersion)
         assertEquals("app-nightly.apk", result.latestAssetName)
@@ -929,27 +935,8 @@ class InstalledAppUpdatesTest {
         assertEquals(999L, result.latestVersionCode)
         assertEquals("1.0.0", result.installedVersion)
         assertEquals(100L, result.installedVersionCode)
-        assertFalse(result.isPendingInstall)
-    }
-
-    @Test
-    fun chainedPreInstallHandoffCombinesBothZones() {
-        val result =
-            app()
-                .stageInstall(
-                    releaseId = 7001L,
-                    assetId = 7002L,
-                    assetDigest = "sha256:9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
-                ).withLatestSnapshot(
-                    version = "3.0.0",
-                    assetName = "a3",
-                    assetUrl = "u3",
-                    versionName = "3.0.0",
-                    versionCode = 300L,
-                )
         assertTrue(result.isPendingInstall)
-        assertEquals("3.0.0", result.latestVersion)
-        assertEquals("1.0.0", result.installedVersion)
+        assertEquals("/data/parked.apk", result.pendingInstallFilePath)
     }
 
     @Test
@@ -1055,9 +1042,9 @@ class InstalledAppUpdatesTest {
         assertTrue(preFix)
 
         assertFalse(
-            afterExternalInstall.externalInstallUpdateFlag(
-                newVersionName = "2.0.0",
-                newVersionCode = 200L,
+            afterExternalInstall.snapshotStillNamesNewerBuild(
+                installedCode = 200L,
+                installedVersion = "2.0.0",
             ),
         )
     }
@@ -1072,9 +1059,9 @@ class InstalledAppUpdatesTest {
                 latestVersionName = "3.0.0",
             )
         assertTrue(
-            refreshed.externalInstallUpdateFlag(
-                newVersionName = "2.0.0",
-                newVersionCode = 200L,
+            refreshed.snapshotStillNamesNewerBuild(
+                installedCode = 200L,
+                installedVersion = "2.0.0",
             ),
         )
     }
@@ -1179,5 +1166,133 @@ class InstalledAppUpdatesTest {
                 ),
             )
         return decision.result.availability == UpdateAvailability.UpdateAvailable
+    }
+
+    @Test
+    fun observeExternalInstall_preserves_unknown_nightly_flag_and_evaluates_comparable_versions() {
+        val nightly =
+            app(
+                installedVersion = "nightly",
+                latestVersion = "nightly",
+                isUpdateAvailable = false,
+            )
+        assertEquals(
+            false,
+            nightly.observeExternalInstall(versionName = "26.09.01", versionCode = 501L).isUpdateAvailable,
+        )
+        val semverUpToDate =
+            app(installedVersion = "1.0.0", latestVersion = "1.1.0", isUpdateAvailable = true)
+                .observeExternalInstall(versionName = "1.1.0", versionCode = 0L)
+        assertEquals(false, semverUpToDate.isUpdateAvailable)
+        val semverBehind =
+            app(installedVersion = "0.9.0", latestVersion = "1.1.0", isUpdateAvailable = false)
+                .observeExternalInstall(versionName = "1.0.0", versionCode = 0L)
+        assertEquals(true, semverBehind.isUpdateAvailable)
+        val codeBehind =
+            app(installedVersion = "0.9.0", latestVersion = "1.1.0", latestVersionCode = 110L, isUpdateAvailable = false)
+                .observeExternalInstall(versionName = "1.0.0", versionCode = 100L)
+        assertEquals(true, codeBehind.isUpdateAvailable)
+        val codeCaughtUp =
+            app(installedVersion = "1.0.0", latestVersion = "1.1.0", latestVersionCode = 110L, isUpdateAvailable = true)
+                .observeExternalInstall(versionName = "1.1.0", versionCode = 110L)
+        assertEquals(false, codeCaughtUp.isUpdateAvailable)
+    }
+
+    @Test
+    fun apkInstallGate_enforces_package_signer_and_versionCode_with_overrides() {
+        val existing =
+            app(installedVersion = "2.0.0", installedVersionCode = 200L)
+                .copy(signingFingerprint = "AA:BB:CC")
+        val sameApk =
+            zed.rainxch.core.domain.model.apk.ApkPackageInfo(
+                packageName = existing.packageName,
+                versionName = "2.1.0",
+                versionCode = 210L,
+                appName = "App",
+                signingFingerprint = "aa:bb:cc",
+            )
+        assertEquals(
+            ApkInstallDecision.Proceed,
+            ApkInstallGate.evaluate(existing.packageName, existing, sameApk),
+        )
+        assertEquals(
+            ApkInstallDecision.Proceed,
+            ApkInstallGate.evaluate(existing.packageName, existing, null),
+        )
+        assertIs<ApkInstallDecision.PackageMismatch>(
+            ApkInstallGate.evaluate(
+                existing.packageName,
+                existing,
+                sameApk.copy(packageName = "dev.bikram.filepipe.gh"),
+            ),
+        )
+        assertEquals(
+            ApkInstallDecision.Proceed,
+            ApkInstallGate.evaluate(null, null, sameApk.copy(packageName = "com.monorepo.sibling")),
+        )
+        assertIs<ApkInstallDecision.SignerConflict>(
+            ApkInstallGate.evaluate(existing.packageName, existing, sameApk.copy(signingFingerprint = "DD:EE:FF")),
+        )
+        assertEquals(
+            ApkInstallDecision.Proceed,
+            ApkInstallGate.evaluate(
+                existing.packageName,
+                existing,
+                sameApk.copy(signingFingerprint = "DD:EE:FF"),
+                allowSignerOverride = true,
+            ),
+        )
+        assertIs<ApkInstallDecision.VersionCodeDowngrade>(
+            ApkInstallGate.evaluate(existing.packageName, existing, sameApk.copy(versionCode = 150L)),
+        )
+        assertEquals(
+            ApkInstallDecision.Proceed,
+            ApkInstallGate.evaluate(existing.packageName, existing, sameApk.copy(versionCode = 150L), allowDowngrade = true),
+        )
+    }
+
+    @Test
+    fun stageDownloadedArtifact_inherits_same_release_publishedAt_and_updates_cross_release_ids() {
+        val base =
+            app(installedVersion = "1.0.0", latestVersion = "2.0.0").copy(
+                latestReleaseId = 200L,
+                latestAssetId = 2001L,
+                latestReleasePublishedAt = "2026-12-01T00:00:00Z",
+            )
+        val sameRelease =
+            base.stageDownloadedArtifact(
+                DownloadedArtifact(
+                    filePath = "/tmp/app-2.0.0.apk",
+                    releaseTag = "2.0.0",
+                    releaseId = 200L,
+                    assetId = 2002L,
+                    assetName = "app-2.0.0.apk",
+                    assetUrl = "https://example.test/2.0.0.apk",
+                    assetDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                    versionName = "2.0.0",
+                    versionCode = 200L,
+                ),
+            )
+        assertEquals("2026-12-01T00:00:00Z", sameRelease.latestReleasePublishedAt)
+        assertEquals("2026-12-01T00:00:00Z", sameRelease.pendingInstallReleasePublishedAt)
+        assertEquals(2002L, sameRelease.latestAssetId)
+
+        val crossRelease =
+            base.stageDownloadedArtifact(
+                DownloadedArtifact(
+                    filePath = "/tmp/app-2.1.0.apk",
+                    releaseTag = "2.1.0",
+                    releaseId = 210L,
+                    assetId = 2101L,
+                    assetName = "app-2.1.0.apk",
+                    assetUrl = "https://example.test/2.1.0.apk",
+                    versionName = "2.1.0",
+                    versionCode = 210L,
+                ),
+            )
+        assertEquals(210L, crossRelease.latestReleaseId)
+        assertEquals(2101L, crossRelease.latestAssetId)
+        assertEquals(null, crossRelease.latestReleasePublishedAt)
+        assertEquals(false, base.copy(isUpdateAvailable = true, updateCheckEnabled = false).hasActualUpdate())
     }
 }

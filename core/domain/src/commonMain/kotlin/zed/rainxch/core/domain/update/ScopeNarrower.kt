@@ -70,9 +70,14 @@ object ScopeNarrower {
                 }
             }
         val installedCoord = VersionCoordinate.classify(state.app.installedVersion)
+        val installedIsPre = VersionMath.isPreReleaseTag(state.app.installedVersion)
         val byFixedTag =
-            if (installedCoord !is VersionCoordinate.OpaqueOrRolling) {
+            if (!installedCoord.isMutableRollingSlot) {
                 searchOrder.firstOrNull { VersionMath.isExactSameVersion(it.tagName, state.app.installedVersion) }
+                    ?: searchOrder.firstOrNull { release ->
+                        release.isEffectivelyPreRelease == installedIsPre &&
+                            VersionMath.isSameVersion(release.tagName, state.app.installedVersion)
+                    }
             } else {
                 null
             }
@@ -83,7 +88,7 @@ object ScopeNarrower {
         release: ReleaseCandidate,
         asset: AssetCandidate,
     ): Pair<String?, Long?> {
-        val isRolling = VersionCoordinate.classify(release.tagName) is VersionCoordinate.OpaqueOrRolling
+        val isRolling = VersionCoordinate.classify(release.tagName).isMutableRollingSlot
         return if (isRolling && asset.effectiveUpdatedAtEpochMs != null) {
             asset.effectiveUpdatedAt to asset.effectiveUpdatedAtEpochMs
         } else {

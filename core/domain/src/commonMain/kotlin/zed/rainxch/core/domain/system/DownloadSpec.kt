@@ -16,4 +16,7 @@ data class DownloadSpec(
     val releaseTag: String,
     val releaseId: Long? = null,
     val targetDirSnapshot: String? = null,
+    val enforceTargetPackage: Boolean = false,
+    val allowDowngrade: Boolean = false,
+    val allowSignerOverride: Boolean = false,
 )

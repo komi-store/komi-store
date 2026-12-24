@@ -69,7 +69,10 @@ class ModularVerdictCorpusAndMatrixTest {
         assertEquals(VersionCoordinate.SemVerTuple(listOf(24L, 0L)), VersionCoordinate.classify("THUNDERBIRD_24_0"))
         assertEquals(VersionCoordinate.SemVerTuple(listOf(24L, 0L)), VersionCoordinate.classify("K9MAIL_24_0"))
         assertEquals(VersionCoordinate.SemVerTuple(listOf(25L, 0L), preRelease = "b1"), VersionCoordinate.classify("THUNDERBIRD_25_0b1"))
-        assertNull(VersionCoordinate.compareSameSystem(VersionCoordinate.classify("4.22.6-patch1"), VersionCoordinate.classify("4.22.6")))
+        assertEquals(
+            1,
+            VersionCoordinate.compareSameSystem(VersionCoordinate.classify("4.22.6-patch1"), VersionCoordinate.classify("4.22.6")),
+        )
         assertEquals(0, VersionCoordinate.compareCore(VersionCoordinate.classify("4.22.6-patch1"), VersionCoordinate.classify("4.22.6")))
         assertEquals(
             -1,

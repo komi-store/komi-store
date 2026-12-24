@@ -35,10 +35,14 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
+import zed.rainxch.core.domain.model.installation.ApkInstallGate
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
+import zed.rainxch.core.domain.model.installation.DownloadedArtifact
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -322,69 +326,78 @@ class AutoUpdateWorker(
 
         val apkInfo =
             installer.getApkInfoExtractor().extractPackageInfo(filePath)
-
-        if (apkInfo != null && apkInfo.packageName != app.packageName) {
-            Logger.e {
-                "AutoUpdateWorker: Package name mismatch for ${app.appName}! " +
-                    "Expected: ${app.packageName}, got: ${apkInfo.packageName}. " +
-                    "Skipping auto-update."
-            }
-            throw IllegalStateException(
-                "Package name mismatch for ${app.appName}: expected ${app.packageName}, got ${apkInfo.packageName}",
-            )
-        }
-
         val currentApp = installedAppsRepository.getAppByPackage(app.packageName)
 
-        if (apkInfo != null && currentApp?.signingFingerprint != null) {
-            val expected = currentApp.signingFingerprint!!.trim().uppercase()
-            val actual = apkInfo.signingFingerprint?.trim()?.uppercase()
-            if (actual == null || expected != actual) {
+        when (
+            val gateDecision =
+                ApkInstallGate.evaluate(
+                    expectedPackageName = app.packageName,
+                    existingTarget = currentApp,
+                    apkInfo = apkInfo,
+                    allowDowngrade = false,
+                    allowSignerOverride = false,
+                )
+        ) {
+            ApkInstallDecision.Proceed -> {
+                if (apkInfo == null) {
+                    Logger.w { "AutoUpdateWorker: APK info extraction failed for ${app.appName}, installing without validation" }
+                }
+            }
+
+            is ApkInstallDecision.PackageMismatch -> {
                 Logger.e {
-                    "AutoUpdateWorker: Signing key mismatch for ${app.appName}! " +
-                        "Expected: ${currentApp.signingFingerprint}, got: ${apkInfo.signingFingerprint}. " +
+                    "AutoUpdateWorker: Package name mismatch for ${app.appName}! " +
+                        "Expected: ${gateDecision.expectedPackageName}, got: ${gateDecision.actualPackageName}. " +
                         "Skipping auto-update."
                 }
-                throw IllegalStateException(
-                    "Signing fingerprint verification failed for ${app.appName}, blocking auto-update",
+                File(filePath).delete()
+                error(
+                    "Package name mismatch for ${app.appName}: " +
+                        "expected ${gateDecision.expectedPackageName}, got ${gateDecision.actualPackageName}",
                 )
             }
-        }
 
-        val installedCode = currentApp?.installedVersionCode ?: 0L
-        val downloadedCode = apkInfo?.versionCode ?: 0L
-        if (currentApp != null && installedCode > 0L && downloadedCode in 1L until installedCode) {
-            Logger.w {
-                "AutoUpdateWorker: Blocking downgrade for ${app.appName}: " +
-                    "downloaded versionCode=$downloadedCode < installed=$installedCode"
+            is ApkInstallDecision.SignerConflict -> {
+                Logger.e {
+                    "AutoUpdateWorker: Signing key mismatch for ${app.appName}! " +
+                        "Expected: ${gateDecision.expectedFingerprint}, got: ${gateDecision.actualFingerprint}. " +
+                        "Skipping auto-update."
+                }
+                File(filePath).delete()
+                error("Signing fingerprint verification failed for ${app.appName}, blocking auto-update")
             }
-            File(filePath).delete()
-            installedAppsRepository.updateApp(
-                currentApp.copy(
-                    isUpdateAvailable = false,
-                    advisory = UpdateAdvisory.DOWNGRADE_REQUIRED,
-                ),
-            )
-            return
-        }
 
-        if (apkInfo == null) {
-            Logger.w { "AutoUpdateWorker: APK info extraction failed for ${app.appName}, installing without validation" }
+            is ApkInstallDecision.VersionCodeDowngrade -> {
+                Logger.w {
+                    "AutoUpdateWorker: Blocking downgrade for ${app.appName}: " +
+                        "downloaded versionCode=${gateDecision.candidateVersionCode} < " +
+                        "installed=${gateDecision.installedVersionCode}"
+                }
+                File(filePath).delete()
+                if (currentApp != null) {
+                    installedAppsRepository.updateApp(
+                        currentApp.copy(
+                            isUpdateAvailable = false,
+                            advisory = UpdateAdvisory.DOWNGRADE_REQUIRED,
+                        ),
+                    )
+                }
+                return
+            }
         }
 
         val releasePublishedAt =
             currentApp?.latestReleasePublishedAt?.takeIf {
                 currentApp.latestReleaseId == finalAsset.releaseId
             }
+        val resolvedAssetId = finalAsset.identity.assetId.takeIf { it > 0L }
         installedAppsRepository.stageInstall(
             packageName = app.packageName,
             path = filePath,
             version = finalAsset.version,
             assetName = finalAsset.name,
             releaseId = finalAsset.releaseId,
-            assetId =
-                finalAsset.identity.assetId
-                    .takeIf { it > 0L },
+            assetId = resolvedAssetId,
             releasePublishedAt = releasePublishedAt,
             assetDigest = finalAsset.identity.digest,
             versionCode = apkInfo?.versionCode,
@@ -392,22 +405,21 @@ class AutoUpdateWorker(
         val staged = installedAppsRepository.getAppByPackage(app.packageName) ?: currentApp
         if (staged != null) {
             installedAppsRepository.updateApp(
-                staged.copy(
-                    latestVersion = finalAsset.version,
-                    latestAssetName = finalAsset.name,
-                    latestAssetUrl = finalAsset.url,
-                    latestAssetSize =
-                        finalAsset.identity.size
-                            .takeIf { it >= 0L },
-                    latestReleaseId = finalAsset.releaseId,
-                    latestAssetId =
-                        finalAsset.identity.assetId
-                            .takeIf { it > 0L },
-                    latestAssetDigest = finalAsset.identity.digest,
-                    latestVersionName = apkInfo?.versionName ?: finalAsset.version,
-                    latestVersionCode = apkInfo?.versionCode ?: staged.latestVersionCode,
-                    latestReleasePublishedAt = releasePublishedAt,
-                    pendingInstallStartedAt = System.currentTimeMillis(),
+                staged.stageDownloadedArtifact(
+                    DownloadedArtifact(
+                        filePath = filePath,
+                        releaseTag = finalAsset.version,
+                        releaseId = finalAsset.releaseId,
+                        assetId = resolvedAssetId,
+                        assetName = finalAsset.name,
+                        assetUrl = finalAsset.url,
+                        assetSize = finalAsset.identity.size.takeIf { it >= 0L },
+                        assetDigest = finalAsset.identity.digest,
+                        releasePublishedAt = releasePublishedAt,
+                        versionName = apkInfo?.versionName ?: finalAsset.version,
+                        versionCode = apkInfo?.versionCode,
+                        startedAt = System.currentTimeMillis(),
+                    ),
                 ),
             )
         }

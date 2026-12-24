@@ -61,33 +61,9 @@ object UpdateArbiter {
         state: UpdateEvaluationInput,
     ): Boolean =
         when (val binding = state.binding) {
-            InstallBindingState.Unbound -> {
-                val anchorHasDigest =
-                    narrowed.installedAnchor?.assets?.any { it.artifactDigest != null } == true
-                val rollingSlot =
-                    VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling ||
-                        VersionCoordinate.classify(matched.release.tagName) is VersionCoordinate.OpaqueOrRolling
-                val rollingWithDigest = rollingSlot && matched.release.assets.any { it.artifactDigest != null }
-                anchorHasDigest || rollingWithDigest
-            }
-
-            is InstallBindingState.VerifiedBound -> {
-                val legacyWithoutDigest =
-                    ArtifactDigest.canonical(binding.assetDigest) == null &&
-                        binding.assetId != null &&
-                        matched.asset.artifactDigest != null
-                val sameTag = VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion)
-                val timeMoved = VersionMath.isPublishedAtAfter(matched.effectiveSortTimeIso, binding.releasePublishedAt)
-                val assetMoved =
-                    state.app.detectAssetRebuildsInRelease &&
-                        matched.asset.id != null &&
-                        matched.asset.id != binding.assetId
-                legacyWithoutDigest && sameTag && (timeMoved || assetMoved)
-            }
-
-            is InstallBindingState.LocalDigestOnly -> {
-                false
-            }
+            InstallBindingState.Unbound -> shouldProbeUnbound(narrowed, matched, state)
+            is InstallBindingState.VerifiedBound -> shouldProbeLegacyVerifiedBound(binding, matched, state)
+            is InstallBindingState.LocalDigestOnly -> false
         }
 
     fun detectLocalAheadAdvisory(
@@ -251,7 +227,7 @@ private object LocalAheadDetector {
             !isUpdateAvailable &&
                 app.updateCheckEnabled &&
                 !app.isPendingInstall &&
-                instCoord !is VersionCoordinate.OpaqueOrRolling &&
+                !instCoord.hasCommitSnapshotLineage &&
                 narrowed.appOwnedReleases.isNotEmpty() &&
                 (app.includePreReleases || !narrowed.installedIsPreRelease) &&
                 narrowed.installedAnchor == null
@@ -302,24 +278,32 @@ private object LocalAheadDetector {
                 .mapNotNull { it.versionCode }
                 .maxOrNull() ?: 0L
         val codeAhead = state.systemVersionCode > 0L && maxOwnedCode > 0L && state.systemVersionCode > maxOwnedCode
-        val allSameSystem =
-            narrowed.appOwnedReleases.all {
+        val (sameSystem, otherSystem) =
+            narrowed.appOwnedReleases.partition {
                 VersionCoordinate.sameSystem(instCoord, VersionCoordinate.classify(it.tagName))
             }
-        val strictlyHigherCore =
-            allSameSystem &&
-                narrowed.appOwnedReleases.all { release ->
+        val sameSystemStrictlySmaller =
+            sameSystem.isNotEmpty() &&
+                sameSystem.all { release ->
                     val cmp = VersionCoordinate.compareCore(instCoord, VersionCoordinate.classify(release.tagName))
                     cmp != null && cmp > 0
                 }
         val sysInstallMs = state.systemLastUpdateTimeMs
-        val noNewerRelease =
-            sysInstallMs == null ||
-                narrowed.appOwnedReleases.none { release ->
-                    val t = release.effectivePublishedAtEpochMs
-                    t != null && t > sysInstallMs
-                }
-        return codeAhead || (strictlyHigherCore && noNewerRelease)
+        val timelineClear =
+            if (otherSystem.isEmpty()) {
+                sysInstallMs == null ||
+                    narrowed.appOwnedReleases.none { release ->
+                        val t = release.effectivePublishedAtEpochMs
+                        t != null && t > sysInstallMs
+                    }
+            } else {
+                sysInstallMs != null &&
+                    narrowed.appOwnedReleases.all { release ->
+                        val t = release.effectivePublishedAtEpochMs
+                        t != null && t <= sysInstallMs
+                    }
+            }
+        return codeAhead || (sameSystemStrictlySmaller && timelineClear)
     }
 
     private fun allSameSystemOwnedCoresStrictlySmaller(
@@ -332,6 +316,54 @@ private object LocalAheadDetector {
             val cmp = VersionCoordinate.compareCore(instCoord, VersionCoordinate.classify(release.tagName))
             cmp != null && cmp > 0
         }
+    }
+}
+
+private fun shouldProbeUnbound(
+    narrowed: NarrowedContext,
+    matched: SelectedAssetMatch,
+    state: UpdateEvaluationInput,
+): Boolean {
+    val anchorHasDigest = narrowed.installedAnchor?.assets?.any { it.artifactDigest != null } == true
+    val instCoord = VersionCoordinate.classify(state.app.installedVersion)
+    val matchedCoord = VersionCoordinate.classify(matched.release.tagName)
+    val rollingSlot = instCoord.hasCommitSnapshotLineage || matchedCoord.hasCommitSnapshotLineage
+    val rollingWithDigest = rollingSlot && matched.release.assets.any { it.artifactDigest != null }
+    val hashAsymmetricCoreWithDigest = hasHashAsymmetricBaseCoreCandidate(instCoord, narrowed.batch.releases)
+    return anchorHasDigest || rollingWithDigest || hashAsymmetricCoreWithDigest
+}
+
+private fun shouldProbeLegacyVerifiedBound(
+    binding: InstallBindingState.VerifiedBound,
+    matched: SelectedAssetMatch,
+    state: UpdateEvaluationInput,
+): Boolean {
+    val legacyWithoutDigest =
+        ArtifactDigest.canonical(binding.assetDigest) == null &&
+            binding.assetId != null &&
+            matched.asset.artifactDigest != null
+    val sameTag = VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion)
+    val timeMoved = VersionMath.isPublishedAtAfter(matched.effectiveSortTimeIso, binding.releasePublishedAt)
+    val assetMoved =
+        state.app.detectAssetRebuildsInRelease &&
+            matched.asset.id != null &&
+            matched.asset.id != binding.assetId
+    return legacyWithoutDigest && sameTag && (timeMoved || assetMoved)
+}
+
+private fun hasHashAsymmetricBaseCoreCandidate(
+    instCoord: VersionCoordinate,
+    releases: List<ReleaseCandidate>,
+): Boolean {
+    val instCore = instCoord.baseNumericCoreOrNull() ?: return false
+    return releases.any { release ->
+        val rc = VersionCoordinate.classify(release.tagName)
+        val hashAsymmetric = (instCoord.commitHash != null) != (rc.commitHash != null)
+        val rcCore = rc.baseNumericCoreOrNull()
+        hashAsymmetric &&
+            rcCore != null &&
+            VersionCoordinate.compareCoreTuples(instCore, rcCore) == 0 &&
+            release.assets.any { it.artifactDigest != null }
     }
 }
 

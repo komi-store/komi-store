@@ -297,4 +297,15 @@ class VersionMathTest {
         assertTrue(VersionMath.compareAssetVersions("1.10", "1.2") > 0)
         assertTrue(VersionMath.compareAssetVersions("1.2", "1.10") < 0)
     }
+
+    @Test
+    fun normalize_preserves_plus_commit_hash_and_revision_hash_tails() {
+        assertEquals("1.4.0+4c51e23", VersionMath.normalizeVersion("v1.4.0+4c51e23"))
+        assertEquals("1.4.0", VersionMath.normalizeVersion("v1.4.0+102"))
+        assertEquals("13.6.0.r1086.2650830c", VersionMath.normalizeVersion("13.6.0.r1086.2650830c"))
+        assertEquals("13.6.0.r1086.abcdef12", VersionMath.normalizeVersion("13.6.0.r1086.abcdef12"))
+        assertEquals("1.2.3.g4c51e23", VersionMath.normalizeVersion("1.2.3.g4c51e23"))
+        assertEquals("32.56s", VersionMath.normalizeVersion("32.56s"))
+        assertEquals("1.8.6", VersionMath.normalizeVersion("1.8.6-foss-arm64-v8a"))
+    }
 }

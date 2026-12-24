@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.network.BackendApiClient
@@ -480,6 +481,178 @@ class ModularVerdictDataStressTest {
                 assertEquals(assetUpdatedAt, row2.installedReleasePublishedAt)
             } finally {
                 scope.cancel()
+                db.close()
+            }
+        }
+
+    @Test
+    fun stale_backend_window_without_stable_or_missing_timestamp_keeps_known_update() =
+        runBlocking {
+            val db = inMemoryDatabase()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val store = UpdateStore(db)
+                val knownUpdate = knownMorpheUpdateApp()
+                db.installedAppDao.insertApp(knownUpdate)
+                val gateway =
+                    UpdateGateway(
+                        LocalProbePort(FakePackageMonitor(testPackageInfo()), FakeDigestVerifier(null)),
+                        PreferFirstApkInstaller,
+                        store,
+                        NoopLogger,
+                    )
+                val ingress = SourceObservationIngress(disabledFetcher(), null, FakeMonotonicClock(), scope)
+
+                val staleDevBatch =
+                    assertNotNull(
+                        ingress.admitMemoryReleases(
+                            listOf(
+                                testRelease(
+                                    id = 2115L,
+                                    tag = "v2.12.0-dev.6",
+                                    publishedAt = "2026-12-18T00:00:00Z",
+                                    isPrerelease = true,
+                                    assets = listOf(testAsset(id = 21151L, tag = "v2.12.0-dev.6", name = "app-dev.apk")),
+                                ),
+                            ),
+                            SourceContractProfile.komiBackend(),
+                            10L,
+                        ),
+                    )
+                val staleRes = gateway.check(assertNotNull(store.snapshot(knownUpdate.packageName)), staleDevBatch, true, "op-1381-null")
+                assertEquals(UpdateAvailability.UpdateAvailable, staleRes.availability)
+                assertTrue(assertNotNull(db.installedAppDao.getAppByPackage(knownUpdate.packageName)).isUpdateAvailable)
+
+                db.installedAppDao.insertApp(knownUpdate.copy(latestReleasePublishedAt = null))
+                val olderStableBatch =
+                    assertNotNull(
+                        ingress.admitMemoryReleases(
+                            listOf(
+                                testRelease(
+                                    id = 2110L,
+                                    tag = "v2.11.0",
+                                    publishedAt = "2026-12-10T00:00:00Z",
+                                    assets = listOf(testAsset(id = 21101L, tag = "v2.11.0", name = "app-2.11.0.apk")),
+                                ),
+                            ),
+                            SourceContractProfile.komiBackend(),
+                            11L,
+                        ),
+                    )
+                val noTsRes = gateway.check(assertNotNull(store.snapshot(knownUpdate.packageName)), olderStableBatch, true, "op-1381-nots")
+                assertEquals(UpdateAvailability.UpdateAvailable, noTsRes.availability)
+            } finally {
+                scope.cancel()
+                db.close()
+            }
+        }
+
+    @Test
+    fun authoritative_manual_github_refresh_allows_retraction_to_clear_known_update() =
+        runBlocking {
+            val db = inMemoryDatabase()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val store = UpdateStore(db)
+                val knownUpdate = knownMorpheUpdateApp()
+                db.installedAppDao.insertApp(knownUpdate)
+                val gateway =
+                    UpdateGateway(
+                        LocalProbePort(FakePackageMonitor(testPackageInfo()), FakeDigestVerifier(null)),
+                        PreferFirstApkInstaller,
+                        store,
+                        NoopLogger,
+                    )
+                val ingress = SourceObservationIngress(disabledFetcher(), null, FakeMonotonicClock(), scope)
+                val githubRetractedBatch =
+                    assertNotNull(
+                        ingress.admitMemoryReleases(
+                            listOf(
+                                testRelease(
+                                    id = 2110L,
+                                    tag = "v2.11.0",
+                                    publishedAt = "2026-12-10T00:00:00Z",
+                                    assets = listOf(testAsset(id = 21101L, tag = "v2.11.0", name = "app-2.11.0.apk")),
+                                ),
+                            ),
+                            SourceContractProfile.githubDirect(),
+                            12L,
+                        ),
+                    )
+                val manualRes =
+                    gateway.check(
+                        snapshot = assertNotNull(store.snapshot(knownUpdate.packageName)),
+                        batch = githubRetractedBatch,
+                        recordUnmatched = true,
+                        operationId = "op-1381-manual",
+                        userInitiated = true,
+                    )
+                assertEquals(UpdateAvailability.UpToDate, manualRes.availability)
+                assertEquals(false, assertNotNull(db.installedAppDao.getAppByPackage(knownUpdate.packageName)).isUpdateAvailable)
+            } finally {
+                scope.cancel()
+                db.close()
+            }
+        }
+
+    private fun knownMorpheUpdateApp() =
+        testApp(installed = "2.11.0", installedCode = 211L).copy(
+            latestVersion = "v2.12.0",
+            latestReleaseId = 2120L,
+            latestReleasePublishedAt = "2026-12-20T00:00:00Z",
+            isUpdateAvailable = true,
+            includePreReleases = false,
+        )
+
+    @Test
+    fun dao_update_queries_exclude_disabled_and_pending_install_apps_and_fingerprint_confidence_blocks_owner_collision() =
+        runBlocking {
+            val db = inMemoryDatabase()
+            try {
+                db.installedAppDao.insertApp(testApp(packageName = "com.active.update").copy(isUpdateAvailable = true))
+                db.installedAppDao.insertApp(
+                    testApp(packageName = "com.disabled.update").copy(isUpdateAvailable = true, updateCheckEnabled = false),
+                )
+                db.installedAppDao.insertApp(
+                    testApp(packageName = "com.pending.update").copy(isUpdateAvailable = true, isPendingInstall = true),
+                )
+                assertEquals(
+                    listOf("com.active.update"),
+                    db.installedAppDao
+                        .getAppsWithUpdates()
+                        .first()
+                        .map { it.packageName },
+                )
+                assertEquals(1, db.installedAppDao.getUpdateCount().first())
+
+                val obtainX =
+                    zed.rainxch.core.domain.system.ExternalAppCandidate(
+                        packageName = "dev.bikram.obtainx",
+                        appLabel = "ObtainX",
+                        versionName = "1.0.0",
+                        versionCode = 1L,
+                        signingFingerprint = "AA:BB",
+                        installerKind = zed.rainxch.core.domain.system.InstallerKind.UNKNOWN,
+                        manifestHint = null,
+                        firstSeenAt = 1L,
+                    )
+                val filePipe = obtainX.copy(packageName = "dev.bikram.filepipe.gh", appLabel = "FilePipe")
+                assertEquals(
+                    0.65,
+                    zed.rainxch.core.data.repository
+                        .resolveFingerprintConfidence(obtainX, "FilePipe"),
+                )
+                assertEquals(
+                    0.92,
+                    zed.rainxch.core.data.repository
+                        .resolveFingerprintConfidence(filePipe, "FilePipe"),
+                )
+                assertEquals(
+                    0.65,
+                    zed.rainxch.core.data.repository
+                        .resolveFingerprintConfidence(obtainX, "Android-App"),
+                )
+            } finally {
                 db.close()
             }
         }

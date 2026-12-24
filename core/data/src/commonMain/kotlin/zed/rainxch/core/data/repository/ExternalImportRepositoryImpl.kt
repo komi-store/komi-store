@@ -349,7 +349,7 @@ class ExternalImportRepositoryImpl(
                         RepoMatchSuggestion(
                             owner = hit.repoOwner,
                             repo = hit.repoName,
-                            confidence = FINGERPRINT_CONFIDENCE,
+                            confidence = resolveFingerprintConfidence(candidate, hit.repoName),
                             source = RepoMatchSource.FINGERPRINT,
                         ),
                     )
@@ -798,7 +798,7 @@ class ExternalImportRepositoryImpl(
                         RepoMatchSuggestion(
                             owner = hit.repoOwner,
                             repo = hit.repoName,
-                            confidence = FINGERPRINT_CONFIDENCE,
+                            confidence = resolveFingerprintConfidence(candidate, hit.repoName),
                             source = RepoMatchSource.FINGERPRINT,
                         )
                     }
@@ -984,7 +984,6 @@ class ExternalImportRepositoryImpl(
         private const val K_SIGNING_SEED_SYNCED_AT = "signing_seed_synced_at"
         private const val SIGNING_SEED_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000L
         private const val SKIP_TTL_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
-        private const val FINGERPRINT_CONFIDENCE = 0.92
         private const val MAX_SEED_PAGES = 50
         private const val SEED_SOURCE_BACKEND = "backend_seed"
 
@@ -994,4 +993,73 @@ class ExternalImportRepositoryImpl(
                 InstallerKind.STORE_FDROID,
             )
     }
+}
+
+private const val FINGERPRINT_CORROBORATED_CONFIDENCE = 0.92
+private const val FINGERPRINT_UNCORROBORATED_CONFIDENCE = 0.65
+private const val MIN_FINGERPRINT_TOKEN_LEN = 3
+private val FINGERPRINT_TOKEN_SPLIT = Regex("""[^a-z0-9]+""")
+private val FINGERPRINT_CAMEL_BOUNDARY = Regex("""(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])""")
+
+private val FINGERPRINT_NAME_STOP_WORDS =
+    setOf(
+        "app",
+        "android",
+        "client",
+        "mobile",
+        "pro",
+        "plus",
+        "lite",
+        "free",
+        "foss",
+        "libre",
+        "oss",
+        "release",
+        "debug",
+        "beta",
+        "nightly",
+        "github",
+        "fdroid",
+        "store",
+        "fork",
+        "mod",
+        "official",
+        "gh",
+        "dev",
+        "org",
+        "com",
+        "net",
+        "io",
+        "me",
+        "kt",
+        "kmp",
+        "compose",
+    )
+
+internal fun resolveFingerprintConfidence(
+    candidate: ExternalAppCandidate,
+    repoName: String,
+): Double {
+    val repoTokens = extractFingerprintNameTokens(repoName)
+    val candidateTokens =
+        extractFingerprintNameTokens(candidate.appLabel) +
+            extractFingerprintNameTokens(candidate.packageName)
+    val corroborated = repoTokens.any { it in candidateTokens }
+    return if (corroborated) {
+        FINGERPRINT_CORROBORATED_CONFIDENCE
+    } else {
+        FINGERPRINT_UNCORROBORATED_CONFIDENCE
+    }
+}
+
+private fun extractFingerprintNameTokens(raw: String): Set<String> {
+    val result = LinkedHashSet<String>()
+    val lowerParts = raw.lowercase().split(FINGERPRINT_TOKEN_SPLIT)
+    val camelParts = raw.replace(FINGERPRINT_CAMEL_BOUNDARY, " ").lowercase().split(FINGERPRINT_TOKEN_SPLIT)
+    for (part in lowerParts + camelParts) {
+        if (part.length >= MIN_FINGERPRINT_TOKEN_LEN && part !in FINGERPRINT_NAME_STOP_WORDS) {
+            result += part
+        }
+    }
+    return result
 }

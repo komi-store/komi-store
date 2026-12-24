@@ -3,6 +3,7 @@ package zed.rainxch.core.domain.utils
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
 
 object AssetOwnership {
     // Each tag is the release its name came from; with it the comparison also holds when the
@@ -48,9 +49,20 @@ object AssetOwnership {
         apps: List<InstalledApp>,
     ): VariantStatus? {
         val app = installedVariantOf(assetName, releaseTag, apps) ?: return null
+        val isActiveUpdateTarget =
+            app.hasActualUpdate() &&
+                (
+                    VersionMath.isExactSameVersion(app.latestVersion, releaseTag) ||
+                        VersionMath.isSameVersion(app.latestVersion, releaseTag)
+                )
         return when {
-            VersionMath.isExactSameVersion(app.installedVersion, releaseTag) -> VariantStatus.INSTALLED
+            isActiveUpdateTarget -> VariantStatus.UPDATE
+
+            VersionMath.isExactSameVersion(app.installedVersion, releaseTag) ||
+                VersionMath.isSameVersion(app.installedVersion, releaseTag) -> VariantStatus.INSTALLED
+
             VersionMath.isVersionNewer(releaseTag, app.installedVersion) -> VariantStatus.UPDATE
+
             else -> VariantStatus.OTHER_VERSION
         }
     }

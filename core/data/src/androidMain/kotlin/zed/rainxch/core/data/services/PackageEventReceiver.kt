@@ -25,13 +25,11 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
-import zed.rainxch.core.domain.model.installation.externalInstallUpdateFlag
 import zed.rainxch.core.domain.model.installation.hasInstallProvenance
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
-import zed.rainxch.core.domain.model.installation.tagForObservedBuild
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
@@ -40,8 +38,6 @@ import zed.rainxch.core.domain.system.ExternalLinkState
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
-import zed.rainxch.core.domain.utils.VersionVerdict
-import zed.rainxch.core.domain.utils.resolveExternalInstallVerdict
 import java.util.concurrent.ConcurrentHashMap
 
 class PackageEventReceiver() :
@@ -367,29 +363,14 @@ class PackageEventReceiver() :
             return
         }
 
-        val verdict =
-            resolveExternalInstallVerdict(
-                app = app,
-                newVersionName = systemInfo.versionName,
-                newVersionCode = systemInfo.versionCode,
-            )
-
-        val newIsUpdateAvailable =
-            when (verdict) {
-                VersionVerdict.UP_TO_DATE -> false
-                VersionVerdict.UPDATE_AVAILABLE -> true
-                VersionVerdict.UNKNOWN -> app.isUpdateAvailable
-            }
-
         val installedSigner = systemInfo.signingFingerprint
         val observed =
-            app
-                .observeExternalInstall(
-                    versionName = systemInfo.versionName,
-                    versionCode = systemInfo.versionCode,
-                    signingFingerprint = installedSigner,
-                    installedAt = systemInfo.lastUpdateTime,
-                ).copy(isUpdateAvailable = newIsUpdateAvailable)
+            app.observeExternalInstall(
+                versionName = systemInfo.versionName,
+                versionCode = systemInfo.versionCode,
+                signingFingerprint = installedSigner,
+                installedAt = systemInfo.lastUpdateTime,
+            )
 
         repo.executeInTransaction {
             repo.updateApp(observed)
@@ -397,28 +378,14 @@ class PackageEventReceiver() :
 
         Logger.i {
             "External version change via broadcast: $packageName " +
-                "DB v${app.installedVersionName}(${app.installedVersionCode}) → " +
+                "DB v${app.installedVersionName}(${app.installedVersionCode}) -> " +
                 "System v${systemInfo.versionName}(${systemInfo.versionCode}), " +
-                "verdict=$verdict, updateAvailable=$newIsUpdateAvailable"
+                "updateAvailable=${observed.isUpdateAvailable}"
         }
 
         runBackfillBounded {
             try {
                 repo.checkForUpdates(packageName)
-                val refreshed = repo.getAppByPackage(packageName)
-                if (refreshed != null) {
-                    repo.updateInstalledVersion(
-                        packageName = packageName,
-                        installedVersion = refreshed.tagForObservedBuild(systemInfo.versionName, systemInfo.versionCode),
-                        installedVersionName = systemInfo.versionName,
-                        installedVersionCode = systemInfo.versionCode,
-                        isUpdateAvailable =
-                            refreshed.externalInstallUpdateFlag(
-                                newVersionName = systemInfo.versionName,
-                                newVersionCode = systemInfo.versionCode,
-                            ),
-                    )
-                }
                 Logger.d {
                     "External-install re-validation completed for $packageName"
                 }

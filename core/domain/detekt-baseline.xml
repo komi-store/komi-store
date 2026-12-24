@@ -33,7 +33,6 @@
     <ID>MagicNumber:applyThemeAwareImages.kt$4</ID>
     <ID>MagicNumber:applyThemeAwareImages.kt$5</ID>
     <ID>MagicNumber:applyThemeAwareImages.kt$6</ID>
-    <ID>MatchingDeclarationName:ExternalInstallVerdict.kt$VersionVerdict</ID>
     <ID>MatchingDeclarationName:ReleasePlatforms.kt$PlatformRelease</ID>
     <ID>NestedBlockDepth:SyncInstalledAppsUseCase.kt$SyncInstalledAppsUseCase$private suspend fun reconcileEnumerable(appsInDb: List&lt;InstalledApp&gt;)</ID>
     <ID>PackageNaming:MatchingPreview.kt$package zed.rainxch.core.domain.model.smart_detect</ID>
@@ -57,8 +56,6 @@
     <ID>ReturnCount:AssetVariant.kt$AssetVariant$private fun isVersionLikeToken(token: String): Boolean</ID>
     <ID>ReturnCount:AssetVariant.kt$AssetVariant$private fun startsCleanly( lower: String, at: Int, ): Boolean</ID>
     <ID>ReturnCount:EmojiShortcodes.kt$EmojiShortcodes$fun render(input: String): String</ID>
-    <ID>ReturnCount:ExternalInstallVerdict.kt$fun resolveExternalInstallVerdict( app: InstalledApp, newVersionName: String, newVersionCode: Long, ): VersionVerdict</ID>
-    <ID>ReturnCount:ExternalInstallVerdict.kt$private fun compareAndDecide( systemVersion: String, latestVersion: String, ): VersionVerdict</ID>
     <ID>ReturnCount:FeedCategory.kt$FeedCategory$fun matches(codes: List&lt;String&gt;): Boolean</ID>
     <ID>ReturnCount:InstalledAppUpdates.kt$fun InstalledApp.bindingStatusAgainst(local: SystemPackageInfo): BindingStatus</ID>
     <ID>ReturnCount:InstalledAppUpdates.kt$fun InstalledApp.pendingInstallResolution(systemInfo: SystemPackageInfo?): PendingInstallResolution</ID>
@@ -76,9 +73,7 @@
     <ID>ReturnCount:VersionMath.kt$VersionMath$fun releaseObjectChanged( matchedReleaseId: Long?, matchedAssetId: Long?, storedReleaseId: Long?, storedAssetId: Long?, ): Boolean</ID>
     <ID>ReturnCount:VersionMath.kt$VersionMath$fun versionsReconcilable( installed: String?, latest: String?, ): Boolean</ID>
     <ID>ReturnCount:VersionMath.kt$VersionMath$internal fun isPublishedAtAfter( candidate: String?, baseline: String?, ): Boolean</ID>
-    <ID>ReturnCount:VersionMath.kt$VersionMath$private fun compareNormalized( a: String, b: String, ): Int</ID>
     <ID>ReturnCount:VersionMath.kt$VersionMath$private fun insertHyphenBeforeKnownMarker(s: String): String</ID>
-    <ID>ReturnCount:VersionMath.kt$VersionMath$private fun isBuildVariantMarker(preRelease: String): Boolean</ID>
     <ID>ReturnCount:VersionMath.kt$VersionMath$private fun isMarkerWithOpaqueSuffix(version: String): Boolean</ID>
     <ID>ReturnCount:VersionMath.kt$VersionMath$private fun parseSemanticVersion(version: String): SemanticVersion?</ID>
     <ID>ReturnCount:VersionMath.kt$VersionMath$private fun stripBuildVariantSuffix(version: String): String</ID>

@@ -45,7 +45,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Suppress("MagicNumber")
+@Suppress("MagicNumber", "TooManyFunctions")
 class PackageEventReceiverPhase2Test {
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
@@ -298,6 +298,95 @@ class PackageEventReceiverPhase2Test {
             assertEquals("/data/parked-2.0.0.apk", discardedPath)
             assertEquals(listOf(pkg), clearedNotifications)
             assertEquals(listOf(pkg), releasedPackages)
+        }
+
+    @Test
+    fun externalInstallBroadcastReliesOnCheckForUpdatesWithoutOverwritingAdvisory() =
+        runBlocking {
+            val pkg = "com.example.external.override"
+            val existing =
+                parkedUpgradeApp(pkg).copy(
+                    isPendingInstall = false,
+                    pendingInstallFilePath = null,
+                    pendingInstallVersion = null,
+                    pendingInstallAssetName = null,
+                    installedVersion = "1.0.0",
+                    installedVersionName = "1.0.0",
+                    installedVersionCode = 100L,
+                    latestVersion = "1.2.0",
+                )
+            var updatedApp: InstalledApp? = null
+            var checkedPackages = mutableListOf<String>()
+            var legacyOverwriteCalled = false
+            val repo =
+                object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? = if (packageName == pkg) existing else null
+
+                    override suspend fun <T> executeInTransaction(block: suspend () -> T): T = block()
+
+                    override suspend fun updateApp(app: InstalledApp) {
+                        updatedApp = app
+                    }
+
+                    override suspend fun checkForUpdates(
+                        packageName: String,
+                        demand: zed.rainxch.core.domain.scheduling.TaskDemand?,
+                        userInitiated: Boolean,
+                    ): Boolean {
+                        checkedPackages += packageName
+                        return false
+                    }
+
+                    override suspend fun updateInstalledVersion(
+                        packageName: String,
+                        installedVersion: String,
+                        installedVersionName: String?,
+                        installedVersionCode: Long,
+                        isUpdateAvailable: Boolean,
+                    ) {
+                        legacyOverwriteCalled = true
+                    }
+                }
+            val monitor =
+                object : PackageMonitor by unsupported(PackageMonitor::class.java) {
+                    override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? =
+                        if (packageName == pkg) {
+                            SystemPackageInfo(
+                                packageName = pkg,
+                                versionName = "1.5.0",
+                                versionCode = 150L,
+                                isInstalled = true,
+                                signingFingerprint = "SHA",
+                                lastUpdateTime = 9_999_999L,
+                            )
+                        } else {
+                            null
+                        }
+                }
+            val serializer =
+                object : SystemInstallSerializer by unsupported(SystemInstallSerializer::class.java) {
+                    override fun markCompleted(packageName: String) = Unit
+
+                    override fun releasePending(packageName: String) = Unit
+                }
+            val receiver =
+                PackageEventReceiver(
+                    installedAppsRepository = repo,
+                    packageMonitor = monitor,
+                    externalImportRepository = FakeExternalImport(onDeltaScan = {}),
+                    externalLinkDao =
+                        object : ExternalLinkDao by unsupported(ExternalLinkDao::class.java) {
+                            override suspend fun get(packageName: String) = null
+                        },
+                    appScope = scope,
+                    systemInstallSerializer = serializer,
+                )
+
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_REPLACED, pkg)
+
+            assertEquals(150L, updatedApp?.installedVersionCode)
+            assertEquals(listOf(pkg), checkedPackages)
+            assertEquals(false, legacyOverwriteCalled)
         }
 
     private fun parkedUpgradeApp(pkg: String): InstalledApp =

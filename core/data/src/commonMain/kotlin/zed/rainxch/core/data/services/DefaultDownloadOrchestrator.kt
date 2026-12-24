@@ -33,8 +33,11 @@ import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
+import zed.rainxch.core.domain.model.installation.ApkInstallGate
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.DownloadProgress
+import zed.rainxch.core.domain.model.installation.DownloadedArtifact
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
@@ -42,8 +45,8 @@ import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
+import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.model.installation.stageInstall
-import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -777,6 +780,13 @@ class DefaultDownloadOrchestrator(
         var delegated = false
         var parkedTarget = false
         try {
+            val gateFailure = evaluateDownloadedApkGate(spec, filePath)
+            if (gateFailure != null) {
+                Logger.w { "Orchestrator: blocking install for ${spec.packageName}: $gateFailure" }
+                deleteParkedFile(filePath)
+                markFailed(spec.packageName, gateFailure, onlyId = id)
+                return
+            }
             installer.ensurePermissionsOrThrow(ext)
             val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
             parkedTarget = parkTargetIdentity(spec, filePath, handoffStartedAt)
@@ -823,55 +833,51 @@ class DefaultDownloadOrchestrator(
             false
         }
 
+    private suspend fun evaluateDownloadedApkGate(
+        spec: DownloadSpec,
+        filePath: String,
+    ): String? {
+        val apkInfo = extractApkInfoOrNull(filePath, spec.packageName) ?: return null
+        val targetPkg =
+            if (spec.enforceTargetPackage) {
+                spec.packageName
+            } else {
+                apkInfo.packageName.takeIf { it.isNotBlank() } ?: spec.packageName
+            }
+        val existingTarget = installedAppsRepository.getAppByPackage(targetPkg)
+        val decision =
+            ApkInstallGate.evaluate(
+                expectedPackageName = spec.packageName.takeIf { spec.enforceTargetPackage },
+                existingTarget = existingTarget,
+                apkInfo = apkInfo,
+                allowDowngrade = spec.allowDowngrade,
+                allowSignerOverride = spec.allowSignerOverride,
+            )
+        return installGateFailureMessage(decision, spec.displayAppName)
+    }
+
     private fun buildParkedInstallApp(
         app: zed.rainxch.core.domain.model.installation.InstalledApp,
         spec: DownloadSpec,
         apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo,
         filePath: String,
         startedAt: Long,
-    ): zed.rainxch.core.domain.model.installation.InstalledApp {
-        val releaseId = spec.releaseId
-        val resolvedAssetId = spec.asset.id.takeIf { it > 0L }
-        val resolvedDigest =
-            ArtifactDigest.canonical(spec.asset.digest)
-                ?: ArtifactDigest.canonical(app.pendingInstallAssetDigest).takeIf {
-                    app.pendingInstallFilePath == filePath
-                }
-        val parked =
-            app
-                .stageInstall(
-                    releaseId = releaseId,
-                    assetId = resolvedAssetId,
-                    assetDigest = resolvedDigest,
-                    releasePublishedAt =
-                        app.latestReleasePublishedAt.takeIf { releaseId != null && app.latestReleaseId == releaseId },
-                    startedAt = startedAt,
-                    pendingInstallVersionCode = apkInfo.versionCode.takeIf { it > 0L },
-                ).copy(
-                    pendingInstallFilePath = filePath,
-                    pendingInstallVersion = spec.releaseTag,
-                    pendingInstallAssetName = spec.asset.name,
-                ).withLatestSnapshot(
-                    version = spec.releaseTag,
-                    assetName = spec.asset.name,
-                    assetUrl = spec.asset.downloadUrl,
-                    versionName = apkInfo.versionName,
-                    versionCode = apkInfo.versionCode,
-                )
-        val existingLatestAssetId = app.latestAssetId
-        val canAdvanceAsset =
-            existingLatestAssetId == null || (resolvedAssetId != null && resolvedAssetId >= existingLatestAssetId)
-        return if (releaseId != null && app.latestReleaseId == releaseId && canAdvanceAsset) {
-            parked.copy(
-                latestReleaseId = releaseId,
-                latestAssetId = resolvedAssetId ?: parked.latestAssetId,
-                latestAssetDigest = resolvedDigest ?: parked.latestAssetDigest,
-                latestAssetSize = spec.asset.size.takeIf { it > 0L } ?: parked.latestAssetSize,
-            )
-        } else {
-            parked
-        }
-    }
+    ): zed.rainxch.core.domain.model.installation.InstalledApp =
+        app.stageDownloadedArtifact(
+            DownloadedArtifact(
+                filePath = filePath,
+                releaseTag = spec.releaseTag,
+                releaseId = spec.releaseId,
+                assetId = spec.asset.id.takeIf { it > 0L },
+                assetName = spec.asset.name,
+                assetUrl = spec.asset.downloadUrl,
+                assetSize = spec.asset.size.takeIf { it > 0L },
+                assetDigest = spec.asset.digest,
+                versionName = apkInfo.versionName,
+                versionCode = apkInfo.versionCode,
+                startedAt = startedAt,
+            ),
+        )
 
     private suspend fun parkForUser(
         spec: DownloadSpec,
@@ -879,6 +885,13 @@ class DefaultDownloadOrchestrator(
         notify: Boolean,
         id: String,
     ) {
+        val gateFailure = evaluateDownloadedApkGate(spec, filePath)
+        if (gateFailure != null) {
+            Logger.w { "Orchestrator: blocking park for ${spec.packageName}: $gateFailure" }
+            deleteParkedFile(filePath)
+            markFailed(spec.packageName, gateFailure, onlyId = id)
+            return
+        }
         val downloadedDigest =
             ArtifactDigest.canonical(spec.asset.digest)
                 ?: computeTemporaryDigestSafely(filePath, spec.packageName)
@@ -1838,12 +1851,17 @@ class DefaultDownloadOrchestrator(
         now: Long,
     ): InstalledApp {
         val assetId = entry.assetId.takeIf { it > 0L }
+        val inheritedPublishedAt =
+            existing.latestReleasePublishedAt.takeIf {
+                entry.releaseId != null && existing.latestReleaseId == entry.releaseId
+            }
         return if (isPending) {
             existing
                 .stageInstall(
-                    entry.releaseId,
-                    assetId,
-                    entry.assetDigest,
+                    releaseId = entry.releaseId,
+                    assetId = assetId,
+                    assetDigest = entry.assetDigest,
+                    releasePublishedAt = inheritedPublishedAt,
                     startedAt = handoffStartedAt,
                     pendingInstallVersionCode = apkInfo.versionCode,
                 ).copy(
@@ -1857,6 +1875,7 @@ class DefaultDownloadOrchestrator(
                 releaseId = entry.releaseId,
                 assetId = assetId,
                 assetDigest = entry.assetDigest,
+                releasePublishedAt = inheritedPublishedAt,
                 assetName = entry.assetName,
                 assetUrl = entry.downloadUrl,
                 versionName = apkInfo.versionName,
@@ -1910,3 +1929,25 @@ private val InstallPolicy.priority: Int
             InstallPolicy.InstallWhileForeground -> 1
             InstallPolicy.AlwaysInstall -> 2
         }
+
+private fun installGateFailureMessage(
+    decision: ApkInstallDecision,
+    displayAppName: String,
+): String? =
+    when (decision) {
+        ApkInstallDecision.Proceed -> {
+            null
+        }
+
+        is ApkInstallDecision.PackageMismatch -> {
+            "Package mismatch for $displayAppName: expected ${decision.expectedPackageName}, got ${decision.actualPackageName}"
+        }
+
+        is ApkInstallDecision.SignerConflict -> {
+            "Signing certificate mismatch for $displayAppName"
+        }
+
+        is ApkInstallDecision.VersionCodeDowngrade -> {
+            "Downgrade blocked for $displayAppName: versionCode ${decision.candidateVersionCode} < ${decision.installedVersionCode}"
+        }
+    }
