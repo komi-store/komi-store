@@ -11,12 +11,23 @@ internal fun Project.configureAndroidTarget() {
     extensions.configure<KotlinMultiplatformExtension> {
         (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
             namespace = this@configureAndroidTarget.pathToPackageName()
-            compileSdk =
-                libs
-                    .findVersion("projectCompileSdkVersion")
-                    .get()
-                    .toString()
-                    .toInt()
+            compileSdk {
+                version =
+                    release(
+                        libs
+                            .findVersion("projectCompileSdkVersion")
+                            .get()
+                            .toString()
+                            .toInt(),
+                    ) {
+                        minorApiLevel =
+                            libs
+                                .findVersion("projectCompileSdkMinorVersion")
+                                .get()
+                                .toString()
+                                .toInt()
+                    }
+            }
             minSdk =
                 libs
                     .findVersion("projectMinSdkVersion")
