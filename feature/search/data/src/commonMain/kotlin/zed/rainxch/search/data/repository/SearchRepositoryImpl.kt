@@ -39,6 +39,9 @@ import zed.rainxch.domain.model.SortOrder
 import zed.rainxch.domain.repository.SearchRepository
 import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
 import zed.rainxch.search.data.utils.LruCache
+import zed.rainxch.search.data.utils.buildGithubSearchQuery
+import zed.rainxch.search.data.utils.mergeSearchResults
+import zed.rainxch.search.data.utils.shouldSupplementBackendResults
 
 class SearchRepositoryImpl(
     private val clientProvider: GitHubClientProvider,
@@ -108,13 +111,37 @@ class SearchRepositoryImpl(
             }
 
             val backendResult = tryBackendSearch(query, platform, sortBy, page)
-            if (backendResult != null) {
+            if (backendResult != null &&
+                !shouldSupplementBackendResults(backendResult.repos.size, BACKEND_PAGE_SIZE)
+            ) {
                 cacheManager.put(cacheKey, backendResult, SEARCH_RESULTS)
                 send(backendResult.prepend(privateMatches))
                 return@channelFlow
             }
 
-            fallbackGithubSearch(query, platform, language, sortBy, sortOrder, page, cacheKey, privateMatches)
+            val githubResult =
+                try {
+                    fallbackGithubSearch(query, platform, language, sortBy, sortOrder, page, cacheKey)
+                } catch (e: RateLimitException) {
+                    // Supplementing must never lose the backend results we
+                    // already have; only a backend-less search surfaces it.
+                    if (backendResult == null) throw e
+                    PaginatedDiscoveryRepositories(
+                        repos = emptyList(),
+                        hasMore = false,
+                        nextPageIndex = page + 1,
+                    )
+                }
+            val result =
+                if (backendResult != null) {
+                    mergeSearchResults(backendResult, githubResult)
+                } else {
+                    githubResult
+                }
+            if (result.repos.isNotEmpty()) {
+                cacheManager.put(cacheKey, result, SEARCH_RESULTS)
+            }
+            send(result.prepend(privateMatches))
         }.flowOn(Dispatchers.IO)
 
     private suspend fun isSignedIn(): Boolean =
@@ -285,7 +312,7 @@ class SearchRepositoryImpl(
         )
     }
 
-    private suspend fun kotlinx.coroutines.channels.ProducerScope<PaginatedDiscoveryRepositories>.fallbackGithubSearch(
+    private suspend fun fallbackGithubSearch(
         query: String,
         platform: DiscoveryPlatform,
         language: ProgrammingLanguage,
@@ -293,8 +320,7 @@ class SearchRepositoryImpl(
         sortOrder: SortOrder,
         page: Int,
         cacheKey: String,
-        privateMatches: List<GithubRepoSummary>,
-    ) {
+    ): PaginatedDiscoveryRepositories {
         val searchQuery = buildSearchQuery(query, language)
         val sort = sortBy.toGithubSortParam()
         val order = sortOrder.toGithubParam()
@@ -325,15 +351,12 @@ class SearchRepositoryImpl(
                     (currentPage * PER_PAGE) < total && response.items.isNotEmpty()
 
                 if (response.items.isEmpty()) {
-                    send(
-                        PaginatedDiscoveryRepositories(
-                            repos = emptyList(),
-                            hasMore = false,
-                            nextPageIndex = currentPage + 1,
-                            totalCount = total,
-                        ).prepend(privateMatches),
+                    return PaginatedDiscoveryRepositories(
+                        repos = emptyList(),
+                        hasMore = false,
+                        nextPageIndex = currentPage + 1,
+                        totalCount = total,
                     )
-                    return
                 }
 
                 val verified = verifyBatch(response.items, platform)
@@ -347,45 +370,37 @@ class SearchRepositoryImpl(
                             totalCount = total,
                         )
                     cacheManager.put(cacheKey, result, SEARCH_RESULTS)
-                    send(result.prepend(privateMatches))
-                    return
+                    return result
                 }
 
                 if (!baseHasMore) {
-                    send(
-                        PaginatedDiscoveryRepositories(
-                            repos = emptyList(),
-                            hasMore = false,
-                            nextPageIndex = currentPage + 1,
-                            totalCount = total,
-                        ).prepend(privateMatches),
+                    return PaginatedDiscoveryRepositories(
+                        repos = emptyList(),
+                        hasMore = false,
+                        nextPageIndex = currentPage + 1,
+                        totalCount = total,
                     )
-                    return
                 }
 
                 currentPage++
                 pagesSkipped++
             }
 
-            send(
-                PaginatedDiscoveryRepositories(
-                    repos = emptyList(),
-                    hasMore = true,
-                    nextPageIndex = currentPage + 1,
-                    totalCount = null,
-                ).prepend(privateMatches),
+            return PaginatedDiscoveryRepositories(
+                repos = emptyList(),
+                hasMore = true,
+                nextPageIndex = currentPage + 1,
+                totalCount = null,
             )
         } catch (e: RateLimitException) {
             throw e
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            send(
-                PaginatedDiscoveryRepositories(
-                    repos = emptyList(),
-                    hasMore = false,
-                    nextPageIndex = page,
-                ).prepend(privateMatches),
+            return PaginatedDiscoveryRepositories(
+                repos = emptyList(),
+                hasMore = false,
+                nextPageIndex = page,
             )
         }
     }
@@ -432,26 +447,12 @@ class SearchRepositoryImpl(
     private fun buildSearchQuery(
         userQuery: String,
         language: ProgrammingLanguage,
-    ): String {
-        val clean = userQuery.trim()
-        val q =
-            if (clean.isBlank()) {
-                "stars:>100"
-            } else {
-                "\"$clean\""
-            }
-        val scope = " in:name,description"
-        val common = " archived:false fork:true"
-
-        val languageFilter =
-            if (language != ProgrammingLanguage.All && language.queryValue != null) {
-                " language:${language.queryValue}"
-            } else {
-                ""
-            }
-
-        return ("$q$scope$common" + languageFilter).trim()
-    }
+    ): String =
+        buildGithubSearchQuery(
+            userQuery = userQuery,
+            languageQueryValue =
+                if (language != ProgrammingLanguage.All) language.queryValue else null,
+        )
 
     private fun assetMatchesPlatform(
         nameRaw: String,
