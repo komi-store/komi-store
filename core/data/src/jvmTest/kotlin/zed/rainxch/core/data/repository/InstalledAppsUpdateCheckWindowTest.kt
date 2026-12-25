@@ -169,6 +169,40 @@ class InstalledAppsUpdateCheckWindowTest {
             }
         }
 
+    // A window from a lagging backend copy matches the installed release again while a
+    // newer latest is already stored. The stored update must survive the check untouched.
+    @Test
+    fun a_lagging_window_does_not_move_the_stored_latest_backwards() =
+        runBlocking {
+            withRepo { repo, db ->
+                db.installedAppDao.insertApp(
+                    app(packageName = PKG, installed = "2.11.0", installedCode = 211L)
+                        .copy(
+                            latestVersion = "2.12.0",
+                            latestAssetUrl = "https://example.test/2.12.0/app.apk",
+                            latestReleaseId = 212L,
+                            latestReleasePublishedAt = "2026-12-20T12:11:00Z",
+                            isUpdateAvailable = true,
+                            lastCheckedAt = 7L,
+                        ),
+                )
+
+                val updated =
+                    repo.checkForUpdatesWithReleases(
+                        PKG,
+                        listOf(release(id = 211L, tag = "2.11.0", publishedAt = "2026-12-01T00:00:00Z")),
+                    )
+
+                assertTrue(updated)
+                val row = db.installedAppDao.getAppByPackage(PKG)!!
+                assertTrue(row.isUpdateAvailable)
+                assertEquals("2.12.0", row.latestVersion)
+                assertEquals("https://example.test/2.12.0/app.apk", row.latestAssetUrl)
+                assertEquals(212L, row.latestReleaseId)
+                assertEquals(7L, row.lastCheckedAt)
+            }
+        }
+
     private suspend fun withRepo(block: suspend (InstalledAppsRepositoryImpl, AppDatabase) -> Unit) {
         val db =
             Room

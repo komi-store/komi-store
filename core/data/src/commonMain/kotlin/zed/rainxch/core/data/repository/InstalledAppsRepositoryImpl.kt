@@ -173,12 +173,42 @@ class InstalledAppsRepositoryImpl(
 
     override suspend fun checkForUpdates(packageName: String): Boolean =
         checkEnabledApp(packageName, recordUnmatched = true) { app ->
-            fetchReleaseWindow(
-                owner = app.repoOwner,
-                repo = app.repoName,
-                includePreReleases = app.includePreReleases,
-                sourceHost = app.sourceHost,
-            )
+            val releases =
+                fetchReleaseWindow(
+                    owner = app.repoOwner,
+                    repo = app.repoName,
+                    includePreReleases = app.includePreReleases,
+                    sourceHost = app.sourceHost,
+                )
+            // A Forgejo window already comes from the host itself. A GitHub window comes
+            // from the backend first, and that copy can lag: when it no longer reaches the
+            // latest release already stored, ask the host before believing the older match.
+            // The host answer also settles the cases where latest really did move back (a
+            // yanked release, pre-releases switched off), so those still write through.
+            val backendMayLag =
+                app.sourceHost == null &&
+                    releases.isNotEmpty() &&
+                    VersionMath.isVersionNewer(
+                        candidate = app.latestVersion,
+                        current = releases.first().tagName,
+                    )
+            if (!backendMayLag) {
+                CheckWindow(releases = releases, hostConfirmed = app.sourceHost != null)
+            } else {
+                val hostReleases =
+                    fetchGithubReleaseWindow(
+                        httpClient,
+                        app.repoOwner,
+                        app.repoName,
+                        app.includePreReleases,
+                        RELEASE_WINDOW,
+                    )
+                if (hostReleases.isEmpty()) {
+                    CheckWindow(releases = releases, hostConfirmed = false)
+                } else {
+                    CheckWindow(releases = hostReleases, hostConfirmed = true)
+                }
+            }
         }
 
     override suspend fun checkForUpdatesWithReleases(
@@ -186,18 +216,30 @@ class InstalledAppsRepositoryImpl(
         releases: List<GithubRelease>,
     ): Boolean =
         checkEnabledApp(packageName, recordUnmatched = false) { app ->
-            releases.toUpdateCheckWindow(includePreReleases = app.includePreReleases, limit = RELEASE_WINDOW)
+            CheckWindow(
+                releases =
+                    releases.toUpdateCheckWindow(
+                        includePreReleases = app.includePreReleases,
+                        limit = RELEASE_WINDOW,
+                    ),
+                hostConfirmed = false,
+            )
         }
+
+    private data class CheckWindow(
+        val releases: List<GithubRelease>,
+        val hostConfirmed: Boolean,
+    )
 
     private suspend fun checkEnabledApp(
         packageName: String,
         recordUnmatched: Boolean,
-        window: suspend (InstalledAppEntity) -> List<GithubRelease>,
+        window: suspend (InstalledAppEntity) -> CheckWindow,
     ): Boolean {
         val stored = installedAppsDao.getAppByPackage(packageName) ?: return false
         if (!stored.updateCheckEnabled) return false
         val app = parkedInstallSettler.settleIfInstalled(stored)
-        val releases =
+        val checkWindow =
             try {
                 window(app)
             } catch (e: CancellationException) {
@@ -207,14 +249,15 @@ class InstalledAppsRepositoryImpl(
                 installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
                 return false
             }
-        return checkAgainstWindow(app, releases, recordUnmatched)
+        return checkAgainstWindow(app, checkWindow, recordUnmatched)
     }
 
     private suspend fun checkAgainstWindow(
         app: InstalledAppEntity,
-        releases: List<GithubRelease>,
+        checkWindow: CheckWindow,
         recordUnmatched: Boolean,
     ): Boolean {
+        val releases = checkWindow.releases
         val packageName = app.packageName
 
         try {
@@ -303,6 +346,18 @@ class InstalledAppsRepositoryImpl(
                     bound = bound,
                     selfAttestedDigest = selfAttestedDigest,
                 )
+
+            // The matched release is older than the latest one already stored and nothing
+            // confirmed the move with the host, so this window is a lagging copy. Keep the
+            // stored update state and leave lastCheckedAt alone so the next check retries,
+            // the same as an empty window.
+            if (verdict.keepStoredLatest && !checkWindow.hostConfirmed) {
+                Logger.d {
+                    "Matched ${matchedRelease.tagName} is older than stored latest " +
+                        "${app.latestVersion} for ${app.appName}; keeping its stored update state"
+                }
+                return app.isUpdateAvailable
+            }
 
             if (verdict.skipBecameStale) {
                 installedAppsDao.setSkippedReleaseTag(packageName, null)

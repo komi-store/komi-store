@@ -1261,6 +1261,70 @@ class UpdateVerdictTest {
         assertFalse(result.isUpdateAvailable)
     }
 
+    // The backend copy lagged the host: the stored latest is v2.12.0, the check matched
+    // v2.11.0 again. Writing that match would move "latest" backwards and the update the
+    // user already saw would disappear.
+    @Test
+    fun a_lagging_window_older_than_the_stored_latest_keeps_the_stored_latest() {
+        val result =
+            decide(
+                installedTag = "v2.11.0",
+                storedLatestTag = "v2.12.0",
+                storedPublishedAt = "2026-12-20T12:11:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "v2.11.0",
+                matchedPublishedAt = "2026-12-01T00:00:00Z",
+            )
+        assertTrue(result.keepStoredLatest)
+    }
+
+    // An older version published after the stored latest is a real move, such as a
+    // maintenance release on the previous line, so it may replace the stored latest.
+    @Test
+    fun an_older_match_published_after_the_stored_latest_may_replace_it() {
+        val result =
+            decide(
+                installedTag = "v2.11.0",
+                storedLatestTag = "v2.12.0",
+                storedPublishedAt = "2026-12-20T12:11:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "v2.11.1",
+                matchedPublishedAt = "2026-12-22T00:00:00Z",
+            )
+        assertFalse(result.keepStoredLatest)
+    }
+
+    // Without a stored publish time there is no way to tell a lagging copy from a release
+    // that really went away, so the match writes through as before.
+    @Test
+    fun an_older_match_without_a_stored_publish_time_may_replace_it() {
+        val result =
+            decide(
+                installedTag = "v2.11.0",
+                storedLatestTag = "v2.12.0",
+                storedPublishedAt = null,
+                wasUpdateAvailable = true,
+                matchedTag = "v2.11.0",
+                matchedPublishedAt = "2026-12-01T00:00:00Z",
+            )
+        assertFalse(result.keepStoredLatest)
+    }
+
+    @Test
+    fun a_newer_match_never_keeps_the_stored_latest() {
+        val result =
+            decide(
+                installedTag = "v2.11.0",
+                storedLatestTag = "v2.12.0",
+                storedPublishedAt = "2026-12-20T12:11:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "v2.13.0",
+                matchedPublishedAt = "2026-12-24T00:00:00Z",
+            )
+        assertFalse(result.keepStoredLatest)
+        assertTrue(result.isUpdateAvailable)
+    }
+
     @Test
     fun a_skipped_tag_outranks_attested_difference() {
         val result =

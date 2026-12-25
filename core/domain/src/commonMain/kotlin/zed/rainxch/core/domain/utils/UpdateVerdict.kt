@@ -222,11 +222,26 @@ object UpdateVerdict {
                 }
             }
 
+        // The backend answers from a copy that can lag the host, so a check can match an
+        // older release than the latest one already stored. Writing that match would move
+        // "latest" backwards and make a seen update disappear. A matched release published
+        // after the stored one is a real move (a maintenance release, a channel switch),
+        // so only the older-published match is treated as a lagging copy.
+        val keepStoredLatest =
+            stored.publishedAt != null &&
+                VersionMath.versionsReconcilable(stored.latestTag, matched.tag) &&
+                VersionMath.isVersionNewer(
+                    candidate = stored.latestTag,
+                    current = matched.tag,
+                ) &&
+                !VersionMath.isPublishedAtAfter(matched.publishedAt, stored.publishedAt)
+
         return Result(
             isUpdateAvailable = isUpdateAvailable,
             skipBecameStale = skipBecameStale,
             codesAlreadyMatch = codesAlreadyMatch,
             deviceRunsMatchedRelease = deviceRunsMatchedRelease,
+            keepStoredLatest = keepStoredLatest,
         )
     }
 
@@ -266,5 +281,6 @@ object UpdateVerdict {
         val skipBecameStale: Boolean,
         val codesAlreadyMatch: Boolean,
         val deviceRunsMatchedRelease: Boolean,
+        val keepStoredLatest: Boolean = false,
     )
 }
