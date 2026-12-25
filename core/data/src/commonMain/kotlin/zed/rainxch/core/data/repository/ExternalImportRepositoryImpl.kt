@@ -204,7 +204,7 @@ class ExternalImportRepositoryImpl(
                 RepoMatchSuggestion(
                     owner = hit.repoOwner,
                     repo = hit.repoName,
-                    confidence = FINGERPRINT_CONFIDENCE,
+                    confidence = FINGERPRINT_ONLY_CONFIDENCE,
                     source = RepoMatchSource.FINGERPRINT,
                 )
         }
@@ -333,21 +333,13 @@ class ExternalImportRepositoryImpl(
                 if (candidate.packageName in starredEligible) {
                     suggestions += starredMatches(candidate, starred)
                 }
-                // Sort before dedupe so the highest-confidence entry survives when the
-                // same repo is surfaced by more than one source (e.g. backend + starred).
-                val deduped =
-                    suggestions
-                        .sortedByDescending { it.confidence }
-                        .distinctBy { suggestionKey(it) }
+                val deduped = mergeMatchSuggestions(suggestions)
 
                 RepoMatchResult(packageName = candidate.packageName, suggestions = deduped)
             }
 
         return dropSuggestionsWithoutReleases(rawResults)
     }
-
-    private fun suggestionKey(suggestion: RepoMatchSuggestion): String =
-        "${suggestion.sourceHost ?: "github"}|${suggestion.owner}/${suggestion.repo}"
 
     private suspend fun dropSuggestionsWithoutReleases(results: List<RepoMatchResult>): List<RepoMatchResult> {
         val unique =
@@ -725,7 +717,6 @@ class ExternalImportRepositoryImpl(
                 RepoMatchSource.FINGERPRINT,
             )
         private const val MATCH_BATCH_SIZE = 25
-        private const val FINGERPRINT_CONFIDENCE = 0.92
         private const val SEARCH_OVERRIDE_CONFIDENCE = 0.5
         private const val SEARCH_LIMIT = 10
         private const val MAX_SEARCH_QUERY_LEN = 100
