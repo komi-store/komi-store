@@ -1171,6 +1171,47 @@ class UpdateVerdictTest {
         assertFalse(result.isUpdateAvailable)
     }
 
+    // #1347: installed outside the store and linked by hand, so there is no asset binding and
+    // the stored installed tag does not name the release — but the device reports the exact
+    // commit-hash versionName. The installed bytes then decide: same file, no update prompt.
+    @Test
+    fun attested_same_bytes_quiet_an_externally_installed_hash_tag() {
+        val result =
+            decide(
+                installedTag = "26.12.3deadbee",
+                installedVersionCode = 1648L,
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "26.12.4c51e23",
+                storedPublishedAt = "2026-12-16T00:00:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "26.12.4c51e23",
+                matchedPublishedAt = "2026-12-17T00:00:00Z",
+                matchedAssetDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    // Same shape, but the offered asset is a different build under the reused hash tag: the
+    // exact versionName must not swallow a real rebuild.
+    @Test
+    fun attested_different_bytes_still_report_an_externally_installed_hash_tag() {
+        val result =
+            decide(
+                installedTag = "26.12.3deadbee",
+                installedVersionCode = 1648L,
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "26.12.4c51e23",
+                storedPublishedAt = "2026-12-16T00:00:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "26.12.4c51e23",
+                matchedPublishedAt = "2026-12-17T00:00:00Z",
+                matchedAssetDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
     @Test
     fun a_skip_survives_an_in_place_replacement_of_identical_bytes() {
         val result =

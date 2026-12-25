@@ -139,8 +139,13 @@ object UpdateVerdict {
         val tagNeedsSelfAttestation =
             timestampTracked || VersionMath.detectScheme(matched.tag) == VersionMath.Scheme.Unknown
         val hasBothDigests = selfAttestedDigest != null && matched.assetDigest != null
+        // The device may report the matched release by versionName while the stored installed
+        // tag is missing or stale (an externally installed app linked by hand, #1347): the
+        // exact name match is enough to let the installed bytes speak.
+        val nameMatchesMatchedTag =
+            VersionMath.isExactSameVersion(installed.versionName, matched.tag)
         val selfAttestedSameFile =
-            if (hasBothDigests && sameTag && tagNeedsSelfAttestation) {
+            if (hasBothDigests && (sameTag || nameMatchesMatchedTag) && tagNeedsSelfAttestation) {
                 selfAttestedDigest == matched.assetDigest
             } else {
                 null
