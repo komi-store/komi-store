@@ -8,6 +8,16 @@ interface StarredRepository {
 
     suspend fun isStarred(repoId: Long): Boolean
 
+    /**
+     * Asks GitHub whether the signed-in user stars [owner]/[repo].
+     * Returns null when the state cannot be determined (signed out, offline, error),
+     * so callers can keep their local answer instead of guessing "not starred".
+     */
+    suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean?
+
     suspend fun setStarred(
         owner: String,
         repo: String,
