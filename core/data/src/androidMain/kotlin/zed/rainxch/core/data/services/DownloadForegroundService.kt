@@ -10,19 +10,44 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import co.touchlab.kermit.Logger
+import org.koin.core.component.KoinComponent
 
-class DownloadForegroundService : Service() {
+class DownloadForegroundService :
+    Service(),
+    KoinComponent {
+    @Volatile
+    private var detachNotificationOnStop = false
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    @Suppress("DEPRECATION")
+    override fun onTimeout(startId: Int) {
+        handleQuotaTimeout(startId)
+    }
 
     override fun onTimeout(
         startId: Int,
         fgsType: Int,
     ) {
+        handleQuotaTimeout(startId)
+    }
+
+    private fun handleQuotaTimeout(startId: Int) {
         Logger.w {
             "DownloadForegroundService: dataSync time limit reached, stopping the guard " +
                 "(the download continues with its plain notification)"
         }
-        stopSelf()
+        detachNotificationOnStop = true
+        val _ = runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH) }
+        notifyQuotaExhausted()
+        val _ = runCatching { stopSelf(startId) }
+    }
+
+    private fun notifyQuotaExhausted() {
+        val _ =
+            runCatching {
+                getKoin().getOrNull<DownloadForegroundController>()?.onForegroundQuotaExhausted()
+            }
     }
 
     override fun onStartCommand(
@@ -30,8 +55,8 @@ class DownloadForegroundService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        if (intent == null) {
-            stopSelf()
+        if (detachNotificationOnStop || intent == null) {
+            val _ = runCatching { stopSelf(startId) }
             return START_NOT_STICKY
         }
 
@@ -62,14 +87,22 @@ class DownloadForegroundService : Service() {
                 "DownloadForegroundService: startForeground failed, stopping the guard " +
                     "(the download continues with its plain notification)"
             }
-            val _ = runCatching { stopSelf() }
+            detachNotificationOnStop = true
+            notifyQuotaExhausted()
+            val _ = runCatching { stopSelf(startId) }
         }
 
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        val flag =
+            if (detachNotificationOnStop) {
+                ServiceCompat.STOP_FOREGROUND_DETACH
+            } else {
+                ServiceCompat.STOP_FOREGROUND_REMOVE
+            }
+        val _ = runCatching { ServiceCompat.stopForeground(this, flag) }
         super.onDestroy()
     }
 

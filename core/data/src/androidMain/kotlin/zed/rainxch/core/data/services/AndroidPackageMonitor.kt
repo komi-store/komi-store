@@ -31,10 +31,14 @@ class AndroidPackageMonitor(
                 val signingFingerprint = SigningFingerprint.fromPackageInfo(packageInfo)
 
                 val appInfo = packageInfo.applicationInfo
-                val apkPath = appInfo?.sourceDir
-                val isSplitApk = !appInfo?.splitSourceDirs.isNullOrEmpty()
+                val isArchived =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                        appInfo?.isArchived == true
+                // Never expose an archived stub APK path or size to downstream digest probing.
+                val isSplitApk = !isArchived && !appInfo?.splitSourceDirs.isNullOrEmpty()
+                val apkPath = if (isArchived) null else appInfo?.sourceDir
                 val apkSizeBytes =
-                    if (!isSplitApk && !apkPath.isNullOrBlank()) {
+                    if (!isArchived && !isSplitApk && !apkPath.isNullOrBlank()) {
                         File(apkPath).length().takeIf { it > 0L }
                     } else {
                         null
@@ -50,6 +54,7 @@ class AndroidPackageMonitor(
                     apkPath = apkPath,
                     apkSizeBytes = apkSizeBytes,
                     isSplitApk = isSplitApk,
+                    isArchived = isArchived,
                 )
             }.getOrElse { e ->
                 // null means ONLY "positively not installed" (NameNotFoundException). Any other
@@ -83,6 +88,9 @@ class AndroidPackageMonitor(
                     val installer = resolveInstallerPackageName(pkg.packageName)
                     val isUpdatedSystem =
                         (pkg.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+                    val isArchived =
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                            pkg.applicationInfo?.isArchived == true
                     DeviceApp(
                         packageName = pkg.packageName,
                         appName = pkg.applicationInfo?.loadLabel(packageManager)?.toString() ?: pkg.packageName,
@@ -91,6 +99,7 @@ class AndroidPackageMonitor(
                         signingFingerprint = null,
                         installerPackageName = installer,
                         isUpdatedSystemApp = isUpdatedSystem,
+                        isArchived = isArchived,
                     )
                 }.sortedBy { it.appName.lowercase() }
         }

@@ -69,6 +69,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
+import zed.rainxch.core.presentation.utils.rememberNotificationPermissionRequester
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.core.presentation.utils.formatLastChecked
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -107,6 +108,7 @@ fun AppsRoot(
 ) {
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val requestNotificationPermission = rememberNotificationPermissionRequester()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onAction(AppsAction.OnLifecycleResume)
@@ -146,6 +148,15 @@ fun AppsRoot(
 
                 AppsAction.OnAddFromStarredClick -> {
                     onNavigateToStarredPicker()
+                }
+
+                is AppsAction.OnUpdateApp,
+                AppsAction.OnUpdateAll,
+                is AppsAction.OnResumeInProgressDownload,
+                is AppsAction.OnRetryInProgressDownload,
+                -> {
+                    requestNotificationPermission()
+                    viewModel.onAction(action)
                 }
 
                 else -> {

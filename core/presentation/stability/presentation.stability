@@ -2537,6 +2537,12 @@ public fun zed.rainxch.core.presentation.utils.rememberIconSeedColor(packageName
     - imageUrl: STABLE (class with no mutable properties)
 
 @Composable
+public fun zed.rainxch.core.presentation.utils.rememberNotificationPermissionRequester(): kotlin.Function0<kotlin.Unit>
+  skippable: false
+  restartable: false
+  params:
+
+@Composable
 public fun zed.rainxch.core.presentation.utils.rememberTapCooldown(duration: kotlin.time.Duration): zed.rainxch.core.presentation.utils.TapCooldown
   skippable: false
   restartable: false

@@ -45,15 +45,4 @@
             column="13"/>
     </issue>
 
-    <issue
-        id="SpecifyForegroundServiceType"
-        message="Missing dataSync foregroundServiceType in the AndroidManifest.xml"
-        errorLine1="            ForegroundInfo("
-        errorLine2="            ^">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/UpdateCheckWorker.kt"
-            line="133"
-            column="13"/>
-    </issue>
-
 </issues>

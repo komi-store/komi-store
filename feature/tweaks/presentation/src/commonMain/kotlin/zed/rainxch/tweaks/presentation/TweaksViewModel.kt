@@ -51,6 +51,7 @@ import zed.rainxch.core.domain.system.UpdateScheduleManager
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_save_proxy_settings
 import zed.rainxch.githubstore.core.presentation.res.invalid_proxy_port
+import zed.rainxch.githubstore.core.presentation.res.local_network_access_denied
 import zed.rainxch.githubstore.core.presentation.res.proxy_host_invalid
 import zed.rainxch.githubstore.core.presentation.res.proxy_host_required
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_auth_required
@@ -2257,6 +2258,10 @@ class TweaksViewModel(
 
             ProxyTestOutcome.Failure.ProxyAuthRequired -> {
                 TweaksEvent.OnProxyTestError(getString(Res.string.proxy_test_error_auth_required))
+            }
+
+            ProxyTestOutcome.Failure.LocalNetworkDenied -> {
+                TweaksEvent.OnProxyTestError(getString(Res.string.local_network_access_denied))
             }
 
             is ProxyTestOutcome.Failure.UnexpectedResponse -> {

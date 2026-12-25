@@ -21,6 +21,16 @@ class DownloadForegroundController(
     @Volatile
     private var foregroundPackage: String? = null
 
+    internal val isDegraded: Boolean get() = degraded
+
+    internal val activeForegroundPackage: String? get() = foregroundPackage
+
+    fun onForegroundQuotaExhausted() {
+        running = false
+        degraded = true
+        foregroundPackage = null
+    }
+
     fun ensureRunning(active: List<OrchestratedDownload>) {
         if (degraded) return
         if (!DownloadNotificationFactory.hasNotificationPermission(context)) return

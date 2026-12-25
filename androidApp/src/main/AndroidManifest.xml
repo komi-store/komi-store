@@ -50,6 +50,9 @@
         <package android:name="com.android.vending" />
         <package android:name="com.aurora.store" />
         <package android:name="com.rosan.dhizuku" />
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.sui" />
+        <package android:name="io.github.muntashirakon.AppManager" />
         <provider android:authorities="com.rosan.dhizuku.server.provider" />
     </queries>
 
@@ -178,17 +181,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Static receiver for package install/remove events (works even when process is dead) -->
+        <!-- Static receiver for self-update detection (MY_PACKAGE_REPLACED has no data scheme) -->
         <receiver
             android:name="zed.rainxch.core.data.services.PackageEventReceiver"
             android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.PACKAGE_ADDED" />
-                <action android:name="android.intent.action.PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
-                <data android:scheme="package" />
-            </intent-filter>
-            <!-- Self-update detection: MY_PACKAGE_REPLACED has no data scheme -->
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>

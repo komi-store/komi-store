@@ -35,6 +35,7 @@ import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.domain.network.LocalNetworkAccessGate
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.details.data.di.detailsModule
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
@@ -51,6 +52,7 @@ import zed.rainxch.repopages.presentation.security.SecurityViewModel
 import zed.rainxch.reviews.presentation.ReviewsViewModel
 import zed.rainxch.search.data.di.searchModule
 import zed.rainxch.tweaks.presentation.TweaksViewModel
+import zed.rainxch.tweaks.presentation.hosttokens.HostTokensViewModel
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -99,9 +101,11 @@ class ViewModelsKoinGraphSmokeTest {
         koin: Koin,
         resources: SmokeTestResources,
     ) {
-        // 3 parameterless ViewModels migrated to viewModelOf
+        // Parameterless ViewModels migrated to viewModelOf (plus HostTokensViewModel with LocalNetworkAccessGate)
+        assertNotNull(koin.get<LocalNetworkAccessGate>())
         assertNotNull(koin.get<AppsViewModel>())
         assertNotNull(koin.get<TweaksViewModel>())
+        assertNotNull(koin.get<HostTokensViewModel>())
         assertNotNull(koin.get<MirrorPickerViewModel>())
 
         // 8 pure single-pane NavHost route ViewModels migrated to SavedStateHandle.toRoute + viewModelOf

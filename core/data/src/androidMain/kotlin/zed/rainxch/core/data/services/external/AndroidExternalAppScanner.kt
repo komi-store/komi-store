@@ -95,7 +95,15 @@ class AndroidExternalAppScanner(
                 ?: packageName
 
         val installerKind = installerSourceClassifier.classify(packageName, appInfo)
-        val manifestHint = manifestHintExtractor.extract(appInfo.metaData)
+        val isArchived =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                appInfo.isArchived
+        val manifestHint =
+            if (isArchived || appInfo.sourceDir.isNullOrBlank()) {
+                appInfo.metaData?.let { meta -> runCatching { manifestHintExtractor.extract(meta) }.getOrNull() }
+            } else {
+                manifestHintExtractor.extract(appInfo.metaData)
+            }
         val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
         val fingerprint = SigningFingerprint.fromInstalledPackage(packageManager, packageName)
 

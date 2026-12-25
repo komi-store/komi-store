@@ -389,6 +389,37 @@ class PackageEventReceiverPhase2Test {
             assertEquals(false, legacyOverwriteCalled)
         }
 
+    @Test
+    fun createIntentFilterMatchesPackageEventsAndExcludesSelfReplaced() {
+        val filter = PackageEventReceiver.createIntentFilter()
+
+        assertTrue(filter.hasAction(Intent.ACTION_PACKAGE_ADDED))
+        assertTrue(filter.hasAction(Intent.ACTION_PACKAGE_REPLACED))
+        assertTrue(filter.hasAction(Intent.ACTION_PACKAGE_FULLY_REMOVED))
+        assertTrue(filter.hasDataScheme("package"))
+        assertEquals(false, filter.hasAction(Intent.ACTION_MY_PACKAGE_REPLACED))
+
+        val packageEvents =
+            listOf(
+                Intent.ACTION_PACKAGE_ADDED,
+                Intent.ACTION_PACKAGE_REPLACED,
+                Intent.ACTION_PACKAGE_FULLY_REMOVED,
+            )
+        packageEvents.forEach { action ->
+            val matched =
+                filter.match(
+                    context.contentResolver,
+                    Intent(action).setData(Uri.parse("package:com.example.app")),
+                    false,
+                    "test",
+                )
+            assertTrue(matched >= 0, "$action with package: scheme must match createIntentFilter()")
+        }
+        val selfReplacedNoScheme =
+            filter.match(context.contentResolver, Intent(Intent.ACTION_MY_PACKAGE_REPLACED), false, "test")
+        assertTrue(selfReplacedNoScheme < 0, "ACTION_MY_PACKAGE_REPLACED must stay manifest-only")
+    }
+
     private fun parkedUpgradeApp(pkg: String): InstalledApp =
         InstalledApp(
             packageName = pkg,

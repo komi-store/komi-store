@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.CoroutineScope
 import org.koin.android.ext.koin.androidContext
+import org.koin.dsl.bind
 import org.koin.dsl.module
 import zed.rainxch.core.data.diagnostics.AndroidDiagnosticSink
 import zed.rainxch.core.data.download.AndroidDownloadStoragePreflight
@@ -14,6 +15,7 @@ import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.createDatabaseBootstrap
+import zed.rainxch.core.data.network.AndroidLocalNetworkAccessCoordinator
 import zed.rainxch.core.data.scheduling.AndroidConnectivityJudge
 import zed.rainxch.core.data.scheduling.AndroidMonotonicClock
 import zed.rainxch.core.data.scheduling.AndroidNetworkGenerationBridge
@@ -56,6 +58,7 @@ import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.network.DownloadArchiveExporter
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.network.LocalNetworkAccessGate
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ApkInspector
@@ -190,10 +193,14 @@ actual val corePlatformModule =
         }
 
         single {
+            DownloadForegroundController(androidContext())
+        }
+
+        single {
             DownloadNotificationObserver(
                 orchestrator = get<DownloadOrchestrator>(),
                 notifier = get<DownloadProgressNotifier>(),
-                foregroundController = DownloadForegroundController(androidContext()),
+                foregroundController = get<DownloadForegroundController>(),
             )
         }
 
@@ -328,6 +335,10 @@ actual val corePlatformModule =
         single<ConnectivityJudge> {
             AndroidConnectivityJudge(androidContext())
         }
+
+        single {
+            AndroidLocalNetworkAccessCoordinator(androidContext())
+        } bind LocalNetworkAccessGate::class
 
         single(createdAtStart = true) {
             AndroidNetworkGenerationBridge(

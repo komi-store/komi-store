@@ -245,7 +245,9 @@ val coreModule =
         }
 
         single<ProxyTester> {
-            ProxyTesterImpl()
+            ProxyTesterImpl(
+                localNetworkAccessGate = get(),
+            )
         }
 
         single<SyncInstalledAppsUseCase> {

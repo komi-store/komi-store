@@ -446,6 +446,58 @@ class SyncInstalledAppsUseCaseParkTest {
         )
     }
 
+    @Test
+    fun archivedAppPreservesRowAndCloudBindingDespiteNewerLastUpdateTime() = runBlocking {
+        val digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        val boundArchived =
+            parked(
+                packageName = "com.example.archived",
+                installedVersion = "1.0.0",
+                installedVersionName = "1.0.0",
+                installedVersionCode = 100L,
+                latestVersion = "1.0.0",
+                latestVersionCode = 100L,
+                pendingFilePath = null,
+                isPendingInstall = false,
+                installedAt = 1_000L,
+            ).copy(
+                installedReleaseId = 42L,
+                installedAssetId = 99L,
+                installedAssetDigest = digest,
+                boundAt = 1_000L,
+                isUpdateAvailable = false,
+            )
+        val repo = RecordingInstalledAppsRepository(listOf(boundArchived))
+        val monitor =
+            FakePackageMonitor(
+                packageName = boundArchived.packageName,
+                systemInfo =
+                    SystemPackageInfo(
+                        packageName = boundArchived.packageName,
+                        versionName = "1.0.0",
+                        versionCode = 100L,
+                        isInstalled = true,
+                        signingFingerprint = "SHA",
+                        lastUpdateTime = 9_000L,
+                        apkPath = null,
+                        apkSizeBytes = null,
+                        isArchived = true,
+                    ),
+                allPackageNames =
+                    setOf(boundArchived.packageName) + (1..19).map { "com.example.filler$it" },
+            )
+
+        SyncInstalledAppsUseCase(monitor, repo, Platform.ANDROID, NoOpLogger)()
+
+        assertTrue(repo.deletedPackages.isEmpty(), "archived app row must never be deleted")
+        assertTrue(repo.updatedApps.isEmpty(), "archiving must not rewrite or unbind an intact cloud binding")
+        val surviving = repo.apps.single()
+        assertEquals(42L, surviving.installedReleaseId)
+        assertEquals(99L, surviving.installedAssetId)
+        assertEquals(digest, surviving.installedAssetDigest)
+        assertEquals(1_000L, surviving.boundAt)
+    }
+
     private fun parked(
         packageName: String = "com.example.app",
         installedVersion: String = "1.0.0",

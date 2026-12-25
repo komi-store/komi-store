@@ -362,12 +362,14 @@ class SyncInstalledAppsUseCase(
         try {
             val local = systemInfo ?: return
             val hasPending = app.isPendingInstall || app.hasPendingIdentity
-            val installedAfterBinding = !hasPending && app.isInstalledAfterBinding(local)
             val binding = app.bindingStatusAgainst(local)
             val change = app.deviceChangeAgainst(local)
+            val installedAfterBinding = !hasPending && app.isInstalledAfterBinding(local)
 
-            if (!installedAfterBinding && binding is BindingStatus.Intact && change == DeviceChange.NONE) {
-                installedAppsRepository.anchorUnboundRowIfNeeded(app, local, hasPending)
+            if (shouldPreserveUnchangedBinding(local, binding, change, installedAfterBinding)) {
+                if (!local.isArchived) {
+                    installedAppsRepository.anchorUnboundRowIfNeeded(app, local, hasPending)
+                }
                 logger.debug("Binding intact and unchanged for ${app.packageName}; no write")
                 return
             }
@@ -446,6 +448,17 @@ class SyncInstalledAppsUseCase(
         val reason: String,
     )
 }
+
+// Android 15+ refreshes PackageInfo.lastUpdateTime when archiving an app; keep cloud bindings intact.
+private fun shouldPreserveUnchangedBinding(
+    local: SystemPackageInfo,
+    binding: BindingStatus,
+    change: DeviceChange,
+    installedAfterBinding: Boolean,
+): Boolean =
+    binding is BindingStatus.Intact &&
+        change == DeviceChange.NONE &&
+        (local.isArchived || !installedAfterBinding)
 
 private suspend fun InstalledAppsRepository.anchorUnboundRowIfNeeded(
     app: InstalledApp,

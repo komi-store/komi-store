@@ -91,6 +91,7 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.utils.KomiSeededTheme
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
+import zed.rainxch.core.presentation.utils.rememberNotificationPermissionRequester
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.core.presentation.utils.contentWidthCap
 import zed.rainxch.core.presentation.utils.isPullToRefreshSupported
@@ -143,6 +144,7 @@ fun DetailsRoot(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val requestNotificationPermission = rememberNotificationPermissionRequester()
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -211,6 +213,16 @@ fun DetailsRoot(
                         coroutineScope.launch {
                             toastState.show(getString(action.messageText))
                         }
+                    }
+
+                    DetailsAction.InstallPrimary,
+                    DetailsAction.UpdateApp,
+                    is DetailsAction.DownloadAsset,
+                    is DetailsAction.OnDownloadForTransfer,
+                    DetailsAction.ResumeDownload,
+                    -> {
+                        requestNotificationPermission()
+                        viewModel.onAction(action)
                     }
 
                     else -> {

@@ -347,6 +347,8 @@
     <string name="proxy_test_error_auth_required">需要代理身份验证。</string>
     <string name="proxy_test_error_status">意外响应：HTTP %1$d</string>
     <string name="proxy_test_error_unknown">连接测试失败</string>
+    <string name="local_network_access_denied">本地网络访问权限被拒绝，请允许访问以连接此主机。</string>
+    <string name="local_network_access_denied_permanently">本地网络访问权限已被永久拒绝，请在系统应用设置中开启。</string>
     <string name="proxy_test_master_result">搜索：%1$s，下载：%2$s，翻译：%3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">失败</string>

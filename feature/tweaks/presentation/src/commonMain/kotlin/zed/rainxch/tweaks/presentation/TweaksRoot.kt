@@ -45,6 +45,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.core.presentation.utils.constrainedContentWidth
+import zed.rainxch.core.presentation.utils.rememberNotificationPermissionRequester
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.tweaks.presentation.components.ClearDownloadsDialog
 import zed.rainxch.tweaks.presentation.components.LanguagePickerSheet
@@ -63,6 +64,13 @@ import zed.rainxch.tweaks.presentation.res.Res as TweaksRes
 import zed.rainxch.tweaks.presentation.res.tweaks_archive_destination_export_done
 import zed.rainxch.tweaks.presentation.res.tweaks_archive_destination_export_failed
 
+private fun TweaksAction.enablesBackgroundUpdates(): Boolean =
+    when (this) {
+        is TweaksAction.OnUpdateCheckEnabledToggled -> enabled
+        is TweaksAction.OnAutoUpdateToggled -> enabled
+        else -> false
+    }
+
 @Composable
 fun TweaksRoot(
     onNavigateBack: () -> Unit,
@@ -75,6 +83,7 @@ fun TweaksRoot(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val requestNotificationPermission = rememberNotificationPermissionRequester()
     val mobileScrollState = rememberScrollState()
     var connectivityOffsetY by remember { mutableIntStateOf(0) }
 
@@ -293,7 +302,12 @@ fun TweaksRoot(
                     if (isAndroid()) {
                         installsSection(
                             state = state,
-                            onAction = viewModel::onAction,
+                            onAction = { action ->
+                                if (action.enablesBackgroundUpdates()) {
+                                    requestNotificationPermission()
+                                }
+                                viewModel.onAction(action)
+                            },
                             onNavigateToSkippedUpdates = onNavigateToSkippedUpdates,
                         )
                     }

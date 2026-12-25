@@ -14,6 +14,8 @@ data class SystemPackageInfo(
     val apkSizeBytes: Long? = null,
     // True when Android installed this package as a split APK bundle.
     val isSplitApk: Boolean = false,
+    // True when Android 15+ has archived the package and stripped its full APK.
+    val isArchived: Boolean = false,
 ) {
     companion object {
         const val UNKNOWN_VERSION_NAME: String = "unknown"

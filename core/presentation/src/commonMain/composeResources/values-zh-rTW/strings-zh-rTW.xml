@@ -352,6 +352,8 @@
     <string name="proxy_test_error_auth_required">需要代理身份驗證。</string>
     <string name="proxy_test_error_status">意外響應：HTTP %1$d</string>
     <string name="proxy_test_error_unknown">連線測試失敗</string>
+    <string name="local_network_access_denied">本機網路存取權限遭拒，請允許存取以連線至此主機。</string>
+    <string name="local_network_access_denied_permanently">本機網路存取權限已被永久拒絕，請在系統應用程式設定中開啟。</string>
     <string name="proxy_test_master_result">搜尋：%1$s，下載：%2$s，翻譯：%3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">失敗</string>

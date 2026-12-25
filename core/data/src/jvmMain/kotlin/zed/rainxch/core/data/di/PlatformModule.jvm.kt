@@ -49,6 +49,8 @@ import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.network.DownloadArchiveExporter
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.network.LocalNetworkAccessGate
+import zed.rainxch.core.domain.network.LocalNetworkAccessResult
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ApkInspector
@@ -263,5 +265,9 @@ actual val corePlatformModule =
 
         single<ConnectivityJudge> {
             DesktopConnectivityJudge()
+        }
+
+        single<LocalNetworkAccessGate> {
+            LocalNetworkAccessGate { LocalNetworkAccessResult.Granted }
         }
     }
