@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -37,16 +36,11 @@ import zed.rainxch.core.data.scheduling.NetworkEgress
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
 import zed.rainxch.core.domain.model.account.HostToken
-import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.TokenValidation
-import zed.rainxch.core.domain.model.account.UserProfile
 import zed.rainxch.core.domain.model.error.RateLimitException
-import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
-import zed.rainxch.core.domain.repository.RateLimitRepository
-import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.domain.model.ProgrammingLanguage
 import zed.rainxch.domain.model.SortBy
 import zed.rainxch.domain.model.SortOrder
@@ -513,11 +507,9 @@ class SearchRepositoryCancellationTest {
             }
         val backendMockClient = HttpClient(MockEngine(backendHandler))
         val hostTokenRepo = createNoOpHostTokenRepo()
-        val clientProvider = createClientProvider(tokenStore, hostTokenRepo)
-        val backendClient = BackendApiClient(MutableStateFlow(ProxyConfig.None), tokenStore)
+        val clientProvider = GitHubClientProvider.fixed(githubMockClient)
+        val backendClient = BackendApiClient.fixed(backendMockClient, tokenStore)
         val forgejoRegistry = ForgejoClientRegistry(MutableStateFlow(ProxyConfig.None), hostTokenRepo)
-        replaceField(clientProvider, "currentClient", githubMockClient)
-        replaceField(backendClient, "httpClient", backendMockClient)
         val repo =
             SearchRepositoryImpl(
                 clientProvider = clientProvider,
@@ -582,11 +574,9 @@ class SearchRepositoryCancellationTest {
         val githubMockClient = createGithubMockClient(verifyStarted, verifyCancelled)
         val tokenStore = createSignedInTokenStore()
         val hostTokenRepo = createNoOpHostTokenRepo()
-        val clientProvider = createClientProvider(tokenStore, hostTokenRepo)
-        val backendClient = BackendApiClient(MutableStateFlow(ProxyConfig.None), tokenStore)
+        val clientProvider = GitHubClientProvider.fixed(githubMockClient)
+        val backendClient = BackendApiClient.fixed(backendMockClient, tokenStore)
         val forgejoRegistry = ForgejoClientRegistry(MutableStateFlow(ProxyConfig.None), hostTokenRepo)
-        replaceField(clientProvider, "currentClient", githubMockClient)
-        replaceField(backendClient, "httpClient", backendMockClient)
         val repo =
             SearchRepositoryImpl(
                 clientProvider = clientProvider,
@@ -634,17 +624,6 @@ class SearchRepositoryCancellationTest {
             }
         }
 
-    private fun replaceField(
-        target: Any,
-        fieldName: String,
-        replacement: HttpClient,
-    ) {
-        val field = target::class.java.getDeclaredField(fieldName)
-        field.isAccessible = true
-        (field.get(target) as HttpClient).close()
-        field.set(target, replacement)
-    }
-
     private fun createSignedInTokenStore(): TokenStore {
         val tokenDto = GithubDeviceTokenSuccessDto(accessToken = "tok", tokenType = "bearer", scope = "repo")
         return object : TokenStore {
@@ -681,54 +660,6 @@ class SearchRepositoryCancellationTest {
                 token: String,
             ): Result<TokenValidation> = Result.failure(UnsupportedOperationException())
         }
-
-    private fun createClientProvider(
-        tokenStore: TokenStore,
-        hostTokenRepo: HostTokenRepository,
-    ): GitHubClientProvider =
-        GitHubClientProvider(
-            tokenStore = tokenStore,
-            rateLimitRepository =
-                object : RateLimitRepository {
-                    override val rateLimitState = MutableStateFlow<RateLimitInfo?>(null)
-                    override val rateLimitExhaustedEvent = MutableSharedFlow<RateLimitInfo>()
-
-                    override fun updateRateLimit(
-                        rateLimitInfo: RateLimitInfo?,
-                        notifyExhausted: Boolean,
-                    ) = Unit
-
-                    override fun getCurrentRateLimit(): RateLimitInfo? = null
-
-                    override fun isCurrentlyLimited(): Boolean = false
-
-                    override fun clear() = Unit
-                },
-            userSessionRepository =
-                object : UserSessionRepository {
-                    override fun isUserLoggedIn(): Flow<Boolean> = MutableStateFlow(true)
-
-                    override fun getUser(): Flow<UserProfile?> = MutableStateFlow(null)
-
-                    override suspend fun isCurrentlyUserLoggedIn(): Boolean = true
-
-                    override val lastKnownSession: SessionSnapshot? = null
-
-                    override suspend fun primeSession() = Unit
-
-                    override fun clearLastKnownSession() = Unit
-
-                    override val sessionExpiredEvent = MutableSharedFlow<Unit>()
-
-                    override suspend fun notifySessionExpired(tokenKey: String?) = Unit
-
-                    override suspend fun notifyRequestSucceeded(tokenKey: String?) = Unit
-
-                    override suspend fun logout() = Unit
-                },
-            hostTokenRepository = hostTokenRepo,
-            proxyConfigFlow = MutableStateFlow(ProxyConfig.None),
-        )
 
     private companion object {
         val RELEASE_WITH_APK_RESPONSE =

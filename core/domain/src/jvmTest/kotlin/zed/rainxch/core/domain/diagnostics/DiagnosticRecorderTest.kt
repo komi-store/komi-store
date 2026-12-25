@@ -4,10 +4,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class DiagnosticRecorderTest {
     @Test
@@ -85,6 +89,102 @@ class DiagnosticRecorderTest {
             assertEquals(4, recorder.query(DiagnosticFilter()).records.size)
             assertEquals(4, sink.content.lines().count { it.isNotBlank() })
         }
+
+    @Test
+    fun wire_jsonl_roundtrips_escaped_quotes_backslashes_newlines_and_all_15_keys() =
+        runBlocking {
+            val sink = RecordingSink()
+            val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
+            val richEvent =
+                object : DiagnosticEvent {
+                    override val eventName: String = "custom.escaped"
+                    override val severity: DiagnosticSeverity = DiagnosticSeverity.WARN
+                    override val component: DiagnosticComponent = DiagnosticComponent.UPDATE
+                    override val outcome: String = "failed"
+                    override val operationId: String = "op-\"quoted\"\\path"
+                    override val parentOperationId: String = "parent-1"
+                    override val stage: String = "line1\nline2"
+                    override val attemptId: String = "attempt-7"
+                    override val reasonCode: String = "err\\quote\"nl\nend"
+                    override val data: Map<String, String> =
+                        mapOf(
+                            "detail" to "say \"hi\"\\C:\\temp\nnext",
+                            "extra" to "value",
+                        )
+                }
+
+            recorder.report(richEvent)
+            recorder.flush()
+
+            val line = sink.content.lines().single { it.isNotBlank() }
+            val jsonObj = Json.parseToJsonElement(line).jsonObject
+            val expectedKeys =
+                setOf(
+                    "schemaVersion",
+                    "event",
+                    "severity",
+                    "component",
+                    "outcome",
+                    "reasonCode",
+                    "operationId",
+                    "parentOperationId",
+                    "stage",
+                    "attemptId",
+                    "processSessionId",
+                    "sequence",
+                    "recordOrder",
+                    "timestamp",
+                    "data",
+                )
+            assertEquals(expectedKeys, jsonObj.keys)
+            assertEquals("custom.escaped", jsonObj["event"]?.jsonPrimitive?.content)
+            assertEquals(
+                "say \"hi\"\\C:\\temp\nnext",
+                jsonObj["data"]
+                    ?.jsonObject
+                    ?.get("detail")
+                    ?.jsonPrimitive
+                    ?.content,
+            )
+
+            val page = recorder.query(DiagnosticFilter(operationId = richEvent.operationId, eventName = "custom.escaped"))
+            assertEquals(1, page.records.size)
+            assertEquals("custom.escaped", page.records.single().eventName)
+            assertEquals(richEvent.operationId, page.records.single().operationId)
+        }
+
+    @Test
+    fun query_filters_by_closed_timestamp_window_with_record_order_fallback() =
+        runBlocking {
+            val sink = RecordingSink()
+            val t1 = Instant.parse("2026-10-01T10:00:00Z").toEpochMilliseconds()
+            val t2 = Instant.parse("2026-10-01T10:05:00Z").toEpochMilliseconds()
+            val t3 = Instant.parse("2026-10-01T10:10:00Z").toEpochMilliseconds()
+            val t4 = Instant.parse("2026-10-01T10:15:00Z").toEpochMilliseconds()
+
+            sink.content.appendLine(rawWireLine(op = "before", order = t1 * 1_000L, ts = "2026-10-01T10:00:00Z"))
+            sink.content.appendLine(rawWireLine(op = "start-edge", order = t2 * 1_000L, ts = "2026-10-01T10:05:00Z"))
+            sink.content.appendLine(rawWireLine(op = "fallback-order", order = (t2 + 60_000L) * 1_000L, ts = "invalid-ts"))
+            sink.content.appendLine(rawWireLine(op = "end-edge", order = t3 * 1_000L, ts = "2026-10-01T10:10:00Z"))
+            sink.content.appendLine(rawWireLine(op = "after", order = t4 * 1_000L, ts = "2026-10-01T10:15:00Z"))
+
+            val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
+            val page = recorder.query(DiagnosticFilter(sinceEpochMs = t2, untilEpochMs = t3))
+
+            assertEquals(
+                listOf("end-edge", "fallback-order", "start-edge"),
+                page.records.map { it.operationId },
+            )
+        }
+
+    private fun rawWireLine(
+        op: String,
+        order: Long,
+        ts: String,
+    ): String =
+        """{"schemaVersion":1,"event":"db.migrationOutcome","severity":"INFO","component":"db","outcome":"ok",""" +
+            """"operationId":"$op","processSessionId":"s1","sequence":$order,"recordOrder":$order,""" +
+            """"timestamp":"$ts","data":{}}"""
 
     private suspend fun awaitRecords(
         recorder: DiagnosticRecorder,

@@ -429,11 +429,7 @@ class HomeRepositoryForceRefreshTest {
                     respond("backend down", HttpStatusCode.InternalServerError)
                 }
             val backendHttpClient = HttpClient(failingBackendEngine)
-            val backendClient = BackendApiClient(MutableStateFlow(ProxyConfig.None), NoOpTokenStore)
-            val httpClientField = BackendApiClient::class.java.getDeclaredField("httpClient")
-            httpClientField.isAccessible = true
-            (httpClientField.get(backendClient) as HttpClient).close()
-            httpClientField.set(backendClient, backendHttpClient)
+            val backendClient = BackendApiClient.fixed(backendHttpClient, NoOpTokenStore)
 
             val fakeHtmlAuxClient =
                 HttpClient(
@@ -510,11 +506,7 @@ class HomeRepositoryForceRefreshTest {
                     json(Json { ignoreUnknownKeys = true })
                 }
             }
-        val backendClient = BackendApiClient(MutableStateFlow(ProxyConfig.None), NoOpTokenStore)
-        val httpClientField = BackendApiClient::class.java.getDeclaredField("httpClient")
-        httpClientField.isAccessible = true
-        (httpClientField.get(backendClient) as HttpClient).close()
-        httpClientField.set(backendClient, mockHttpClient)
+        val backendClient = BackendApiClient.fixed(mockHttpClient, NoOpTokenStore)
         return backendClient to mockHttpClient
     }
 
@@ -556,18 +548,13 @@ class HomeRepositoryForceRefreshTest {
     private fun createMockGithubProvider(
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ): GitHubClientProvider {
-        val provider = createTestClientProvider()
         val mockClient =
             HttpClient(MockEngine(handler)) {
                 install(ContentNegotiation) {
                     json(Json { ignoreUnknownKeys = true })
                 }
             }
-        val field = GitHubClientProvider::class.java.getDeclaredField("currentClient")
-        field.isAccessible = true
-        (field.get(provider) as HttpClient).close()
-        field.set(provider, mockClient)
-        return provider
+        return GitHubClientProvider.fixed(mockClient)
     }
 
     private fun nullCachedDataSource(): CachedRepositoriesDataSource =

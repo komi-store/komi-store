@@ -33,13 +33,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
@@ -57,7 +51,6 @@ import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.Volatile
 
 class MediaPayloadTooLargeException(
     val bytesObserved: Long,
@@ -66,71 +59,29 @@ class MediaPayloadTooLargeException(
 // Discovery-proxy-aware HTTP client provider for Coil that routes every media request through
 // NetworkGateway's MediaProbe pool and releases its lease immediately on stream close or cancellation.
 class CoilHttpClientProvider private constructor(
-    initialClient: HttpClient,
-    private val ownsScope: Boolean,
-    private val scope: CoroutineScope,
+    private val boundClient: ProxyBoundHttpClient,
 ) {
     constructor(
         proxyConfigFlow: StateFlow<ProxyConfig>,
         gateway: NetworkGateway,
         appScope: CoroutineScope? = null,
     ) : this(
-        InitArgs(
-            initialConfig = proxyConfigFlow.value,
-            proxyConfigFlow = proxyConfigFlow,
-            gateway = gateway,
-            scope = appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            ownsScope = appScope == null,
-            settlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        ),
+        boundClient =
+            run {
+                val settlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+                ProxyBoundHttpClient(
+                    proxyConfigFlow = proxyConfigFlow,
+                    externalScope = appScope,
+                ) { config ->
+                    buildClient(config, gateway, settlementScope)
+                }
+            },
     )
 
-    private constructor(args: InitArgs) : this(
-        initialClient = buildClient(args.initialConfig, args.gateway, args.settlementScope),
-        ownsScope = args.ownsScope,
-        scope = args.scope,
-    ) {
-        val builder: (ProxyConfig) -> HttpClient = { cfg -> buildClient(cfg, args.gateway, args.settlementScope) }
-        args.proxyConfigFlow
-            .filter { config -> config != args.initialConfig }
-            .distinctUntilChanged()
-            .onEach { config -> rebuildWith(config, builder) }
-            .launchIn(scope)
-    }
-
-    private data class InitArgs(
-        val initialConfig: ProxyConfig,
-        val proxyConfigFlow: StateFlow<ProxyConfig>,
-        val gateway: NetworkGateway,
-        val scope: CoroutineScope,
-        val ownsScope: Boolean,
-        val settlementScope: CoroutineScope,
-    )
-
-    private val rebuildMutex = Mutex()
-
-    @Volatile
-    private var currentClient: HttpClient = initialClient
-
-    val client: HttpClient get() = currentClient
-
-    private suspend fun rebuildWith(
-        config: ProxyConfig,
-        builder: (ProxyConfig) -> HttpClient,
-    ) {
-        rebuildMutex.withLock {
-            val replacement = builder(config)
-            val previous = currentClient
-            currentClient = replacement
-            previous.close()
-        }
-    }
+    val client: HttpClient get() = boundClient.client
 
     fun close() {
-        currentClient.close()
-        if (ownsScope) {
-            scope.cancel()
-        }
+        boundClient.close()
     }
 
     companion object {
@@ -176,16 +127,13 @@ class CoilHttpClientProvider private constructor(
         internal fun createForTesting(
             baseClient: HttpClient,
             gateway: NetworkGateway,
+            @Suppress("UNUSED_PARAMETER")
             scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ): CoilHttpClientProvider {
             val configured = baseClient.config { expectSuccess = false }
             val settlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             installMediaGatewayInterceptor(configured, gateway, settlementScope)
-            return CoilHttpClientProvider(
-                initialClient = configured,
-                ownsScope = false,
-                scope = scope,
-            )
+            return CoilHttpClientProvider(boundClient = ProxyBoundHttpClient.fixed(configured))
         }
 
         private fun buildClient(

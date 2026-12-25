@@ -1,16 +1,15 @@
 package zed.rainxch.core.data.network
 
+import io.ktor.http.Url
+
 object GithubAssetAuth {
     fun hostOf(url: String): String? {
-        val afterScheme = url.substringAfter("://", "")
-        if (afterScheme.isEmpty()) return null
-        return afterScheme
-            .substringBefore('/')
-            .substringBefore('?')
-            .substringBefore('#')
-            .substringBefore(':')
-            .lowercase()
-            .ifEmpty { null }
+        if (!url.contains("://")) return null
+        return runCatching { Url(url).host }
+            .getOrNull()
+            ?.removeSurrounding("[", "]")
+            ?.lowercase()
+            ?.ifEmpty { null }
     }
 
     fun isGithubHost(url: String): Boolean {

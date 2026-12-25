@@ -11,25 +11,13 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.AnnouncementsResponseDto
 import zed.rainxch.core.data.dto.BackendExploreResponse
@@ -47,61 +35,28 @@ import zed.rainxch.core.data.dto.UserProfileNetwork
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import kotlin.coroutines.cancellation.CancellationException
 
-class BackendApiClient(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+class BackendApiClient private constructor(
+    private val boundClient: ProxyBoundHttpClient,
     private val tokenStore: TokenStore,
-    private val clientFactory: (ProxyConfig) -> HttpClient = { config ->
-        createPlatformHttpClient(config)
-    },
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mutex = Mutex()
-    private val initialConfig = proxyConfigFlow.value
+    constructor(
+        proxyConfigFlow: StateFlow<ProxyConfig>,
+        tokenStore: TokenStore,
+        clientFactory: (ProxyConfig) -> HttpClient = { config ->
+            createPlatformHttpClient(config)
+        },
+    ) : this(
+        boundClient =
+            ProxyBoundHttpClient(proxyConfigFlow = proxyConfigFlow) { config ->
+                configureBackendClient(clientFactory(config))
+            },
+        tokenStore = tokenStore,
+    )
 
-    @Volatile
-    private var httpClient: HttpClient = buildClient(initialConfig)
-
-    init {
-        proxyConfigFlow
-            .filter { config -> config != initialConfig }
-            .distinctUntilChanged()
-            .onEach { config ->
-                val replacement = buildClient(config)
-                val previous =
-                    mutex.withLock {
-                        val old = httpClient
-                        httpClient = replacement
-                        old
-                    }
-                val _ = runCatching { previous.close() }
-            }.launchIn(scope)
-    }
-
-    private fun buildClient(proxyConfig: ProxyConfig): HttpClient =
-        clientFactory(proxyConfig).config {
-            install(ContentNegotiation) {
-                json(Json { ignoreUnknownKeys = true })
-            }
-            install(HttpTimeout) {
-                requestTimeoutMillis = 5_000
-                connectTimeoutMillis = 3_000
-                socketTimeoutMillis = 5_000
-            }
-            install(BackgroundRequestMarker)
-            install(io.ktor.client.plugins.observer.ResponseObserver) {
-                onResponse { response ->
-                    BackendRateLimitTracker.record(response)
-                }
-            }
-            defaultRequest {
-                url(BASE_URL)
-            }
-            expectSuccess = false
-        }
+    private val httpClient: HttpClient get() = boundClient.client
 
     fun close() {
-        httpClient.close()
-        scope.cancel()
+        boundClient.close()
     }
 
     suspend fun getCategory(
@@ -488,31 +443,10 @@ class BackendApiClient(
         }
     }
 
-    private suspend fun parseRefreshErrorBody(response: io.ktor.client.statement.HttpResponse): Pair<String?, Long?> =
-        try {
-            val text = response.bodyAsText()
-            if (text.isBlank()) {
-                null to null
-            } else {
-                val obj = Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
-                if (obj == null) {
-                    null to null
-                } else {
-                    val error =
-                        (obj["error"] as? kotlinx.serialization.json.JsonPrimitive)
-                            ?.contentOrNull
-                    val retryAfter =
-                        (obj["retry_after"] as? kotlinx.serialization.json.JsonPrimitive)
-                            ?.contentOrNull
-                            ?.toLongOrNull()
-                    error to retryAfter
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null to null
-        }
+    private suspend fun parseRefreshErrorBody(response: io.ktor.client.statement.HttpResponse): Pair<String?, Long?> {
+        val payload = response.parseBackendErrorPayload()
+        return payload?.error to payload?.retryAfter
+    }
 
     // Lets BackendReviewsApi share this client (proxy, timeouts, rate-limit tracking) from its own file.
     // The token is read only for calls that need the user, so public reads stay anonymous.
@@ -538,5 +472,39 @@ class BackendApiClient(
         private const val BASE_URL = BACKEND_BASE_URL
         private const val X_GITHUB_TOKEN_HEADER = "X-GitHub-Token"
         private const val DEFAULT_REFRESH_COOLDOWN_SECONDS = 30L
+        private const val REQUEST_TIMEOUT_MS = 5_000L
+        private const val CONNECT_TIMEOUT_MS = 3_000L
+        private const val SOCKET_TIMEOUT_MS = 5_000L
+
+        fun fixed(
+            client: HttpClient,
+            tokenStore: TokenStore,
+        ): BackendApiClient =
+            BackendApiClient(
+                boundClient = ProxyBoundHttpClient.fixed(client),
+                tokenStore = tokenStore,
+            )
+
+        private fun configureBackendClient(baseClient: HttpClient): HttpClient =
+            baseClient.config {
+                install(ContentNegotiation) {
+                    json(Json { ignoreUnknownKeys = true })
+                }
+                install(HttpTimeout) {
+                    requestTimeoutMillis = REQUEST_TIMEOUT_MS
+                    connectTimeoutMillis = CONNECT_TIMEOUT_MS
+                    socketTimeoutMillis = SOCKET_TIMEOUT_MS
+                }
+                install(BackgroundRequestMarker)
+                install(io.ktor.client.plugins.observer.ResponseObserver) {
+                    onResponse { response ->
+                        BackendRateLimitTracker.record(response)
+                    }
+                }
+                defaultRequest {
+                    url(BASE_URL)
+                }
+                expectSuccess = false
+            }
     }
 }

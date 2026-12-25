@@ -1,6 +1,5 @@
 package zed.rainxch.core.data.download
 
-import okhttp3.internal.http2.StreamResetException
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.ProxyManager
@@ -80,6 +79,7 @@ internal object DownloadDiagnostics {
             "unexpected end of stream",
             "broken pipe",
             "incomplete download",
+            "stream was reset",
         )
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -133,7 +133,7 @@ internal object DownloadDiagnostics {
                 DownloadFailureKind.ConnectTimeout
             }
 
-            node is EOFException || node is StreamResetException -> {
+            node is EOFException -> {
                 DownloadFailureKind.PeerConnectionClosed
             }
 

@@ -315,6 +315,18 @@ class DownloadDiagnosticsAndTransportTest {
             }
         }
 
+    @Test
+    fun stream_reset_message_classifies_as_peer_connection_closed_without_okhttp_internal_type() {
+        val direct = DownloadDiagnostics.classifyFailure(IOException("stream was reset: CANCEL"))
+        val wrapped =
+            DownloadDiagnostics.classifyFailure(
+                RuntimeException("transfer aborted", IOException("stream was reset: INTERNAL_ERROR")),
+            )
+
+        assertEquals(DownloadFailureKind.PeerConnectionClosed, direct)
+        assertEquals(DownloadFailureKind.PeerConnectionClosed, wrapped)
+    }
+
     private class FakeCall(
         private val status: Int,
         private val contentLength: Long = 0L,

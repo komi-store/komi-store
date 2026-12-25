@@ -87,6 +87,12 @@ kotlin {
                 implementation(libs.jna.platform)
             }
         }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
     }
 }
 

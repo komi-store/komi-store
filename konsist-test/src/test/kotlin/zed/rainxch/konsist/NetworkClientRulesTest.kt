@@ -77,6 +77,7 @@ class NetworkClientRulesTest {
             listOf(
                 "val c = HttpClient(engine)",
                 "val c = HttpClient {\n    expectSuccess = true\n}",
+                "val c: HttpClient = HttpClient { expectSuccess = true }",
                 "val c =\n    HttpClient\n    (engine)",
             )
         val mustIgnore =
@@ -85,6 +86,7 @@ class NetworkClientRulesTest {
                 "/* Authenticator\n.setDefault(auth) */",
                 "/* outer /* OkHttpClient() */ still comment HttpClient {} */",
                 "val c: OkHttpClient = factory.client",
+                "fun create(): HttpClient { return existing }",
                 "val c = existing.newBuilder().build()",
                 "val c = MyOkHttpClient()",
                 "val c = CustomHttpClient(engine)",
@@ -116,11 +118,10 @@ class NetworkClientRulesTest {
 
         val OKHTTP_CLIENT_ALLOWLIST =
             setOf(
-                "core/data/src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidDownloader.kt",
-                "core/data/src/jvmMain/kotlin/zed/rainxch/core/data/services/DesktopDownloader.kt",
+                "core/data/src/commonMain/kotlin/zed/rainxch/core/data/services/BaseOkHttpDownloader.kt",
             )
 
-        val DIRECT_KTOR_CLIENT = Regex("""(?<![A-Za-z0-9_])HttpClient\s*[\(\{]""")
+        val DIRECT_KTOR_CLIENT = Regex("""(?<![A-Za-z0-9_])HttpClient\s*\(|(?<!:\s{0,4})(?<![A-Za-z0-9_])HttpClient\s*\{""")
         val DIRECT_OKHTTP_CLIENT = Regex("""(?<![A-Za-z0-9_])OkHttpClient(?:\s*\.\s*Builder)?\s*\(""")
         val GLOBAL_AUTHENTICATOR = Regex("""(?<![A-Za-z0-9_])Authenticator\s*\.\s*setDefault\s*\(""")
     }

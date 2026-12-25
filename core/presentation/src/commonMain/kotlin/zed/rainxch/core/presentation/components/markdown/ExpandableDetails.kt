@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.model.ImageTransformer
+import io.ktor.http.decodeURLPart
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 
@@ -107,25 +108,8 @@ fun ExpandableDetails(
     }
 }
 
-private fun decodeDetailsSummary(encoded: String): String {
-    val out = StringBuilder()
-    var i = 0
-    while (i < encoded.length) {
-        val c = encoded[i]
-        if (c == '%' && i + 2 < encoded.length) {
-            val hex = encoded.substring(i + 1, i + 3)
-            val code = hex.toIntOrNull(16)
-            if (code != null) {
-                out.append(code.toChar())
-                i += 3
-                continue
-            }
-        }
-        out.append(c)
-        i++
-    }
-    return out.toString()
-}
+private fun decodeDetailsSummary(encoded: String): String =
+    runCatching { encoded.decodeURLPart() }.getOrDefault(encoded)
 
 private fun extractFenceBody(model: MarkdownComponentModel): String {
     val content = model.content

@@ -5,8 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
@@ -15,7 +13,7 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
 
 class ForgejoClientRegistry(
-    private val proxyConfigFlow: StateFlow<ProxyConfig>,
+    proxyConfigFlow: StateFlow<ProxyConfig>,
     private val hostTokenRepository: HostTokenRepository,
     private val clientFactory: (String, ProxyConfig) -> ForgejoApiClient = { host, config ->
         ForgejoApiClient(
@@ -27,24 +25,28 @@ class ForgejoClientRegistry(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
-    private val initialConfig = proxyConfigFlow.value
+    private var appliedConfig: ProxyConfig = proxyConfigFlow.value
+    private var closed: Boolean = false
     private val clients = mutableMapOf<String, ForgejoApiClient>()
 
     init {
         proxyConfigFlow
-            .filter { config -> config != initialConfig }
-            .distinctUntilChanged()
             .onEach { config ->
                 val previous =
                     mutex.withLock {
-                        val replacements =
-                            clients.keys.associateWith { host ->
-                                clientFactory(host, config)
-                            }
-                        val old = clients.values.toList()
-                        clients.clear()
-                        clients.putAll(replacements)
-                        old
+                        if (closed || config == appliedConfig) {
+                            emptyList()
+                        } else {
+                            appliedConfig = config
+                            val replacements =
+                                clients.keys.associateWith { host ->
+                                    clientFactory(host, config)
+                                }
+                            val old = clients.values.toList()
+                            clients.clear()
+                            clients.putAll(replacements)
+                            old
+                        }
                     }
                 previous.forEach { client ->
                     val _ = runCatching { client.close() }
@@ -55,16 +57,24 @@ class ForgejoClientRegistry(
     suspend fun clientFor(host: String): ForgejoApiClient {
         val key = host.lowercase().trim()
         return mutex.withLock {
+            check(!closed) { "ForgejoClientRegistry is already closed" }
             clients.getOrPut(key) {
-                clientFactory(key, proxyConfigFlow.value)
+                clientFactory(key, appliedConfig)
             }
         }
     }
 
     suspend fun close() {
-        mutex.withLock {
-            clients.values.forEach { it.close() }
-            clients.clear()
+        val toClose =
+            mutex.withLock {
+                if (closed) return@withLock emptyList()
+                closed = true
+                val existing = clients.values.toList()
+                clients.clear()
+                existing
+            }
+        toClose.forEach { client ->
+            val _ = runCatching { client.close() }
         }
         scope.cancel()
     }

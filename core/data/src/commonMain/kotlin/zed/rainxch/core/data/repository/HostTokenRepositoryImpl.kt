@@ -9,6 +9,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.isSuccess
 import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.scheduling.AuthControlSignalClassifier
@@ -258,8 +260,13 @@ class HostTokenRepositoryImpl(
 }
 
 private const val GITHUB_API_HOST = "api.github.com"
-private const val HTTP_OK_MIN = 200
-private const val HTTP_OK_MAX = 299
+
+@Serializable
+private data class ForgeUserDto(
+    val login: String? = null,
+)
+
+private val FORGE_USER_JSON = Json { ignoreUnknownKeys = true }
 
 private suspend fun runValidationRequest(
     executor: GatewayHttpExecutor?,
@@ -325,7 +332,7 @@ private suspend fun fetchAndMapValidation(
 
 private suspend fun mapValidationResponse(response: HttpResponse): TokenValidation {
     val status = response.status
-    if (status.value !in HTTP_OK_MIN..HTTP_OK_MAX) {
+    if (!status.isSuccess()) {
         val retryAfterHeader = response.headers[HttpHeaders.RetryAfter]
         throw TokenValidationException.HttpStatus(
             status = status.value,
@@ -338,8 +345,7 @@ private suspend fun mapValidationResponse(response: HttpResponse): TokenValidati
     val login =
         try {
             val text = response.bodyAsText()
-            val pattern = Regex("\"login\"\\s*:\\s*\"([^\"]+)\"")
-            pattern.find(text)?.groupValues?.getOrNull(1)
+            FORGE_USER_JSON.decodeFromString(ForgeUserDto.serializer(), text).login?.takeIf { it.isNotBlank() }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {

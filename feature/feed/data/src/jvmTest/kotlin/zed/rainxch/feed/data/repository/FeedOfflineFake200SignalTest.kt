@@ -127,11 +127,7 @@ class FeedOfflineFake200SignalTest {
                         respond("backend error", HttpStatusCode.InternalServerError)
                     },
                 )
-            val backendApiClient = BackendApiClient(MutableStateFlow(ProxyConfig.None), NoOpTokenStore)
-            val httpClientField = BackendApiClient::class.java.getDeclaredField("httpClient")
-            httpClientField.isAccessible = true
-            (httpClientField.get(backendApiClient) as HttpClient).close()
-            httpClientField.set(backendApiClient, failingBackendClient)
+            val backendApiClient = BackendApiClient.fixed(failingBackendClient, NoOpTokenStore)
 
             val fakeHtmlClient =
                 HttpClient(

@@ -6,67 +6,30 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import zed.rainxch.core.domain.model.settings.ProxyConfig
-import kotlin.concurrent.Volatile
 
 // Discovery-scoped auxiliary HTTP client provider replacing bare HttpClient {} instances and
-// static ProxyConfig.System clients; rebuilds under Mutex without hidden multi-layer retries.
+// static ProxyConfig.System clients; hot-swaps via ProxyBoundHttpClient without hidden retries.
 class DiscoveryAuxClientProvider private constructor(
-    initialClient: HttpClient,
-    private val ownsScope: Boolean,
-    private val scope: CoroutineScope?,
-    private val clientBuilder: ((ProxyConfig) -> HttpClient)?,
+    private val boundClient: ProxyBoundHttpClient,
 ) {
     constructor(
         proxyConfigFlow: StateFlow<ProxyConfig>,
         appScope: CoroutineScope? = null,
     ) : this(
-        initialClient = buildClient(proxyConfigFlow.value),
-        ownsScope = appScope == null,
-        scope = appScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        clientBuilder = ::buildClient,
-    ) {
-        val targetScope = scope ?: return
-        proxyConfigFlow
-            .drop(1)
-            .distinctUntilChanged()
-            .onEach { config ->
-                rebuild(config)
-            }.launchIn(targetScope)
-    }
+        boundClient =
+            ProxyBoundHttpClient(
+                proxyConfigFlow = proxyConfigFlow,
+                externalScope = appScope,
+                buildClient = ::buildClient,
+            ),
+    )
 
-    private val rebuildMutex = Mutex()
-
-    @Volatile
-    private var currentClient: HttpClient = initialClient
-
-    val client: HttpClient get() = currentClient
-
-    private suspend fun rebuild(config: ProxyConfig) {
-        val builder = clientBuilder ?: return
-        rebuildMutex.withLock {
-            val replacement = builder(config)
-            val previous = currentClient
-            currentClient = replacement
-            previous.close()
-        }
-    }
+    val client: HttpClient get() = boundClient.client
 
     fun close() {
-        currentClient.close()
-        if (ownsScope) {
-            scope?.cancel()
-        }
+        boundClient.close()
     }
 
     companion object {
@@ -75,12 +38,7 @@ class DiscoveryAuxClientProvider private constructor(
         private const val SOCKET_TIMEOUT_MS = 10_000L
 
         fun fixed(client: HttpClient): DiscoveryAuxClientProvider =
-            DiscoveryAuxClientProvider(
-                initialClient = client,
-                ownsScope = false,
-                scope = null,
-                clientBuilder = null,
-            )
+            DiscoveryAuxClientProvider(boundClient = ProxyBoundHttpClient.fixed(client))
 
         private fun buildClient(config: ProxyConfig): HttpClient =
             createPlatformHttpClient(config).config {

@@ -11,15 +11,10 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import zed.rainxch.core.data.dto.BackendModerationQueueDto
 import zed.rainxch.core.data.dto.BackendMyReviewDto
 import zed.rainxch.core.data.dto.BackendReviewDraftDto
@@ -33,7 +28,6 @@ import zed.rainxch.core.data.dto.BackendReviewsPageDto
 import zed.rainxch.core.domain.model.reviews.ReviewError
 import zed.rainxch.core.domain.model.reviews.ReviewException
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
-import kotlin.coroutines.cancellation.CancellationException
 
 // The /v1/reviews routes (docs/agents/reviews.md). Every failure becomes a ReviewException.
 class BackendReviewsApi(
@@ -265,15 +259,7 @@ class BackendReviewsApi(
         return ReviewException(kind)
     }
 
-    private suspend fun HttpResponse.errorCode(): String? =
-        try {
-            val obj = Json.parseToJsonElement(bodyAsText()) as? JsonObject
-            (obj?.get("error") as? JsonPrimitive)?.contentOrNull
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+    private suspend fun HttpResponse.errorCode(): String? = parseBackendErrorPayload()?.error
 
     private fun repoPath(target: ReviewTarget) = "reviews/repo/${target.owner}/${target.name}"
 

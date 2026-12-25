@@ -15,22 +15,18 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
+import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import zed.rainxch.auth.domain.repository.RejectedKind
 import zed.rainxch.core.data.dto.GithubDeviceStartDto
 import zed.rainxch.core.data.dto.GithubDeviceTokenErrorDto
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.network.ProxyBoundHttpClient
 import zed.rainxch.core.data.network.createPlatformHttpClient
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
@@ -57,34 +53,25 @@ class GitHubAuthApi(
             isLenient = true
         }
 
-    private val rebuildMutex = Mutex()
     private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
-    @Volatile
-    private var currentHttp: HttpClient = buildHttp(proxyConfigFlow.value)
+    private val boundHttp =
+        ProxyBoundHttpClient(
+            proxyConfigFlow = proxyConfigFlow,
+            externalScope = appScope,
+            buildClient = ::buildHttp,
+        )
 
-    @Volatile
-    private var currentValidationHttp: HttpClient = buildValidationHttp(proxyConfigFlow.value)
+    private val boundValidationHttp =
+        ProxyBoundHttpClient(
+            proxyConfigFlow = proxyConfigFlow,
+            externalScope = appScope,
+            buildClient = ::buildValidationHttp,
+        )
 
-    init {
-        proxyConfigFlow
-            .drop(1)
-            .distinctUntilChanged()
-            .onEach { config ->
-                rebuildMutex.withLock {
-                    val previousHttp = currentHttp
-                    val previousValidationHttp = currentValidationHttp
-                    currentHttp = buildHttp(config)
-                    currentValidationHttp = buildValidationHttp(config)
-                    previousHttp.close()
-                    previousValidationHttp.close()
-                }
-            }.launchIn(appScope)
-    }
+    val http: HttpClient get() = boundHttp.client
 
-    val http: HttpClient get() = currentHttp
-
-    private val validationHttp: HttpClient get() = currentValidationHttp
+    private val validationHttp: HttpClient get() = boundValidationHttp.client
 
     private fun buildHttp(proxyConfig: ProxyConfig): HttpClient =
         createPlatformHttpClient(proxyConfig).config {
@@ -444,10 +431,12 @@ class GitHubAuthApi(
     private fun String?.asRequestIdTag(): String = if (this.isNullOrBlank()) "(X-Request-ID=<none>)" else "(X-Request-ID=$this)"
 }
 
-private fun extractHost(origin: String): String =
-    origin
-        .substringAfter("://", origin)
-        .substringBefore('/')
-        .substringBefore(':')
-        .lowercase()
-        .ifBlank { "backend" }
+private fun extractHost(origin: String): String {
+    val normalized = if (origin.contains("://")) origin else "https://$origin"
+    return runCatching { Url(normalized).host }
+        .getOrNull()
+        ?.removeSurrounding("[", "]")
+        ?.lowercase()
+        ?.ifBlank { null }
+        ?: "backend"
+}
