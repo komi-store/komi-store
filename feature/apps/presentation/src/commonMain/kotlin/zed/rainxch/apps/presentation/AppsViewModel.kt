@@ -1406,6 +1406,34 @@ class AppsViewModel(
                         installer.getApkInfoExtractor().extractPackageInfo(filePath)
 
                     val currentApp = installedAppsRepository.getAppByPackage(app.packageName)
+
+                    // Never install a different app under the tracked app's name, and never
+                    // write its version into the tracked row (see #1370).
+                    if (apkInfo != null && apkInfo.packageName != app.packageName) {
+                        val message =
+                            getString(
+                                Res.string.update_package_mismatch,
+                                apkInfo.packageName,
+                                app.packageName,
+                            )
+                        logger.error("Update blocked for ${app.packageName}: $message")
+                        downloadOrchestrator.dismiss(app.packageName)
+                        updateAppState(app.packageName, UpdateState.Error(message))
+                        _events.send(AppsEvent.ShowError(message))
+                        return@launch
+                    }
+                    val expectedFingerprint = currentApp?.signingFingerprint?.trim()?.uppercase()
+                    val actualFingerprint = apkInfo?.signingFingerprint?.trim()?.uppercase()
+                    if (expectedFingerprint != null && actualFingerprint != null &&
+                        expectedFingerprint != actualFingerprint
+                    ) {
+                        val message = getString(Res.string.update_signing_key_mismatch)
+                        logger.error("Update blocked for ${app.packageName}: $message")
+                        downloadOrchestrator.dismiss(app.packageName)
+                        updateAppState(app.packageName, UpdateState.Error(message))
+                        _events.send(AppsEvent.ShowError(message))
+                        return@launch
+                    }
                     if (currentApp != null) {
                         installedAppsRepository.updateApp(
                             currentApp.markDownloadedUpdate(

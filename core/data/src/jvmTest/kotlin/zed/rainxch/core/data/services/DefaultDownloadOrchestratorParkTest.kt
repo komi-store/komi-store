@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -220,7 +221,74 @@ class DefaultDownloadOrchestratorParkTest {
             )
         }
 
-    private fun trackedRow() =
+    @Test
+    fun a_tracked_update_with_a_different_package_is_blocked() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            repository.tracked = trackedRow()
+            val installer =
+                SettlingInstaller(InstallOutcome.COMPLETED, extractor = ForeignApkExtractor)
+            val orchestrator =
+                orchestrator(
+                    repository,
+                    scope = this,
+                    installer = installer,
+                    serializer = SettledSystemInstallSerializer,
+                )
+
+            orchestrator.enqueue(spec(InstallPolicy.InstallWhileForeground))
+            val entry =
+                withTimeout(AWAIT_PARK_MS) {
+                    orchestrator.downloads.first {
+                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                    }
+                }.getValue("net.cozic.joplin")
+
+            assertTrue(
+                entry.errorMessage?.contains("dev.bikram.filepipe.gh") == true,
+                "error must name the foreign package, got " + entry.errorMessage,
+            )
+            assertTrue(
+                repository.awaitingInstallWrites.isEmpty(),
+                "a mismatched update must not park, got " + repository.awaitingInstallWrites,
+            )
+            assertEquals(0, installer.installCalls)
+        }
+
+    @Test
+    fun a_tracked_update_signed_by_a_different_key_is_blocked() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            repository.tracked = trackedRow(signingFingerprint = "AA")
+            val installer =
+                SettlingInstaller(
+                    InstallOutcome.COMPLETED,
+                    extractor = DifferentlySignedJoplinExtractor,
+                )
+            val orchestrator =
+                orchestrator(
+                    repository,
+                    scope = this,
+                    installer = installer,
+                    serializer = SettledSystemInstallSerializer,
+                )
+
+            orchestrator.enqueue(spec(InstallPolicy.AlwaysInstall))
+            val entry =
+                withTimeout(AWAIT_PARK_MS) {
+                    orchestrator.downloads.first {
+                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                    }
+                }.getValue("net.cozic.joplin")
+
+            assertTrue(
+                entry.errorMessage?.contains("Signing key mismatch") == true,
+                "error must report the signing mismatch, got " + entry.errorMessage,
+            )
+            assertEquals(0, installer.installCalls)
+        }
+
+    private fun trackedRow(signingFingerprint: String? = null) =
         InstalledApp(
             packageName = "net.cozic.joplin",
             repoId = 4242L,
@@ -243,7 +311,7 @@ class DefaultDownloadOrchestratorParkTest {
             lastCheckedAt = 0L,
             lastUpdatedAt = 0L,
             isUpdateAvailable = false,
-            signingFingerprint = null,
+            signingFingerprint = signingFingerprint,
             systemArchitecture = "UNKNOWN",
             fileExtension = "apk",
         )
@@ -590,15 +658,43 @@ class DefaultDownloadOrchestratorParkTest {
 
     private class SettlingInstaller(
         private val outcome: InstallOutcome,
+        private val extractor: InstallerInfoExtractor = JoplinApkExtractor,
     ) : Installer by FakeInstaller {
+        var installCalls = 0
+
         override suspend fun ensurePermissionsOrThrow(extOrMime: String) = Unit
 
         override suspend fun install(
             filePath: String,
             extOrMime: String,
-        ): InstallOutcome = outcome
+        ): InstallOutcome {
+            installCalls++
+            return outcome
+        }
 
-        override fun getApkInfoExtractor(): InstallerInfoExtractor = JoplinApkExtractor
+        override fun getApkInfoExtractor(): InstallerInfoExtractor = extractor
+    }
+
+    private object ForeignApkExtractor : InstallerInfoExtractor {
+        override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+            ApkPackageInfo(
+                packageName = "dev.bikram.filepipe.gh",
+                versionName = "3.14.0",
+                versionCode = 3140L,
+                appName = "FilePipe",
+                signingFingerprint = null,
+            )
+    }
+
+    private object DifferentlySignedJoplinExtractor : InstallerInfoExtractor {
+        override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+            ApkPackageInfo(
+                packageName = "net.cozic.joplin",
+                versionName = "3.4.1",
+                versionCode = 3041L,
+                appName = "Joplin",
+                signingFingerprint = "BB",
+            )
     }
 
     private object JoplinApkExtractor : InstallerInfoExtractor {
