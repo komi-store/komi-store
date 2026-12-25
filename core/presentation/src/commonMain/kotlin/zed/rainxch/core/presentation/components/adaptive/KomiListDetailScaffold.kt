@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
+import zed.rainxch.core.presentation.icons.outlined.OpenInBrowser
 import zed.rainxch.core.presentation.locals.LocalPersonality
 
 private const val INITIAL_LIST_PROPORTION = 0.46f

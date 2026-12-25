@@ -2,7 +2,7 @@ package zed.rainxch.apps.presentation.components
 
 import zed.rainxch.core.presentation.utils.formatFileSize
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.FilterAlt
+import zed.rainxch.core.presentation.icons.rounded.FilterAlt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.FilterAlt
+import zed.rainxch.core.presentation.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import zed.rainxch.core.presentation.components.buttons.KomiButton

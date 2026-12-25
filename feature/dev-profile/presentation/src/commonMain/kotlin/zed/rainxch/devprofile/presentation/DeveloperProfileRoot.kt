@@ -16,9 +16,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material.icons.rounded.OpenInBrowser
+import zed.rainxch.core.presentation.icons.filled.Error
+import zed.rainxch.core.presentation.icons.filled.FolderOff
+import zed.rainxch.core.presentation.icons.rounded.OpenInBrowser
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import zed.rainxch.core.presentation.components.icon.KomiIcon

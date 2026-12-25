@@ -1,7 +1,7 @@
 package zed.rainxch.tweaks.presentation.components.sections
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
+import zed.rainxch.core.presentation.icons.outlined.DeleteOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Column
