@@ -61,6 +61,24 @@ class StarredRepositoryImpl(
 
     override suspend fun isStarred(repoId: Long): Boolean = starredRepoDao.isStarred(repoId)
 
+    override suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean? =
+        withContext(Dispatchers.IO) {
+            try {
+                val response = httpClient.get("/user/starred/$owner/$repo")
+                starStatusFromHttpCode(response.status.value)
+            } catch (e: RateLimitException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Failed to verify star state for $owner/$repo" }
+                null
+            }
+        }
+
     override suspend fun setStarred(
         owner: String,
         repo: String,
@@ -415,3 +433,12 @@ internal fun String?.toEpochMillisecondsOrNull(): Long? {
         null
     }
 }
+
+// GitHub answers GET /user/starred/{owner}/{repo} with 204 when starred and 404 when not.
+// Anything else (401 signed out, 403, 5xx) means the state is unknown, not "not starred".
+internal fun starStatusFromHttpCode(code: Int): Boolean? =
+    when (code) {
+        204 -> true
+        404 -> false
+        else -> null
+    }
