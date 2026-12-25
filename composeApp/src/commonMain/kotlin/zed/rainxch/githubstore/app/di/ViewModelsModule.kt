@@ -10,6 +10,7 @@ import zed.rainxch.auth.presentation.AuthenticationViewModel
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.DetailsAboutViewModel
+import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
 import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.devprofile.presentation.DeveloperProfileViewModel
 import zed.rainxch.favourites.presentation.FavouritesViewModel
@@ -41,27 +42,7 @@ import zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesViewModel
 
 val viewModelsModule =
     module {
-        viewModel {
-            AppsViewModel(
-                appsRepository = get(),
-                installer = get(),
-                downloader = get(),
-                installedAppsRepository = get(),
-                updateTasks = get(),
-                syncInstalledAppsUseCase = get(),
-                logger = get(),
-                shareManager = get(),
-                tweaksRepository = get(),
-                downloadOrchestrator = get(),
-                externalImportRepository = get(),
-                systemInstallSerializer = get(),
-                reviewsRepository = get(),
-                appScope = get(),
-                autoUpdateCheckController = get(),
-                systemInstallReconciler = get(),
-                packageMonitor = get(),
-            )
-        }
+        viewModelOf(::AppsViewModel)
         viewModelOf(::ExternalImportViewModel)
         viewModelOf(::DiagnosticsViewModel)
         viewModelOf(::AuthenticationViewModel)
@@ -120,69 +101,14 @@ val viewModelsModule =
                 translationRepository = get(),
             )
         }
-        viewModel { params ->
-            zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel(
-                url = params[0],
-                detailsRepository = get(),
-                translationRepository = get(),
-            )
-        }
-        viewModel { params ->
-            DeveloperProfileViewModel(
-                username = params[0],
-                repository = get(),
-                favouritesRepository = get(),
-                sceneRegistry = get(),
-                gatewayStatusObserver = get(),
-            )
-        }
+        viewModelOf(::MarkdownViewerViewModel)
+        viewModelOf(::DeveloperProfileViewModel)
         viewModelOf(::ModerationViewModel)
-        viewModel { params ->
-            ReviewsViewModel(
-                owner = params[0],
-                repo = params[1],
-                sourceHost = params[2],
-                openComposer = params[3],
-                composerRating = params[4],
-                version = params[5],
-                appLabel = params[6],
-                repository = get(),
-                userSessionRepository = get(),
-                writeSubmissionRunner = get(),
-            )
-        }
-        viewModel { params ->
-            IssuesViewModel(
-                owner = params[0],
-                repo = params[1],
-                repository = get(),
-                userSessionRepository = get(),
-                writeSubmissionRunner = get(),
-            )
-        }
-        viewModel { params ->
-            IssueDetailViewModel(
-                owner = params[0],
-                repo = params[1],
-                issueNumber = params[2],
-                repository = get(),
-                userSessionRepository = get(),
-            )
-        }
-        viewModel { params ->
-            SecurityViewModel(
-                owner = params[0],
-                repo = params[1],
-                repository = get(),
-            )
-        }
-        viewModel { params ->
-            PullsViewModel(
-                owner = params[0],
-                repo = params[1],
-                repository = get(),
-            )
-        }
+        viewModelOf(::ReviewsViewModel)
+        viewModelOf(::IssuesViewModel)
+        viewModelOf(::IssueDetailViewModel)
+        viewModelOf(::SecurityViewModel)
+        viewModelOf(::PullsViewModel)
         viewModelOf(::FavouritesViewModel)
         viewModelOf(::ImportStarsViewModel)
         viewModelOf(::HomeViewModel)
@@ -211,27 +137,7 @@ val viewModelsModule =
             )
         }
         viewModelOf(::ProfileViewModel)
-        viewModel {
-            TweaksViewModel(
-                tweaksRepository = get(),
-                externalInstallerRepository = get(),
-                appVersionInfo = get(),
-                installerStatusProvider = get(),
-                proxyRepository = get(),
-                proxyTester = get(),
-                updateScheduleManager = get(),
-                seenReposRepository = get(),
-                logger = get(),
-                aggressiveOemDetector = get(),
-                cacheRepository = get(),
-                diagnosticSession = get(),
-                shareManager = get(),
-                updateTasks = get(),
-                downloadTargetResolver = get(),
-                downloadArchiveExporter = get(),
-                fileLocationsProvider = get(),
-            )
-        }
+        viewModelOf(::TweaksViewModel)
         viewModelOf(::FeedbackViewModel)
         viewModelOf(::StarredReposViewModel)
         viewModelOf(::StarredPickerViewModel)
@@ -242,18 +148,6 @@ val viewModelsModule =
         viewModelOf(::AppInfoViewModel)
         viewModelOf(::WhatsNewViewModel)
         viewModelOf(::AnnouncementsViewModel)
-        viewModel { params ->
-            CategoryListViewModel(
-                category = params.get(),
-                homeRepository = get(),
-                tweaksRepository = get(),
-            )
-        }
-        viewModel {
-            MirrorPickerViewModel(
-                mirrorRepository = get(),
-                auxClientProvider = get(),
-                logger = get(),
-            )
-        }
+        viewModelOf(::CategoryListViewModel)
+        viewModelOf(::MirrorPickerViewModel)
     }

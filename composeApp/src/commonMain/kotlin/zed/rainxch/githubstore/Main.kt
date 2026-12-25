@@ -39,8 +39,8 @@ import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.AppNavigation
-import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
 import zed.rainxch.githubstore.app.whatsnew.WhatsNewSheet
 import zed.rainxch.githubstore.utils.HandleDesktopToolbarDeeplinks

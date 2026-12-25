@@ -1,4 +1,4 @@
-package zed.rainxch.githubstore.app.navigation
+package zed.rainxch.core.presentation.navigation
 
 import kotlinx.serialization.Serializable
 

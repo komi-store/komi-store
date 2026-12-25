@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -26,8 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -79,17 +78,10 @@ fun TweaksRoot(
     val mobileScrollState = rememberScrollState()
     var connectivityOffsetY by remember { mutableIntStateOf(0) }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                viewModel.onAction(TweaksAction.OnRefreshCacheSize)
-                viewModel.onAction(TweaksAction.OnReevaluateBatteryOptimizationCard)
-                viewModel.onAction(TweaksAction.OnRefreshDownloadDirectoryStatus)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onAction(TweaksAction.OnRefreshCacheSize)
+        viewModel.onAction(TweaksAction.OnReevaluateBatteryOptimizationCard)
+        viewModel.onAction(TweaksAction.OnRefreshDownloadDirectoryStatus)
     }
 
     ObserveAsEvents(viewModel.events) { event ->

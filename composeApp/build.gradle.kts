@@ -65,6 +65,7 @@ kotlin {
             implementation(projects.feature.tweaks.presentation)
 
             implementation(libs.jetbrains.compose.navigation)
+            implementation(libs.koin.compose.viewmodel.navigation)
             implementation(libs.bundles.koin.common)
 
             implementation(libs.touchlab.kermit)
@@ -91,6 +92,13 @@ kotlin {
         jvmTest {
             dependencies {
                 implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.androidx.room.runtime)
+                implementation(libs.sqlite.bundled)
+                implementation(libs.ksafe)
+                implementation(libs.datastore.preferences)
+                implementation(libs.ktor.client.mock)
             }
         }
     }

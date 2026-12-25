@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.convention.cmp.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -8,6 +9,9 @@ kotlin {
             dependencies {
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlinx.collections.immutable)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.jetbrains.compose.navigation)
+                implementation(libs.koin.compose.viewmodel.navigation)
 
                 implementation(projects.core.domain)
 

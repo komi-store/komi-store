@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.apps.domain.repository.AppsRepository
 import zed.rainxch.apps.presentation.mappers.AppsListDeriver
@@ -123,13 +124,59 @@ class AppsViewModel(
     private val systemInstallSerializer: SystemInstallSerializer,
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
-    private val derivationDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val listDeriver: AppsListDeriver = AppsListDeriver(),
-    private val progressCoalesceWindowMs: Long = DEFAULT_PROGRESS_COALESCE_WINDOW_MS,
     private val autoUpdateCheckController: AppsAutoUpdateCheckController? = null,
     private val systemInstallReconciler: SystemInstallReconciler? = null,
     private val packageMonitor: PackageMonitor? = null,
 ) : ViewModel() {
+    internal constructor(
+        appsRepository: AppsRepository,
+        installer: Installer,
+        downloader: Downloader,
+        installedAppsRepository: InstalledAppsRepository,
+        updateTasks: UpdateTasks,
+        syncInstalledAppsUseCase: SyncInstalledAppsUseCase,
+        logger: KomiStoreLogger,
+        shareManager: ShareManager,
+        tweaksRepository: TweaksRepository,
+        downloadOrchestrator: DownloadOrchestrator,
+        externalImportRepository: ExternalImportRepository,
+        systemInstallSerializer: SystemInstallSerializer,
+        reviewsRepository: ReviewsRepository,
+        appScope: CoroutineScope,
+        derivationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+        listDeriver: AppsListDeriver = AppsListDeriver(),
+        progressCoalesceWindowMs: Long = DEFAULT_PROGRESS_COALESCE_WINDOW_MS,
+        autoUpdateCheckController: AppsAutoUpdateCheckController? = null,
+        systemInstallReconciler: SystemInstallReconciler? = null,
+        packageMonitor: PackageMonitor? = null,
+    ) : this(
+        appsRepository = appsRepository,
+        installer = installer,
+        downloader = downloader,
+        installedAppsRepository = installedAppsRepository,
+        updateTasks = updateTasks,
+        syncInstalledAppsUseCase = syncInstalledAppsUseCase,
+        logger = logger,
+        shareManager = shareManager,
+        tweaksRepository = tweaksRepository,
+        downloadOrchestrator = downloadOrchestrator,
+        externalImportRepository = externalImportRepository,
+        systemInstallSerializer = systemInstallSerializer,
+        reviewsRepository = reviewsRepository,
+        appScope = appScope,
+        autoUpdateCheckController = autoUpdateCheckController,
+        systemInstallReconciler = systemInstallReconciler,
+        packageMonitor = packageMonitor,
+    ) {
+        this.derivationDispatcher = derivationDispatcher
+        this.listDeriver = listDeriver
+        this.progressCoalesceWindowMs = progressCoalesceWindowMs
+    }
+
+    private var derivationDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private var listDeriver: AppsListDeriver = AppsListDeriver()
+    private var progressCoalesceWindowMs: Long = DEFAULT_PROGRESS_COALESCE_WINDOW_MS
+
     companion object {
         private const val BANNER_THRESHOLD = 1
         private const val RATINGS_RETRY_MS = 5 * 60 * 1000L
@@ -154,11 +201,12 @@ class AppsViewModel(
 
     private var orchestratorSnapshot: Map<String, OrchestratedDownload> = emptyMap()
 
-    private val progressDispatcher =
+    private val progressDispatcher by lazy {
         CoalescedProgressDispatcher<String, Int>(
             scope = viewModelScope,
             windowMs = progressCoalesceWindowMs,
         )
+    }
 
     private val initialSyncInFlight = MutableStateFlow(true)
 
@@ -170,13 +218,15 @@ class AppsViewModel(
             .map { it.toDerivationInput() }
             .distinctUntilChanged()
             .mapLatest { input ->
-                VersionedAppsDerivedOutput(
-                    input = input,
-                    output = listDeriver.derive(input),
-                )
-            }.flowOn(derivationDispatcher)
+                withContext(derivationDispatcher) {
+                    VersionedAppsDerivedOutput(
+                        input = input,
+                        output = listDeriver.derive(input),
+                    )
+                }
+            }
 
-    val state =
+    val state by lazy {
         combine(_state, derivedStateFlow, progressDispatcher.values) { base, derived, progress ->
             listDeriver.reconcileAndApplyProgress(base, derived, progress)
         }.onStart {
@@ -190,6 +240,7 @@ class AppsViewModel(
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = AppsState(isLoading = true),
         )
+    }
 
     init {
         observeOrchestratorDownloads()

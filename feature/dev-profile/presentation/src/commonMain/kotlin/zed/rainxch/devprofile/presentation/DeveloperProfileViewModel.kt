@@ -1,7 +1,9 @@
 package zed.rainxch.devprofile.presentation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -28,6 +30,7 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
@@ -38,12 +41,29 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 class DeveloperProfileViewModel(
-    private val username: String,
+    savedStateHandle: SavedStateHandle,
     private val repository: DeveloperProfileRepository,
     private val favouritesRepository: FavouritesRepository,
     private val sceneRegistry: SceneRegistry? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
+    internal constructor(
+        username: String,
+        repository: DeveloperProfileRepository,
+        favouritesRepository: FavouritesRepository,
+        sceneRegistry: SceneRegistry? = null,
+        gatewayStatusObserver: GatewayStatusObserver? = null,
+    ) : this(
+        savedStateHandle = SavedStateHandle(mapOf("username" to username)),
+        repository = repository,
+        favouritesRepository = favouritesRepository,
+        sceneRegistry = sceneRegistry,
+        gatewayStatusObserver = gatewayStatusObserver,
+    )
+
+    private val username: String =
+        savedStateHandle.toRoute<GithubStoreGraph.DeveloperProfileScreen>().username
+
     @Volatile
     private var hasLoadedInitialData = false
 

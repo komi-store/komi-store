@@ -1,7 +1,9 @@
 package zed.rainxch.home.presentation.categorylist
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -27,10 +30,24 @@ import zed.rainxch.home.domain.repository.HomeRepository
 import zed.rainxch.home.presentation.model.toHomeRepoCardUi
 
 class CategoryListViewModel(
-    private val category: HomeCategory,
+    savedStateHandle: SavedStateHandle,
     private val homeRepository: HomeRepository,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
+    internal constructor(
+        category: HomeCategory,
+        homeRepository: HomeRepository,
+        tweaksRepository: TweaksRepository,
+    ) : this(
+        savedStateHandle = SavedStateHandle(mapOf("category" to category.name)),
+        homeRepository = homeRepository,
+        tweaksRepository = tweaksRepository,
+    )
+
+    private val route = savedStateHandle.toRoute<GithubStoreGraph.CategoryListScreen>()
+    private val category: HomeCategory =
+        runCatching { HomeCategory.valueOf(route.category) }.getOrDefault(HomeCategory.HOT_RELEASE)
+
     val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "category:${category.name}:${hashCode()}")
     private val sceneScope: CoroutineScope
         get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))

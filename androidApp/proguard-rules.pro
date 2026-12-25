@@ -47,8 +47,8 @@
 
 # ── Navigation Routes ──────────────────────────────────────────────────────
 # Type-safe navigation requires these classes to survive R8
--keep class zed.rainxch.githubstore.app.navigation.GithubStoreGraph { *; }
--keep class zed.rainxch.githubstore.app.navigation.GithubStoreGraph$* { *; }
+-keep class zed.rainxch.core.presentation.navigation.GithubStoreGraph { *; }
+-keep class zed.rainxch.core.presentation.navigation.GithubStoreGraph$* { *; }
 
 # ── Network DTOs – Core Module ─────────────────────────────────────────────
 -keep class zed.rainxch.core.data.dto.** { *; }

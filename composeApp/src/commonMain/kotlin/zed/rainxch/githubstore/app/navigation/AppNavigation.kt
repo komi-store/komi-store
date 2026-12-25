@@ -27,11 +27,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -353,8 +355,7 @@ fun AppNavigation(
                                     runCatching {
                                         HomeCategory.valueOf(args.category)
                                     }.getOrDefault(HomeCategory.HOT_RELEASE)
-                                val categoryViewModel: CategoryListViewModel =
-                                    koinViewModel { parametersOf(category) }
+                                val categoryViewModel: CategoryListViewModel = koinViewModel()
                                 ProvideSceneTicket(
                                     sceneRegistry = sceneRegistry,
                                     ticket = categoryViewModel.sceneTicket,
@@ -703,21 +704,8 @@ fun AppNavigation(
                                 }
                             }
 
-                            composable<GithubStoreGraph.ReviewsScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.ReviewsScreen>()
-                                val reviewsViewModel: ReviewsViewModel =
-                                    koinViewModel {
-                                        parametersOf(
-                                            args.owner,
-                                            args.repo,
-                                            args.sourceHost,
-                                            args.openComposer,
-                                            args.composerRating,
-                                            args.version,
-                                            args.appLabel,
-                                        )
-                                    }
+                            composable<GithubStoreGraph.ReviewsScreen> {
+                                val reviewsViewModel: ReviewsViewModel = koinViewModel()
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = reviewsViewModel.sceneTicket) {
                                     ReviewsRoot(
                                         onNavigateBack = { navController.navigateUp() },
@@ -754,8 +742,7 @@ fun AppNavigation(
                             composable<GithubStoreGraph.RepoIssuesScreen> { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.RepoIssuesScreen>()
-                                val issuesViewModel: IssuesViewModel =
-                                    koinViewModel { parametersOf(args.owner, args.repo) }
+                                val issuesViewModel: IssuesViewModel = koinViewModel()
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = issuesViewModel.sceneTicket) {
                                     IssuesRoot(
                                         onNavigateBack = { navController.navigateUp() },
@@ -773,11 +760,8 @@ fun AppNavigation(
                                 }
                             }
 
-                            composable<GithubStoreGraph.RepoIssueDetailScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.RepoIssueDetailScreen>()
-                                val issueDetailViewModel: IssueDetailViewModel =
-                                    koinViewModel { parametersOf(args.owner, args.repo, args.issueNumber) }
+                            composable<GithubStoreGraph.RepoIssueDetailScreen> {
+                                val issueDetailViewModel: IssueDetailViewModel = koinViewModel()
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = issueDetailViewModel.sceneTicket) {
                                     IssueDetailRoot(
                                         onNavigateBack = { navController.navigateUp() },
@@ -786,11 +770,8 @@ fun AppNavigation(
                                 }
                             }
 
-                            composable<GithubStoreGraph.RepoSecurityScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.RepoSecurityScreen>()
-                                val securityViewModel: SecurityViewModel =
-                                    koinViewModel { parametersOf(args.owner, args.repo) }
+                            composable<GithubStoreGraph.RepoSecurityScreen> {
+                                val securityViewModel: SecurityViewModel = koinViewModel()
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = securityViewModel.sceneTicket) {
                                     SecurityRoot(
                                         onNavigateBack = { navController.navigateUp() },
@@ -802,8 +783,7 @@ fun AppNavigation(
                             composable<GithubStoreGraph.RepoPullsScreen> { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.RepoPullsScreen>()
-                                val pullsViewModel: PullsViewModel =
-                                    koinViewModel { parametersOf(args.owner, args.repo) }
+                                val pullsViewModel: PullsViewModel = koinViewModel()
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = pullsViewModel.sceneTicket) {
                                     PullsRoot(
                                         onNavigateBack = { navController.navigateUp() },
@@ -821,11 +801,8 @@ fun AppNavigation(
                                 }
                             }
 
-                            composable<GithubStoreGraph.MarkdownViewerScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.MarkdownViewerScreen>()
-                                val markdownViewerViewModel: MarkdownViewerViewModel =
-                                    koinViewModel { parametersOf(args.url) }
+                            composable<GithubStoreGraph.MarkdownViewerScreen> {
+                                val markdownViewerViewModel: MarkdownViewerViewModel = koinViewModel()
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = markdownViewerViewModel.sceneTicket) {
                                     MarkdownViewerRoot(
                                         onNavigateBack = { navController.navigateUp() },
@@ -839,9 +816,7 @@ fun AppNavigation(
                                 }
                             }
 
-                            composable<GithubStoreGraph.DeveloperProfileScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.DeveloperProfileScreen>()
+                            composable<GithubStoreGraph.DeveloperProfileScreen> {
                                 DeveloperProfileRoot(
                                     onNavigateBack = {
                                         navController.navigateUp()
@@ -864,10 +839,6 @@ fun AppNavigation(
                                     onOpenRoutingSettings = {
                                         navController.navigate(GithubStoreGraph.MirrorPickerScreen)
                                     },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(args.username)
-                                        },
                                 )
                             }
 
@@ -879,8 +850,7 @@ fun AppNavigation(
                                         val fromReviews =
                                             navController.previousBackStackEntry
                                                 ?.destination
-                                                ?.route
-                                                ?.contains("ReviewsScreen") == true
+                                                ?.hasRoute<GithubStoreGraph.ReviewsScreen>() == true
                                         if (fromReviews) {
                                             navController.navigateUp()
                                         } else {

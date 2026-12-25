@@ -1,7 +1,9 @@
 package zed.rainxch.reviews.presentation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -39,6 +41,7 @@ import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.components.reviews.toUi
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.reviews_cannot_account_too_new
 import zed.rainxch.githubstore.core.presentation.res.reviews_cannot_banned
@@ -54,17 +57,50 @@ import zed.rainxch.reviews.presentation.utils.isReviewsUnavailable
 import zed.rainxch.reviews.presentation.utils.reviewMessage
 
 class ReviewsViewModel(
-    owner: String,
-    repo: String,
-    sourceHost: String?,
-    openComposer: Boolean,
-    composerRating: Int,
-    private val version: String?,
-    private val appLabel: String?,
+    savedStateHandle: SavedStateHandle,
     private val repository: ReviewsRepository,
     private val userSessionRepository: UserSessionRepository,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    @Suppress("LongParameterList")
+    internal constructor(
+        owner: String,
+        repo: String,
+        sourceHost: String?,
+        openComposer: Boolean,
+        composerRating: Int,
+        version: String?,
+        appLabel: String?,
+        repository: ReviewsRepository,
+        userSessionRepository: UserSessionRepository,
+        writeSubmissionRunner: WriteSubmissionRunner? = null,
+    ) : this(
+        savedStateHandle =
+            SavedStateHandle(
+                buildMap {
+                    put("owner", owner)
+                    put("repo", repo)
+                    sourceHost?.let { put("sourceHost", it) }
+                    put("openComposer", openComposer)
+                    put("composerRating", composerRating)
+                    version?.let { put("version", it) }
+                    appLabel?.let { put("appLabel", it) }
+                },
+            ),
+        repository = repository,
+        userSessionRepository = userSessionRepository,
+        writeSubmissionRunner = writeSubmissionRunner,
+    )
+
+    private val route = savedStateHandle.toRoute<GithubStoreGraph.ReviewsScreen>()
+    private val owner: String = route.owner
+    private val repo: String = route.repo
+    private val sourceHost: String? = route.sourceHost
+    private val openComposer: Boolean = route.openComposer
+    private val composerRating: Int = route.composerRating
+    private val version: String? = route.version
+    private val appLabel: String? = route.appLabel
+
     private val writeRunner: WriteSubmissionRunner by lazy {
         writeSubmissionRunner ?: WriteSubmissionRunner()
     }

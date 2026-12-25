@@ -53,11 +53,11 @@ public fun zed.rainxch.githubstore.app.navigation.AppNavigation(navController: a
     - contentWidth: STABLE (class with no mutable properties)
 
 @Composable
-public fun zed.rainxch.githubstore.app.navigation.BottomNavigation(currentScreen: zed.rainxch.githubstore.app.navigation.GithubStoreGraph, onNavigate: kotlin.Function1<zed.rainxch.githubstore.app.navigation.GithubStoreGraph, kotlin.Unit>, isUpdateAvailable: kotlin.Boolean, onSearch: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, hasUnreadAnnouncements: kotlin.Boolean, tabCard: zed.rainxch.core.presentation.components.bars.KomiTabCardState?): kotlin.Unit
+public fun zed.rainxch.githubstore.app.navigation.BottomNavigation(currentScreen: zed.rainxch.core.presentation.navigation.GithubStoreGraph, onNavigate: kotlin.Function1<zed.rainxch.core.presentation.navigation.GithubStoreGraph, kotlin.Unit>, isUpdateAvailable: kotlin.Boolean, onSearch: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, hasUnreadAnnouncements: kotlin.Boolean, tabCard: zed.rainxch.core.presentation.components.bars.KomiTabCardState?): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - currentScreen: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - currentScreen: UNSTABLE (cross-module type without @Stable/@Immutable)
     - onNavigate: STABLE (function type)
     - isUpdateAvailable: STABLE (primitive type)
     - onSearch: STABLE (function type)
@@ -78,11 +78,11 @@ private fun zed.rainxch.githubstore.app.navigation.ClassicNavRow(label: kotlin.S
     - onClick: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.githubstore.app.navigation.DesktopSidebar(currentScreen: zed.rainxch.githubstore.app.navigation.GithubStoreGraph?, onNavigate: kotlin.Function1<zed.rainxch.githubstore.app.navigation.GithubStoreGraph, kotlin.Unit>, rail: kotlin.Boolean, unreadAnnouncementsCount: kotlin.Int, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+public fun zed.rainxch.githubstore.app.navigation.DesktopSidebar(currentScreen: zed.rainxch.core.presentation.navigation.GithubStoreGraph?, onNavigate: kotlin.Function1<zed.rainxch.core.presentation.navigation.GithubStoreGraph, kotlin.Unit>, rail: kotlin.Boolean, unreadAnnouncementsCount: kotlin.Int, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - currentScreen: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - currentScreen: UNSTABLE (cross-module type without @Stable/@Immutable)
     - onNavigate: STABLE (function type)
     - rail: STABLE (primitive type)
     - unreadAnnouncementsCount: STABLE (primitive type)
@@ -173,11 +173,11 @@ private fun zed.rainxch.githubstore.app.navigation.hoverWash(color: androidx.com
     - color: STABLE (marked @Stable or @Immutable)
 
 @Composable
-private fun zed.rainxch.githubstore.app.navigation.navKicker(screen: zed.rainxch.githubstore.app.navigation.GithubStoreGraph): kotlin.String?
+private fun zed.rainxch.githubstore.app.navigation.navKicker(screen: zed.rainxch.core.presentation.navigation.GithubStoreGraph): kotlin.String?
   skippable: false
   restartable: false
   params:
-    - screen: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - screen: UNSTABLE (cross-module type without @Stable/@Immutable)
 
 @Composable
 private fun zed.rainxch.githubstore.app.whatsnew.SheetHeader(entry: zed.rainxch.core.domain.model.announcement.WhatsNewEntry): kotlin.Unit

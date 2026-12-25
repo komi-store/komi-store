@@ -1,7 +1,9 @@
 package zed.rainxch.repopages.presentation.issues
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
@@ -21,6 +23,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -31,12 +34,28 @@ import zed.rainxch.repopages.domain.model.IssueState
 import zed.rainxch.repopages.domain.repository.RepoPagesRepository
 
 class IssuesViewModel(
-    private val owner: String,
-    private val repo: String,
+    savedStateHandle: SavedStateHandle,
     private val repository: RepoPagesRepository,
     private val userSessionRepository: UserSessionRepository,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    internal constructor(
+        owner: String,
+        repo: String,
+        repository: RepoPagesRepository,
+        userSessionRepository: UserSessionRepository,
+        writeSubmissionRunner: WriteSubmissionRunner? = null,
+    ) : this(
+        savedStateHandle = SavedStateHandle(mapOf("owner" to owner, "repo" to repo)),
+        repository = repository,
+        userSessionRepository = userSessionRepository,
+        writeSubmissionRunner = writeSubmissionRunner,
+    )
+
+    private val route = savedStateHandle.toRoute<GithubStoreGraph.RepoIssuesScreen>()
+    private val owner: String = route.owner
+    private val repo: String = route.repo
+
     val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "issues:$owner/$repo:${hashCode()}")
     private val sceneScope: CoroutineScope
         get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))

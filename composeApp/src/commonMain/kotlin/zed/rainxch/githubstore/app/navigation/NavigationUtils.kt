@@ -1,39 +1,42 @@
 package zed.rainxch.githubstore.app.navigation
 
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.toRoute
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 
 fun NavBackStackEntry?.bottomNavIndex(): Int? {
-    val route = this?.destination?.route ?: return null
+    val destination = this?.destination ?: return null
     return when {
-        route.contains("ExploreScreen") -> 0
-        route.contains("ChartsScreen") -> 1
-        route.contains("AppsScreen") -> 2
-        route.contains("ProfileScreen") -> 3
+        destination.hasRoute<GithubStoreGraph.ExploreScreen>() -> 0
+        destination.hasRoute<GithubStoreGraph.ChartsScreen>() -> 1
+        destination.hasRoute<GithubStoreGraph.AppsScreen>() -> 2
+        destination.hierarchy.any { it.hasRoute<GithubStoreGraph.ProfileGraph.ProfileScreen>() } -> 3
         else -> null
     }
 }
 
+@Suppress("CyclomaticComplexMethod", "ReturnCount")
 fun NavBackStackEntry?.getCurrentScreen(): GithubStoreGraph? {
     if (this == null) return null
-    val route = destination.route ?: return null
-
+    val dest = destination
     return when {
-        route.contains("ExploreScreen") -> GithubStoreGraph.ExploreScreen
-        route.contains("ChartsScreen") -> GithubStoreGraph.ChartsScreen
-        route.contains("SearchScreen") -> toRoute<GithubStoreGraph.SearchScreen>()
-        route.contains("AuthenticationScreen") -> GithubStoreGraph.AuthenticationScreen
-        route.contains("DetailsScreen") -> toRoute<GithubStoreGraph.DetailsScreen>()
-        route.contains("DeveloperProfileScreen") -> toRoute<GithubStoreGraph.DeveloperProfileScreen>()
-        route.contains("ProfileScreen") -> GithubStoreGraph.ProfileGraph.ProfileScreen
-        route.contains("TweaksScreen") -> GithubStoreGraph.TweaksScreen
-        route.contains("MirrorPickerScreen") -> GithubStoreGraph.MirrorPickerScreen
-        route.contains("RecentlyViewedScreen") -> GithubStoreGraph.RecentlyViewedScreen
-        route.contains("FavouritesScreen") -> GithubStoreGraph.FavouritesScreen
-        route.contains("StarredReposScreen") -> GithubStoreGraph.StarredReposScreen
-        route.contains("AppsScreen") -> GithubStoreGraph.AppsScreen
-        route.contains("WhatsNewHistoryScreen") -> GithubStoreGraph.WhatsNewHistoryScreen
-        route.contains("AnnouncementsScreen") -> GithubStoreGraph.AnnouncementsScreen
+        dest.hasRoute<GithubStoreGraph.ExploreScreen>() -> GithubStoreGraph.ExploreScreen
+        dest.hasRoute<GithubStoreGraph.ChartsScreen>() -> GithubStoreGraph.ChartsScreen
+        dest.hasRoute<GithubStoreGraph.SearchScreen>() -> toRoute<GithubStoreGraph.SearchScreen>()
+        dest.hasRoute<GithubStoreGraph.AuthenticationScreen>() -> GithubStoreGraph.AuthenticationScreen
+        dest.hasRoute<GithubStoreGraph.DetailsScreen>() -> toRoute<GithubStoreGraph.DetailsScreen>()
+        dest.hasRoute<GithubStoreGraph.DeveloperProfileScreen>() -> toRoute<GithubStoreGraph.DeveloperProfileScreen>()
+        dest.hierarchy.any { it.hasRoute<GithubStoreGraph.ProfileGraph.ProfileScreen>() } -> GithubStoreGraph.ProfileGraph.ProfileScreen
+        dest.hasRoute<GithubStoreGraph.TweaksScreen>() -> GithubStoreGraph.TweaksScreen
+        dest.hasRoute<GithubStoreGraph.MirrorPickerScreen>() -> GithubStoreGraph.MirrorPickerScreen
+        dest.hasRoute<GithubStoreGraph.RecentlyViewedScreen>() -> GithubStoreGraph.RecentlyViewedScreen
+        dest.hasRoute<GithubStoreGraph.FavouritesScreen>() -> GithubStoreGraph.FavouritesScreen
+        dest.hasRoute<GithubStoreGraph.StarredReposScreen>() -> GithubStoreGraph.StarredReposScreen
+        dest.hasRoute<GithubStoreGraph.AppsScreen>() -> GithubStoreGraph.AppsScreen
+        dest.hasRoute<GithubStoreGraph.WhatsNewHistoryScreen>() -> GithubStoreGraph.WhatsNewHistoryScreen
+        dest.hasRoute<GithubStoreGraph.AnnouncementsScreen>() -> GithubStoreGraph.AnnouncementsScreen
         else -> null
     }
 }
