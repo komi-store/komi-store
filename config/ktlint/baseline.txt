@@ -1,6 +1,5 @@
 compose:content-slot-reused core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/adaptive/AdaptiveListDetail.kt
 compose:content-slot-reused core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/badge/KomiBadge.kt
-compose:content-slot-reused core/presentation/src/jvmMain/kotlin/zed/rainxch/core/presentation/components/ScrollbarContainer.jvm.kt
 compose:lambda-param-event-trailing core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/chips/KomiChip.kt
 compose:lambda-param-event-trailing core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/inputs/KomiTextField.kt
 compose:lambda-param-event-trailing feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/SourcesSectionContent.kt
@@ -16,9 +15,7 @@ compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/gith
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/components/SessionExpiredDialog.kt
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/navigation/AppNavigation.kt
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/whatsnew/WhatsNewSheet.kt
-compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/AlertBlockQuote.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/ExpandableDetails.kt
-compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/SyntaxHighlightedCode.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/personality/utils/PersonalityPreview.kt
 compose:modifier-missing-check feature/apps/presentation/src/commonMain/kotlin/zed/rainxch/apps/presentation/components/AdvancedAppSettingsBottomSheet.kt
 compose:modifier-missing-check feature/apps/presentation/src/commonMain/kotlin/zed/rainxch/apps/presentation/components/AppsTopbar.kt

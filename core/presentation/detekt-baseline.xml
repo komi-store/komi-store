@@ -14,12 +14,8 @@
     <ID>CyclomaticComplexMethod:KomiList.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun KomiListRow( title: String, modifier: Modifier = Modifier, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -&gt; Unit)? = null, onLongClick: (() -&gt; Unit)? = null, strong: Boolean = false, destructive: Boolean = false, selected: Boolean = false, enabled: Boolean = true, showDivider: Boolean = false, trailing: @Composable (() -&gt; Unit)? = null, )</ID>
     <ID>CyclomaticComplexMethod:KomiRepoCard.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun KomiRepoCard( name: String, owner: String, language: String, description: String, platforms: ImmutableList&lt;DiscoveryPlatform&gt;, stars: Int, downloads: Int, releasedAgoDays: Int, onOpen: () -&gt; Unit, modifier: Modifier = Modifier, onLongPress: (() -&gt; Unit)? = null, monogram: String? = null, imageUrl: String? = null, feed: KomiRepoCardFeed = KomiRepoCardFeed.Plain, rank: Int = 1, version: String? = null, dailyStars: Int = 0, compact: Boolean = false, index: Int = 0, tilt: Boolean = false, releasedAt: String? = null, ratingAverage: Double? = null, ratingCount: Int = 0, )</ID>
     <ID>CyclomaticComplexMethod:KomiSurface.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun MangaSurface( personality: MangaPersonality, modifier: Modifier = Modifier, elevation: KomiSurfaceElevation, paper: KomiSurfacePaper, screentone: KomiScreentone, screentoneBoost: Float, onClick: (() -&gt; Unit)?, onLongClick: (() -&gt; Unit)?, hoverEnabled: Boolean?, tilt: Float, topEdgeOnly: Boolean, contentPadding: PaddingValues, content: @Composable () -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:SyntaxHighlightedCode.kt$private fun languageOf(hint: String): SyntaxLanguage</ID>
     <ID>CyclomaticComplexMethod:TimeFormatters.kt$private fun parseIsoInstantLenient(isoInstant: String): Instant?</ID>
-    <ID>FunctionNaming:ScrollbarContainer.jvm.kt$private fun GridScrollbarAdapter( gridState: LazyGridState, ): GridScrollbarAdapterBase</ID>
-    <ID>FunctionNaming:ScrollbarContainer.jvm.kt$private fun StaggeredGridScrollbarAdapter( gridState: LazyStaggeredGridState, ): GridScrollbarAdapterBase</ID>
     <ID>LongParameterList:KomiText.kt$( type: zed.rainxch.core.presentation.personality.model.PersonalityType, role: KomiTextRole, fontSize: TextUnit, fontWeight: FontWeight?, letterSpacing: TextUnit, lineHeight: TextUnit, )</ID>
-    <ID>LongParameterList:ScrollbarContainer.jvm.kt$GridScrollbarAdapterBase$( private val totalItemsCount: () -&gt; Int, private val firstVisibleIndex: () -&gt; Int?, private val firstVisibleOffsetY: () -&gt; Int, private val estimateContentSize: () -&gt; Float, private val scrollToItem: suspend (Int) -&gt; Unit, private val scrollByPixels: (Float) -&gt; Unit, private val measureResult: () -&gt; Any, )</ID>
     <ID>MagicNumber:ClassicColors.kt$0xFF000000</ID>
     <ID>MagicNumber:ClassicColors.kt$0xFF00164E</ID>
     <ID>MagicNumber:ClassicColors.kt$0xFF002022</ID>
@@ -125,25 +121,19 @@
     <ID>MagicNumber:MangaColors.kt$0xFFFAF5EA</ID>
     <ID>MagicNumber:MangaColors.kt$0xFFFF6B5E</ID>
     <ID>MagicNumber:MangaColors.kt$0xFFFFFFFF</ID>
-    <ID>MagicNumber:SyntaxHighlightedCode.kt$0xFF000000</ID>
     <ID>MagicNumber:TimeFormatters.kt$10</ID>
     <ID>MagicNumber:TimeFormatters.kt$11</ID>
     <ID>MagicNumber:TimeFormatters.kt$24</ID>
     <ID>MagicNumber:TimeFormatters.kt$3</ID>
     <ID>MagicNumber:TimeFormatters.kt$4</ID>
     <ID>MagicNumber:TimeFormatters.kt$7</ID>
-    <ID>MatchingDeclarationName:AlertBlockQuote.kt$GithubAlertKind</ID>
-    <ID>ReturnCount:AlertBlockQuote.kt$GithubAlertKind.Companion$fun parse(blockquoteText: String): Match?</ID>
     <ID>ReturnCount:GithubStoreMarkdownComponents.kt$private fun findChildRecursive( node: ASTNode, type: IElementType, ): ASTNode?</ID>
     <ID>ReturnCount:GithubStoreMarkdownComponents.kt$private fun findEnclosingLinkDestination( imageNode: ASTNode, content: String, ): String?</ID>
     <ID>ReturnCount:GridColumns.kt$fun gridColumnCount( contentWidthDp: Float, maxCardWidthDp: Float, spacingDp: Float = CardGridSpec.GridSpacing.value, ): Int</ID>
     <ID>ReturnCount:KomiTopBar.kt$private fun mangaTitle( title: String, accentSub: String?, accent: Color, ): AnnotatedString</ID>
     <ID>ReturnCount:MarkdownImageTransformer.kt$MarkdownImageTransformer$@Composable override fun transform(link: String): ImageData?</ID>
-    <ID>ReturnCount:ScrollbarContainer.jvm.kt$internal fun estimateGridContentHeight( totalItemsCount: Int, visibleItems: List&lt;GridItemExtent&gt;, lanes: Int, mainAxisItemSpacing: Int, contentPadding: Int, ): Float</ID>
     <ID>ReturnCount:ScrollbarContainer.jvm.kt$private fun estimateStaggeredGridContentSize(layoutInfo: LazyStaggeredGridLayoutInfo): Float</ID>
-    <ID>ReturnCount:SyntaxHighlightedCode.kt$private fun buildHighlighted( code: String, language: SyntaxLanguage, isDark: Boolean, ): AnnotatedString</ID>
     <ID>ReturnCount:TimeFormatters.kt$private fun parseIsoInstantLenient(isoInstant: String): Instant?</ID>
-    <ID>TooGenericExceptionCaught:InstalledAppIcon.android.kt$t: Throwable</ID>
     <ID>TooManyFunctions:KomiBadge.kt$zed.rainxch.core.presentation.components.badge.KomiBadge.kt</ID>
     <ID>TooManyFunctions:KomiButton.kt$zed.rainxch.core.presentation.components.buttons.KomiButton.kt</ID>
     <ID>TooManyFunctions:KomiChip.kt$zed.rainxch.core.presentation.components.chips.KomiChip.kt</ID>
@@ -156,6 +146,5 @@
     <ID>TooManyFunctions:KomiTextField.kt$zed.rainxch.core.presentation.components.inputs.KomiTextField.kt</ID>
     <ID>TooManyFunctions:KomiToast.kt$zed.rainxch.core.presentation.components.overlays.KomiToast.kt</ID>
     <ID>TooManyFunctions:KomiTopBar.kt$zed.rainxch.core.presentation.components.bars.KomiTopBar.kt</ID>
-    <ID>UnusedPrivateMember:SyntaxHighlightedCode.kt$@Suppress("UnusedReceiverParameter") private fun MarkdownElementTypes.placeholder(): Nothing</ID>
   </CurrentIssues>
 </SmellBaseline>

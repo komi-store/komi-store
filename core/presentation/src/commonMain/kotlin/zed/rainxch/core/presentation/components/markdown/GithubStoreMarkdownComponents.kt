@@ -3,12 +3,17 @@ package zed.rainxch.core.presentation.components.markdown
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownHighlightedCodeBlock
+import com.mikepenz.markdown.compose.elements.MarkdownHighlightedCodeFence
 import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
+import dev.snipme.highlights.Highlights
+import dev.snipme.highlights.model.SyntaxThemes
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -19,11 +24,13 @@ fun githubStoreMarkdownComponents(
     isDark: Boolean,
 ): MarkdownComponents =
     markdownComponents(
-        blockQuote = { model ->
-            AlertBlockQuote(
-                model = model,
-                imageTransformer = imageTransformer,
-                fallback = { defaultBlockQuoteFallback(model) },
+        codeBlock = { model ->
+            val highlights = remember(isDark) { Highlights.Builder().theme(SyntaxThemes.default(darkMode = isDark)) }
+            MarkdownHighlightedCodeBlock(
+                content = model.content,
+                node = model.node,
+                style = model.typography.code,
+                highlightsBuilder = highlights,
             )
         },
         codeFence = { model ->
@@ -40,7 +47,13 @@ fun githubStoreMarkdownComponents(
                     imageTransformer = imageTransformer,
                 )
             } else {
-                SyntaxHighlightedCode(model, isDark)
+                val highlights = remember(isDark) { Highlights.Builder().theme(SyntaxThemes.default(darkMode = isDark)) }
+                MarkdownHighlightedCodeFence(
+                    content = model.content,
+                    node = model.node,
+                    style = model.typography.code,
+                    highlightsBuilder = highlights,
+                )
             }
         },
         image = { model -> LinkAwareMarkdownImage(model.content, model.node, imageTransformer) },

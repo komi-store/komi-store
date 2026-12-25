@@ -21,6 +21,7 @@ fun createKomiImageLoader(
         .components {
             add(KtorNetworkFetcherFactory(httpClient = httpClientProvider))
             add(SvgDecoder.Factory())
+            addPlatformCoilComponents()
         }.decoderCoroutineContext(Dispatchers.IO.limitedParallelism(MAX_COIL_DECODE_PARALLELISM))
         .maxBitmapSize(Size(MAX_COIL_BITMAP_SIDE_PX, MAX_COIL_BITMAP_SIDE_PX))
         .build()

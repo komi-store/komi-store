@@ -5,7 +5,7 @@ import android.content.Intent
 import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +16,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
+import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.tweaks.presentation.res.tweaks_download_directory_android_external
 import zed.rainxch.tweaks.presentation.res.tweaks_download_directory_android_internal
@@ -48,13 +49,13 @@ actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResul
                 .getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                 ?.let { File(it, "custom").absolutePath }
         val internalCustom = File(context.filesDir, "downloads/custom").absolutePath
-        AlertDialog(
+        KomiDialog(
             onDismissRequest = { showFolderChooser = false },
             title = {
                 KomiText(text = stringResource(TweaksRes.string.tweaks_download_directory_picker_title))
             },
             text = {
-                androidx.compose.foundation.layout.Column {
+                Column {
                     if (externalCustom != null) {
                         KomiButton(
                             onClick = {

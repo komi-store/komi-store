@@ -15,16 +15,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.chips.KomiChip
 import zed.rainxch.core.presentation.components.chips.KomiChipKind
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
@@ -84,14 +82,16 @@ private fun PullsScreen(
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KomiChip(
@@ -110,27 +110,34 @@ private fun PullsScreen(
             }
 
             when {
-                state.isLoading -> RepoPagesLoading()
+                state.isLoading -> {
+                    RepoPagesLoading()
+                }
 
-                state.errorMessage != null -> RepoPagesError(
-                    message = state.errorMessage,
-                    onRetry = { onAction(PullsAction.OnRetry) },
-                )
+                state.errorMessage != null -> {
+                    RepoPagesError(
+                        message = state.errorMessage,
+                        onRetry = { onAction(PullsAction.OnRetry) },
+                    )
+                }
 
                 state.pulls.isEmpty() -> {
-                    val emptyText = if (state.filter == IssueState.OPEN) {
-                        stringResource(Res.string.repo_pages_pulls_empty_open)
-                    } else {
-                        stringResource(Res.string.repo_pages_pulls_empty_closed)
-                    }
+                    val emptyText =
+                        if (state.filter == IssueState.OPEN) {
+                            stringResource(Res.string.repo_pages_pulls_empty_open)
+                        } else {
+                            stringResource(Res.string.repo_pages_pulls_empty_closed)
+                        }
                     RepoPagesEmpty(message = emptyText)
                 }
 
-                else -> PullsList(
-                    state = state,
-                    onLoadMore = { onAction(PullsAction.OnLoadMore) },
-                    onOpenPull = { onAction(PullsAction.OnOpenPull(it)) },
-                )
+                else -> {
+                    PullsList(
+                        state = state,
+                        onLoadMore = { onAction(PullsAction.OnLoadMore) },
+                        onOpenPull = { onAction(PullsAction.OnOpenPull(it)) },
+                    )
+                }
             }
         }
     }
@@ -143,16 +150,11 @@ private fun PullsList(
     onOpenPull: (Int) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
-    }
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = !state.endReached && !state.isLoadingMore && !state.isLoading && state.errorMessage == null,
+        onLoadMore = onLoadMore,
+    )
 
     LazyColumn(
         state = listState,
@@ -193,17 +195,19 @@ private fun PullRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val statusColors = LocalStatusColors.current
-            val pullStateColor = when (pull.state) {
-                PullRequestState.OPEN -> statusColors.pullOpen
-                PullRequestState.MERGED -> statusColors.pullMerged
-                PullRequestState.CLOSED -> statusColors.pullClosed
-            }
+            val pullStateColor =
+                when (pull.state) {
+                    PullRequestState.OPEN -> statusColors.pullOpen
+                    PullRequestState.MERGED -> statusColors.pullMerged
+                    PullRequestState.CLOSED -> statusColors.pullClosed
+                }
 
             Box(
-                modifier = Modifier
-                    .padding(top = 5.dp)
-                    .size(10.dp)
-                    .background(color = pullStateColor, shape = RoundedCornerShape(shape.cornerSmall)),
+                modifier =
+                    Modifier
+                        .padding(top = 5.dp)
+                        .size(10.dp)
+                        .background(color = pullStateColor, shape = RoundedCornerShape(shape.cornerSmall)),
             )
 
             Column(
@@ -216,9 +220,10 @@ private fun PullRow(
                             text = stringResource(Res.string.repo_pages_pr_draft),
                             role = KomiTextRole.Caption,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier
-                                .background(colors.surfaceContainerHigh, RoundedCornerShape(shape.cornerSmall))
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            modifier =
+                                Modifier
+                                    .background(colors.surfaceContainerHigh, RoundedCornerShape(shape.cornerSmall))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
 
@@ -232,8 +237,9 @@ private fun PullRow(
                 }
 
                 KomiText(
-                    text = "#${pull.number} · " +
-                        stringResource(Res.string.repo_pages_issue_opened_by, pull.authorLogin),
+                    text =
+                        "#${pull.number} · " +
+                            stringResource(Res.string.repo_pages_issue_opened_by, pull.authorLogin),
                     role = KomiTextRole.Body,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,

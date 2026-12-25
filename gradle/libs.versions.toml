@@ -171,6 +171,7 @@ jetbrains-bundle = { module = "org.jetbrains.androidx.core:core-bundle", version
 
 # Markdown
 markdown-renderer = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
+markdown-renderer-code = { module = "com.mikepenz:multiplatform-markdown-renderer-code", version.ref = "markdownRenderer" }
 highlights = { module = "dev.snipme:highlights", version.ref = "highlights" }
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 

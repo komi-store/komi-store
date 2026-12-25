@@ -7,6 +7,7 @@ kotlin {
         commonMain {
             dependencies {
                 implementation(libs.kotlinx.collections.immutable)
+                implementation(libs.kotlinx.datetime)
 
                 implementation(projects.core.domain)
                 implementation(projects.core.presentation)

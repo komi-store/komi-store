@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,7 +25,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ripple
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -52,9 +54,6 @@ import zed.rainxch.core.presentation.personality.manga.decoration.inkFocusRing
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.spacing.Spacing
-
-private val SegmentPill = 999.dp
-private val SegmentInnerCorner = 8.dp
 
 @Composable
 fun <T> KomiSegmented(
@@ -178,50 +177,36 @@ private fun <T> ClassicSegmented(
     val colors = LocalPersonality.current.colors
     val metrics = size.metrics
 
-    Row(
+    SingleChoiceSegmentedButtonRow(
         modifier = modifier.height(metrics.box),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEachIndexed { index, item ->
             val active = selected == item.value
-            ClassicSegmentCell(
-                item = item,
-                active = active,
-                shape = segmentShape(index = index, count = items.size, active = active),
-                colors = colors,
-                metrics = metrics,
-                onSelect = onSelect,
-            )
+            SegmentedButton(
+                selected = active,
+                onClick = { onSelect(item.value) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = items.size),
+                modifier = Modifier.fillMaxHeight().defaultMinSize(minWidth = metrics.box),
+                colors =
+                    SegmentedButtonDefaults.colors(
+                        activeContainerColor = colors.primary,
+                        activeContentColor = colors.onPrimary,
+                        activeBorderColor = colors.primary,
+                        inactiveContainerColor = colors.surfaceVariant,
+                        inactiveContentColor = colors.onSurfaceVariant,
+                        inactiveBorderColor = colors.outlineVariant,
+                    ),
+                contentPadding = PaddingValues(horizontal = Spacing.md),
+                icon = {},
+            ) {
+                SegmentContent(
+                    item = item,
+                    contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                    iconSize = metrics.icon,
+                    textRole = KomiTextRole.Label,
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun <T> ClassicSegmentCell(
-    item: KomiSegmentedItem<T>,
-    active: Boolean,
-    shape: Shape,
-    colors: zed.rainxch.core.presentation.personality.model.PersonalityColors,
-    metrics: KomiIconButtonMetrics,
-    onSelect: (T) -> Unit,
-) {
-    val background = if (active) colors.primary else colors.surfaceVariant
-    val contentColor = if (active) colors.onPrimary else colors.onSurfaceVariant
-    val interaction = remember { MutableInteractionSource() }
-
-    Box(
-        modifier =
-            Modifier
-                .fillMaxHeight()
-                .defaultMinSize(minWidth = metrics.box)
-                .clip(shape)
-                .background(background)
-                .clickable(interactionSource = interaction, indication = ripple()) { onSelect(item.value) }
-                .padding(horizontal = Spacing.md),
-        contentAlignment = Alignment.Center,
-    ) {
-        SegmentContent(item = item, contentColor = contentColor, iconSize = metrics.icon, textRole = KomiTextRole.Label)
     }
 }
 
@@ -252,37 +237,6 @@ private fun SegmentContent(
                 color = contentColor,
                 maxLines = 1,
             )
-        }
-    }
-}
-
-private fun segmentShape(
-    index: Int,
-    count: Int,
-    active: Boolean,
-): Shape {
-    if (active || count == 1) return RoundedCornerShape(SegmentPill)
-    return when (index) {
-        0 -> {
-            RoundedCornerShape(
-                topStart = SegmentPill,
-                bottomStart = SegmentPill,
-                topEnd = SegmentInnerCorner,
-                bottomEnd = SegmentInnerCorner,
-            )
-        }
-
-        count - 1 -> {
-            RoundedCornerShape(
-                topStart = SegmentInnerCorner,
-                bottomStart = SegmentInnerCorner,
-                topEnd = SegmentPill,
-                bottomEnd = SegmentPill,
-            )
-        }
-
-        else -> {
-            RoundedCornerShape(SegmentInnerCorner)
         }
     }
 }

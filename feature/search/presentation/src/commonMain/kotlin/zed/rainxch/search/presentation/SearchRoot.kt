@@ -77,6 +77,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.model.toUi
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -271,43 +272,15 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyStaggeredGridState()
 
-    val currentState by rememberUpdatedState(state)
-
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val totalItems = layoutInfo.totalItemsCount
-            val visibleItems = layoutInfo.visibleItemsInfo
-
-            if (totalItems == 0 ||
-                currentState.isLoadingMore ||
-                currentState.isLoading ||
-                !currentState.hasMorePages
-            ) {
-                return@derivedStateOf false
-            }
-
-            val lastVisibleItem = visibleItems.maxByOrNull { it.index } ?: return@derivedStateOf false
-            val viewportEndOffset = layoutInfo.viewportEndOffset
-
-            val hasEmptySpaceAtBottom =
-                lastVisibleItem.index == totalItems - 1 &&
-                        lastVisibleItem.offset.y + lastVisibleItem.size.height < viewportEndOffset
-
-            val threshold = (totalItems * 0.8f).toInt()
-            val isNearEnd = lastVisibleItem.index >= threshold
-
-            isNearEnd || hasEmptySpaceAtBottom
-        }
-    }
-
     val currentOnAction by rememberUpdatedState(onAction)
 
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            currentOnAction(SearchAction.LoadMore)
-        }
-    }
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = state.hasMorePages && !state.isLoadingMore && !state.isLoading && state.errorMessage == null,
+        onLoadMore = { currentOnAction(SearchAction.LoadMore) },
+        useFractionThreshold = true,
+        refreshKey = state.repositories.size,
+    )
 
     LaunchedEffect(
         state.repositories.size,
@@ -325,28 +298,6 @@ fun SearchScreen(
             !state.isLoading
         ) {
             currentOnAction(SearchAction.LoadMore)
-        }
-    }
-
-    LaunchedEffect(listState.layoutInfo.totalItemsCount, listState.layoutInfo.viewportEndOffset) {
-        val layoutInfo = listState.layoutInfo
-        val visibleItems = layoutInfo.visibleItemsInfo
-        val lastVisible = visibleItems.maxByOrNull { it.index }
-
-        if (lastVisible != null &&
-            layoutInfo.totalItemsCount > 0 &&
-            !state.isLoadingMore &&
-            !state.isLoading &&
-            state.hasMorePages
-        ) {
-            val hasEmptySpace =
-                lastVisible.index == layoutInfo.totalItemsCount - 1 &&
-                        lastVisible.offset.y + lastVisible.size.height < layoutInfo.viewportEndOffset
-
-            if (hasEmptySpace) {
-                delay(100.milliseconds)
-                currentOnAction(SearchAction.LoadMore)
-            }
         }
     }
 

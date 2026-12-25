@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,30 +17,28 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import zed.rainxch.core.presentation.components.overlays.KomiToastState
-import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiFab
 import zed.rainxch.core.presentation.components.chips.KomiChip
 import zed.rainxch.core.presentation.components.chips.KomiChipKind
+import zed.rainxch.core.presentation.components.inputs.KomiTextField
 import zed.rainxch.core.presentation.components.overlays.KomiSheet
+import zed.rainxch.core.presentation.components.overlays.KomiToastState
+import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
-import zed.rainxch.core.presentation.components.inputs.KomiTextField
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalStatusColors
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
@@ -97,7 +95,7 @@ fun IssuesRoot(
                 is IssuesAction.OnOpenIssue -> onOpenIssue(action.issueNumber)
                 else -> viewModel.onAction(action)
             }
-        }
+        },
     )
 }
 
@@ -105,7 +103,7 @@ fun IssuesRoot(
 private fun IssuesScreen(
     state: IssuesUiState,
     toastState: KomiToastState,
-    onAction: (IssuesAction) -> Unit
+    onAction: (IssuesAction) -> Unit,
 ) {
     KomiScaffold(
         topBar = {
@@ -131,14 +129,16 @@ private fun IssuesScreen(
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KomiChip(
@@ -161,33 +161,40 @@ private fun IssuesScreen(
             }
 
             when {
-                state.isLoading -> RepoPagesLoading()
+                state.isLoading -> {
+                    RepoPagesLoading()
+                }
 
-                state.errorMessage != null -> RepoPagesError(
-                    message = state.errorMessage,
-                    onRetry = {
-                        onAction(IssuesAction.OnRetry)
-                    },
-                )
+                state.errorMessage != null -> {
+                    RepoPagesError(
+                        message = state.errorMessage,
+                        onRetry = {
+                            onAction(IssuesAction.OnRetry)
+                        },
+                    )
+                }
 
                 state.issues.isEmpty() -> {
-                    val emptyText = if (state.filter == IssueState.OPEN) {
-                        stringResource(Res.string.repo_pages_issues_empty_open)
-                    } else {
-                        stringResource(Res.string.repo_pages_issues_empty_closed)
-                    }
+                    val emptyText =
+                        if (state.filter == IssueState.OPEN) {
+                            stringResource(Res.string.repo_pages_issues_empty_open)
+                        } else {
+                            stringResource(Res.string.repo_pages_issues_empty_closed)
+                        }
                     RepoPagesEmpty(message = emptyText)
                 }
 
-                else -> IssuesList(
-                    state = state,
-                    onLoadMore = {
-                        onAction(IssuesAction.OnLoadMore)
-                    },
-                    onOpenIssue = {
-                        onAction(IssuesAction.OnOpenIssue(it))
-                    },
-                )
+                else -> {
+                    IssuesList(
+                        state = state,
+                        onLoadMore = {
+                            onAction(IssuesAction.OnLoadMore)
+                        },
+                        onOpenIssue = {
+                            onAction(IssuesAction.OnOpenIssue(it))
+                        },
+                    )
+                }
             }
         }
     }
@@ -206,10 +213,11 @@ private fun NewIssueSheet(
         title = stringResource(Res.string.repo_pages_new_issue),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             KomiTextField(
@@ -248,16 +256,11 @@ private fun IssuesList(
     onOpenIssue: (Int) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
-    }
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = !state.endReached && !state.isLoadingMore && !state.isLoading && state.errorMessage == null,
+        onLoadMore = onLoadMore,
+    )
 
     LazyColumn(
         state = listState,
@@ -267,13 +270,13 @@ private fun IssuesList(
     ) {
         items(
             items = state.issues,
-            key = { it.issueId }
+            key = { it.issueId },
         ) { issue ->
             IssueRow(
                 issue = issue,
                 onClick = {
                     onOpenIssue(issue.issueId)
-                }
+                },
             )
         }
 
@@ -307,17 +310,19 @@ private fun IssueRow(
         ) {
             val statusColors = LocalStatusColors.current
             Box(
-                modifier = Modifier
-                    .padding(top = 5.dp)
-                    .size(10.dp)
-                    .background(
-                        color = if (issue.state == IssueState.OPEN) {
-                            statusColors.issueOpen
-                        } else {
-                            statusColors.issueClosed
-                        },
-                        shape = RoundedCornerShape(shape.cornerSmall),
-                    ),
+                modifier =
+                    Modifier
+                        .padding(top = 5.dp)
+                        .size(10.dp)
+                        .background(
+                            color =
+                                if (issue.state == IssueState.OPEN) {
+                                    statusColors.issueOpen
+                                } else {
+                                    statusColors.issueClosed
+                                },
+                            shape = RoundedCornerShape(shape.cornerSmall),
+                        ),
             )
 
             Column(
@@ -333,10 +338,11 @@ private fun IssueRow(
                 )
 
                 KomiText(
-                    text = "#${issue.issueId} · " +
+                    text =
+                        "#${issue.issueId} · " +
                             stringResource(
                                 Res.string.repo_pages_issue_opened_by,
-                                issue.authorLogin
+                                issue.authorLogin,
                             ),
                     role = KomiTextRole.Body,
                     color = colors.onSurfaceVariant,

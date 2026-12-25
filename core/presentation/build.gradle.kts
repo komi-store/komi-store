@@ -22,6 +22,7 @@ kotlin {
                 implementation(libs.androidx.compose.ui.tooling.preview)
 
                 implementation(libs.markdown.renderer)
+                implementation(libs.markdown.renderer.code)
                 implementation(libs.highlights)
                 implementation(libs.material.kolor)
             }

@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,11 +43,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.model.apk.ApkInspection
 import zed.rainxch.core.domain.model.apk.ApkPermission
 import zed.rainxch.core.domain.model.apk.ProtectionLevel
@@ -652,13 +651,12 @@ private fun protectionStyle(level: ProtectionLevel): Pair<Color, String> {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Modifier.copyableOnLongPress(value: String): Modifier {
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val clipboardHelper = koinInject<ClipboardHelper>()
     val haptic = LocalHapticFeedback.current
     return this.combinedClickable(
         onClick = {},
         onLongClick = {
-            clipboard.setText(AnnotatedString(value))
+            clipboardHelper.copy(label = "apk_inspect", text = value)
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         },
     )
