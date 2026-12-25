@@ -65,6 +65,9 @@ kotlin {
             implementation(projects.feature.tweaks.presentation)
 
             implementation(libs.jetbrains.compose.navigation)
+            implementation(libs.jetbrains.compose.material3.adaptive)
+            implementation(libs.jetbrains.compose.material3.adaptive.layout)
+            implementation(libs.jetbrains.compose.material3.adaptive.navigation)
             implementation(libs.koin.compose.viewmodel.navigation)
             implementation(libs.bundles.koin.common)
 

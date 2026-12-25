@@ -92,6 +92,7 @@ import zed.rainxch.core.domain.utils.ReleaseLines
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.platforms
 import zed.rainxch.core.domain.utils.toDiscoveryPlatform
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.daysSinceIso
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.details.domain.model.ApkValidationResult
@@ -153,10 +154,7 @@ private const val RELEASES_REVALIDATE_MIN_AGE_MS = 60L * 60L * 1000L
 
 @Suppress("LongParameterList")
 class DetailsViewModel(
-    private val repositoryId: Long,
-    private val ownerParam: String,
-    private val repoParam: String,
-    private val sourceHostParam: String?,
+    args: GithubStoreGraph.DetailsScreen,
     private val detailsRepository: DetailsRepository,
     private val installer: Installer,
     private val platform: Platform,
@@ -169,7 +167,6 @@ class DetailsViewModel(
     private val syncInstalledAppsUseCase: SyncInstalledAppsUseCase,
     private val translationRepository: TranslationRepository,
     private val logger: KomiStoreLogger,
-    private val isComingFromUpdate: Boolean,
     private val tweaksRepository: TweaksRepository,
     private val seenReposRepository: SeenReposRepository,
     private val installationManager: InstallationManager,
@@ -181,10 +178,85 @@ class DetailsViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val reviewsRepository: ReviewsRepository,
     private val appScope: CoroutineScope,
-    private val packageNameParam: String? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    private val repositoryId: Long = args.repositoryId
+    private val ownerParam: String = args.owner
+    private val repoParam: String = args.repo
+    private val sourceHostParam: String? = args.sourceHost
+    private val isComingFromUpdate: Boolean = args.isComingFromUpdate
+    private val packageNameParam: String? = args.packageName
+
+    internal constructor(
+        repositoryId: Long,
+        ownerParam: String,
+        repoParam: String,
+        sourceHostParam: String?,
+        detailsRepository: DetailsRepository,
+        installer: Installer,
+        platform: Platform,
+        helper: BrowserHelper,
+        shareManager: ShareManager,
+        installedAppsRepository: InstalledAppsRepository,
+        favouritesRepository: FavouritesRepository,
+        starredRepository: StarredRepository,
+        packageMonitor: PackageMonitor,
+        syncInstalledAppsUseCase: SyncInstalledAppsUseCase,
+        translationRepository: TranslationRepository,
+        logger: KomiStoreLogger,
+        isComingFromUpdate: Boolean,
+        tweaksRepository: TweaksRepository,
+        seenReposRepository: SeenReposRepository,
+        installationManager: InstallationManager,
+        attestationVerifier: AttestationVerifier,
+        downloadOrchestrator: DownloadOrchestrator,
+        externalImportRepository: ExternalImportRepository,
+        apkInspector: ApkInspector,
+        systemInstallSerializer: zed.rainxch.core.domain.system.SystemInstallSerializer,
+        userSessionRepository: UserSessionRepository,
+        reviewsRepository: ReviewsRepository,
+        appScope: CoroutineScope,
+        packageNameParam: String? = null,
+        gatewayStatusObserver: GatewayStatusObserver? = null,
+        writeSubmissionRunner: WriteSubmissionRunner? = null,
+    ) : this(
+        args =
+            GithubStoreGraph.DetailsScreen(
+                repositoryId = repositoryId,
+                owner = ownerParam,
+                repo = repoParam,
+                isComingFromUpdate = isComingFromUpdate,
+                sourceHost = sourceHostParam,
+                packageName = packageNameParam,
+            ),
+        detailsRepository = detailsRepository,
+        installer = installer,
+        platform = platform,
+        helper = helper,
+        shareManager = shareManager,
+        installedAppsRepository = installedAppsRepository,
+        favouritesRepository = favouritesRepository,
+        starredRepository = starredRepository,
+        packageMonitor = packageMonitor,
+        syncInstalledAppsUseCase = syncInstalledAppsUseCase,
+        translationRepository = translationRepository,
+        logger = logger,
+        tweaksRepository = tweaksRepository,
+        seenReposRepository = seenReposRepository,
+        installationManager = installationManager,
+        attestationVerifier = attestationVerifier,
+        downloadOrchestrator = downloadOrchestrator,
+        externalImportRepository = externalImportRepository,
+        apkInspector = apkInspector,
+        systemInstallSerializer = systemInstallSerializer,
+        userSessionRepository = userSessionRepository,
+        reviewsRepository = reviewsRepository,
+        appScope = appScope,
+        gatewayStatusObserver = gatewayStatusObserver,
+        writeSubmissionRunner = writeSubmissionRunner,
+    )
+
     val sceneTicket: SceneTicket =
         SceneTicket(
             slot = SceneSlot.DetailPane,

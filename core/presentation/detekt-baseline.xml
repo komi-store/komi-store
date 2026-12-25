@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:AdaptiveListDetail.kt$saved is BooleanArray || saved !is List&lt;*&gt; || saved.isEmpty() || saved[0] != true</ID>
     <ID>ComplexCondition:KomiDropdown.kt$isManga &amp;&amp; item.enabled &amp;&amp; (hovered || pressed)</ID>
     <ID>ComplexCondition:TimeFormatters.kt$s.contains('T') &amp;&amp; n &gt;= 3 &amp;&amp; (s[n - 3] == '+' || s[n - 3] == '-') &amp;&amp; s[n - 2].isDigit() &amp;&amp; s[n - 1].isDigit()</ID>
     <ID>CyclomaticComplexMethod:KomiActionRow.kt$@Composable fun KomiActionRow( items: ImmutableList&lt;KomiActionRowItem&gt;, modifier: Modifier = Modifier, size: KomiIconButtonSize = KomiIconButtonSize.Md, maxVisible: Int = Int.MAX_VALUE, showLabels: Boolean = false, )</ID>

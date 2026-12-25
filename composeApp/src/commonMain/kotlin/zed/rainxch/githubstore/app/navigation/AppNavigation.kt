@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,8 +53,9 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
-import zed.rainxch.core.presentation.components.adaptive.AdaptiveListDetailScaffold
-import zed.rainxch.core.presentation.components.adaptive.rememberAdaptiveListDetailState
+import zed.rainxch.core.presentation.components.adaptive.KomiListDetailScaffold
+import zed.rainxch.core.presentation.layout.currentFormFactor
+import zed.rainxch.core.presentation.layout.isCompact
 import zed.rainxch.core.presentation.locals.LocalAnimatedVisibilityScope
 import zed.rainxch.core.presentation.locals.LocalContentWidth
 import zed.rainxch.core.presentation.locals.LocalPersonality
@@ -133,7 +135,9 @@ fun AppNavigation(
         LocalContentWidth provides contentWidth,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useSideNavigation = isDesktop() || !currentFormFactor().isCompact
             val rail = maxWidth < 1140.dp
+            val fullScreenDetailTabs = remember { mutableStateMapOf<String, Boolean>() }
             Row(modifier = Modifier.fillMaxSize()) {
                 val desktopDrawerCurrent =
                     navController
@@ -141,7 +145,7 @@ fun AppNavigation(
                         .value
                         .getCurrentScreen()
 
-                if (isDesktop() && desktopDrawerCurrent != null) {
+                if (useSideNavigation && desktopDrawerCurrent != null) {
                     DesktopSidebar(
                         currentScreen = desktopDrawerCurrent,
                         onNavigate = { target ->
@@ -160,7 +164,7 @@ fun AppNavigation(
 
                 Box(
                     modifier =
-                        if (isDesktop()) {
+                        if (useSideNavigation) {
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -170,15 +174,18 @@ fun AppNavigation(
                 ) {
                     val density = LocalDensity.current
                     var bottomBarHeight by remember { mutableStateOf(0.dp) }
-                    // Classic's tab card, after Chocola; Manga keeps its bottom bar and the desktop
-                    // its sidebar.
+                    // Classic's tab card, after Chocola; Manga keeps its bottom bar and wide layouts
+                    // (desktop and tablets) keep their sidebar/rail.
                     val tabCardState = remember { KomiTabCardState() }
-                    val tabCard = tabCardState.takeIf { LocalPersonality.current is ClassicPersonality && !isDesktop() }
+                    val tabCard = tabCardState.takeIf { LocalPersonality.current is ClassicPersonality && !useSideNavigation }
                     val currentScreen =
                         navController.currentBackStackEntryAsState().value.getCurrentScreen()
+                    val activeDetailFullScreen =
+                        currentScreen?.let { fullScreenDetailTabs[tabIdOf(it)] == true } == true
                     val showBottomBar =
                         currentScreen != null &&
-                            !isDesktop() &&
+                            !useSideNavigation &&
+                            !activeDetailFullScreen &&
                             BottomNavigationUtils
                                 .allowedScreens()
                                 .any { it.screen::class == currentScreen::class }
@@ -236,31 +243,20 @@ fun AppNavigation(
                             },
                         ) {
                             composable<GithubStoreGraph.ExploreScreen> {
+                                val tabKey = tabIdOf(GithubStoreGraph.ExploreScreen)
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
-                                    LocalTabCardSlot provides tabCard?.slot(tabIdOf(GithubStoreGraph.ExploreScreen)),
+                                    LocalTabCardSlot provides tabCard?.takeIf { fullScreenDetailTabs[tabKey] != true }?.slot(tabKey),
                                 ) {
-                                    val listDetailState = rememberAdaptiveListDetailState()
-
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = stringResource(Res.string.adaptive_pick_repo_title),
                                         emptyPaneSubtitle = stringResource(Res.string.adaptive_pick_repo_subtitle),
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             FeedRoot(
                                                 onNavigateToDetails = { repoId ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(repositoryId = repoId),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(AdaptiveDetailArgs(repositoryId = repoId))
                                                 },
                                                 onNavigateToSearch = {
                                                     navController.navigate(GithubStoreGraph.SearchScreen())
@@ -276,16 +272,12 @@ fun AppNavigation(
                                                 },
                                             )
                                         },
-                                        detail = { args ->
+                                        detail = { args, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = args,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = paneActions::clearDetail,
                                             )
                                         },
                                     )
@@ -293,34 +285,23 @@ fun AppNavigation(
                             }
 
                             composable<GithubStoreGraph.ChartsScreen> {
+                                val tabKey = tabIdOf(GithubStoreGraph.ChartsScreen)
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
-                                    LocalTabCardSlot provides tabCard?.slot(tabIdOf(GithubStoreGraph.ChartsScreen)),
+                                    LocalTabCardSlot provides tabCard?.takeIf { fullScreenDetailTabs[tabKey] != true }?.slot(tabKey),
                                 ) {
-                                    val listDetailState = rememberAdaptiveListDetailState()
-
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = stringResource(Res.string.adaptive_pick_repo_title),
                                         emptyPaneSubtitle = stringResource(Res.string.adaptive_pick_repo_subtitle),
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             HomeRoot(
                                                 onNavigateToSearch = {
                                                     navController.navigate(GithubStoreGraph.SearchScreen())
                                                 },
                                                 onNavigateToDetails = { repoId ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(repositoryId = repoId),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(AdaptiveDetailArgs(repositoryId = repoId))
                                                 },
                                                 onNavigateToAuthentication = {
                                                     navController.navigate(
@@ -332,16 +313,12 @@ fun AppNavigation(
                                                 },
                                             )
                                         },
-                                        detail = { args ->
+                                        detail = { args, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = args,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = paneActions::clearDetail,
                                             )
                                         },
                                     )
@@ -381,7 +358,7 @@ fun AppNavigation(
                                             DiscoveryPlatform.valueOf(name)
                                         }.getOrNull()
                                     }
-                                val listDetailState = rememberAdaptiveListDetailState()
+                                val tabKey = tabIdOf(GithubStoreGraph.SearchScreen())
                                 val pickRepoTitle =
                                     stringResource(Res.string.adaptive_pick_repo_title)
                                 val pickRepoSubtitle =
@@ -394,52 +371,32 @@ fun AppNavigation(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
                                 ) {
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = pickRepoTitle,
                                         emptyPaneSubtitle = pickRepoSubtitle,
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             SearchRoot(
                                                 onNavigateBack = {
                                                     navController.navigateUp()
                                                 },
                                                 onNavigateToDetails = { repoId, owner, repo, sourceHost ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(
-                                                                repositoryId = repoId,
-                                                                owner = owner,
-                                                                repo = repo,
-                                                                sourceHost = sourceHost,
-                                                            ),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                                owner = owner,
-                                                                repo = repo,
-                                                                sourceHost = sourceHost,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(
+                                                        AdaptiveDetailArgs(
+                                                            repositoryId = repoId,
+                                                            owner = owner,
+                                                            repo = repo,
+                                                            sourceHost = sourceHost,
+                                                        ),
+                                                    )
                                                 },
                                                 onNavigateToDetailsFromLink = { owner, repo ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(
-                                                                owner = owner,
-                                                                repo = repo,
-                                                            ),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                owner = owner,
-                                                                repo = repo,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(
+                                                        AdaptiveDetailArgs(
+                                                            owner = owner,
+                                                            repo = repo,
+                                                        ),
+                                                    )
                                                 },
                                                 onNavigateToDeveloperProfile = { username ->
                                                     navController.navigate(
@@ -459,16 +416,12 @@ fun AppNavigation(
                                                 viewModel = searchViewModel,
                                             )
                                         },
-                                        detail = { detailArgs ->
+                                        detail = { detailArgs, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = detailArgs,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = paneActions::clearDetail,
                                             )
                                         },
                                     )
@@ -485,14 +438,7 @@ fun AppNavigation(
                                         backStackEntry.toRoute<GithubStoreGraph.DetailsScreen>()
                                     val detailsViewModel: DetailsViewModel =
                                         koinViewModel {
-                                            parametersOf(
-                                                args.repositoryId,
-                                                args.owner,
-                                                args.repo,
-                                                args.isComingFromUpdate,
-                                                args.sourceHost,
-                                                args.packageName,
-                                            )
+                                            parametersOf(args)
                                         }
                                     ProvideSceneTicket(
                                         sceneRegistry = sceneRegistry,
@@ -628,7 +574,7 @@ fun AppNavigation(
                                     backStackEntry.toRoute<GithubStoreGraph.DetailsAboutScreen>()
                                 val aboutViewModel: DetailsAboutViewModel =
                                     koinViewModel {
-                                        parametersOf(args.repositoryId, args.owner, args.repo, args.sourceHost)
+                                        parametersOf(args)
                                     }
                                 ProvideSceneTicket(
                                     sceneRegistry = sceneRegistry,
@@ -685,7 +631,7 @@ fun AppNavigation(
                                     backStackEntry.toRoute<GithubStoreGraph.DetailsWhatsNewScreen>()
                                 val whatsNewScreenViewModel: DetailsWhatsNewViewModel =
                                     koinViewModel {
-                                        parametersOf(args.repositoryId, args.owner, args.repo, args.sourceHost)
+                                        parametersOf(args)
                                     }
                                 ProvideSceneTicket(
                                     sceneRegistry = sceneRegistry,
@@ -1095,7 +1041,7 @@ fun AppNavigation(
                                         appsViewModel.onAction(zed.rainxch.apps.presentation.AppsAction.OnAddByLinkClick)
                                     }
                                 }
-                                val listDetailState = rememberAdaptiveListDetailState()
+                                val tabKey = tabIdOf(GithubStoreGraph.AppsScreen)
                                 val pickRepoTitle =
                                     stringResource(Res.string.adaptive_pick_repo_title)
                                 val pickRepoSubtitle =
@@ -1103,13 +1049,13 @@ fun AppNavigation(
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
-                                    LocalTabCardSlot provides tabCard?.slot(tabIdOf(GithubStoreGraph.AppsScreen)),
+                                    LocalTabCardSlot provides tabCard?.takeIf { fullScreenDetailTabs[tabKey] != true }?.slot(tabKey),
                                 ) {
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = pickRepoTitle,
                                         emptyPaneSubtitle = pickRepoSubtitle,
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             ProvideSceneTicket(
                                                 sceneRegistry = sceneRegistry,
                                                 ticket = SceneTicket(SceneSlot.AppsTab, "apps"),
@@ -1119,29 +1065,16 @@ fun AppNavigation(
                                                         navController.navigateUp()
                                                     },
                                                     onNavigateToRepo = { repoId, sourceHost, owner, repo, packageName ->
-                                                        if (isExpanded) {
-                                                            listDetailState.select(
-                                                                AdaptiveDetailArgs(
-                                                                    repositoryId = repoId,
-                                                                    isComingFromUpdate = true,
-                                                                    sourceHost = sourceHost,
-                                                                    owner = owner,
-                                                                    repo = repo,
-                                                                    packageName = packageName,
-                                                                ),
-                                                            )
-                                                        } else {
-                                                            navController.navigate(
-                                                                GithubStoreGraph.DetailsScreen(
-                                                                    repositoryId = repoId,
-                                                                    isComingFromUpdate = true,
-                                                                    sourceHost = sourceHost,
-                                                                    owner = owner.orEmpty(),
-                                                                    repo = repo.orEmpty(),
-                                                                    packageName = packageName,
-                                                                ),
-                                                            )
-                                                        }
+                                                        paneActions.selectDetail(
+                                                            AdaptiveDetailArgs(
+                                                                repositoryId = repoId,
+                                                                isComingFromUpdate = true,
+                                                                sourceHost = sourceHost,
+                                                                owner = owner,
+                                                                repo = repo,
+                                                                packageName = packageName,
+                                                            ),
+                                                        )
                                                     },
                                                     onNavigateToExternalImport = {
                                                         navController.navigate(GithubStoreGraph.ExternalImportScreen)
@@ -1154,16 +1087,12 @@ fun AppNavigation(
                                                 )
                                             }
                                         },
-                                        detail = { detailArgs ->
+                                        detail = { detailArgs, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = detailArgs,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = paneActions::clearDetail,
                                             )
                                         },
                                     )

@@ -16,6 +16,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
@@ -28,13 +29,34 @@ import zed.rainxch.githubstore.core.presentation.res.no_release_notes
 import zed.rainxch.githubstore.core.presentation.res.translation_failed
 
 class DetailsWhatsNewViewModel(
-    private val repositoryId: Long,
-    private val owner: String,
-    private val repo: String,
-    private val sourceHost: String?,
+    args: GithubStoreGraph.DetailsWhatsNewScreen,
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
 ) : ViewModel() {
+    private val repositoryId: Long = args.repositoryId
+    private val owner: String = args.owner
+    private val repo: String = args.repo
+    private val sourceHost: String? = args.sourceHost
+
+    internal constructor(
+        repositoryId: Long,
+        owner: String,
+        repo: String,
+        sourceHost: String?,
+        detailsRepository: DetailsRepository,
+        translationRepository: TranslationRepository,
+    ) : this(
+        args =
+            GithubStoreGraph.DetailsWhatsNewScreen(
+                repositoryId = repositoryId,
+                owner = owner,
+                repo = repo,
+                sourceHost = sourceHost,
+            ),
+        detailsRepository = detailsRepository,
+        translationRepository = translationRepository,
+    )
+
     val sceneTicket: SceneTicket =
         SceneTicket(
             slot = SceneSlot.DetailPane,

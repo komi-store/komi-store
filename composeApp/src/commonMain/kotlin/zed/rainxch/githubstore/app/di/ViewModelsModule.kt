@@ -8,6 +8,7 @@ import zed.rainxch.apps.presentation.import.ExternalImportViewModel
 import zed.rainxch.apps.presentation.starred.StarredPickerViewModel
 import zed.rainxch.auth.presentation.AuthenticationViewModel
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
@@ -46,14 +47,9 @@ val viewModelsModule =
         viewModelOf(::ExternalImportViewModel)
         viewModelOf(::DiagnosticsViewModel)
         viewModelOf(::AuthenticationViewModel)
-        viewModel { params ->
+        viewModel { (args: GithubStoreGraph.DetailsScreen) ->
             DetailsViewModel(
-                repositoryId = params[0],
-                ownerParam = params[1],
-                repoParam = params[2],
-                isComingFromUpdate = params[3],
-                sourceHostParam = if (params.size() > 4) params[4] else null,
-                packageNameParam = if (params.size() > 5) params[5] else null,
+                args = args,
                 detailsRepository = get(),
                 installer = get(),
                 platform = get(),
@@ -81,22 +77,16 @@ val viewModelsModule =
                 writeSubmissionRunner = get(),
             )
         }
-        viewModel { params ->
+        viewModel { (args: GithubStoreGraph.DetailsAboutScreen) ->
             DetailsAboutViewModel(
-                repositoryId = params[0],
-                owner = params[1],
-                repo = params[2],
-                sourceHost = if (params.size() > 3) params[3] else null,
+                args = args,
                 detailsRepository = get(),
                 translationRepository = get(),
             )
         }
-        viewModel { params ->
+        viewModel { (args: GithubStoreGraph.DetailsWhatsNewScreen) ->
             DetailsWhatsNewViewModel(
-                repositoryId = params[0],
-                owner = params[1],
-                repo = params[2],
-                sourceHost = if (params.size() > 3) params[3] else null,
+                args = args,
                 detailsRepository = get(),
                 translationRepository = get(),
             )

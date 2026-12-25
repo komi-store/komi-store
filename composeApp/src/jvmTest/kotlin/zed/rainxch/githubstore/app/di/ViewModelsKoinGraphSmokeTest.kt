@@ -38,7 +38,10 @@ import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.domain.network.LocalNetworkAccessGate
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.details.data.di.detailsModule
+import zed.rainxch.details.presentation.DetailsViewModel
+import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
+import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.devprofile.data.di.devProfileModule
 import zed.rainxch.devprofile.presentation.DeveloperProfileViewModel
 import zed.rainxch.feed.data.di.feedModule
@@ -58,7 +61,9 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class ViewModelsKoinGraphSmokeTest {
     @Test
@@ -91,6 +96,7 @@ class ViewModelsKoinGraphSmokeTest {
                 }
             koinScope = app.koin.get<CoroutineScope>()
             verifyAllElevenViewModels(app.koin, resources)
+            verifyDetailViewModels(app.koin)
         } finally {
             resources.close(koinScope, app)
             tempDir.deleteRecursively()
@@ -149,6 +155,38 @@ class ViewModelsKoinGraphSmokeTest {
         resources.discoveryAuxClientProvider = koin.getOrNull()
     }
 
+    private fun verifyDetailViewModels(koin: Koin) {
+        // 3 detail pane ViewModels migrated from params[0..5] to typed route objects
+        val detailsArgs =
+            GithubStoreGraph.DetailsScreen(
+                repositoryId = 42L,
+                owner = "acme",
+                repo = "komi",
+                isComingFromUpdate = false,
+                sourceHost = null,
+                packageName = "com.acme.komi",
+            )
+        assertNotNull(koin.get<DetailsViewModel> { parametersOf(detailsArgs) })
+
+        val aboutArgs =
+            GithubStoreGraph.DetailsAboutScreen(
+                repositoryId = 42L,
+                owner = "acme",
+                repo = "komi",
+                sourceHost = null,
+            )
+        assertNotNull(koin.get<DetailsAboutViewModel> { parametersOf(aboutArgs) })
+
+        val whatsNewArgs =
+            GithubStoreGraph.DetailsWhatsNewScreen(
+                repositoryId = 42L,
+                owner = "acme",
+                repo = "komi",
+                sourceHost = null,
+            )
+        assertNotNull(koin.get<DetailsWhatsNewViewModel> { parametersOf(whatsNewArgs) })
+    }
+
     @Test
     fun saved_state_handle_to_route_preserves_seven_review_args_and_complex_markdown_url() {
         val reviewsHandle =
@@ -181,6 +219,14 @@ class ViewModelsKoinGraphSmokeTest {
         val mdHandle = SavedStateHandle(mapOf("url" to complexUrl))
         val mdRoute = mdHandle.toRoute<GithubStoreGraph.MarkdownViewerScreen>()
         assertEquals(complexUrl, mdRoute.url)
+    }
+
+    @Test
+    fun view_models_module_has_zero_indexed_params_lookups() {
+        val moduleFile = File("src/commonMain/kotlin/zed/rainxch/githubstore/app/di/ViewModelsModule.kt")
+        assertTrue(moduleFile.exists(), "ViewModelsModule.kt not found at ${moduleFile.absolutePath}")
+        val source = moduleFile.readText()
+        assertFalse(source.contains("params["), "ViewModelsModule.kt must not contain indexed params[ lookups")
     }
 }
 

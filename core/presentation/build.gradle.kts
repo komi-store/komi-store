@@ -11,6 +11,9 @@ kotlin {
                 implementation(libs.kotlinx.collections.immutable)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.jetbrains.compose.navigation)
+                implementation(libs.jetbrains.compose.material3.adaptive)
+                implementation(libs.jetbrains.compose.material3.adaptive.layout)
+                implementation(libs.jetbrains.compose.material3.adaptive.navigation)
                 implementation(libs.koin.compose.viewmodel.navigation)
 
                 implementation(projects.core.domain)

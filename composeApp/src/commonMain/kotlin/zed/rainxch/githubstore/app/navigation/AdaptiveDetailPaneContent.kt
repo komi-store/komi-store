@@ -6,9 +6,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
 import org.koin.compose.koinInject
@@ -16,6 +16,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
+import zed.rainxch.core.presentation.components.adaptive.PlatformBackHandler
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
@@ -45,6 +46,51 @@ private sealed interface DetailPaneRoute {
     ) : DetailPaneRoute
 }
 
+private val DetailPaneRouteSaver =
+    listSaver<DetailPaneRoute, Any?>(
+        save = { route ->
+            when (route) {
+                DetailPaneRoute.Main -> {
+                    listOf("main")
+                }
+
+                is DetailPaneRoute.About -> {
+                    listOf("about", route.repositoryId, route.owner, route.repo, route.sourceHost, route.translateTo)
+                }
+
+                is DetailPaneRoute.WhatsNew -> {
+                    listOf("whatsnew", route.repositoryId, route.owner, route.repo, route.sourceHost)
+                }
+            }
+        },
+        restore = { saved ->
+            when (saved.firstOrNull()) {
+                "about" -> {
+                    DetailPaneRoute.About(
+                        repositoryId = (saved.getOrNull(1) as? Long) ?: -1L,
+                        owner = (saved.getOrNull(2) as? String).orEmpty(),
+                        repo = (saved.getOrNull(3) as? String).orEmpty(),
+                        sourceHost = saved.getOrNull(4) as? String,
+                        translateTo = saved.getOrNull(5) as? String,
+                    )
+                }
+
+                "whatsnew" -> {
+                    DetailPaneRoute.WhatsNew(
+                        repositoryId = (saved.getOrNull(1) as? Long) ?: -1L,
+                        owner = (saved.getOrNull(2) as? String).orEmpty(),
+                        repo = (saved.getOrNull(3) as? String).orEmpty(),
+                        sourceHost = saved.getOrNull(4) as? String,
+                    )
+                }
+
+                else -> {
+                    DetailPaneRoute.Main
+                }
+            }
+        },
+    )
+
 @Composable
 fun AdaptiveDetailPaneContent(
     args: AdaptiveDetailArgs,
@@ -52,116 +98,125 @@ fun AdaptiveDetailPaneContent(
     onCrossNavToRepo: (AdaptiveDetailArgs) -> Unit,
     onClearPane: () -> Unit,
 ) {
-    key(args) {
-        var route: DetailPaneRoute by remember { mutableStateOf(DetailPaneRoute.Main) }
+    var route: DetailPaneRoute by rememberSaveable(args, stateSaver = DetailPaneRouteSaver) {
+        mutableStateOf(DetailPaneRoute.Main)
+    }
 
-        val motion = LocalPersonality.current.motion
-        AnimatedContent(
-            targetState = route,
-            transitionSpec = {
-                val forward = targetState !is DetailPaneRoute.Main
-                if (forward) {
-                    slideInHorizontally(
-                        initialOffsetX = { fullWidth -> fullWidth },
+    PlatformBackHandler(enabled = route !is DetailPaneRoute.Main) {
+        route = DetailPaneRoute.Main
+    }
+
+    val motion = LocalPersonality.current.motion
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            val forward = targetState !is DetailPaneRoute.Main
+            if (forward) {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = motion.medium(),
+                ) togetherWith
+                    slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> -fullWidth / 4 },
                         animationSpec = motion.medium(),
-                    ) togetherWith
-                        slideOutHorizontally(
-                            targetOffsetX = { fullWidth -> -fullWidth / 4 },
-                            animationSpec = motion.medium(),
-                        )
-                } else {
-                    slideInHorizontally(
-                        initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                    )
+            } else {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                    animationSpec = motion.medium(),
+                ) togetherWith
+                    slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> fullWidth },
                         animationSpec = motion.medium(),
-                    ) togetherWith
-                        slideOutHorizontally(
-                            targetOffsetX = { fullWidth -> fullWidth },
-                            animationSpec = motion.medium(),
-                        )
-                }
-            },
-            label = "detail-pane-route",
-        ) { current ->
-            when (current) {
-                DetailPaneRoute.Main -> {
-                    MainDetailPane(
-                        args = args,
-                        navController = navController,
-                        onCrossNavToRepo = onCrossNavToRepo,
-                        onClearPane = onClearPane,
-                        onOpenAbout = { repoId, owner, repo, sourceHost, translateTo ->
-                            route = DetailPaneRoute.About(repoId, owner, repo, sourceHost, translateTo)
+                    )
+            }
+        },
+        label = "detail-pane-route",
+    ) { current ->
+        when (current) {
+            DetailPaneRoute.Main -> {
+                MainDetailPane(
+                    args = args,
+                    navController = navController,
+                    onCrossNavToRepo = onCrossNavToRepo,
+                    onClearPane = onClearPane,
+                    onOpenAbout = { repoId, owner, repo, sourceHost, translateTo ->
+                        route = DetailPaneRoute.About(repoId, owner, repo, sourceHost, translateTo)
+                    },
+                    onOpenWhatsNew = { repoId, owner, repo, sourceHost ->
+                        route = DetailPaneRoute.WhatsNew(repoId, owner, repo, sourceHost)
+                    },
+                )
+            }
+
+            is DetailPaneRoute.About -> {
+                val routeArgs =
+                    GithubStoreGraph.DetailsAboutScreen(
+                        repositoryId = current.repositoryId,
+                        owner = current.owner,
+                        repo = current.repo,
+                        sourceHost = current.sourceHost,
+                        translateTo = current.translateTo,
+                    )
+                val aboutKey =
+                    "about|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
+                val aboutViewModel: DetailsAboutViewModel =
+                    koinViewModel(key = aboutKey) {
+                        parametersOf(routeArgs)
+                    }
+                val sceneRegistry: SceneRegistry = koinInject()
+                ProvideSceneTicket(
+                    sceneRegistry = sceneRegistry,
+                    ticket = aboutViewModel.sceneTicket,
+                    onEnter = { aboutViewModel.onSceneEntered() },
+                    onCancel = { aboutViewModel.cancelExclusiveReads() },
+                    closeOnDispose = true,
+                ) {
+                    AboutRoot(
+                        repositoryId = current.repositoryId,
+                        owner = current.owner,
+                        repo = current.repo,
+                        sourceHost = current.sourceHost,
+                        translateTo = current.translateTo,
+                        onNavigateBack = { route = DetailPaneRoute.Main },
+                        onNavigateToMarkdownViewer = { url ->
+                            navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
                         },
-                        onOpenWhatsNew = { repoId, owner, repo, sourceHost ->
-                            route = DetailPaneRoute.WhatsNew(repoId, owner, repo, sourceHost)
-                        },
+                        viewModel = aboutViewModel,
                     )
                 }
+            }
 
-                is DetailPaneRoute.About -> {
-                    val aboutKey =
-                        "about|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
-                    val aboutViewModel: DetailsAboutViewModel =
-                        koinViewModel(key = aboutKey) {
-                            parametersOf(
-                                current.repositoryId,
-                                current.owner,
-                                current.repo,
-                                current.sourceHost,
-                            )
-                        }
-                    val sceneRegistry: SceneRegistry = koinInject()
-                    ProvideSceneTicket(
-                        sceneRegistry = sceneRegistry,
-                        ticket = aboutViewModel.sceneTicket,
-                        onEnter = { aboutViewModel.onSceneEntered() },
-                        onCancel = { aboutViewModel.cancelExclusiveReads() },
-                        closeOnDispose = true,
-                    ) {
-                        AboutRoot(
-                            repositoryId = current.repositoryId,
-                            owner = current.owner,
-                            repo = current.repo,
-                            sourceHost = current.sourceHost,
-                            translateTo = current.translateTo,
-                            onNavigateBack = { route = DetailPaneRoute.Main },
-                            onNavigateToMarkdownViewer = { url ->
-                                navController.navigate(GithubStoreGraph.MarkdownViewerScreen(url))
-                            },
-                            viewModel = aboutViewModel,
-                        )
+            is DetailPaneRoute.WhatsNew -> {
+                val routeArgs =
+                    GithubStoreGraph.DetailsWhatsNewScreen(
+                        repositoryId = current.repositoryId,
+                        owner = current.owner,
+                        repo = current.repo,
+                        sourceHost = current.sourceHost,
+                    )
+                val whatsNewKey =
+                    "whatsnew|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
+                val whatsNewViewModel: DetailsWhatsNewViewModel =
+                    koinViewModel(key = whatsNewKey) {
+                        parametersOf(routeArgs)
                     }
-                }
-
-                is DetailPaneRoute.WhatsNew -> {
-                    val whatsNewKey =
-                        "whatsnew|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
-                    val whatsNewViewModel: DetailsWhatsNewViewModel =
-                        koinViewModel(key = whatsNewKey) {
-                            parametersOf(
-                                current.repositoryId,
-                                current.owner,
-                                current.repo,
-                                current.sourceHost,
-                            )
-                        }
-                    val sceneRegistry: SceneRegistry = koinInject()
-                    ProvideSceneTicket(
-                        sceneRegistry = sceneRegistry,
-                        ticket = whatsNewViewModel.sceneTicket,
-                        onEnter = { whatsNewViewModel.onSceneEntered() },
-                        onCancel = { whatsNewViewModel.cancelExclusiveReads() },
-                        closeOnDispose = true,
-                    ) {
-                        WhatsNewRoot(
-                            repositoryId = current.repositoryId,
-                            owner = current.owner,
-                            repo = current.repo,
-                            sourceHost = current.sourceHost,
-                            onNavigateBack = { route = DetailPaneRoute.Main },
-                            viewModel = whatsNewViewModel,
-                        )
-                    }
+                val sceneRegistry: SceneRegistry = koinInject()
+                ProvideSceneTicket(
+                    sceneRegistry = sceneRegistry,
+                    ticket = whatsNewViewModel.sceneTicket,
+                    onEnter = { whatsNewViewModel.onSceneEntered() },
+                    onCancel = { whatsNewViewModel.cancelExclusiveReads() },
+                    closeOnDispose = true,
+                ) {
+                    WhatsNewRoot(
+                        repositoryId = current.repositoryId,
+                        owner = current.owner,
+                        repo = current.repo,
+                        sourceHost = current.sourceHost,
+                        onNavigateBack = { route = DetailPaneRoute.Main },
+                        viewModel = whatsNewViewModel,
+                    )
                 }
             }
         }
@@ -189,16 +244,18 @@ private fun MainDetailPane(
             append('|')
             append(args.packageName.orEmpty())
         }
+    val routeArgs =
+        GithubStoreGraph.DetailsScreen(
+            repositoryId = args.repositoryId,
+            owner = args.owner.orEmpty(),
+            repo = args.repo.orEmpty(),
+            isComingFromUpdate = args.isComingFromUpdate,
+            sourceHost = args.sourceHost,
+            packageName = args.packageName,
+        )
     val viewModel: DetailsViewModel =
         koinViewModel(key = vmKey) {
-            parametersOf(
-                args.repositoryId,
-                args.owner.orEmpty(),
-                args.repo.orEmpty(),
-                args.isComingFromUpdate,
-                args.sourceHost,
-                args.packageName,
-            )
+            parametersOf(routeArgs)
         }
     val sceneRegistry: SceneRegistry = koinInject()
     ProvideSceneTicket(
