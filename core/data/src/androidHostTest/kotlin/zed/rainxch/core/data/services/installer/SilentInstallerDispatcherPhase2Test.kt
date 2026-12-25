@@ -69,6 +69,7 @@ class SilentInstallerDispatcherPhase2Test {
                             override suspend fun install(
                                 filePath: String,
                                 extOrMime: String,
+                                allowUserActionPrompt: Boolean,
                             ): InstallOutcome = error("system installer must not be used for a silent backend")
                         },
                     shizukuServiceManager = ShizukuServiceManager(context),

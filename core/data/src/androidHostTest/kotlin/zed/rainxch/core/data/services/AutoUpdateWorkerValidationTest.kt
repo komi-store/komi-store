@@ -24,6 +24,7 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.network.StreamDigestVerifier
@@ -48,6 +49,7 @@ import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
+import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.utils.AssetFileName
@@ -62,7 +64,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Suppress("MagicNumber")
+@Suppress("MagicNumber", "TooManyFunctions")
 class AutoUpdateWorkerValidationTest {
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
@@ -371,6 +373,101 @@ class AutoUpdateWorkerValidationTest {
             assertEquals(UpdateAdvisory.DOWNGRADE_REQUIRED, updated?.advisory)
         }
 
+    @Test
+    @Config(sdk = [34])
+    fun defaultAutoUpdateOnlyInstallsOwnedAppsAndReleasesSerializerOnCompleted() =
+        runBlocking {
+            stopKoin()
+            val owned = installedApp(declaredDigest)
+            val external =
+                installedApp(declaredDigest).copy(
+                    packageName = "com.example.external.unowned",
+                    appName = "External",
+                )
+            val shadowPm = shadowOf(context.packageManager)
+            shadowPm.setCanRequestPackageInstalls(true)
+            shadowPm.setInstallSourceInfo(owned.packageName, context.packageName, context.packageName)
+            shadowPm.setInstallSourceInfo(external.packageName, context.packageName, "com.android.vending")
+
+            val delivered = File(context.cacheDir, AssetFileName.scoped("sample-owner", "sample", ASSET_NAME))
+            val goodDownloader =
+                CorruptedDownloader(
+                    payload = RELEASE_BYTES.toByteArray(),
+                    deliveredFile = delivered,
+                )
+            val serializer = RecordingSystemInstallSerializer()
+            val repo = RecordingInstalledAppsRepository(listOf(owned, external))
+            startAutoUpdateKoin(
+                repo = repo,
+                root = rootServiceManager,
+                downloaderOverride = goodDownloader,
+                installerType = InstallerType.DEFAULT,
+                serializer = serializer,
+            )
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            assertEquals(1, installer.installs.size, "only store-owned app may run unattended default auto-update")
+            assertEquals(false, installer.installs.single().allowUserActionPrompt)
+            assertEquals(listOf(owned.packageName), serializer.completedPackages)
+        }
+
+    @Test
+    @Config(sdk = [34])
+    fun backgroundUserActionRequiredReleasesLockKeepsPendingApkAndNotifiesUser() =
+        runBlocking {
+            stopKoin()
+            shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            val owned = installedApp(declaredDigest)
+            val shadowPm = shadowOf(context.packageManager)
+            shadowPm.setCanRequestPackageInstalls(true)
+            shadowPm.setInstallSourceInfo(owned.packageName, context.packageName, context.packageName)
+
+            val delivered = File(context.cacheDir, AssetFileName.scoped("sample-owner", "sample", ASSET_NAME))
+            val goodDownloader =
+                CorruptedDownloader(
+                    payload = RELEASE_BYTES.toByteArray(),
+                    deliveredFile = delivered,
+                )
+            installer =
+                RecordingInstaller(
+                    apkInfo =
+                        ApkPackageInfo(
+                            packageName = PACKAGE_NAME,
+                            versionName = LATEST_VERSION,
+                            versionCode = 2L,
+                            appName = APP_NAME,
+                            signingFingerprint = SIGNING_FINGERPRINT,
+                        ),
+                    outcome = InstallOutcome.USER_ACTION_REQUIRED,
+                )
+            val serializer = RecordingSystemInstallSerializer()
+            val pendingNotifier = RecordingPendingInstallNotifier()
+            val repo = RecordingInstalledAppsRepository(listOf(owned))
+            startAutoUpdateKoin(
+                repo = repo,
+                root = rootServiceManager,
+                downloaderOverride = goodDownloader,
+                installerType = InstallerType.DEFAULT,
+                serializer = serializer,
+                pendingNotifier = pendingNotifier,
+            )
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            assertEquals(listOf(PACKAGE_NAME), serializer.completedPackages, "serializer lock must be released symmetrically")
+            assertTrue(repo.pendingStatusClears.isEmpty(), "staged pending install must stay pending for user confirmation")
+            assertTrue(delivered.exists(), "staged APK file must be kept on disk")
+            assertEquals(listOf(PACKAGE_NAME), pendingNotifier.notifiedPackages)
+            val notificationManager = context.getSystemService(NotificationManager::class.java)
+            assertNull(
+                shadowOf(notificationManager).getNotification(1005),
+                "USER_ACTION_REQUIRED must not be misreported as a completed update summary",
+            )
+        }
+
     @Suppress("LongParameterList")
     private fun startAutoUpdateKoin(
         repo: RecordingInstalledAppsRepository,
@@ -378,6 +475,9 @@ class AutoUpdateWorkerValidationTest {
         downloaderOverride: Downloader? = null,
         refetcher: AssetSourceRefetcher? = null,
         reporter: DiagnosticReporter? = null,
+        installerType: InstallerType = InstallerType.ROOT,
+        serializer: SystemInstallSerializer = NoOpSystemInstallSerializer,
+        pendingNotifier: PendingInstallNotifier? = null,
     ) {
         stopKoin()
         startKoin {
@@ -387,11 +487,12 @@ class AutoUpdateWorkerValidationTest {
                     single<Installer> { installer }
                     single<Downloader> { downloaderOverride ?: downloader }
                     single<DigestVerifier> { StreamDigestVerifier }
-                    single<TweaksRepository> { StaticTweaksRepository(InstallerType.ROOT) }
-                    single<SystemInstallSerializer> { NoOpSystemInstallSerializer }
+                    single<TweaksRepository> { StaticTweaksRepository(installerType) }
+                    single<SystemInstallSerializer> { serializer }
                     single<RootServiceManager> { root }
                     if (refetcher != null) single<AssetSourceRefetcher> { refetcher }
                     if (reporter != null) single<DiagnosticReporter> { reporter }
+                    if (pendingNotifier != null) single<PendingInstallNotifier> { pendingNotifier }
                 },
             )
         }
@@ -415,19 +516,22 @@ private class TestDiagnosticReporter : DiagnosticReporter {
 private data class InstallCall(
     val filePath: String,
     val extOrMime: String,
+    val allowUserActionPrompt: Boolean = true,
 )
 
 private class RecordingInstaller(
     private val apkInfo: ApkPackageInfo,
+    private val outcome: InstallOutcome = InstallOutcome.COMPLETED,
 ) : Installer by unsupported(Installer::class.java) {
     val installs = mutableListOf<InstallCall>()
 
     override suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome {
-        installs += InstallCall(filePath = filePath, extOrMime = extOrMime)
-        return InstallOutcome.COMPLETED
+        installs += InstallCall(filePath = filePath, extOrMime = extOrMime, allowUserActionPrompt = allowUserActionPrompt)
+        return outcome
     }
 
     override fun getApkInfoExtractor(): InstallerInfoExtractor = FixedApkInfoExtractor(apkInfo)
@@ -519,19 +623,22 @@ private class StaticTweaksRepository(
 }
 
 private class RecordingInstalledAppsRepository(
-    private val trackedApp: InstalledApp,
+    initialApps: List<InstalledApp>,
 ) : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
+    constructor(trackedApp: InstalledApp) : this(listOf(trackedApp))
+
     val stagedInstalls = mutableListOf<StagedInstallCall>()
+    val pendingStatusClears = mutableListOf<String>()
     var lastUpdatedApp: InstalledApp? = null
-    private var current = trackedApp
+    private val appsByPackage = initialApps.associateBy { it.packageName }.toMutableMap()
 
-    override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = flowOf(listOf(current))
+    override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = flowOf(appsByPackage.values.toList())
 
-    override suspend fun getAppByPackage(packageName: String): InstalledApp? = current
+    override suspend fun getAppByPackage(packageName: String): InstalledApp? = appsByPackage[packageName]
 
     override suspend fun updateApp(app: InstalledApp) {
         lastUpdatedApp = app
-        current = app
+        appsByPackage[app.packageName] = app
     }
 
     override suspend fun stageInstall(
@@ -545,19 +652,22 @@ private class RecordingInstalledAppsRepository(
         assetDigest: String?,
         versionCode: Long?,
     ) {
-        current =
-            current.copy(
-                isPendingInstall = true,
-                pendingInstallFilePath = path,
-                pendingInstallVersion = version,
-                pendingInstallAssetName = assetName,
-                pendingInstallReleaseId = releaseId,
-                pendingInstallAssetId = assetId,
-                pendingInstallAssetDigest = assetDigest,
-                pendingInstallReleasePublishedAt = releasePublishedAt,
-                pendingInstallVersionCode = versionCode,
-                pendingInstallStartedAt = null,
-            )
+        val current = appsByPackage[packageName]
+        if (current != null) {
+            appsByPackage[packageName] =
+                current.copy(
+                    isPendingInstall = true,
+                    pendingInstallFilePath = path,
+                    pendingInstallVersion = version,
+                    pendingInstallAssetName = assetName,
+                    pendingInstallReleaseId = releaseId,
+                    pendingInstallAssetId = assetId,
+                    pendingInstallAssetDigest = assetDigest,
+                    pendingInstallReleasePublishedAt = releasePublishedAt,
+                    pendingInstallVersionCode = versionCode,
+                    pendingInstallStartedAt = null,
+                )
+        }
         stagedInstalls +=
             StagedInstallCall(
                 packageName = packageName,
@@ -575,7 +685,38 @@ private class RecordingInstalledAppsRepository(
     override suspend fun updatePendingStatus(
         packageName: String,
         isPending: Boolean,
+    ) {
+        if (!isPending) pendingStatusClears += packageName
+    }
+}
+
+private class RecordingSystemInstallSerializer : SystemInstallSerializer by unsupported(SystemInstallSerializer::class.java) {
+    val completedPackages = mutableListOf<String>()
+
+    override suspend fun awaitFreeAndMarkPending(
+        packageName: String,
+        timeoutMs: Long,
     ) = Unit
+
+    override fun markCompleted(packageName: String) {
+        completedPackages += packageName
+    }
+}
+
+private class RecordingPendingInstallNotifier : PendingInstallNotifier {
+    val notifiedPackages = mutableListOf<String>()
+
+    override fun notifyPending(
+        packageName: String,
+        repoOwner: String,
+        repoName: String,
+        appName: String,
+        versionTag: String,
+    ) {
+        notifiedPackages += packageName
+    }
+
+    override fun clearPending(packageName: String) = Unit
 }
 
 private data class StagedInstallCall(
@@ -595,6 +736,8 @@ private object NoOpSystemInstallSerializer : SystemInstallSerializer by unsuppor
         packageName: String,
         timeoutMs: Long,
     ) = Unit
+
+    override fun markCompleted(packageName: String) = Unit
 }
 
 // Only the install boundary of AutoUpdateWorker is under test: every other interface member is

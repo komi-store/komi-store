@@ -384,6 +384,7 @@ class DesktopInstaller(
     override suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome =
         withContext(Dispatchers.IO) {
             val file = File(filePath)

@@ -104,7 +104,9 @@ fun installSectionContent(
             (state.installerType == InstallerType.SHIZUKU && state.shizukuAvailability == ShizukuAvailability.READY) ||
                 (state.installerType == InstallerType.DHIZUKU && state.dhizukuAvailability == DhizukuAvailability.READY) ||
                 (state.installerType == InstallerType.ROOT && state.rootAvailability == RootAvailability.READY)
-        if (silentReady) {
+        val showAutoUpdateToggle =
+            silentReady || (state.installerType == InstallerType.DEFAULT && state.supportsUnattendedDefaultUpdates)
+        if (showAutoUpdateToggle) {
             SettingsGroup {
                 SettingsRow(
                     title = stringResource(Res.string.auto_update_title),
@@ -118,6 +120,8 @@ fun installSectionContent(
                     },
                 )
             }
+        }
+        if (silentReady) {
             SettingsGroup {
                 AttributionRows(state, onAction)
             }

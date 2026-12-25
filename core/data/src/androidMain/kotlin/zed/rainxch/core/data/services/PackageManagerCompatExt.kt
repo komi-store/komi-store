@@ -74,3 +74,25 @@ internal fun Context.canPostNotificationsCompat(): Boolean =
     } else {
         NotificationManagerCompat.from(this).areNotificationsEnabled()
     }
+
+internal fun Context.canScheduleUnattendedDefaultUpdates(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+    sdkInt >= Build.VERSION_CODES.S &&
+        runCatching { packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+// Unattended PackageInstaller.Session updates only succeed when this store is the active
+// installer or (API 34+) update owner of the target package; initiatingPackageName is not enough.
+internal fun Context.ownsUnattendedUpdateFor(
+    packageName: String,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Boolean =
+    canScheduleUnattendedDefaultUpdates(sdkInt) &&
+        runCatching { packageManager.getInstallSourceInfo(packageName) }
+            .getOrNull()
+            ?.let { sourceInfo ->
+                val self = this.packageName
+                val isInstaller = sourceInfo.installingPackageName == self
+                val isUpdateOwner =
+                    sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        sourceInfo.updateOwnerPackageName == self
+                isInstaller || isUpdateOwner
+            } == true

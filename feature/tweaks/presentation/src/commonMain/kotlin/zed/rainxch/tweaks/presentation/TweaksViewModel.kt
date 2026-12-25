@@ -143,6 +143,12 @@ class TweaksViewModel(
                     observeShizukuStatus()
                     observeDhizukuStatus()
                     observeRootStatus()
+                    _state.update {
+                        it.copy(
+                            supportsUnattendedDefaultUpdates =
+                                installerStatusProvider.supportsUnattendedDefaultUpdates,
+                        )
+                    }
                     observeInstallerAttribution()
                     observeMasterProxyConfig()
                     observeUseMasterFlags()

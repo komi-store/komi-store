@@ -121,12 +121,16 @@ class SilentInstallerDispatcher(
     override suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome {
         refreshPreferenceSnapshot()
-        Logger.d(tag = TAG) { "install() called - filePath=$filePath, extOrMime=$extOrMime, cached=$cachedInstallerType" }
-        return tryThirdPartyInstall(filePath)
+        Logger.d(tag = TAG) {
+            "install() called - filePath=$filePath, extOrMime=$extOrMime, cached=$cachedInstallerType, prompt=$allowUserActionPrompt"
+        }
+        val thirdPartyOutcome = if (allowUserActionPrompt) tryThirdPartyInstall(filePath) else null
+        return thirdPartyOutcome
             ?: trySilentInstallWithBackend(filePath)
-            ?: runStandardInstall(filePath, extOrMime)
+            ?: runStandardInstall(filePath, extOrMime, allowUserActionPrompt)
     }
 
     private fun tryThirdPartyInstall(filePath: String): InstallOutcome? {
@@ -148,10 +152,13 @@ class SilentInstallerDispatcher(
     private suspend fun runStandardInstall(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome {
         Logger.d(tag = TAG) { "Falling back to standard AndroidInstaller for: $filePath" }
-        androidInstaller.ensurePermissionsOrThrow(extOrMime)
-        return androidInstaller.install(filePath, extOrMime)
+        if (allowUserActionPrompt) {
+            androidInstaller.ensurePermissionsOrThrow(extOrMime)
+        }
+        return androidInstaller.install(filePath, extOrMime, allowUserActionPrompt)
     }
 
     override fun uninstall(packageName: String) {

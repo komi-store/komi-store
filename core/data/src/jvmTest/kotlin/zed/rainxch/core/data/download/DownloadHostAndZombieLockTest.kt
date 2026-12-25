@@ -142,6 +142,7 @@ class DownloadHostAndZombieLockTest {
                         override suspend fun install(
                             filePath: String,
                             extOrMime: String,
+                            allowUserActionPrompt: Boolean,
                         ): InstallOutcome {
                             installCalls.incrementAndGet()
                             return InstallOutcome.COMPLETED

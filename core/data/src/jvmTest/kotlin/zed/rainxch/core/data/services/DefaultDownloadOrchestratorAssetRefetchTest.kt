@@ -511,6 +511,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = error("a deferred download must not install")
 
         override fun uninstall(packageName: String) = Unit

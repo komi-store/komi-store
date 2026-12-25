@@ -480,6 +480,7 @@ class DefaultDownloadOrchestratorParkTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = error("a parked policy must not install")
 
         override fun uninstall(packageName: String) = Unit
@@ -520,6 +521,7 @@ class DefaultDownloadOrchestratorParkTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = outcome
 
         override fun getApkInfoExtractor(): InstallerInfoExtractor = JoplinApkExtractor

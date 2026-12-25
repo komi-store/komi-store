@@ -10,11 +10,18 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 
+enum class AutoUpdateItemOutcome {
+    UPDATED,
+    PENDING_USER_ACTION,
+    SKIPPED,
+}
+
 data class AutoUpdateBatchOutcome(
     val successfulApps: List<String>,
     val failedApps: List<String>,
     val yieldedToForeground: Boolean,
     val remainingApps: List<String>,
+    val pendingUserActionApps: List<String> = emptyList(),
 )
 
 data class VerifiedAutoUpdateDownload(
@@ -34,16 +41,35 @@ class AutoUpdateForegroundYieldPolicy(
         gateway?.hasActiveForegroundWork() == true ||
             downloadOrchestrator?.hasActiveUserDownload() == true
 
-    @Suppress("TooGenericExceptionCaught")
     suspend fun <T> runBatch(
         apps: List<T>,
         appNameOf: (T) -> String,
         onBeforeApp: suspend (index: Int, app: T) -> Unit = { _, _ -> },
         onUpdateApp: suspend (T) -> Unit,
         onAppFailed: suspend (T, Exception) -> Unit = { _, _ -> },
+    ): AutoUpdateBatchOutcome =
+        runBatchClassified(
+            apps = apps,
+            appNameOf = appNameOf,
+            onBeforeApp = onBeforeApp,
+            onUpdateApp = { app ->
+                onUpdateApp(app)
+                AutoUpdateItemOutcome.UPDATED
+            },
+            onAppFailed = onAppFailed,
+        )
+
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun <T> runBatchClassified(
+        apps: List<T>,
+        appNameOf: (T) -> String,
+        onBeforeApp: suspend (index: Int, app: T) -> Unit = { _, _ -> },
+        onUpdateApp: suspend (T) -> AutoUpdateItemOutcome,
+        onAppFailed: suspend (T, Exception) -> Unit = { _, _ -> },
     ): AutoUpdateBatchOutcome {
         val successful = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        val pendingUserAction = mutableListOf<String>()
         for ((index, app) in apps.withIndex()) {
             if (shouldYieldBeforeNextAsset()) {
                 val remaining = apps.subList(index, apps.size).map(appNameOf)
@@ -53,12 +79,16 @@ class AutoUpdateForegroundYieldPolicy(
                     failedApps = failed,
                     yieldedToForeground = true,
                     remainingApps = remaining,
+                    pendingUserActionApps = pendingUserAction,
                 )
             }
             onBeforeApp(index, app)
             try {
-                onUpdateApp(app)
-                successful.add(appNameOf(app))
+                when (onUpdateApp(app)) {
+                    AutoUpdateItemOutcome.UPDATED -> successful.add(appNameOf(app))
+                    AutoUpdateItemOutcome.PENDING_USER_ACTION -> pendingUserAction.add(appNameOf(app))
+                    AutoUpdateItemOutcome.SKIPPED -> Unit
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -71,6 +101,7 @@ class AutoUpdateForegroundYieldPolicy(
             failedApps = failed,
             yieldedToForeground = false,
             remainingApps = emptyList(),
+            pendingUserActionApps = pendingUserAction,
         )
     }
 

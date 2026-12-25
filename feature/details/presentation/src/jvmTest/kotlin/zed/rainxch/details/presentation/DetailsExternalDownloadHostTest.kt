@@ -215,6 +215,7 @@ class DetailsExternalDownloadHostTest {
                     override suspend fun install(
                         filePath: String,
                         extOrMime: String,
+                        allowUserActionPrompt: Boolean,
                     ): InstallOutcome {
                         installEntered.complete(Unit)
                         releaseInstall.await()

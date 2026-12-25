@@ -279,6 +279,7 @@ class SystemInstallReconcileTest {
                     override suspend fun install(
                         filePath: String,
                         extOrMime: String,
+                        allowUserActionPrompt: Boolean,
                     ): InstallOutcome = InstallOutcome.COMPLETED
 
                     override fun getApkInfoExtractor(): InstallerInfoExtractor =
@@ -340,6 +341,7 @@ class SystemInstallReconcileTest {
                     override suspend fun install(
                         filePath: String,
                         extOrMime: String,
+                        allowUserActionPrompt: Boolean,
                     ): InstallOutcome = InstallOutcome.DELEGATED_TO_SYSTEM
 
                     override fun getApkInfoExtractor(): InstallerInfoExtractor =
@@ -476,6 +478,7 @@ class SystemInstallReconcileTest {
                     override suspend fun install(
                         filePath: String,
                         extOrMime: String,
+                        allowUserActionPrompt: Boolean,
                     ): InstallOutcome = InstallOutcome.COMPLETED
 
                     override fun getApkInfoExtractor(): InstallerInfoExtractor =
@@ -881,6 +884,7 @@ private class SuspendingTestInstaller(
     override suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome {
         started.complete(Unit)
         gate.await()
@@ -896,6 +900,7 @@ private open class BaseTestInstaller : Installer {
     override suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome = InstallOutcome.DELEGATED_TO_SYSTEM
 
     override fun uninstall(packageName: String) = Unit

@@ -11,6 +11,7 @@ interface Installer {
     suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean = true,
     ): InstallOutcome
 
     fun uninstall(packageName: String)

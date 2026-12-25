@@ -127,21 +127,7 @@ class UpdateCheckWorker(
             }
 
             if (appsWithUpdates.isNotEmpty()) {
-                val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
-                val installerType = tweaksRepository.getInstallerType().first()
-
-                val isSilentBackend =
-                    installerType == InstallerType.SHIZUKU ||
-                        installerType == InstallerType.DHIZUKU ||
-                        installerType == InstallerType.ROOT
-                if (autoUpdateEnabled && isSilentBackend) {
-                    Logger.i {
-                        "UpdateCheckWorker: Auto-update enabled with $installerType, scheduling AutoUpdateWorker for ${appsWithUpdates.size} apps"
-                    }
-                    UpdateScheduler.scheduleAutoUpdate(applicationContext)
-                } else {
-                    showUpdateNotification(appsWithUpdates)
-                }
+                dispatchDetectedUpdates(appsWithUpdates)
             } else {
                 Logger.d { "UpdateCheckWorker: No updates available" }
             }
@@ -211,6 +197,45 @@ class UpdateCheckWorker(
                 false
             }
         }
+
+    private suspend fun dispatchDetectedUpdates(appsWithUpdates: List<zed.rainxch.core.domain.model.installation.InstalledApp>) {
+        val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
+        val installerType = tweaksRepository.getInstallerType().first()
+        val isSilentBackend =
+            installerType == InstallerType.SHIZUKU ||
+                installerType == InstallerType.DHIZUKU ||
+                installerType == InstallerType.ROOT
+        when {
+            autoUpdateEnabled && isSilentBackend -> {
+                Logger.i {
+                    "UpdateCheckWorker: Auto-update enabled with $installerType, " +
+                        "scheduling AutoUpdateWorker for ${appsWithUpdates.size} apps"
+                }
+                UpdateScheduler.scheduleAutoUpdate(applicationContext)
+            }
+
+            autoUpdateEnabled && installerType == InstallerType.DEFAULT -> {
+                val (ownedUpdates, unownedUpdates) =
+                    appsWithUpdates.partition { app ->
+                        applicationContext.ownsUnattendedUpdateFor(app.packageName)
+                    }
+                if (unownedUpdates.isNotEmpty()) {
+                    showUpdateNotification(unownedUpdates)
+                }
+                if (ownedUpdates.isNotEmpty()) {
+                    Logger.i {
+                        "UpdateCheckWorker: Auto-update enabled with DEFAULT, " +
+                            "scheduling AutoUpdateWorker for ${ownedUpdates.size} owned app(s)"
+                    }
+                    UpdateScheduler.scheduleAutoUpdate(applicationContext)
+                }
+            }
+
+            else -> {
+                showUpdateNotification(appsWithUpdates)
+            }
+        }
+    }
 
     private suspend fun showUpdateNotification(appsWithUpdates: List<zed.rainxch.core.domain.model.installation.InstalledApp>) {
         UpdateNotificationHelper.showUpdatesAvailable(

@@ -143,6 +143,7 @@ class TrackedReleaseResolverTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = error("not used")
 
         override fun uninstall(packageName: String) = error("not used")

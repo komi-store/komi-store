@@ -758,6 +758,7 @@ class ModularVerdictDataStressTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = InstallOutcome.COMPLETED
 
         override fun uninstall(packageName: String) = Unit

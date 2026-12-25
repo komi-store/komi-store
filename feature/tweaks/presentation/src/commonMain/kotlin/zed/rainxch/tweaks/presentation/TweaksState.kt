@@ -56,6 +56,7 @@ data class TweaksState(
     val shizukuAvailability: ShizukuAvailability = ShizukuAvailability.UNAVAILABLE,
     val dhizukuAvailability: DhizukuAvailability = DhizukuAvailability.UNAVAILABLE,
     val rootAvailability: RootAvailability = RootAvailability.UNAVAILABLE,
+    val supportsUnattendedDefaultUpdates: Boolean = false,
     val autoUpdateEnabled: Boolean = false,
     val updateCheckEnabled: Boolean = true,
     val updateCheckIntervalHours: Long = 12L,

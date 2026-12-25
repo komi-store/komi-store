@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import androidx.work.ListenableWorker
+import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.scheduling.shouldRetryUpdateCheck
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
@@ -239,16 +241,54 @@ class UpdateCheckWorkerPhase2Test {
         assertTrue(shouldRetryUpdateCheck(TaskOutcome.Completed(summary)))
     }
 
+    @Test
+    @Config(sdk = [34])
+    fun defaultAutoUpdateSplitsOwnedAndUnownedWithoutSwallowingExternalNotifications() =
+        runBlocking {
+            val owned = actionableApp("com.example.owned").copy(appName = "OwnedApp")
+            val external = actionableApp("com.example.external").copy(appName = "ExternalApp")
+            val shadowPm = shadowOf(context.packageManager)
+            shadowPm.setCanRequestPackageInstalls(true)
+            shadowPm.setInstallSourceInfo(owned.packageName, context.packageName, context.packageName)
+            // Even if initiatingPackageName matches self, installingPackageName is another store -> unowned.
+            shadowPm.setInstallSourceInfo(external.packageName, context.packageName, "com.android.vending")
+
+            startWorkerKoin(
+                apps = listOf(owned, external),
+                tasks = FakeUpdateTasks(TaskOutcome.Completed(UpdateSummary(emptyList()))),
+                autoUpdateEnabled = true,
+                installerType = InstallerType.DEFAULT,
+            )
+
+            val result = TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            val notificationManager = context.getSystemService(NotificationManager::class.java)
+            val notification = shadowOf(notificationManager).getNotification(UpdateNotificationHelper.NOTIFICATION_ID)
+            assertTrue(notification != null, "unowned external updates must still trigger a user notification")
+            val contentText = shadowOf(notification).contentText?.toString().orEmpty()
+            val contentTitle = shadowOf(notification).contentTitle?.toString().orEmpty()
+            val combined = "$contentTitle $contentText"
+            assertTrue(combined.contains("ExternalApp"), "notification must report the external app; got: $combined")
+            assertTrue(!combined.contains("OwnedApp"), "owned app is scheduled for auto-update, not mixed into unowned notify")
+
+            val workInfos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AutoUpdateWorker.WORK_NAME).get()
+            assertTrue(workInfos.isNotEmpty(), "owned updates must schedule AutoUpdateWorker under DEFAULT installer")
+        }
+
+    @Suppress("LongParameterList")
     private fun startWorkerKoin(
         apps: List<InstalledApp>,
         tasks: UpdateTasks,
         monitor: FakeMonitor = FakeMonitor(),
         externalImport: ExternalImportRepository = FakeExternalImport(),
         reporter: DiagnosticReporter? = null,
+        autoUpdateEnabled: Boolean = false,
+        installerType: InstallerType = InstallerType.DEFAULT,
     ) {
         stopKoin()
         val repo = FakeInstalledAppsRepository(apps)
-        val tweaks = FakeTweaksRepository()
+        val tweaks = FakeTweaksRepository(autoUpdateEnabled = autoUpdateEnabled, installerType = installerType)
         val linkDao = FakeExternalLinkDao()
         startKoin {
             modules(
@@ -318,10 +358,13 @@ class UpdateCheckWorkerPhase2Test {
         override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
     }
 
-    private class FakeTweaksRepository : TweaksRepository by unsupported(TweaksRepository::class.java) {
-        override fun getAutoUpdateEnabled(): Flow<Boolean> = flowOf(false)
+    private class FakeTweaksRepository(
+        private val autoUpdateEnabled: Boolean = false,
+        private val installerType: InstallerType = InstallerType.DEFAULT,
+    ) : TweaksRepository by unsupported(TweaksRepository::class.java) {
+        override fun getAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
 
-        override fun getInstallerType(): Flow<InstallerType> = flowOf(InstallerType.DEFAULT)
+        override fun getInstallerType(): Flow<InstallerType> = flowOf(installerType)
     }
 
     private class FakeExternalLinkDao : ExternalLinkDao by unsupported(ExternalLinkDao::class.java) {

@@ -238,6 +238,7 @@ class DownloadLifecycleTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = InstallOutcome.DELEGATED_TO_SYSTEM
 
         override fun uninstall(packageName: String) = Unit
