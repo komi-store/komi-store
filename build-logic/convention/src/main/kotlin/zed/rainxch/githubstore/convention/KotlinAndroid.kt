@@ -10,12 +10,23 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension) {
     with(commonExtension) {
-        compileSdk =
-            libs
-                .findVersion("projectCompileSdkVersion")
-                .get()
-                .toString()
-                .toInt()
+        compileSdk {
+            version =
+                release(
+                    libs
+                        .findVersion("projectCompileSdkVersion")
+                        .get()
+                        .toString()
+                        .toInt(),
+                ) {
+                    minorApiLevel =
+                        libs
+                            .findVersion("projectCompileSdkMinorVersion")
+                            .get()
+                            .toString()
+                            .toInt()
+                }
+        }
 
         defaultConfig.minSdk =
             libs
