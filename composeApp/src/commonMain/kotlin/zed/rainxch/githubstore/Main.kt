@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,9 +18,12 @@ import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.apps.presentation.AppsAutoUpdateCheckController
 import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -77,7 +81,14 @@ fun App(
         return
     }
 
-    LaunchedEffect(Unit) { onContentPainted() }
+    val autoUpdateCheckController: AppsAutoUpdateCheckController = koinInject()
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        onContentPainted()
+        launch(Dispatchers.Default) {
+            autoUpdateCheckController.onFirstFramePainted()
+        }
+    }
 
     val imageContext = LocalPlatformContext.current
     val avatarSizePx = with(LocalDensity.current) { ProfileAvatarSpec.Size.roundToPx() }
