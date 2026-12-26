@@ -57,7 +57,19 @@ class TweaksRepositoryImpl(
                     entries = legacyEntries(),
                 )
             }
+            backfillThemeOnboardingForExistingUsers()
             migrationDeferred.complete(Unit)
+        }
+    }
+
+    private suspend fun backfillThemeOnboardingForExistingUsers() {
+        if (ksafe.safeGet(K_THEME_ONBOARDING_COMPLETED, false)) return
+        val hasExistingPrefs =
+            ksafe.safeGet(K_PERSONALITY, "").isNotEmpty() ||
+                ksafe.safeGet(K_THEME, "").isNotEmpty() ||
+                ksafe.safeGet(K_LAST_SEEN_WHATS_NEW_VERSION_CODE, -1) > 0
+        if (hasExistingPrefs) {
+            ksafe.safePut(K_THEME_ONBOARDING_COMPLETED, true)
         }
     }
 
@@ -111,6 +123,13 @@ class TweaksRepositoryImpl(
     override suspend fun setPersonality(personality: AppPersonality) {
         migrationDeferred.await()
         ksafe.safePut(K_PERSONALITY, personality.name)
+    }
+
+    override fun getThemeOnboardingCompleted(): Flow<Boolean> = gatedGetFlow(K_THEME_ONBOARDING_COMPLETED, false)
+
+    override suspend fun setThemeOnboardingCompleted(completed: Boolean) {
+        migrationDeferred.await()
+        ksafe.safePut(K_THEME_ONBOARDING_COMPLETED, completed)
     }
 
     override fun getAccentId(): Flow<AccentId> = gatedGetFlow(K_ACCENT, "").map { AccentId.fromName(it.ifEmpty { null }) }
@@ -621,5 +640,6 @@ class TweaksRepositoryImpl(
         private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"
         private const val K_CONTENT_WIDTH = "content_width"
         private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
+        private const val K_THEME_ONBOARDING_COMPLETED = "theme_onboarding_completed"
     }
 }

@@ -1420,6 +1420,9 @@
     <string name="tweaks_licenses_intro_body">Tap any entry to open its project page.</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Choose your look</string>
+    <string name="onboarding_theme_subtitle">Pick a UI style to start with. Tap a card to preview it live.</string>
+    <string name="onboarding_theme_hint">You can switch styles or accents anytime in Settings.</string>
     <string name="onboarding_palette_title">Pick your palette</string>
     <string name="onboarding_palette_subtitle">Four palettes × Light, Dark, AMOLED, System.</string>
     <string name="onboarding_signin_subtitle">Stars, profile, and rate-limit headroom. Optional — skip to browse anonymously.</string>

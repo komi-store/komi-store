@@ -32,6 +32,7 @@ import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+import zed.rainxch.githubstore.app.components.ThemeOnboardingSheet
 import zed.rainxch.githubstore.app.navigation.AppNavigation
 import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
@@ -109,29 +110,32 @@ fun App(
     }
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
-    LaunchedEffect(resolvedDarkTheme) { onResolvedDarkTheme(resolvedDarkTheme) }
+    val activePersonality = mainState.onboardingPreviewPersonality ?: mainState.personality
+    val activeAccent = mainState.onboardingPreviewAccent ?: mainState.accent
 
     val personality =
-        when (mainState.personality) {
+        when (activePersonality) {
             AppPersonality.MANGA -> {
                 mangaPersonality(
                     paper = mainState.mangaPaper.toMangaPaper(),
-                    accent = mainState.accent.toMangaAccent(),
+                    accent = activeAccent.toMangaAccent(),
                 )
             }
 
             AppPersonality.CLASSIC -> {
-                val wallpaper = if (mainState.accent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
-                remember(resolvedDarkTheme, mainState.isAmoledTheme, mainState.accent, wallpaper) {
+                val wallpaper = if (activeAccent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
+                remember(resolvedDarkTheme, mainState.isAmoledTheme, activeAccent, wallpaper) {
                     classicPersonality(
                         dark = resolvedDarkTheme,
                         amoled = mainState.isAmoledTheme,
-                        accent = mainState.accent,
+                        accent = activeAccent,
                         wallpaper = wallpaper,
                     )
                 }
             }
         }
+
+    LaunchedEffect(personality.colors.isDark) { onResolvedDarkTheme(personality.colors.isDark) }
 
     PersonalityTheme(personality, languageTag = mainState.appLanguageTag) {
         AppNavigation(
@@ -168,22 +172,40 @@ fun App(
         }
 
         val pendingEntry by whatsNewViewModel.pendingEntry.collectAsStateWithLifecycle()
+        val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
 
-        pendingEntry?.let { entryToShow ->
-            val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
+        val dialogsClear = !mainState.showRateLimitDialog && !mainState.showSessionExpiredDialog
+        if (mainState.showThemeOnboarding && onHomeScreen && dialogsClear) {
+            ThemeOnboardingSheet(
+                selectedPersonality = activePersonality,
+                selectedAccent = activeAccent,
+                onSelectPersonality = { mainViewModel.onAction(MainAction.SelectOnboardingPersonality(it)) },
+                onSelectAccent = { mainViewModel.onAction(MainAction.SelectOnboardingAccent(it)) },
+                onConfirm = {
+                    mainViewModel.onAction(
+                        MainAction.CompleteThemeOnboarding(
+                            personality = activePersonality,
+                            accent = activeAccent,
+                        ),
+                    )
+                },
+                onSkip = { mainViewModel.onAction(MainAction.SkipThemeOnboarding) },
+            )
+        } else {
+            pendingEntry?.let { entryToShow ->
+                if (onHomeScreen && !mainState.showRateLimitDialog) {
+                    val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
 
-            if (onHomeScreen && !mainState.showRateLimitDialog) {
-                val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
-
-                WhatsNewSheet(
-                    entry = entryToShow,
-                    showHistoryAction = hasHistory,
-                    onDismiss = { whatsNewViewModel.markSeen() },
-                    onViewHistory = {
-                        whatsNewViewModel.markSeen()
-                        navController.navigate(GithubStoreGraph.WhatsNewHistoryScreen)
-                    },
-                )
+                    WhatsNewSheet(
+                        entry = entryToShow,
+                        showHistoryAction = hasHistory,
+                        onDismiss = { whatsNewViewModel.markSeen() },
+                        onViewHistory = {
+                            whatsNewViewModel.markSeen()
+                            navController.navigate(GithubStoreGraph.WhatsNewHistoryScreen)
+                        },
+                    )
+                }
             }
         }
     }

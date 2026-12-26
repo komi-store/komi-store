@@ -33,6 +33,65 @@ public fun zed.rainxch.githubstore.app.components.SessionExpiredDialog(onDismiss
     - onSignIn: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.githubstore.app.components.SheetGrabber(isManga: kotlin.Boolean): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - isManga: STABLE (primitive type)
+
+@Composable
+private fun zed.rainxch.githubstore.app.components.ThemeOnboardingBottomSheet(selectedPersonality: zed.rainxch.core.domain.model.appearance.AppPersonality, selectedAccent: zed.rainxch.core.domain.model.appearance.AccentId, onSelectPersonality: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AppPersonality, kotlin.Unit>, onSelectAccent: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AccentId, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onSkip: kotlin.Function0<kotlin.Unit>, maxHeight: androidx.compose.ui.unit.Dp): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - selectedPersonality: STABLE (class with no mutable properties)
+    - selectedAccent: STABLE (class with no mutable properties)
+    - onSelectPersonality: STABLE (function type)
+    - onSelectAccent: STABLE (function type)
+    - onConfirm: STABLE (function type)
+    - onSkip: STABLE (function type)
+    - maxHeight: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.githubstore.app.components.ThemeOnboardingCenterDialog(selectedPersonality: zed.rainxch.core.domain.model.appearance.AppPersonality, selectedAccent: zed.rainxch.core.domain.model.appearance.AccentId, onSelectPersonality: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AppPersonality, kotlin.Unit>, onSelectAccent: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AccentId, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onSkip: kotlin.Function0<kotlin.Unit>, maxHeight: androidx.compose.ui.unit.Dp): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - selectedPersonality: STABLE (class with no mutable properties)
+    - selectedAccent: STABLE (class with no mutable properties)
+    - onSelectPersonality: STABLE (function type)
+    - onSelectAccent: STABLE (function type)
+    - onConfirm: STABLE (function type)
+    - onSkip: STABLE (function type)
+    - maxHeight: STABLE (marked @Stable or @Immutable)
+
+@Composable
+public fun zed.rainxch.githubstore.app.components.ThemeOnboardingSheet(selectedPersonality: zed.rainxch.core.domain.model.appearance.AppPersonality, selectedAccent: zed.rainxch.core.domain.model.appearance.AccentId, onSelectPersonality: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AppPersonality, kotlin.Unit>, onSelectAccent: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AccentId, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onSkip: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - selectedPersonality: STABLE (class with no mutable properties)
+    - selectedAccent: STABLE (class with no mutable properties)
+    - onSelectPersonality: STABLE (function type)
+    - onSelectAccent: STABLE (function type)
+    - onConfirm: STABLE (function type)
+    - onSkip: STABLE (function type)
+
+@Composable
+internal fun zed.rainxch.githubstore.app.components.ThemeOnboardingSurface(selectedPersonality: zed.rainxch.core.domain.model.appearance.AppPersonality, selectedAccent: zed.rainxch.core.domain.model.appearance.AccentId, onSelectPersonality: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AppPersonality, kotlin.Unit>, onSelectAccent: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AccentId, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onSkip: kotlin.Function0<kotlin.Unit>, showGrabber: kotlin.Boolean, maxHeight: androidx.compose.ui.unit.Dp): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - selectedPersonality: STABLE (class with no mutable properties)
+    - selectedAccent: STABLE (class with no mutable properties)
+    - onSelectPersonality: STABLE (function type)
+    - onSelectAccent: STABLE (function type)
+    - onConfirm: STABLE (function type)
+    - onSkip: STABLE (function type)
+    - showGrabber: STABLE (primitive type)
+    - maxHeight: STABLE (marked @Stable or @Immutable)
+
+@Composable
 public fun zed.rainxch.githubstore.app.navigation.AdaptiveDetailPaneContent(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
