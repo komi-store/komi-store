@@ -46,6 +46,8 @@ class AssetPlatformTest {
     @Test
     fun alpine_apk_groups_under_linux_not_android() {
         assertEquals(DiscoveryPlatform.Linux, assetPlatformOf("task_3.51.1_linux_arm64.apk"))
+        assertEquals(DiscoveryPlatform.Linux, assetPlatformOf("sunshine-alpine-aarch64.apk"))
+        assertEquals(DiscoveryPlatform.Linux, assetPlatformOf("sunshine-alpine-x86_64.apk"))
         assertEquals(DiscoveryPlatform.Android, assetPlatformOf("app-arm64-v8a-release.apk"))
         assertEquals(DiscoveryPlatform.Android, assetPlatformOf("v2rayNG_2.2.5_universal.apk"))
     }
@@ -67,5 +69,12 @@ class AssetPlatformTest {
         assertFalse(isArchiveAsset("komi-store-1.0.0.exe"))
         assertFalse(isArchiveAsset("komi-store-1.0.0-1-x86_64.pkg.tar.zst"))
         assertFalse(isArchiveAsset("checksums.txt"))
+    }
+
+    @Test
+    fun alpine_tagged_apks_are_not_android() {
+        assertFalse(isAndroidApk("sunshine-alpine-aarch64.apk"))
+        assertFalse(isAndroidApk("sunshine-alpine-x86_64.apk"))
+        assertFalse(isAndroidApk("tool_alpine_3.20_aarch64.apk"))
     }
 }
