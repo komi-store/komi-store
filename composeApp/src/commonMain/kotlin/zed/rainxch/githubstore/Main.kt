@@ -109,7 +109,6 @@ fun App(
     }
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
-    LaunchedEffect(resolvedDarkTheme) { onResolvedDarkTheme(resolvedDarkTheme) }
 
     val personality =
         when (mainState.personality) {
@@ -132,6 +131,8 @@ fun App(
                 }
             }
         }
+
+    LaunchedEffect(personality.colors.isDark) { onResolvedDarkTheme(personality.colors.isDark) }
 
     PersonalityTheme(personality, languageTag = mainState.appLanguageTag) {
         AppNavigation(
