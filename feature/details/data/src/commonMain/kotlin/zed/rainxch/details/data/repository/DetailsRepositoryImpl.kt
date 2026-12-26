@@ -99,6 +99,7 @@ class DetailsRepositoryImpl(
             pushedAt = pushedAt,
             defaultBranch = defaultBranch ?: "main",
             sourceHost = sourceHost,
+            hasIssues = hasIssues,
         )
 
     @Serializable
@@ -139,6 +140,7 @@ class DetailsRepositoryImpl(
             updatedAt = updatedAt,
             pushedAt = pushedAt,
             defaultBranch = defaultBranch,
+            hasIssues = hasIssues,
         )
 
     override suspend fun getRepositoryById(id: Long): GithubRepoSummary {
@@ -653,6 +655,7 @@ class DetailsRepositoryImpl(
                         openIssues = backendRepo.openIssuesCount,
                         license = backendRepo.license?.spdxId ?: backendRepo.license?.name,
                         totalDownloads = backendRepo.downloadCount,
+                        hasIssues = backendRepo.hasIssues,
                     )
                 cacheManager.put(cacheKey, result, REPO_STATS)
                 return result
@@ -686,6 +689,7 @@ class DetailsRepositoryImpl(
                     openIssues = info.openIssues,
                     license = info.license?.spdxId ?: info.license?.name,
                     totalDownloads = 0,
+                    hasIssues = info.hasIssues,
                 )
 
             cacheManager.put(cacheKey, result, REPO_STATS)
@@ -910,6 +914,7 @@ class DetailsRepositoryImpl(
                     openIssues = info.openIssuesCount,
                     license = license,
                     totalDownloads = downloads,
+                    hasIssues = info.hasIssues,
                 )
             cacheManager.put(cacheKey, result, REPO_STATS)
             result

@@ -9,4 +9,5 @@ data class RepoStats(
     val openIssues: Int,
     val license: String? = null,
     val totalDownloads: Long = 0,
+    val hasIssues: Boolean = true,
 )

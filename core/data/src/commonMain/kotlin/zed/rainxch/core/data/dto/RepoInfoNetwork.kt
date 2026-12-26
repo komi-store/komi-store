@@ -9,4 +9,5 @@ data class RepoInfoNetwork(
     @SerialName("forks_count") val forks: Int,
     @SerialName("open_issues_count") val openIssues: Int,
     val license: LicenseNetwork? = null,
+    @SerialName("has_issues") val hasIssues: Boolean = true,
 )

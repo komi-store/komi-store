@@ -36,4 +36,5 @@ data class BackendRepoResponse(
     val platformReleases: Map<String, BackendPlatformRelease>? = null,
     val downloadCount: Long = 0,
     val rating: BackendRepoRatingDto? = null,
+    val hasIssues: Boolean = true,
 )
