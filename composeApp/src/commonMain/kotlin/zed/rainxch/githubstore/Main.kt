@@ -111,23 +111,24 @@ fun App(
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
     val activePersonality = mainState.onboardingPreviewPersonality ?: mainState.personality
+    val activeAccent = mainState.onboardingPreviewAccent ?: mainState.accent
 
     val personality =
         when (activePersonality) {
             AppPersonality.MANGA -> {
                 mangaPersonality(
                     paper = mainState.mangaPaper.toMangaPaper(),
-                    accent = mainState.accent.toMangaAccent(),
+                    accent = activeAccent.toMangaAccent(),
                 )
             }
 
             AppPersonality.CLASSIC -> {
-                val wallpaper = if (mainState.accent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
-                remember(resolvedDarkTheme, mainState.isAmoledTheme, mainState.accent, wallpaper) {
+                val wallpaper = if (activeAccent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
+                remember(resolvedDarkTheme, mainState.isAmoledTheme, activeAccent, wallpaper) {
                     classicPersonality(
                         dark = resolvedDarkTheme,
                         amoled = mainState.isAmoledTheme,
-                        accent = mainState.accent,
+                        accent = activeAccent,
                         wallpaper = wallpaper,
                     )
                 }
@@ -177,8 +178,17 @@ fun App(
         if (mainState.showThemeOnboarding && onHomeScreen && dialogsClear) {
             ThemeOnboardingSheet(
                 selectedPersonality = activePersonality,
+                selectedAccent = activeAccent,
                 onSelectPersonality = { mainViewModel.onAction(MainAction.SelectOnboardingPersonality(it)) },
-                onConfirm = { mainViewModel.onAction(MainAction.CompleteThemeOnboarding(activePersonality)) },
+                onSelectAccent = { mainViewModel.onAction(MainAction.SelectOnboardingAccent(it)) },
+                onConfirm = {
+                    mainViewModel.onAction(
+                        MainAction.CompleteThemeOnboarding(
+                            personality = activePersonality,
+                            accent = activeAccent,
+                        ),
+                    )
+                },
                 onSkip = { mainViewModel.onAction(MainAction.SkipThemeOnboarding) },
             )
         } else {
