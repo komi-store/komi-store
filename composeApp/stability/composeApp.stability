@@ -33,6 +33,17 @@ public fun zed.rainxch.githubstore.app.components.SessionExpiredDialog(onDismiss
     - onSignIn: STABLE (function type)
 
 @Composable
+public fun zed.rainxch.githubstore.app.components.ThemeOnboardingSheet(selectedPersonality: zed.rainxch.core.domain.model.appearance.AppPersonality, onSelectPersonality: kotlin.Function1<zed.rainxch.core.domain.model.appearance.AppPersonality, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onSkip: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - selectedPersonality: STABLE (class with no mutable properties)
+    - onSelectPersonality: STABLE (function type)
+    - onConfirm: STABLE (function type)
+    - onSkip: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 public fun zed.rainxch.githubstore.app.navigation.AdaptiveDetailPaneContent(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true

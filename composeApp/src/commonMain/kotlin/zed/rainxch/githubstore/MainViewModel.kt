@@ -116,6 +116,8 @@ class MainViewModel(
                     Appearance(personality, accent, paper, amoled, isDark)
                 }.combine(tweaksRepository.getAppLanguage()) { appearance, appLanguageTag ->
                     appearance.copy(appLanguageTag = appLanguageTag)
+                }.combine(tweaksRepository.getThemeOnboardingCompleted()) { appearance, onboardingCompleted ->
+                    appearance.copy(showThemeOnboarding = !onboardingCompleted)
                 }.collect { snapshot ->
                     localizationManager.setActiveLanguageTag(snapshot.appLanguageTag)
                     _state.update { it.withAppearance(snapshot).copy(isAppearanceLoaded = true) }
@@ -180,6 +182,36 @@ class MainViewModel(
             MainAction.DismissSessionExpiredDialog -> {
                 _state.update { it.copy(showSessionExpiredDialog = false) }
             }
+
+            is MainAction.SelectOnboardingPersonality -> {
+                _state.update { it.copy(onboardingPreviewPersonality = action.personality) }
+            }
+
+            is MainAction.CompleteThemeOnboarding -> {
+                _state.update {
+                    it.copy(
+                        personality = action.personality,
+                        showThemeOnboarding = false,
+                        onboardingPreviewPersonality = null,
+                    )
+                }
+                viewModelScope.launch {
+                    tweaksRepository.setPersonality(action.personality)
+                    tweaksRepository.setThemeOnboardingCompleted(true)
+                }
+            }
+
+            MainAction.SkipThemeOnboarding -> {
+                _state.update {
+                    it.copy(
+                        showThemeOnboarding = false,
+                        onboardingPreviewPersonality = null,
+                    )
+                }
+                viewModelScope.launch {
+                    tweaksRepository.setThemeOnboardingCompleted(true)
+                }
+            }
         }
     }
 }
@@ -191,6 +223,7 @@ private data class Appearance(
     val isAmoledTheme: Boolean,
     val isDarkTheme: Boolean?,
     val appLanguageTag: String? = null,
+    val showThemeOnboarding: Boolean = false,
 )
 
 private fun MainState.withAppearance(snapshot: Appearance): MainState =
@@ -201,4 +234,5 @@ private fun MainState.withAppearance(snapshot: Appearance): MainState =
         isAmoledTheme = snapshot.isAmoledTheme,
         isDarkTheme = snapshot.isDarkTheme,
         appLanguageTag = snapshot.appLanguageTag,
+        showThemeOnboarding = snapshot.showThemeOnboarding,
     )

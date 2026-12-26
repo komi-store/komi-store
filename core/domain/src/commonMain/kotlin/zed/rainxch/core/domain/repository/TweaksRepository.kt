@@ -37,6 +37,10 @@ interface TweaksRepository {
 
     suspend fun setPersonality(personality: AppPersonality)
 
+    fun getThemeOnboardingCompleted(): Flow<Boolean>
+
+    suspend fun setThemeOnboardingCompleted(completed: Boolean)
+
     fun getAccentId(): Flow<AccentId>
 
     suspend fun setAccentId(accentId: AccentId)

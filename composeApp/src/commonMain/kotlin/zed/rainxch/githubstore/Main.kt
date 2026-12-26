@@ -32,7 +32,11 @@ import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+<<<<<<< HEAD
 import zed.rainxch.githubstore.app.images.appImageLoader
+=======
+import zed.rainxch.githubstore.app.components.ThemeOnboardingSheet
+>>>>>>> 079f1ab (feat(onboarding): prompt users to select UI personality on first launch (#1000))
 import zed.rainxch.githubstore.app.navigation.AppNavigation
 import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
@@ -106,9 +110,10 @@ fun App(
     }
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
+    val activePersonality = mainState.onboardingPreviewPersonality ?: mainState.personality
 
     val personality =
-        when (mainState.personality) {
+        when (activePersonality) {
             AppPersonality.MANGA -> {
                 mangaPersonality(
                     paper = mainState.mangaPaper.toMangaPaper(),
@@ -166,22 +171,31 @@ fun App(
         }
 
         val pendingEntry by whatsNewViewModel.pendingEntry.collectAsStateWithLifecycle()
+        val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
 
-        pendingEntry?.let { entryToShow ->
-            val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
+        val dialogsClear = !mainState.showRateLimitDialog && !mainState.showSessionExpiredDialog
+        if (mainState.showThemeOnboarding && onHomeScreen && dialogsClear) {
+            ThemeOnboardingSheet(
+                selectedPersonality = activePersonality,
+                onSelectPersonality = { mainViewModel.onAction(MainAction.SelectOnboardingPersonality(it)) },
+                onConfirm = { mainViewModel.onAction(MainAction.CompleteThemeOnboarding(activePersonality)) },
+                onSkip = { mainViewModel.onAction(MainAction.SkipThemeOnboarding) },
+            )
+        } else {
+            pendingEntry?.let { entryToShow ->
+                if (onHomeScreen && !mainState.showRateLimitDialog) {
+                    val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
 
-            if (onHomeScreen && !mainState.showRateLimitDialog) {
-                val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
-
-                WhatsNewSheet(
-                    entry = entryToShow,
-                    showHistoryAction = hasHistory,
-                    onDismiss = { whatsNewViewModel.markSeen() },
-                    onViewHistory = {
-                        whatsNewViewModel.markSeen()
-                        navController.navigate(GithubStoreGraph.WhatsNewHistoryScreen)
-                    },
-                )
+                    WhatsNewSheet(
+                        entry = entryToShow,
+                        showHistoryAction = hasHistory,
+                        onDismiss = { whatsNewViewModel.markSeen() },
+                        onViewHistory = {
+                            whatsNewViewModel.markSeen()
+                            navController.navigate(GithubStoreGraph.WhatsNewHistoryScreen)
+                        },
+                    )
+                }
             }
         }
     }
