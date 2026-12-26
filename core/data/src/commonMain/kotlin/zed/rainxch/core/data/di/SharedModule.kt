@@ -202,7 +202,7 @@ val coreModule =
             )
         }
 
-        single<MirrorRepository> {
+        single<MirrorRepository>(createdAtStart = true) {
             val repo =
                 MirrorRepositoryImpl(
                     ksafe = get(qualifier = named("prefs")),
