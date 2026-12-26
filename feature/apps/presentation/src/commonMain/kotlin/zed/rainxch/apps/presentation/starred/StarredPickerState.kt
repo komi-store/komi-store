@@ -18,6 +18,10 @@ data class StarredPickerState(
     val apkCount: Int = 0,
     val trackedCount: Int = 0,
     val visibleCandidates: ImmutableList<StarredCandidateUi> = persistentListOf(),
+    val currentPage: Int = 1,
+    val hasMore: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val loadMoreErrorMessage: String? = null,
 ) {
     enum class Phase {
         LoadingStars,

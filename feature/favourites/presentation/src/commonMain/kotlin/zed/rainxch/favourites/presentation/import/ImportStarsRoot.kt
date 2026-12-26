@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import zed.rainxch.core.presentation.components.GitHubStoreImage
 import org.jetbrains.compose.resources.stringResource
@@ -36,6 +37,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
+import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
@@ -53,6 +55,9 @@ import zed.rainxch.githubstore.core.presentation.res.import_stars_no_match
 import zed.rainxch.githubstore.core.presentation.res.import_stars_search_hint
 import zed.rainxch.githubstore.core.presentation.res.import_stars_subtitle
 import zed.rainxch.githubstore.core.presentation.res.import_stars_title
+import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.favourites.presentation.res.Res as FavouritesRes
+import zed.rainxch.favourites.presentation.res.import_stars_load_more
 import zed.rainxch.githubstore.core.presentation.res.import_stars_try_another
 
 @Composable
@@ -235,12 +240,57 @@ private fun ResultsPanel(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(items = state.filteredCandidates, key = { it.repoId }) { candidate ->
+                items(items = state.filteredCandidates.distinctBy { it.repoId }, key = { it.repoId }) { candidate ->
                     CandidateRow(
                         candidate = candidate,
                         onClick = { onAction(ImportStarsAction.OnCandidateClick(candidate)) },
                         onToggle = { onAction(ImportStarsAction.OnToggleFavourite(candidate)) },
                     )
+                }
+                if (state.isLoadingMore) {
+                    item(key = "load_more_progress") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            KomiCircularProgress(modifier = Modifier.size(24.dp))
+                        }
+                    }
+                } else if (state.loadMoreErrorMessage != null) {
+                    item(key = "load_more_error") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            KomiText(
+                                text = state.loadMoreErrorMessage,
+                                role = KomiTextRole.Body,
+                                color = LocalPersonality.current.colors.error,
+                                textAlign = TextAlign.Center,
+                            )
+                            KomiButton(
+                                onClick = { onAction(ImportStarsAction.OnLoadMore) },
+                                label = stringResource(Res.string.retry),
+                                variant = KomiButtonVariant.Text,
+                                size = KomiButtonSize.Sm,
+                            )
+                        }
+                    }
+                } else if (state.hasMore) {
+                    item(key = "load_more") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            KomiButton(
+                                onClick = { onAction(ImportStarsAction.OnLoadMore) },
+                                label = stringResource(FavouritesRes.string.import_stars_load_more),
+                                variant = KomiButtonVariant.Tonal,
+                                size = KomiButtonSize.Sm,
+                            )
+                        }
+                    }
                 }
             }
         }

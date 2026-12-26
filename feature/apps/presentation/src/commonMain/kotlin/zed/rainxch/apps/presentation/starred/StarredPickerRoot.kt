@@ -53,6 +53,9 @@ import zed.rainxch.githubstore.core.presentation.res.starred_picker_sort_alphabe
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_sort_recent
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_sort_stars
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_star_dedup_tooltip
+import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.apps.presentation.res.Res as AppsRes
+import zed.rainxch.apps.presentation.res.starred_picker_load_more
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_title
 
 @Composable
@@ -275,6 +278,52 @@ private fun StarredPickerScreen(
                                         candidate = candidate,
                                         onClick = { onAction(StarredPickerAction.OnCandidateClick(candidate)) },
                                     )
+                                }
+                                if (state.isLoadingMore) {
+                                    item(key = "load_more_progress") {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            KomiLoadingIndicator()
+                                        }
+                                    }
+                                } else if (state.phase == StarredPickerState.Phase.Ready &&
+                                    state.loadMoreErrorMessage != null
+                                ) {
+                                    item(key = "load_more_error") {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            KomiText(
+                                                text = state.loadMoreErrorMessage,
+                                                role = KomiTextRole.Body,
+                                                color = LocalPersonality.current.colors.error,
+                                            )
+                                            KomiButton(
+                                                onClick = { onAction(StarredPickerAction.OnLoadMore) },
+                                                label = stringResource(Res.string.retry),
+                                                variant = KomiButtonVariant.Text,
+                                                size = KomiButtonSize.Sm,
+                                            )
+                                        }
+                                    }
+                                } else if (state.phase == StarredPickerState.Phase.Ready && state.hasMore) {
+                                    item(key = "load_more") {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            KomiButton(
+                                                onClick = { onAction(StarredPickerAction.OnLoadMore) },
+                                                label = stringResource(AppsRes.string.starred_picker_load_more),
+                                                variant = KomiButtonVariant.Tonal,
+                                                size = KomiButtonSize.Sm,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

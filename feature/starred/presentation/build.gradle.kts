@@ -17,5 +17,19 @@ kotlin {
                 implementation(libs.jetbrains.compose.components.resources)
             }
         }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+            }
+        }
     }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "zed.rainxch.starred.presentation.res"
+    generateResClass = auto
 }
