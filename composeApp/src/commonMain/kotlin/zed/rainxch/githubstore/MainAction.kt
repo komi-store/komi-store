@@ -1,5 +1,6 @@
 package zed.rainxch.githubstore
 
+import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 
 sealed interface MainAction {
@@ -11,8 +12,13 @@ sealed interface MainAction {
         val personality: AppPersonality,
     ) : MainAction
 
+    data class SelectOnboardingAccent(
+        val accent: AccentId,
+    ) : MainAction
+
     data class CompleteThemeOnboarding(
         val personality: AppPersonality,
+        val accent: AccentId,
     ) : MainAction
 
     data object SkipThemeOnboarding : MainAction

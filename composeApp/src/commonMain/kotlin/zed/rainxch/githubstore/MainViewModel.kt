@@ -187,16 +187,23 @@ class MainViewModel(
                 _state.update { it.copy(onboardingPreviewPersonality = action.personality) }
             }
 
+            is MainAction.SelectOnboardingAccent -> {
+                _state.update { it.copy(onboardingPreviewAccent = action.accent) }
+            }
+
             is MainAction.CompleteThemeOnboarding -> {
                 _state.update {
                     it.copy(
                         personality = action.personality,
+                        accent = action.accent,
                         showThemeOnboarding = false,
                         onboardingPreviewPersonality = null,
+                        onboardingPreviewAccent = null,
                     )
                 }
                 viewModelScope.launch {
                     tweaksRepository.setPersonality(action.personality)
+                    tweaksRepository.setAccentId(action.accent)
                     tweaksRepository.setThemeOnboardingCompleted(true)
                 }
             }
@@ -206,6 +213,7 @@ class MainViewModel(
                     it.copy(
                         showThemeOnboarding = false,
                         onboardingPreviewPersonality = null,
+                        onboardingPreviewAccent = null,
                     )
                 }
                 viewModelScope.launch {

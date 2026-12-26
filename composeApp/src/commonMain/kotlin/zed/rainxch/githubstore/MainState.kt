@@ -23,4 +23,5 @@ data class MainState(
     val isAppearanceLoaded: Boolean = false,
     val showThemeOnboarding: Boolean = false,
     val onboardingPreviewPersonality: AppPersonality? = null,
+    val onboardingPreviewAccent: AccentId? = null,
 )

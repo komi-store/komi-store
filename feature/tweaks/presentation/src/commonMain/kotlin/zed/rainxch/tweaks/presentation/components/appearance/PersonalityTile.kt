@@ -1,5 +1,6 @@
 package zed.rainxch.tweaks.presentation.components.appearance
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,11 +52,21 @@ fun PersonalityTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalPersonality.current.colors
+    val personality = LocalPersonality.current
+    val colors = personality.colors
     val isManga = kind == AppPersonality.MANGA
-    val isActiveManga = LocalPersonality.current is MangaPersonality
-    val tileShape = if (isActiveManga) RectangleShape else RoundedCornerShape(LocalPersonality.current.shape.corner)
-    val borderColor = if (selected) colors.primary else colors.divider
+    val isActiveManga = personality is MangaPersonality
+    val tileShape = if (isActiveManga) RectangleShape else RoundedCornerShape(personality.shape.corner)
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.divider,
+        animationSpec = personality.motion.defaultEffects(),
+        label = "personalityTileBorder",
+    )
+    val surfaceColor by animateColorAsState(
+        targetValue = colors.surface,
+        animationSpec = personality.motion.defaultEffects(),
+        label = "personalityTileSurface",
+    )
 
     Column(
         modifier =
@@ -70,7 +82,7 @@ fun PersonalityTile(
                         Modifier
                     },
                 ).clip(tileShape)
-                .background(colors.surface)
+                .background(surfaceColor)
                 .border(if (isActiveManga) 3.dp else 1.5.dp, borderColor, tileShape)
                 .clickable(onClick = onClick),
     ) {
