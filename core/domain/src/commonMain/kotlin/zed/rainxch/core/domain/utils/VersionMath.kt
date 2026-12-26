@@ -346,8 +346,8 @@ object VersionMath {
         a: String,
         b: String,
     ): Int {
-        val aParts = a.split(".")
-        val bParts = b.split(".")
+        val aParts = a.split('.', '-')
+        val bParts = b.split('.', '-')
         for (i in 0 until minOf(aParts.size, bParts.size)) {
             val ap = aParts[i]
             val bp = bParts[i]
@@ -400,7 +400,7 @@ object VersionMath {
 
     private val VERSION_WORD_PREFIX =
         Regex(
-            """^(version|release|app|build|ver)\s*[-_/.]\s*""",
+            """^(?:(?:version|release|app|build|ver)\s*[-_/.]\s*|nightly\s*[-_/.]\s*(?=v?\d))""",
             RegexOption.IGNORE_CASE,
         )
 

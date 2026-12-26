@@ -114,4 +114,22 @@ class VersionHelperDowngradeTest {
             ),
         )
     }
+
+    @Test
+    fun newer_nightly_prefixed_semver_is_not_a_downgrade() {
+        assertFalse(
+            VersionHelper.isDowngradeVersion(
+                candidate = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
+                current = "0.1.3-983-g22f241b71",
+                allReleases = releasesNewestFirst,
+            ),
+        )
+        assertTrue(
+            VersionHelper.isDowngradeVersion(
+                candidate = "0.1.3-983-g22f241b71",
+                current = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
+                allReleases = releasesNewestFirst,
+            ),
+        )
+    }
 }

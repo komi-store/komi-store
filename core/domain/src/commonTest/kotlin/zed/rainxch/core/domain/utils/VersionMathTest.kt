@@ -127,6 +127,30 @@ class VersionMathTest {
     }
 
     @Test
+    fun nightly_prefix_before_numeric_version_compares_semver() {
+        assertEquals(
+            "0.1.3-1001-gbb40a7307-20261216-142454",
+            VersionMath.normalizeVersion("nightly-0.1.3-1001-gbb40a7307-20261216-142454"),
+        )
+        assertTrue(
+            VersionMath.isVersionNewer(
+                candidate = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
+                current = "0.1.3-983-g22f241b71",
+            ),
+        )
+        assertFalse(
+            VersionMath.isVersionNewer(
+                candidate = "0.1.3-983-g22f241b71",
+                current = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
+            ),
+        )
+        assertEquals(
+            VersionMath.Scheme.SemVer,
+            VersionMath.detectScheme("nightly-0.1.3-1001-gbb40a7307-20261216-142454"),
+        )
+    }
+
+    @Test
     fun nightly_is_prerelease_tag() {
         assertTrue(VersionMath.isPreReleaseTag("nightly"))
         assertTrue(VersionMath.isPreReleaseTag("nightly-abc"))
