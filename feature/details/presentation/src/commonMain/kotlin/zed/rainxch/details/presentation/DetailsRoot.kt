@@ -60,7 +60,6 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
-import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
@@ -821,7 +820,7 @@ private fun DetailsActions(
                 enabled = !refreshDisabled,
             ),
         )
-        if (state.installedApp?.installSource == InstallSource.MANUAL) {
+        if (state.installedApp != null) {
             add(
                 KomiActionRowItem(
                     icon = Icons.Rounded.LinkOff,
