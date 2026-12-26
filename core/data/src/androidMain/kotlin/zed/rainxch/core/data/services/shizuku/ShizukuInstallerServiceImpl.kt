@@ -1,6 +1,8 @@
 package zed.rainxch.core.data.services.shizuku
 
+import android.os.Binder
 import android.os.ParcelFileDescriptor
+import zed.rainxch.core.data.services.installer.userIdForUid
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
@@ -24,6 +26,9 @@ class ShizukuInstallerServiceImpl : IShizukuInstallerService.Stub() {
         ) = android.util.Log.e(TAG, msg, e)
     }
 
+    // The service runs as shell or root. Only the Binder caller identifies the app's profile.
+    private fun callingUserId(): String = userIdForUid(Binder.getCallingUid()).toString()
+
     override fun installPackage(
         pfd: ParcelFileDescriptor,
         fileSize: Long,
@@ -34,11 +39,12 @@ class ShizukuInstallerServiceImpl : IShizukuInstallerService.Stub() {
 
         return try {
             val safeInstaller = installerPackageName?.takeIf { it.isNotBlank() }
+            val userId = callingUserId()
             val command =
                 if (safeInstaller != null) {
-                    arrayOf("pm", "install", "-i", safeInstaller, "-S", fileSize.toString())
+                    arrayOf("pm", "install", "--user", userId, "-i", safeInstaller, "-S", fileSize.toString())
                 } else {
-                    arrayOf("pm", "install", "-S", fileSize.toString())
+                    arrayOf("pm", "install", "--user", userId, "-S", fileSize.toString())
                 }
             log("Executing: ${command.joinToString(" ")}")
 
@@ -103,7 +109,7 @@ class ShizukuInstallerServiceImpl : IShizukuInstallerService.Stub() {
     override fun uninstallPackage(packageName: String): Int {
         log("uninstallPackage() called for: $packageName")
         return try {
-            val command = arrayOf("pm", "uninstall", packageName)
+            val command = arrayOf("pm", "uninstall", "--user", callingUserId(), packageName)
             log("Executing: ${command.joinToString(" ")}")
 
             val process = Runtime.getRuntime().exec(command)

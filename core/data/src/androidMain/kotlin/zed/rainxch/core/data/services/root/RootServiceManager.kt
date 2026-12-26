@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.services.root
 
 import android.content.Context
+import android.os.Process
 import co.touchlab.kermit.Logger
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import zed.rainxch.core.data.services.installer.userIdForUid
 import zed.rainxch.core.data.services.root.model.RootStatus
 import java.io.File
 
@@ -17,6 +19,8 @@ class RootServiceManager(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
+    private val userId = userIdForUid(Process.myUid())
+
     private val prefs by lazy {
         context.getSharedPreferences(ROOT_PREFS, Context.MODE_PRIVATE)
     }
@@ -94,7 +98,7 @@ class RootServiceManager(
 
                 val command =
                     buildString {
-                        append("pm install ")
+                        append("pm install --user $userId ")
                         if (safeInstaller != null) append("-i ").append(safeInstaller).append(' ')
                         append("-r ")
                         append(tmpPathQuoted)
@@ -128,7 +132,7 @@ class RootServiceManager(
                 }
                 return@withContext STATUS_FAILURE
             }
-            val result = Shell.cmd("pm uninstall $packageName").exec()
+            val result = Shell.cmd("pm uninstall --user $userId $packageName").exec()
             val stdout = result.out.joinToString("\n").trim()
             Logger.d(TAG) { "uninstallPackage($packageName) — exit=${result.code} stdout='$stdout'" }
             if (result.isSuccess && stdout.contains("Success")) STATUS_SUCCESS else STATUS_FAILURE
