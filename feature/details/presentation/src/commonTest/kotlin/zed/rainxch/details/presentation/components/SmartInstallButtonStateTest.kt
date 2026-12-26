@@ -1,0 +1,228 @@
+package zed.rainxch.details.presentation.components
+
+import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.installation.InstallSource
+import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.details.presentation.DetailsState
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class SmartInstallButtonStateTest {
+    @Test
+    fun matching_live_primary_asset_digest_suppresses_stale_same_tag_update_affordance() {
+        val asset = asset(id = 100L, digest = DIGEST_A)
+        val state =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = 50L,
+                        installedAssetId = 100L,
+                        installedAssetDigest = DIGEST_A,
+                        latestVersion = "v1.0.0",
+                        isUpdateAvailable = true,
+                    ),
+                selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+
+        val cta = resolveSmartInstallCtaState(state, asset)
+
+        assertTrue(cta.isSameVersionInstalled)
+        assertFalse(cta.showUpdateAffordance)
+    }
+
+    @Test
+    fun contradicting_live_primary_asset_digest_shows_update_affordance_immediately() {
+        val asset = asset(id = 100L, digest = DIGEST_B)
+        val state =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = 50L,
+                        installedAssetId = 100L,
+                        installedAssetDigest = DIGEST_A,
+                        latestVersion = "v1.0.0",
+                        isUpdateAvailable = false,
+                    ),
+                selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+
+        val cta = resolveSmartInstallCtaState(state, asset)
+
+        assertFalse(cta.isSameVersionInstalled)
+        assertTrue(cta.showUpdateAffordance)
+    }
+
+    @Test
+    fun same_release_advanced_asset_id_shows_update_while_regressed_asset_id_stays_installed() {
+        val newerAsset = asset(id = 200L, digest = null)
+        val installed =
+            installedApp(
+                installedReleaseId = 50L,
+                installedAssetId = 150L,
+                installedAssetDigest = null,
+                latestVersion = "v1.0.0",
+                isUpdateAvailable = false,
+            )
+        val advancedCta =
+            resolveSmartInstallCtaState(
+                DetailsState(
+                    installedApp = installed,
+                    selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(newerAsset)),
+                    primaryAsset = newerAsset,
+                ),
+                newerAsset,
+            )
+        assertFalse(advancedCta.isSameVersionInstalled)
+        assertTrue(advancedCta.showUpdateAffordance)
+
+        val staleAsset = asset(id = 120L, digest = null)
+        val regressedCta =
+            resolveSmartInstallCtaState(
+                DetailsState(
+                    installedApp = installed.copy(isUpdateAvailable = true),
+                    selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(staleAsset)),
+                    primaryAsset = staleAsset,
+                ),
+                staleAsset,
+            )
+        assertTrue(regressedCta.isSameVersionInstalled)
+        assertFalse(regressedCta.showUpdateAffordance)
+    }
+
+    @Test
+    fun detect_rebuilds_disabled_or_skipped_tag_suppresses_live_same_tag_rebuild() {
+        val asset = asset(id = 200L, digest = DIGEST_B)
+        val baseInstalled =
+            installedApp(
+                installedReleaseId = 50L,
+                installedAssetId = 100L,
+                installedAssetDigest = DIGEST_A,
+                latestVersion = "v1.0.0",
+                isUpdateAvailable = false,
+            )
+
+        val disabledCta =
+            resolveSmartInstallCtaState(
+                DetailsState(
+                    installedApp = baseInstalled.copy(detectAssetRebuildsInRelease = false),
+                    selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(asset)),
+                    primaryAsset = asset,
+                ),
+                asset,
+            )
+        assertTrue(disabledCta.isSameVersionInstalled)
+        assertFalse(disabledCta.showUpdateAffordance)
+
+        val skippedCta =
+            resolveSmartInstallCtaState(
+                DetailsState(
+                    installedApp = baseInstalled.copy(skippedReleaseTag = "v1.0.0"),
+                    selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(asset)),
+                    primaryAsset = asset,
+                ),
+                asset,
+            )
+        assertTrue(skippedCta.isSameVersionInstalled)
+        assertFalse(skippedCta.showUpdateAffordance)
+    }
+
+    @Test
+    fun unbound_row_preserves_stored_same_tag_update_affordance() {
+        val asset = asset(id = 200L, digest = DIGEST_B)
+        val state =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = null,
+                        installedAssetId = null,
+                        installedAssetDigest = null,
+                        latestVersion = "v1.0.0",
+                        isUpdateAvailable = true,
+                    ),
+                selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+
+        val cta = resolveSmartInstallCtaState(state, asset)
+
+        assertFalse(cta.isSameVersionInstalled)
+        assertTrue(cta.showUpdateAffordance)
+    }
+
+    private fun asset(
+        id: Long,
+        digest: String?,
+    ): GithubAsset =
+        GithubAsset(
+            id = id,
+            name = "app.apk",
+            contentType = "application/vnd.android.package-archive",
+            size = 2_048L,
+            downloadUrl = "https://github.com/acme/app/releases/download/v1.0.0/app.apk",
+            digest = digest,
+        )
+
+    private fun release(
+        id: Long,
+        tag: String,
+        assets: List<GithubAsset>,
+    ): GithubRelease =
+        GithubRelease(
+            id = id,
+            tagName = tag,
+            name = tag,
+            publishedAt = "2026-10-01T00:00:00Z",
+            description = null,
+            assets = assets,
+            tarballUrl = "",
+            zipballUrl = "",
+            htmlUrl = "",
+        )
+
+    @Suppress("LongParameterList")
+    private fun installedApp(
+        installedReleaseId: Long?,
+        installedAssetId: Long?,
+        installedAssetDigest: String?,
+        latestVersion: String?,
+        isUpdateAvailable: Boolean,
+    ): InstalledApp =
+        InstalledApp(
+            packageName = "com.acme.app",
+            repoId = 1L,
+            repoName = "app",
+            repoOwner = "acme",
+            repoOwnerAvatarUrl = "",
+            repoDescription = null,
+            primaryLanguage = null,
+            repoUrl = "https://github.com/acme/app",
+            installedVersion = "v1.0.0",
+            installedAssetName = "app.apk",
+            installedAssetUrl = null,
+            latestVersion = latestVersion,
+            latestAssetName = "app.apk",
+            latestAssetUrl = null,
+            latestAssetSize = 2_048L,
+            appName = "Acme App",
+            installSource = InstallSource.THIS_APP,
+            installedAt = 1_000L,
+            lastCheckedAt = 2_000L,
+            lastUpdatedAt = 1_000L,
+            isUpdateAvailable = isUpdateAvailable,
+            signingFingerprint = null,
+            systemArchitecture = "AARCH64",
+            fileExtension = "apk",
+            installedReleaseId = installedReleaseId,
+            installedAssetId = installedAssetId,
+            installedAssetDigest = installedAssetDigest,
+        )
+
+    private companion object {
+        const val DIGEST_A = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        const val DIGEST_B = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+}

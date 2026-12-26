@@ -111,7 +111,13 @@ fun AppHeader(
     val status = headerStatusOf(installedApp, showAppSwitcher)
     val switcherApps =
         remember(installedApps, showAppSwitcher) {
-            if (showAppSwitcher) installedApps.sortedBy { it.appName.lowercase() } else emptyList()
+            if (showAppSwitcher) {
+                installedApps
+                    .distinctBy { it.packageName }
+                    .sortedBy { it.appName.lowercase() }
+            } else {
+                emptyList()
+            }
         }
     val progress by animateFloatAsState(
         targetValue = (downloadProgress ?: 0) / 100f,

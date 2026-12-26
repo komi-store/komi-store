@@ -12,7 +12,7 @@
     <ID>LongMethod:MicrosoftTranslator.kt$MicrosoftTranslator$override suspend fun translate( text: String, targetLanguage: String, sourceLanguage: String, ): TranslationResult</ID>
     <ID>LongMethod:ReadmeLocalizationHelper.kt$ReadmeLocalizationHelper$fun generateReadmeAttempts(): List&lt;ReadmeAttempt&gt;</ID>
     <ID>LongMethod:preprocessMarkdown.kt$fun preprocessMarkdown( markdown: String, baseUrl: String, linkBaseUrl: String = baseUrl, ): String</ID>
-    <ID>LongParameterList:DetailsRepositoryImpl.kt$DetailsRepositoryImpl$( private val clientProvider: GitHubClientProvider, private val backendApiClient: BackendApiClient, private val localizationManager: LocalizationManager, private val logger: KomiStoreLogger, private val cacheManager: CacheManager, private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry, private val tokenStore: TokenStore, )</ID>
+    <ID>LongParameterList:DetailsRepositoryImpl.kt$DetailsRepositoryImpl$( private val clientProvider: GitHubClientProvider, private val backendApiClient: BackendApiClient, private val localizationManager: LocalizationManager, private val logger: KomiStoreLogger, private val cacheManager: CacheManager, private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry, private val tokenStore: TokenStore, gateway: NetworkGateway? = null, monotonicNowMs: (() -&gt; Long)? = null, )</ID>
     <ID>MagicNumber:AttestationVerifierImpl.kt$AttestationVerifierImpl$8192</ID>
     <ID>MagicNumber:DeeplTranslator.kt$DeeplTranslator$200</ID>
     <ID>MagicNumber:DetailsRepositoryImpl.kt$DetailsRepositoryImpl$10</ID>

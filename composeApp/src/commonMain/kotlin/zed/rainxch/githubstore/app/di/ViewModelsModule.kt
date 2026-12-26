@@ -54,7 +54,6 @@ val viewModelsModule =
                 sourceHostParam = if (params.size() > 4) params[4] else null,
                 packageNameParam = if (params.size() > 5) params[5] else null,
                 detailsRepository = get(),
-                downloader = get(),
                 installer = get(),
                 platform = get(),
                 helper = get(),
@@ -77,6 +76,8 @@ val viewModelsModule =
                 reviewsRepository = get(),
                 systemInstallSerializer = get(),
                 appScope = get(),
+                gatewayStatusObserver = get(),
+                writeSubmissionRunner = get(),
             )
         }
         viewModel { params ->

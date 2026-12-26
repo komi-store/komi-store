@@ -1,0 +1,8 @@
+<resources>
+    <string name="details_remove_from_library_menu">移出应用库 / 停止追踪</string>
+    <string name="details_remove_from_library_dialog_title">移出应用库？</string>
+    <string name="details_remove_from_library_dialog_body">我们将停止追踪 %1$s。应用仍保留在设备上；其待处理下载将被丢弃。</string>
+    <string name="details_remove_from_library_dialog_confirm">移出应用库</string>
+    <string name="details_remove_from_library_success">已移出应用库。我们将停止追踪此应用。</string>
+    <string name="details_remove_from_library_failure">无法移出应用库，请重试。</string>
+</resources>

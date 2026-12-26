@@ -76,6 +76,7 @@ import zed.rainxch.githubstore.core.presentation.res.open_with_external_installe
 import zed.rainxch.githubstore.core.presentation.res.architecture_compatible
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_unverified_explainer
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_verified_explainer
+import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_load
 import zed.rainxch.githubstore.core.presentation.res.checking_attestation
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.downloading
@@ -83,6 +84,7 @@ import zed.rainxch.githubstore.core.presentation.res.install_latest
 import zed.rainxch.githubstore.core.presentation.res.install_ready
 import zed.rainxch.githubstore.core.presentation.res.install_version
 import zed.rainxch.githubstore.core.presentation.res.installing
+import zed.rainxch.githubstore.core.presentation.res.loading_releases
 import zed.rainxch.githubstore.core.presentation.res.no_build_for_this_device
 import zed.rainxch.githubstore.core.presentation.res.not_available
 import zed.rainxch.githubstore.core.presentation.res.open_app
@@ -112,53 +114,20 @@ fun SmartInstallButton(
     val colors = LocalPersonality.current.colors
     val shape = LocalPersonality.current.shape
     val primaryCooldown = rememberTapCooldown()
-    val installedApp = state.installedApp
-    val isInstalled = installedApp != null && !installedApp.isPendingInstall
-    val isUpdateAvailable =
-        installedApp?.isUpdateAvailable == true && !installedApp.isPendingInstall
+    val cta = resolveSmartInstallCtaState(state = state, primaryAsset = primaryAsset)
+    val isInstalled = cta.isInstalled
+    val normInstalled = cta.normInstalled
+    val normSelected = cta.normSelected
+    val displaySelected = cta.displaySelected
+    val showUpdateAffordance = cta.showUpdateAffordance
 
-    val normInstalled = installedApp?.installedVersion?.trim()?.takeIf { it.isNotBlank() }
-    val normSelected = state.selectedRelease?.tagName?.trim()?.takeIf { it.isNotBlank() }
-    val displaySelected = normSelected?.let { tag ->
-        VersionMath.normalizeVersion(tag).takeIf { it.isNotBlank() } ?: tag
-    }
-    val selectedIsTimestampTracked =
-        normSelected != null &&
-            (VersionMath.isTimestampTrackedTag(normSelected) ||
-                VersionMath.detectScheme(normSelected) == VersionMath.Scheme.Unknown)
-    val latestBuildDiffers =
-        installedApp != null &&
-            VersionMath.assetBuildChanged(
-                matchedReleaseId = null,
-                matchedAssetId = installedApp.latestAssetId,
-                matchedDigest = installedApp.latestAssetDigest,
-                matchedSize = null,
-                storedReleaseId = null,
-                storedAssetId = installedApp.installedAssetId,
-                storedDigest = installedApp.installedAssetDigest,
-                storedSize = null,
-            )
-    val selectedIsLatestRelease = VersionMath.isExactSameVersion(normSelected, installedApp?.latestVersion)
-    val isSameVersionInstalled =
-        isInstalled &&
-            normInstalled != null &&
-            normSelected != null &&
-            VersionMath.isExactSameVersion(normInstalled, normSelected) &&
-            // An equal tag means the phone runs this build even when a stale update flag says
-            // otherwise, unless the tag is judged by publish time or the offered file differs.
-            !(
-                (selectedIsTimestampTracked || latestBuildDiffers) &&
-                    installedApp.isUpdateAvailable &&
-                    selectedIsLatestRelease
-            )
-    val showUpdateAffordance = isUpdateAvailable && selectedIsLatestRelease
-
-    val enabled = remember(primaryAsset, isDownloading, isInstalling) {
-        primaryAsset != null && !isDownloading && !isInstalling
-    } && !primaryCooldown.active
+    val enabled =
+        remember(primaryAsset, isDownloading, isInstalling, cta.deferredLoadReady) {
+            (primaryAsset != null || cta.deferredLoadReady) && !isDownloading && !isInstalling
+        } && !primaryCooldown.active
     val isActiveDownload = state.isDownloading || state.downloadStage != DownloadStage.IDLE
 
-    if (isSameVersionInstalled && !isActiveDownload) {
+    if (cta.isSameVersionInstalled && !isActiveDownload) {
         Column(modifier = modifier) {
             InstalledSplitRow(
                 onUninstall = { onAction(DetailsAction.OnRequestUninstall) },
@@ -179,6 +148,8 @@ fun SmartInstallButton(
     }
 
     val buttonText = when {
+        cta.isAwaitingReleaseData -> stringResource(Res.string.loading_releases)
+        cta.deferredLoadPending -> stringResource(Res.string.details_sections_deferred_load)
         !enabled && primaryAsset == null && !state.selectedHasDeviceBuild ->
             stringResource(Res.string.no_build_for_this_device)
         !enabled && primaryAsset == null -> stringResource(Res.string.not_available)
@@ -234,7 +205,9 @@ fun SmartInstallButton(
                 state = state,
                 progress = progress,
                 onClick = {
-                    if (!state.isDownloading && state.downloadStage == DownloadStage.IDLE) {
+                    if (cta.deferredLoadReady) {
+                        onAction(DetailsAction.LoadDeferredSections)
+                    } else if (!state.isDownloading && state.downloadStage == DownloadStage.IDLE) {
                         primaryCooldown.run {
                             if (showUpdateAffordance) {
                                 onAction(DetailsAction.UpdateApp)

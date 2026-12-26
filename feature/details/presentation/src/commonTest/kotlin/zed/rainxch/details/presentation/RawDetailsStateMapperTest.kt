@@ -1,10 +1,13 @@
 package zed.rainxch.details.presentation
 
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.details.presentation.model.DownloadStage
 import zed.rainxch.details.presentation.model.TranslationState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class RawDetailsStateMapperTest {
     @Test
@@ -92,6 +95,25 @@ class RawDetailsStateMapperTest {
             ).toView()
 
         assertNull(state.selectedRelease?.description)
+    }
+
+    @Test
+    fun isDownloading_and_isInstalling_are_derived_exclusively_from_downloadStage() {
+        val idle = RawDetailsState(downloadStage = DownloadStage.IDLE).toView()
+        assertFalse(idle.isDownloading)
+        assertFalse(idle.isInstalling)
+
+        val downloading = RawDetailsState(downloadStage = DownloadStage.DOWNLOADING).toView()
+        assertTrue(downloading.isDownloading)
+        assertFalse(downloading.isInstalling)
+
+        val verifying = RawDetailsState(downloadStage = DownloadStage.VERIFYING).toView()
+        assertFalse(verifying.isDownloading)
+        assertTrue(verifying.isInstalling)
+
+        val installing = RawDetailsState(downloadStage = DownloadStage.INSTALLING).toView()
+        assertFalse(installing.isDownloading)
+        assertTrue(installing.isInstalling)
     }
 
     private fun release(

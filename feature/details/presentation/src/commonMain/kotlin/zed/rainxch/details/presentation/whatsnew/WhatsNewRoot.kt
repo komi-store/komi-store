@@ -26,12 +26,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.compose.Markdown
-import io.ktor.client.HttpClient
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
-import org.koin.core.qualifier.named
+import zed.rainxch.core.domain.utils.applyThemeAwareImages
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
@@ -85,8 +83,7 @@ private fun WhatsNewScreen(
     onClearTranslation: () -> Unit,
 ) {
     val isDark = isSystemInDarkTheme()
-    val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-    val imageTransformer = remember(probeClient) { MarkdownImageTransformer() }
+    val imageTransformer = remember { MarkdownImageTransformer() }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()
     val components =
@@ -187,7 +184,7 @@ private fun WhatsNewScreen(
                                 Spacer(Modifier.height(6.dp))
 
                                 Markdown(
-                                    content = release.body,
+                                    content = applyThemeAwareImages(release.body, isDark = isDark),
                                     colors = colors,
                                     typography = typography,
                                     imageTransformer = imageTransformer,
