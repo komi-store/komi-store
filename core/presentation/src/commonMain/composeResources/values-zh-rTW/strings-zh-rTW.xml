@@ -40,9 +40,7 @@
     <string name="unlock_full_experience">解鎖完整\n體驗</string>
 
     <string name="more_requests">更多請求</string>
-    <string name="more_requests_description">
-        登入以獲得更高的 API 限額，避免中斷。
-    </string>
+    <string name="more_requests_description">登入以獲得更高的 API 限額，避免中斷。</string>
 
     <string name="sign_in_with_github">使用 GitHub 登入</string>
 

@@ -50,9 +50,7 @@
     <string name="unlock_full_experience">Sblocca l'esperienza\ncompleta</string>
 
     <string name="more_requests">Più richieste</string>
-    <string name="more_requests_description">
-        Effettua l'accesso per ottenere limiti API più alti e evitare interruzioni.
-    </string>
+    <string name="more_requests_description">Effettua l'accesso per ottenere limiti API più alti e evitare interruzioni.</string>
 
     <string name="sign_in_with_github">Accedi con GitHub</string>
 

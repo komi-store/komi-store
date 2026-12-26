@@ -49,9 +49,7 @@
     <string name="unlock_full_experience">전체\n기능 잠금 해제</string>
 
     <string name="more_requests">더 많은 요청</string>
-    <string name="more_requests_description">
-        로그인하여 API 요청 한도를 늘리고 중단 없이 사용하세요.
-    </string>
+    <string name="more_requests_description">로그인하여 API 요청 한도를 늘리고 중단 없이 사용하세요.</string>
 
     <string name="sign_in_with_github">GitHub로 로그인</string>
 
