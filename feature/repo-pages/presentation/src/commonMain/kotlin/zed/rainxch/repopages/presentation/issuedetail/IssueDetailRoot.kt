@@ -47,7 +47,6 @@ import zed.rainxch.githubstore.core.presentation.res.repo_pages_comment_send
 import zed.rainxch.githubstore.core.presentation.res.repo_pages_comment_sign_in
 import zed.rainxch.githubstore.core.presentation.res.repo_pages_issue_comments_section
 import zed.rainxch.githubstore.core.presentation.res.repo_pages_issue_no_body
-import zed.rainxch.githubstore.core.presentation.res.repo_pages_issue_opened_by
 import zed.rainxch.repopages.domain.model.IssueComment
 import zed.rainxch.repopages.domain.model.IssueLabel
 import zed.rainxch.repopages.domain.model.IssueState
@@ -56,6 +55,7 @@ import zed.rainxch.repopages.presentation.components.RepoMarkdown
 import zed.rainxch.repopages.presentation.components.RepoPagesError
 import zed.rainxch.repopages.presentation.components.RepoPagesLoading
 import zed.rainxch.repopages.presentation.components.RepoPagesTopBar
+import zed.rainxch.repopages.presentation.components.issueByline
 
 @Composable
 fun IssueDetailRoot(
@@ -176,12 +176,7 @@ private fun IssueDetailContent(
                 )
 
                 KomiText(
-                    text =
-                        "#${detail.number} · " +
-                            stringResource(
-                                Res.string.repo_pages_issue_opened_by,
-                                detail.authorLogin,
-                            ),
+                    text = issueByline(detail.authorLogin, detail.createdAt, detail.number),
                     role = KomiTextRole.Body,
                     color = colors.onSurfaceVariant,
                 )
@@ -256,7 +251,7 @@ private fun CommentCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             KomiText(
-                text = comment.authorLogin,
+                text = issueByline(comment.authorLogin, comment.createdAt),
                 role = KomiTextRole.LabelSmall,
                 color = colors.onSurface,
             )
