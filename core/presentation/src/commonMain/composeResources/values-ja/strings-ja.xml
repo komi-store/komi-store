@@ -38,9 +38,7 @@
     <string name="unlock_full_experience">すべての機能を\n解放</string>
 
     <string name="more_requests">リクエスト数を増加</string>
-    <string name="more_requests_description">
-        ログインして API の制限を引き上げ、中断を防ぎましょう。
-    </string>
+    <string name="more_requests_description">ログインして API の制限を引き上げ、中断を防ぎましょう。</string>
 
     <string name="sign_in_with_github">GitHubでサインイン</string>
 
