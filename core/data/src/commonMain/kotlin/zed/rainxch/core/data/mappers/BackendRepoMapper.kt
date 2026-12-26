@@ -38,6 +38,7 @@ fun BackendRepoResponse.toSummary(platform: DiscoveryPlatform = DiscoveryPlatfor
         latestReleaseTag = platformReleaseFor(platform)?.tag ?: latestReleaseTag,
         dailyStars = dailyStars,
         rating = rating?.toDomain(),
+        hasIssues = hasIssues,
     )
 
 fun BackendRepoResponse.platformReleaseFor(platform: DiscoveryPlatform): BackendPlatformRelease? =
