@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +15,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.WriteOutcome
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -26,7 +35,14 @@ class IssuesViewModel(
     private val repo: String,
     private val repository: RepoPagesRepository,
     private val userSessionRepository: UserSessionRepository,
+    private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "issues:$owner/$repo:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+    private val writeRunner: WriteSubmissionRunner by lazy {
+        writeSubmissionRunner ?: WriteSubmissionRunner()
+    }
     private val _state = MutableStateFlow(IssuesUiState())
     val state = _state.asStateFlow()
 
@@ -34,42 +50,69 @@ class IssuesViewModel(
     val events = _events.receiveAsFlow()
 
     private var requestGeneration = 0
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         load(IssueState.OPEN)
-        viewModelScope.launch {
+        sceneScope.launch {
             _state.update { it.copy(isLoggedIn = userSessionRepository.isCurrentlyUserLoggedIn()) }
         }
     }
 
     fun onAction(action: IssuesAction) {
         when (action) {
-            IssuesAction.OnBackClick -> Unit
-            IssuesAction.OnDismissNewIssue -> dismissNewIssue()
-            is IssuesAction.OnFilterChange -> setFilter(action.state)
-            IssuesAction.OnLoadMore -> loadNextPage()
-            is IssuesAction.OnNewIssueBodyChange -> onNewIssueBodyChange(action.body)
-            is IssuesAction.OnNewIssueTitleChange -> onNewIssueTitleChange(action.title)
-            is IssuesAction.OnOpenIssue -> Unit
-            IssuesAction.OnOpenNewIssue -> openNewIssue()
-            IssuesAction.OnRetry -> load(_state.value.filter)
-            IssuesAction.OnSubmitNewIssue -> submitNewIssue()
-        }
-    }
+            IssuesAction.OnBackClick,
+            is IssuesAction.OnOpenIssue,
+            -> {
+                return
+            }
 
-    private fun setFilter(filter: IssueState) {
-        if (_state.value.filter == filter && _state.value.errorMessage == null) return
-        load(filter)
+            IssuesAction.OnDismissNewIssue -> {
+                dismissNewIssue()
+            }
+
+            is IssuesAction.OnFilterChange -> {
+                if (_state.value.filter != action.state || _state.value.errorMessage != null) {
+                    load(action.state)
+                }
+            }
+
+            IssuesAction.OnLoadMore -> {
+                loadNextPage()
+            }
+
+            is IssuesAction.OnNewIssueBodyChange -> {
+                onNewIssueBodyChange(action.body)
+            }
+
+            is IssuesAction.OnNewIssueTitleChange -> {
+                onNewIssueTitleChange(action.title)
+            }
+
+            IssuesAction.OnOpenNewIssue -> {
+                openNewIssue()
+            }
+
+            IssuesAction.OnRetry -> {
+                load(_state.value.filter)
+            }
+
+            IssuesAction.OnSubmitNewIssue -> {
+                submitNewIssue()
+            }
+        }
     }
 
     private fun loadNextPage() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
-        loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
+        if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
+        loadMoreJob = loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
     }
 
     private fun openNewIssue() {
-        viewModelScope.launch {
+        sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_sign_in)))
                 return@launch
@@ -91,31 +134,53 @@ class IssuesViewModel(
     }
 
     private fun submitNewIssue() {
-        val title = _state.value.newIssueTitle.trim()
-        if (title.isEmpty() || _state.value.isCreatingIssue) return
-        viewModelScope.launch {
-            _state.update { it.copy(isCreatingIssue = true) }
-            repository
-                .createIssue(owner, repo, title, _state.value.newIssueBody.trim())
-                .onSuccess {
-                    _state.update {
-                        it.copy(
-                            isCreatingIssue = false,
-                            showNewIssueSheet = false,
-                            newIssueTitle = "",
-                            newIssueBody = "",
+        val current = _state.value
+        val title = current.newIssueTitle.trim()
+        val body = current.newIssueBody.trim()
+        val opKey = "issue:create:$owner/$repo"
+        if (title.isEmpty() || current.isCreatingIssue || writeRunner.isInFlight(opKey)) return
+        _state.update { it.copy(isCreatingIssue = true) }
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.createIssue(owner, repo, title, body) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        _state.update {
+                            it.copy(
+                                isCreatingIssue = false,
+                                showNewIssueSheet = false,
+                                newIssueTitle = "",
+                                newIssueBody = "",
+                            )
+                        }
+                        _events.trySend(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_created)))
+                        load(IssueState.OPEN)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { it.copy(isCreatingIssue = false) }
+                        _events.trySend(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_failed)))
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { it.copy(isCreatingIssue = false) }
+                        _events.trySend(
+                            IssuesEvent.OnMessage(outcome.error.toUserMessage(Res.string.repo_pages_new_issue_failed)),
                         )
                     }
-                    _events.send(IssuesEvent.OnMessage(getString(Res.string.repo_pages_new_issue_created)))
-                    load(IssueState.OPEN)
-                }.onFailure { e ->
-                    _state.update { it.copy(isCreatingIssue = false) }
-                    _events.send(IssuesEvent.OnMessage(e.toUserMessage(Res.string.repo_pages_new_issue_failed)))
                 }
-        }
+            },
+        )
     }
 
     private fun load(filter: IssueState) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         requestGeneration += 1
         val generation = requestGeneration
         _state.update {
@@ -127,7 +192,7 @@ class IssuesViewModel(
                 errorMessage = null,
             )
         }
-        loadPage(filter, page = 1, append = false, generation = generation)
+        loadJob = loadPage(filter, page = 1, append = false, generation = generation)
     }
 
     private fun loadPage(
@@ -135,13 +200,13 @@ class IssuesViewModel(
         page: Int,
         append: Boolean,
         generation: Int,
-    ) {
-        viewModelScope.launch {
+    ): Job =
+        sceneScope.launch {
             _state.update {
                 if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true, errorMessage = null)
             }
-            repository
-                .getIssues(owner, repo, filter, page)
+            val response = repository.getIssues(owner, repo, filter, page)
+            response
                 .onSuccess { result ->
                     if (generation != requestGeneration) return@onSuccess
                     _state.update { st ->
@@ -156,6 +221,7 @@ class IssuesViewModel(
                         )
                     }
                 }.onFailure { e ->
+                    if (e is CancellationException) throw e
                     if (generation != requestGeneration) return@onFailure
                     _state.update {
                         it.copy(
@@ -166,5 +232,10 @@ class IssuesViewModel(
                     }
                 }
         }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
     }
 }

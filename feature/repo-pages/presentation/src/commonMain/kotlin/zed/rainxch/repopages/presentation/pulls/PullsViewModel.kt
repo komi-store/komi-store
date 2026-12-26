@@ -4,10 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
@@ -19,10 +26,15 @@ class PullsViewModel(
     private val repo: String,
     private val repository: RepoPagesRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "pulls:$owner/$repo:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(PullsUiState())
     val state = _state.asStateFlow()
 
     private var requestGeneration = 0
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         load(IssueState.OPEN)
@@ -46,10 +58,13 @@ class PullsViewModel(
     private fun loadNextPage() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
-        loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
+        if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
+        loadMoreJob = loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
     }
 
     private fun load(filter: IssueState) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         requestGeneration += 1
         val generation = requestGeneration
         _state.update {
@@ -61,7 +76,7 @@ class PullsViewModel(
                 errorMessage = null,
             )
         }
-        loadPage(filter, page = 1, append = false, generation = generation)
+        loadJob = loadPage(filter, page = 1, append = false, generation = generation)
     }
 
     private fun loadPage(
@@ -69,13 +84,13 @@ class PullsViewModel(
         page: Int,
         append: Boolean,
         generation: Int,
-    ) {
-        viewModelScope.launch {
+    ): Job =
+        sceneScope.launch {
             _state.update {
                 if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true, errorMessage = null)
             }
-            repository
-                .getPullRequests(owner, repo, filter, page)
+            val response = repository.getPullRequests(owner, repo, filter, page)
+            response
                 .onSuccess { newPulls ->
                     if (generation != requestGeneration) return@onSuccess
                     _state.update { st ->
@@ -90,6 +105,7 @@ class PullsViewModel(
                         )
                     }
                 }.onFailure { e ->
+                    if (e is CancellationException) throw e
                     if (generation != requestGeneration) return@onFailure
                     _state.update {
                         it.copy(
@@ -100,6 +116,11 @@ class PullsViewModel(
                     }
                 }
         }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
     }
 
     companion object {

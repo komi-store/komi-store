@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,8 @@ import zed.rainxch.core.domain.model.announcement.Announcement
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.announcement.AnnouncementsFeedSnapshot
 import zed.rainxch.core.domain.repository.AnnouncementsRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 
 class AnnouncementsViewModel(
     private val repository: AnnouncementsRepository,
@@ -38,6 +41,7 @@ class AnnouncementsViewModel(
     private val _isMuteSheetVisible = MutableStateFlow(false)
     private val _isRefreshing = MutableStateFlow(false)
     private val _expandedIds = MutableStateFlow<Set<String>>(emptySet())
+    private var refreshJob: Job? = null
 
     val state: StateFlow<AnnouncementsState> =
         combine(
@@ -71,15 +75,7 @@ class AnnouncementsViewModel(
             )
 
     init {
-        viewModelScope.launch {
-            try {
-                repository.refresh()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.error("${t.message} - Initial announcements refresh failed")
-            }
-        }
+        startRefresh(showIndicator = false)
     }
 
     fun onAction(action: AnnouncementsAction) {
@@ -97,18 +93,36 @@ class AnnouncementsViewModel(
     }
 
     private fun refresh() {
-        viewModelScope.launch {
-            _isRefreshing.value = true
-            try {
-                repository.refresh()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                logger.error("${t.message} - Manual announcements refresh failed")
-            } finally {
-                _isRefreshing.value = false
+        startRefresh(showIndicator = true)
+    }
+
+    private fun startRefresh(showIndicator: Boolean) {
+        val active = refreshJob
+        if (active?.isActive == true) {
+            if (showIndicator) {
+                _isRefreshing.value = true
             }
+            return
         }
+        refreshJob =
+            viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident)) {
+                if (showIndicator) _isRefreshing.value = true
+                try {
+                    repository.refresh(userInitiated = showIndicator)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    val label = if (showIndicator) "Manual" else "Initial"
+                    logger.error("${t.message} - $label announcements refresh failed")
+                } finally {
+                    _isRefreshing.value = false
+                }
+            }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        refreshJob?.cancel()
     }
 
     private fun toggleExpand(id: String) {

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +37,16 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
@@ -59,6 +70,8 @@ class HomeViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private class ChartCache {
         var repos: List<GithubRepoSummary> = emptyList()
@@ -73,6 +86,12 @@ class HomeViewModel(
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    val sceneTicket = SceneTicket(SceneSlot.ChartsTab, "charts")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
 
     private var selectedPlatform: DiscoveryPlatform = DiscoveryPlatform.All
     private var installedById: Map<Long, List<InstalledApp>> = emptyMap()
@@ -83,6 +102,7 @@ class HomeViewModel(
     private var isHideSeenEnabled = false
     private var currentUserLogin: String? = null
     private var actionSheetRepoId: Long? = null
+    private var accessNoticeCreatedGen: Long = 0L
 
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> =
@@ -100,6 +120,7 @@ class HomeViewModel(
                     observeBrowseFilter()
                     observeHideSeenEnabled()
                     observeRepoGridLayout()
+                    observeGatewayStatus()
                     loadChart(ChartTab.Trending, isRefresh = false)
                     hasLoadedInitialData = true
                 }
@@ -154,7 +175,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnShareClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     runCatching {
                         shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
                     }.onFailure { t ->
@@ -170,7 +191,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnHideRepository -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         hiddenReposRepository.hide(
@@ -188,7 +209,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnMarkAsSeen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         seenReposRepository.markAsSeen(
@@ -209,7 +230,7 @@ class HomeViewModel(
             }
 
             is HomeAction.OnMarkAsUnseen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.removeFromHistory(action.repoId)
                     } catch (e: CancellationException) {
@@ -228,7 +249,7 @@ class HomeViewModel(
         if (chart == selectedChart) return
         selectedChart = chart
         rebuild()
-        viewModelScope.launch { _events.send(HomeEvent.OnScrollToListTop) }
+        sceneScope.launch { _events.send(HomeEvent.OnScrollToListTop) }
         if (!cache.getValue(chart).loaded) {
             loadChart(chart, isRefresh = false)
         }
@@ -241,7 +262,7 @@ class HomeViewModel(
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob =
-            viewModelScope.launch {
+            sceneScope.launch {
                 val c = cache.getValue(tab)
                 c.nextPage = 1
                 c.hasMore = true
@@ -255,11 +276,12 @@ class HomeViewModel(
                             isRefreshing = isRefresh,
                             isLoadingMore = false,
                             errorMessage = null,
+                            accessNotice = null,
                         )
                     }
                     if (!isRefresh) rebuild()
                 }
-                fetchPage(tab, page = 1, replace = true)
+                fetchPage(tab, page = 1, replace = true, forceRefresh = isRefresh)
             }
     }
 
@@ -268,8 +290,8 @@ class HomeViewModel(
         if (!c.hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
         _state.update { it.copy(isLoadingMore = true) }
         loadMoreJob =
-            viewModelScope.launch {
-                fetchPage(selectedChart, page = c.nextPage, replace = false)
+            sceneScope.launch {
+                fetchPage(selectedChart, page = c.nextPage, replace = false, forceRefresh = false)
             }
     }
 
@@ -277,9 +299,10 @@ class HomeViewModel(
         tab: ChartTab,
         page: Int,
         replace: Boolean,
+        forceRefresh: Boolean,
     ) {
         try {
-            val result = chartFlow(tab, page).first()
+            val result = chartFlow(tab, page, forceRefresh).first()
             val c = cache.getValue(tab)
             c.repos = if (replace) result.repos else (c.repos + result.repos).distinctBy { it.id }
             c.hasMore = result.hasMore
@@ -292,12 +315,28 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = null,
+                        accessNotice = null,
                     )
                 }
             }
             rebuild()
         } catch (t: CancellationException) {
             throw t
+        } catch (e: GatewayAccessDeniedException) {
+            logger.warn("Chart $tab blocked by gateway: ${e.failureCode.wireName}")
+            cache.getValue(tab).loaded = true
+            if (tab == selectedChart) {
+                accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isLoadingMore = false,
+                        errorMessage = null,
+                        accessNotice = e.notice,
+                    )
+                }
+            }
         } catch (t: Throwable) {
             logger.error("Chart $tab load failed: ${t.message}")
             cache.getValue(tab).loaded = true
@@ -308,8 +347,7 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage =
-                            it.errorMessage ?: t.message
-                                ?: getString(Res.string.home_failed_to_load_repositories),
+                            it.errorMessage ?: getString(Res.string.home_failed_to_load_repositories),
                     )
                 }
             }
@@ -322,11 +360,12 @@ class HomeViewModel(
     private fun chartFlow(
         tab: ChartTab,
         page: Int,
+        forceRefresh: Boolean,
     ): Flow<PaginatedDiscoveryRepositories> =
         when (tab) {
-            ChartTab.Trending -> homeRepository.getTrendingRepositories(platformSet(), page)
-            ChartTab.Releases -> homeRepository.getHotReleaseRepositories(platformSet(), page)
-            ChartTab.Popular -> homeRepository.getMostPopular(platformSet(), page)
+            ChartTab.Trending -> homeRepository.getTrendingRepositories(platformSet(), page, forceRefresh)
+            ChartTab.Releases -> homeRepository.getHotReleaseRepositories(platformSet(), page, forceRefresh)
+            ChartTab.Popular -> homeRepository.getMostPopular(platformSet(), page, forceRefresh)
         }
 
     private fun resetAllCharts() {
@@ -380,7 +419,7 @@ class HomeViewModel(
     }
 
     private fun syncSystemState() {
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 val result = syncInstalledAppsUseCase()
                 if (result.isFailure) {
@@ -395,7 +434,7 @@ class HomeViewModel(
     }
 
     private fun observeInstalledApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             installedAppsRepository.getAllInstalledApps().collect { apps ->
                 installedById = apps.groupBy { it.repoId }
                 rebuild()
@@ -404,20 +443,25 @@ class HomeViewModel(
     }
 
     private fun observeBrowseFilter() {
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.platform.collect { next ->
                 _state.update { it.copy(selectedPlatform = next) }
                 if (next != selectedPlatform) {
                     selectedPlatform = next
                     resetAllCharts()
-                    loadChart(selectedChart, isRefresh = false)
+                    if (isSceneVisible) {
+                        loadChart(selectedChart, isRefresh = false)
+                    } else {
+                        pendingPlatformDirty = true
+                        sceneRegistry?.markDirty(SceneSlot.ChartsTab)
+                    }
                 }
             }
         }
     }
 
     private fun observeSeenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             seenReposRepository.getAllSeenRepoIds().collect { ids ->
                 seenIds = ids
                 rebuild()
@@ -426,7 +470,7 @@ class HomeViewModel(
     }
 
     private fun observeHiddenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             hiddenReposRepository.getAllHiddenRepoIds().collect { ids ->
                 hiddenIds = ids
                 rebuild()
@@ -435,7 +479,7 @@ class HomeViewModel(
     }
 
     private fun observeRepoGridLayout() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -443,7 +487,7 @@ class HomeViewModel(
     }
 
     private fun observeHideSeenEnabled() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getHideSeenEnabled().collect { enabled ->
                 isHideSeenEnabled = enabled
                 rebuild()
@@ -452,7 +496,7 @@ class HomeViewModel(
     }
 
     private fun observeCurrentUser() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.getUser().collect { user ->
                 currentUserLogin = user?.username
                 rebuild()
@@ -461,7 +505,7 @@ class HomeViewModel(
     }
 
     private fun observeFavourites() {
-        viewModelScope.launch {
+        sceneScope.launch {
             favouritesRepository.getAllFavorites().collect { favourites ->
                 favouriteIds = favourites.map { it.repoId }.toSet()
                 rebuild()
@@ -470,7 +514,7 @@ class HomeViewModel(
     }
 
     private fun observeStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             starredRepository.getAllStarred().collect { starred ->
                 starredIds = starred.map { it.repoId }.toSet()
                 rebuild()
@@ -478,9 +522,80 @@ class HomeViewModel(
         }
     }
 
+    private fun observeGatewayStatus() {
+        sceneScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        sceneScope.launch {
+            observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
+                }
+                if (currentNotice is GatewayAccessNotice.CooldownActive && cache.getValue(selectedChart).repos.isEmpty()) {
+                    loadChart(selectedChart, isRefresh = false)
+                }
+            }
+        }
+    }
+
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.ChartsTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        if (!hasLoadedInitialData) return
+        if (consumedDirty) {
+            resetAllCharts()
+            loadChart(selectedChart, isRefresh = false)
+        } else if (!cache.getValue(selectedChart).loaded && loadJob?.isActive != true) {
+            loadChart(selectedChart, isRefresh = false)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        loadJob?.cancel()
+        loadJob = null
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        loadJob?.cancel()
-        loadMoreJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

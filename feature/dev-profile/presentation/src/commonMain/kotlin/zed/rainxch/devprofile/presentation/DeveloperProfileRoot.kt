@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,6 +25,8 @@ import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
 import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.KomiTopBarSize
@@ -45,7 +49,9 @@ import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
+import zed.rainxch.core.presentation.model.toUi
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.presentation.components.ContributionCalendarCard
@@ -60,48 +66,61 @@ fun DeveloperProfileRoot(
     onNavigateBack: () -> Unit,
     onNavigateToDetails: (repoId: Long) -> Unit,
     onNavigateToUser: (username: String) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: DeveloperProfileViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
 
-    DeveloperProfileScreen(
-        state = state,
-        onAction = { action ->
-            when (action) {
-                DeveloperProfileAction.OnNavigateBackClick -> {
-                    onNavigateBack()
-                }
+    DisposableEffect(viewModel) {
+        viewModel.onSceneVisible()
+        onDispose { viewModel.onSceneParked() }
+    }
 
-                is DeveloperProfileAction.OnRepositoryClick -> {
-                    onNavigateToDetails(action.repoId)
-                }
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        DeveloperProfileScreen(
+            state = state,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    DeveloperProfileAction.OnNavigateBackClick -> {
+                        onNavigateBack()
+                    }
 
-                is DeveloperProfileAction.OnOpenLink -> {
-                    val url = action.url.trim()
-                    val allowed = url.startsWith("https://") || url.startsWith("http://")
-                    if (allowed) uriHandler.openUri(url)
-                }
+                    is DeveloperProfileAction.OnRepositoryClick -> {
+                        onNavigateToDetails(action.repoId)
+                    }
 
-                is DeveloperProfileAction.OnNavigateToUser -> {
-                    val username = action.username.trim().removePrefix("@")
-                    if (username.isNotBlank() && username != state.username) {
-                        onNavigateToUser(username)
+                    is DeveloperProfileAction.OnOpenLink -> {
+                        val url = action.url.trim()
+                        val allowed = url.startsWith("https://") || url.startsWith("http://")
+                        if (allowed) uriHandler.openUri(url)
+                    }
+
+                    is DeveloperProfileAction.OnNavigateToUser -> {
+                        val username = action.username.trim().removePrefix("@")
+                        if (username.isNotBlank() && username != state.username) {
+                            onNavigateToUser(username)
+                        }
+                    }
+
+                    else -> {
+                        viewModel.onAction(action)
                     }
                 }
-
-                else -> {
-                    viewModel.onAction(action)
-                }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 @Composable
 fun DeveloperProfileScreen(
     state: DeveloperProfileState,
     onAction: (DeveloperProfileAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -121,6 +140,20 @@ fun DeveloperProfileScreen(
                 state.isLoading -> {
                     KomiCircularProgress(
                         modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                state.accessNotice != null && state.profile == null -> {
+                    GatewayAccessNoticeBanner(
+                        notice = state.accessNotice.toUi(),
+                        onSignInClick = onNavigateToAuthentication,
+                        onRetryClick = { onAction(DeveloperProfileAction.OnRetry) },
+                        onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                        modifier =
+                            Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp)
+                                .widthIn(max = 480.dp),
                     )
                 }
 
@@ -146,6 +179,16 @@ fun DeveloperProfileScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                        state.accessNotice?.let { notice ->
+                            item(key = "gateway_access_notice") {
+                                GatewayAccessNoticeBanner(
+                                    notice = notice.toUi(),
+                                    onSignInClick = onNavigateToAuthentication,
+                                    onRetryClick = { onAction(DeveloperProfileAction.OnRetry) },
+                                    onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                                )
+                            }
+                        }
                         item {
                             ProfileInfoCard(
                                 profile = state.profile,

@@ -17,5 +17,14 @@ kotlin {
                 implementation(libs.androidx.compose.ui.tooling.preview)
             }
         }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+            }
+        }
     }
 }
