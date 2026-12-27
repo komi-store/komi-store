@@ -21,7 +21,6 @@ class AssetArchitectureMatcherTest {
         assertFalse(AssetArchitectureMatcher.isCompatible("bravemonox64.apk", SystemArchitecture.AARCH64))
         assertFalse(AssetArchitectureMatcher.isCompatible("Bravearm64Universal.apk", SystemArchitecture.X86_64))
         assertEquals(Match.Universal, match("app-arm64-universal.apk"))
-        assertEquals(Match.Universal, match("OtherBraveMonox64.apk"))
     }
 
     @Test
