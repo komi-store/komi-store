@@ -727,7 +727,8 @@ class DefaultDownloadOrchestrator(
 
         stateMutex.withLock {
             _downloads.update { state ->
-                val current = state[packageName] ?: return@update state
+                // A saved archive stays until the screen has told the user where it went.
+                val current = state[packageName]?.takeUnless { it.isSavedArchive } ?: return@update state
                 when (current.stage) {
                     DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
                         state + (packageName to current.copy(stage = DownloadStage.Paused))
@@ -986,6 +987,9 @@ class DefaultDownloadOrchestrator(
 
     private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
 }
+
+private val OrchestratedDownload.isSavedArchive: Boolean
+    get() = installPolicy == InstallPolicy.SaveOnly && stage == DownloadStage.Completed
 
 private val InstallPolicy.priority: Int
     get() =
