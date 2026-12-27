@@ -1,7 +1,6 @@
 package zed.rainxch.feed.data.repository
 
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
@@ -17,6 +16,7 @@ import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.dto.BackendFeedResponse
 import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.DiscoveryClientProvider
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
@@ -29,6 +29,7 @@ import kotlin.time.ExperimentalTime
 @OptIn(ExperimentalTime::class)
 class FeedRepositoryImpl(
     private val backendApiClient: BackendApiClient,
+    private val clientProvider: DiscoveryClientProvider,
     private val cacheManager: CacheManager,
     private val logger: KomiStoreLogger,
 ) : FeedRepository {
@@ -36,16 +37,6 @@ class FeedRepositoryImpl(
         Json {
             ignoreUnknownKeys = true
             isLenient = true
-        }
-
-    private val offlineClient =
-        HttpClient {
-            install(HttpTimeout) {
-                requestTimeoutMillis = 10_000
-                connectTimeoutMillis = 5_000
-                socketTimeoutMillis = 10_000
-            }
-            expectSuccess = false
         }
 
     override suspend fun getFeed(
@@ -112,7 +103,14 @@ class FeedRepositoryImpl(
     private suspend fun fetchOfflineFile(slug: String): BackendFeedResponse? =
         try {
             val url = "$OFFLINE_MIRROR_BASE/cached-data/feed/$slug.json"
-            val response = offlineClient.get(url)
+            val response =
+                clientProvider.client.get(url) {
+                    timeout {
+                        requestTimeoutMillis = OFFLINE_REQUEST_TIMEOUT_MS
+                        connectTimeoutMillis = OFFLINE_CONNECT_TIMEOUT_MS
+                        socketTimeoutMillis = OFFLINE_REQUEST_TIMEOUT_MS
+                    }
+                }
             if (response.status.isSuccess()) {
                 json.decodeFromString<BackendFeedResponse>(response.bodyAsText())
             } else {
@@ -163,5 +161,7 @@ class FeedRepositoryImpl(
 
     companion object {
         private const val ALL_TOKEN = "all"
+        private const val OFFLINE_REQUEST_TIMEOUT_MS = 10_000L
+        private const val OFFLINE_CONNECT_TIMEOUT_MS = 5_000L
     }
 }
