@@ -2,7 +2,6 @@ package zed.rainxch.details.presentation.whatsnew
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,7 +83,7 @@ private fun WhatsNewScreen(
     onLanguageQueryChange: (String) -> Unit,
     onClearTranslation: () -> Unit,
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalPersonality.current.colors.isDark
     val probeClient = koinInject<HttpClient>(qualifier = named("test"))
     val imageTransformer = remember(probeClient) { MarkdownImageTransformer(probeClient) }
     val colors = rememberMarkdownColors()
