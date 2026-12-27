@@ -1,11 +1,16 @@
 package zed.rainxch.auth.data.network
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.model.settings.ProxyConfig
@@ -77,6 +82,53 @@ class GitHubAuthApiProxyTest {
                 }
             }
         }
+
+    @Test
+    fun sign_in_requests_move_to_a_proxy_that_loads_before_the_client_listens() =
+        runBlocking {
+            FakeProxy().use { startup ->
+                FakeProxy().use { saved ->
+                    val proxyConfig = LateProxyConfig(startup = startup.config, saved = saved.config)
+                    val api = GitHubAuthApi(proxyConfig, appScope)
+
+                    proxyConfig.loadSaved()
+                    api.startDeviceFlowViaBackend(BACKEND)
+
+                    assertEquals(0, startup.requestLines.size)
+                    assertEquals(1, saved.requestLines.size)
+                }
+            }
+        }
+
+    // Holds collectors back until the saved config has replaced the startup one, as a slow
+    // dispatcher can do at startup: the first value they get is already the saved one.
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private class LateProxyConfig(
+        startup: ProxyConfig,
+        private val saved: ProxyConfig,
+    ) : StateFlow<ProxyConfig> {
+        private val load = CompletableDeferred<Unit>()
+        private val handled = CompletableDeferred<Unit>()
+
+        @Volatile
+        override var value: ProxyConfig = startup
+            private set
+
+        override val replayCache: List<ProxyConfig> get() = listOf(value)
+
+        override suspend fun collect(collector: FlowCollector<ProxyConfig>): Nothing {
+            load.await()
+            collector.emit(value)
+            handled.complete(Unit)
+            awaitCancellation()
+        }
+
+        suspend fun loadSaved() {
+            value = saved
+            load.complete(Unit)
+            withTimeout(5_000) { handled.await() }
+        }
+    }
 
     private class FakeProxy : AutoCloseable {
         private val server = ServerSocket(0, 0, InetAddress.getLoopbackAddress())

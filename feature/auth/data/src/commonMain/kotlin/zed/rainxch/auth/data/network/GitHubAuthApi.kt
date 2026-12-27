@@ -23,7 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.Json
@@ -47,15 +47,18 @@ class GitHubAuthApi(
             isLenient = true
         }
 
-    @Volatile
-    private var currentHttp: HttpClient = buildHttp(proxyConfigFlow.value)
+    private val startupProxyConfig = proxyConfigFlow.value
 
     @Volatile
-    private var currentValidationHttp: HttpClient = buildValidationHttp(proxyConfigFlow.value)
+    private var currentHttp: HttpClient = buildHttp(startupProxyConfig)
+
+    @Volatile
+    private var currentValidationHttp: HttpClient = buildValidationHttp(startupProxyConfig)
 
     init {
         proxyConfigFlow
-            .drop(1)
+            // Not drop(1): the saved proxy can load before this collector starts.
+            .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
             .onEach { config ->
                 val previousHttp = currentHttp

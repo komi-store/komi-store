@@ -6,7 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
@@ -23,8 +23,10 @@ class ForgejoClientRegistry(
     private val clients = mutableMapOf<String, ForgejoApiClient>()
 
     init {
+        val startupProxyConfig = proxyConfigFlow.value
         proxyConfigFlow
-            .drop(1)
+            // Not drop(1): the saved proxy can load before this collector starts.
+            .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
             .onEach { _ ->
                 mutex.withLock {
