@@ -119,13 +119,26 @@ object UpdateVerdict {
         val sameReleaseStillPending =
             stored.wasUpdateAvailable && VersionMath.isExactSameVersion(matched.tag, stored.latestTag)
 
+        // An external upgrade can leave the last repository tag behind. Only trust the
+        // higher device code when the same release is still offered and its name agrees.
+        val deviceAheadOfSnapshot =
+            bound == null &&
+                !identityAdvanced &&
+                !matched.isPrerelease &&
+                stored.latestVersionCode != null &&
+                stored.latestVersionCode > 0L &&
+                installed.versionCode > stored.latestVersionCode &&
+                VersionMath.isExactSameVersion(matched.tag, stored.latestTag) &&
+                VersionMath.versionsReconcilable(installed.versionName, matched.tag) &&
+                VersionMath.isVersionNewer(installed.versionName, matched.tag)
+
         val tagVerdict =
             when {
                 usedTimestampLogic -> {
                     timestampWouldReport
                 }
 
-                codesAlreadyMatch -> {
+                codesAlreadyMatch || deviceAheadOfSnapshot -> {
                     false
                 }
 

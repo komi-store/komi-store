@@ -356,6 +356,58 @@ class UpdateVerdictTest {
     }
 
     @Test
+    fun externalUpgradePastStoredReleaseDoesNotOfferADowngrade() {
+        val result =
+            decide(
+                installedTag = "1.0.0",
+                installedVersionName = "1.2.0",
+                installedVersionCode = 120L,
+                storedLatestTag = "v1.1.0",
+                storedLatestVersionCode = 110L,
+                matchedTag = "v1.1.0",
+            )
+
+        assertFalse(result.isUpdateAvailable)
+        assertFalse(result.codesAlreadyMatch)
+        assertFalse(result.deviceRunsMatchedRelease)
+    }
+
+    @Test
+    fun anOlderSnapshotCannotVetoANewReleaseOrAReplacedAsset() {
+        fun checkRelease(
+            tag: String,
+            assetId: Long,
+        ) = decide(
+            installedTag = "1.0.0",
+            installedVersionName = "1.2.0",
+            installedVersionCode = 120L,
+            storedLatestTag = "v1.1.0",
+            storedLatestVersionCode = 110L,
+            storedAssetId = 1L,
+            matchedTag = tag,
+            matchedAssetId = assetId,
+        )
+
+        assertTrue(checkRelease("v1.3.0", 1L).isUpdateAvailable)
+        assertTrue(checkRelease("v1.1.0", 2L).isUpdateAvailable)
+    }
+
+    @Test
+    fun higherCodeAloneDoesNotSuppressAnUpdate() {
+        val result =
+            decide(
+                installedTag = "1.0.0",
+                installedVersionName = "1.0.0",
+                installedVersionCode = 120L,
+                storedLatestTag = "v1.1.0",
+                storedLatestVersionCode = 110L,
+                matchedTag = "v1.1.0",
+            )
+
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
     fun semver_newer_reports_update() {
         val result = decide(installedTag = "1.0.0", matchedTag = "1.1.0")
         assertTrue(result.isUpdateAvailable)
