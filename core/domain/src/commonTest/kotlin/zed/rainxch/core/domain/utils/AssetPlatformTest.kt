@@ -51,38 +51,21 @@ class AssetPlatformTest {
     }
 
     @Test
-    fun archive_assets_are_detected_from_name() {
+    fun archives_are_detected_by_name() {
         assertTrue(isArchiveAsset("komi-store-1.0.0.zip"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.ZIP"))
-        assertTrue(isArchiveAsset("komi-store-1.0.0.zip?download=1"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.7z"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.tar.gz"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.tar.xz"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.tar.zst"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.tgz"))
-        assertFalse(isArchiveAsset("komi-store-1.0.0.apk"))
-        assertFalse(isArchiveAsset("komi-store-1.0.0.exe"))
     }
 
     @Test
-    fun archive_assets_fall_back_to_download_url() {
-        assertTrue(
-            isArchiveAsset(
-                assetName = "download",
-                downloadUrl = "https://example.com/releases/1.0.0/komi-store.zip?token=abc",
-            ),
-        )
-        assertTrue(
-            isArchiveAsset(
-                assetName = "download",
-                downloadUrl = "https://example.com/releases/1.0.0/komi-store.tar.xz",
-            ),
-        )
-        assertFalse(
-            isArchiveAsset(
-                assetName = "download",
-                downloadUrl = "https://example.com/releases/1.0.0/komi-store.msi",
-            ),
-        )
+    fun installers_are_never_archives() {
+        assertFalse(isArchiveAsset("komi-store-1.0.0.apk"))
+        assertFalse(isArchiveAsset("komi-store-1.0.0.exe"))
+        assertFalse(isArchiveAsset("komi-store-1.0.0-1-x86_64.pkg.tar.zst"))
+        assertFalse(isArchiveAsset("checksums.txt"))
     }
 }

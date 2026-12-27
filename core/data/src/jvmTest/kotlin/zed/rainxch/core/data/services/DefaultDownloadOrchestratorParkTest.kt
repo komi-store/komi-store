@@ -4,7 +4,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
@@ -29,8 +31,10 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -57,14 +61,17 @@ class DefaultDownloadOrchestratorParkTest {
             releaseTag = "v3.4.1",
         )
 
+    private fun archiveSpec() = spec(InstallPolicy.SaveOnly).let { it.copy(asset = it.asset.copy(name = "joplin-3.4.1.zip")) }
+
     private fun orchestrator(
         repository: InstalledAppsRepository,
         scope: CoroutineScope,
         notifier: PendingInstallNotifier = RecordingPendingInstallNotifier(),
         installer: Installer = FakeInstaller,
         serializer: SystemInstallSerializer = FakeSystemInstallSerializer,
+        downloadedPath: String = parkedPath,
     ) = DefaultDownloadOrchestrator(
-        downloader = FakeDownloader(parkedPath),
+        downloader = FakeDownloader(downloadedPath),
         multiSourceDownloader = FakeMultiSourceDownloader,
         assetSourceRefetcher = StubAssetSourceRefetcher,
         digestVerifier = FakeDigestVerifier,
@@ -75,6 +82,11 @@ class DefaultDownloadOrchestratorParkTest {
         systemInstallSerializer = serializer,
         tokenStore = FakeTokenStore,
     )
+
+    private suspend fun DefaultDownloadOrchestrator.awaitStage(stage: DownloadStage): OrchestratedDownload =
+        withTimeout(AWAIT_PARK_MS) {
+            downloads.mapNotNull { it["net.cozic.joplin"] }.first { it.stage == stage }
+        }
 
     @Test
     fun parking_a_finished_download_goes_through_the_combined_write_only() =
@@ -327,6 +339,80 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals(null, write.releasePublishedAt)
         }
 
+    @Test
+    fun a_saved_archive_is_moved_and_never_parked() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(archiveSpec())
+            val entry = orchestrator.awaitStage(DownloadStage.Completed)
+
+            assertEquals("/archives/joplin-3.4.1.zip", entry.filePath)
+            assertTrue(repository.awaitingInstallWrites.isEmpty(), "an archive must not wait for an install")
+            assertTrue(notifier.notified.isEmpty(), "an archive must not notify, got " + notifier.notified)
+        }
+
+    @Test
+    fun leaving_the_page_does_not_turn_a_save_into_a_parked_install() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(archiveSpec())
+            orchestrator.downgradeToDeferred("net.cozic.joplin")
+
+            assertEquals(InstallPolicy.SaveOnly, orchestrator.awaitStage(DownloadStage.Completed).installPolicy)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+        }
+
+    @Test
+    fun a_save_replaces_an_installer_that_is_still_parked() =
+        runBlocking {
+            val installer = File.createTempFile("komi-parked", ".exe")
+            try {
+                val orchestrator =
+                    orchestrator(
+                        RecordingInstalledAppsRepository(),
+                        scope = this,
+                        downloadedPath = installer.absolutePath,
+                    )
+                orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+                orchestrator.awaitStage(DownloadStage.AwaitingInstall)
+
+                orchestrator.enqueue(archiveSpec())
+
+                assertEquals("joplin-3.4.1.zip", orchestrator.awaitStage(DownloadStage.Completed).assetName)
+                assertTrue(installer.exists(), "the parked installer stays on disk for a later install")
+            } finally {
+                installer.delete()
+            }
+        }
+
+    @Test
+    fun a_save_does_not_take_over_an_installer_that_is_still_downloading() =
+        runBlocking {
+            val orchestrator = orchestrator(RecordingInstalledAppsRepository(), scope = this)
+
+            val installId = orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            val saveId = orchestrator.enqueue(archiveSpec())
+
+            assertEquals(installId, saveId)
+            assertEquals("joplin-3.4.1.apk", orchestrator.awaitStage(DownloadStage.AwaitingInstall).assetName)
+        }
+
+    @Test
+    fun an_install_request_does_not_run_an_archive_that_is_being_saved() =
+        runBlocking {
+            val orchestrator = orchestrator(RecordingInstalledAppsRepository(), scope = this)
+
+            orchestrator.enqueue(archiveSpec())
+            orchestrator.enqueue(spec(InstallPolicy.AlwaysInstall))
+
+            assertEquals("joplin-3.4.1.zip", orchestrator.awaitStage(DownloadStage.Completed).assetName)
+        }
+
     private data class ParkWrite(
         val packageName: String,
         val path: String,
@@ -519,13 +605,12 @@ class DefaultDownloadOrchestratorParkTest {
             suggestedFileName: String?,
         ): String = error("saveToFile is not part of the park path")
 
-        override suspend fun saveAssetToDirectory(
-            url: String,
-            directoryPath: String,
-            fileName: String,
-        ): String = error("saveAssetToDirectory is not part of the park path")
-
         override suspend fun getDownloadedFilePath(fileName: String): String? = filePath
+
+        override suspend fun moveToArchivesDir(
+            filePath: String,
+            originalName: String,
+        ): String = "/archives/$originalName"
 
         override suspend fun cancelDownload(fileName: String): Boolean = false
 

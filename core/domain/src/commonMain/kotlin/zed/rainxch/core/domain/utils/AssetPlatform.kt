@@ -17,51 +17,6 @@ fun isAndroidApk(assetName: String): Boolean {
     return !alpineApkSignature.containsMatchIn(lower)
 }
 
-private val archiveExtensions =
-    listOf(
-        ".zip",
-        ".zipx",
-        ".7z",
-        ".rar",
-        ".tar",
-        ".tar.gz",
-        ".tgz",
-        ".tar.xz",
-        ".txz",
-        ".tar.bz2",
-        ".tbz2",
-        ".tbz",
-        ".tar.zst",
-        ".tzst",
-        ".xz",
-        ".gz",
-        ".bz2",
-        ".zst",
-    )
-
-fun isArchiveAsset(assetName: String, downloadUrl: String? = null): Boolean {
-    val name =
-        assetName
-            .substringBefore('?')
-            .substringBefore('#')
-            .substringAfterLast('/')
-            .substringAfterLast('\\')
-            .lowercase()
-
-    if (archiveExtensions.any(name::endsWith)) return true
-
-    val urlName =
-        downloadUrl
-            ?.substringBefore('?')
-            ?.substringBefore('#')
-            ?.substringAfterLast('/')
-            ?.substringAfterLast('\\')
-            ?.lowercase()
-            .orEmpty()
-
-    return archiveExtensions.any(urlName::endsWith)
-}
-
 fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
     val lower = assetName.lowercase()
     return when {
@@ -94,4 +49,27 @@ fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
             null
         }
     }
+}
+
+private val archiveExtensions =
+    listOf(
+        ".zip",
+        ".zipx",
+        ".7z",
+        ".rar",
+        ".tar",
+        ".tgz",
+        ".txz",
+        ".tbz",
+        ".tbz2",
+        ".tzst",
+        ".gz",
+        ".xz",
+        ".bz2",
+        ".zst",
+    )
+
+fun isArchiveAsset(assetName: String): Boolean {
+    val lower = assetName.lowercase()
+    return assetPlatformOf(assetName) == null && archiveExtensions.any { lower.endsWith(it) }
 }

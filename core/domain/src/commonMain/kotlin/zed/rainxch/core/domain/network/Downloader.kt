@@ -22,13 +22,12 @@ interface Downloader {
         suggestedFileName: String? = null,
     ): String
 
-    suspend fun saveAssetToDirectory(
-        url: String,
-        directoryPath: String,
-        fileName: String,
-    ): String
-
     suspend fun getDownloadedFilePath(fileName: String): String?
+
+    suspend fun moveToArchivesDir(
+        filePath: String,
+        originalName: String,
+    ): String = filePath
 
     suspend fun cancelDownload(fileName: String): Boolean
 

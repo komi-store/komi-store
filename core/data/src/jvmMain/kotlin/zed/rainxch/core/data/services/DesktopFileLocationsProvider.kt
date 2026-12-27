@@ -9,9 +9,6 @@ import java.nio.file.attribute.PosixFilePermission
 class DesktopFileLocationsProvider(
     private val platform: Platform,
 ) : FileLocationsProvider {
-    @Volatile
-    private var userDownloadsOverride: String? = null
-
     override fun appDownloadsDir(): String {
         val baseDir =
             when (platform) {
@@ -69,13 +66,7 @@ class DesktopFileLocationsProvider(
         }
     }
 
-    override fun setUserDownloadsDirOverride(path: String?) {
-        userDownloadsOverride = path?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
     override fun userDownloadsDir(): String {
-        userDownloadsOverride?.let { return File(it).absolutePath }
-
         val appSubdirName = "Komi Store Downloads"
         val downloadsDir =
             when (platform) {
@@ -113,6 +104,14 @@ class DesktopFileLocationsProvider(
         }
 
         return downloadsDir.absolutePath
+    }
+
+    override fun archivesDir(picked: String?): String {
+        val downloads = File(userDownloadsDir())
+        // Clear empties these two, so an archive saved inside them would not last.
+        val emptiedByClear = listOf(downloads, File(appDownloadsDir())).map { it.canonicalFile }
+        val dir = picked?.let { File(it) }?.takeIf { it.isDirectory && Files.isWritable(it.toPath()) }
+        return if (dir != null && emptiedByClear.none { dir.canonicalFile.startsWith(it) }) dir.path else downloads.parent
     }
 
     override fun getCacheSizeBytes(): Long {

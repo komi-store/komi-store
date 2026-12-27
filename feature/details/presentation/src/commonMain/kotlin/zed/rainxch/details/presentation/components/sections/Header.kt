@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.toImmutableList
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.utils.AssetVariant
@@ -125,13 +126,7 @@ fun LazyListScope.header(
             }
         }
 
-        if (
-            state.allReleases.isNotEmpty() ||
-            state.installableAssets.isNotEmpty() ||
-            state.selectedRelease?.assets?.any {
-                isArchiveAsset(it.name, it.downloadUrl)
-            } == true
-        ) {
+        if (state.allReleases.isNotEmpty() || state.installableAssets.isNotEmpty()) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -143,16 +138,7 @@ fun LazyListScope.header(
                             state.selectedRelease
                                 ?.assets
                                 ?.filter {
-                                    assetPlatformOf(it.name) != null
-                                }.orEmpty()
-                        }.toImmutableList()
-
-                    val archiveAssets =
-                        remember(state.selectedRelease) {
-                            state.selectedRelease
-                                ?.assets
-                                ?.filter {
-                                    isArchiveAsset(it.name, it.downloadUrl)
+                                    assetPlatformOf(it.name) != null || (isDesktop() && isArchiveAsset(it.name))
                                 }.orEmpty()
                         }.toImmutableList()
 
@@ -169,7 +155,6 @@ fun LazyListScope.header(
                         pinnedVariant = pinnedVariantLabel,
                         showAllPlatforms = state.showAllPlatforms,
                         crossPlatformAssets = crossPlatformAssets,
-                        archiveAssets = archiveAssets,
                         installedApps = state.installedApps,
                         selectedReleaseTag = state.selectedRelease?.tagName,
                         onAction = onAction,

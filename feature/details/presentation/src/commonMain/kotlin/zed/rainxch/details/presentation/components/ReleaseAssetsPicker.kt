@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -47,6 +48,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -76,22 +78,17 @@ fun ReleaseAssetsPicker(
     pinnedVariant: String? = null,
     showAllPlatforms: Boolean = false,
     crossPlatformAssets: ImmutableList<GithubAsset> = persistentListOf(),
-    archiveAssets: ImmutableList<GithubAsset> = persistentListOf(),
     installedApps: ImmutableList<InstalledApp> = persistentListOf(),
     selectedReleaseTag: String? = null,
 ) {
     val colors = LocalPersonality.current.colors
 
-    val isPickerEnabled =
-        assetsList.isNotEmpty() ||
-            crossPlatformAssets.isNotEmpty() ||
-            archiveAssets.isNotEmpty()
+    val isPickerEnabled = assetsList.isNotEmpty() || crossPlatformAssets.isNotEmpty()
 
     ReleaseAssetsItemsPicker(
         showPicker = isPickerVisible,
         assetsList = assetsList,
         crossPlatformAssets = crossPlatformAssets,
-        archiveAssets = archiveAssets,
         showAllPlatforms = showAllPlatforms,
         selectedAsset = selectedAsset,
         pinnedVariant = pinnedVariant,
@@ -159,7 +156,6 @@ fun ReleaseAssetsPicker(
 private fun ReleaseAssetsItemsPicker(
     assetsList: ImmutableList<GithubAsset>,
     crossPlatformAssets: ImmutableList<GithubAsset>,
-    archiveAssets: ImmutableList<GithubAsset>,
     showAllPlatforms: Boolean,
     selectedAsset: GithubAsset?,
     pinnedVariant: String?,
@@ -266,6 +262,7 @@ private fun ReleaseAssetsItemsPicker(
                     .filterKeys { it != null }
                     .mapKeys { it.key!! }
             }
+            val archives = remember(crossPlatformAssets) { crossPlatformAssets.filter { isArchiveAsset(it.name) } }
             val installableIds = remember(assetsList) {
                 assetsList.map { it.id }.toSet()
             }
@@ -284,10 +281,6 @@ private fun ReleaseAssetsItemsPicker(
                     assetsList.filter { it.id !in installedIds }
                 }
             }
-            val visibleArchiveAssets = remember(archiveAssets, assetsList, crossPlatformAssets) {
-                val existingIds = (assetsList + crossPlatformAssets).map { it.id }.toSet()
-                archiveAssets.filter { it.id !in existingIds }
-            }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth()
                     .animateContentSize(animationSpec = LocalPersonality.current.motion.defaultSpatial())
@@ -295,23 +288,6 @@ private fun ReleaseAssetsItemsPicker(
                 contentPadding = PaddingValues(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-
-                if (visibleArchiveAssets.isNotEmpty()) {
-                    item(key = "section-archives") {
-                        ArchiveSectionCard(
-                            assets = visibleArchiveAssets,
-                            selectedAsset = selectedAsset,
-                            onSelect = onSelect,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    item(key = "section-divider-archives") {
-                        KomiHorizontalDivider(
-                            color = colors.divider,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
-                    }
-                }
 
                 if (showAllPlatforms && groups.isNotEmpty()) {
 
@@ -419,7 +395,7 @@ private fun ReleaseAssetsItemsPicker(
                             )
                         }
                     }
-                } else if (visibleArchiveAssets.isEmpty()) {
+                } else if (archives.isEmpty()) {
                     item {
                         KomiText(
                             text = stringResource(Res.string.no_assets_in_list),
@@ -430,8 +406,35 @@ private fun ReleaseAssetsItemsPicker(
                         )
                     }
                 }
+
+                archiveSection(archives = archives, selectedAsset = selectedAsset, onSelect = onSelect)
             }
         }
+    }
+}
+
+private fun LazyListScope.archiveSection(
+    archives: List<GithubAsset>,
+    selectedAsset: GithubAsset?,
+    onSelect: (GithubAsset) -> Unit,
+) {
+    if (archives.isEmpty()) return
+
+    item(key = "section-header-archives") {
+        KomiText(
+            text = stringResource(Res.string.assets_section_archives),
+            role = KomiTextRole.Overline,
+            color = LocalPersonality.current.colors.primary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
+    items(items = archives, key = { "archive-${it.id}" }) { asset ->
+        ReleaseAssetItem(
+            asset = asset,
+            isSelected = asset.id == selectedAsset?.id,
+            onClick = { onSelect(asset) },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -469,63 +472,6 @@ private fun ReleaseAssetsAboutDialog(
                 role = KomiTextRole.Body,
                 color = colors.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun ArchiveSectionCard(
-    assets: List<GithubAsset>,
-    selectedAsset: GithubAsset?,
-    onSelect: (GithubAsset) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalPersonality.current.colors
-    val shape = RoundedCornerShape(LocalPersonality.current.shape.corner)
-    Column(
-        modifier =
-            modifier
-                .padding(horizontal = 12.dp)
-                .clip(shape)
-                .border(1.dp, colors.outlineVariant, shape)
-                .background(colors.surface),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            KomiText(
-                text = stringResource(Res.string.assets_section_zip),
-                role = KomiTextRole.CardTitle,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            SectionChip(
-                label = stringResource(Res.string.zip_section_chip),
-                isPrimary = false,
-            )
-        }
-        KomiHorizontalDivider(
-            color = colors.outlineVariant,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        assets.forEachIndexed { index, asset ->
-            ReleaseAssetItem(
-                asset = asset,
-                isSelected = asset.id == selectedAsset?.id,
-                onClick = { onSelect(asset) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (index < assets.lastIndex) {
-                KomiHorizontalDivider(
-                    color = colors.divider,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
         }
     }
 }

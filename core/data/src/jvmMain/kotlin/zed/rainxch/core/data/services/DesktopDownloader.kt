@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -46,19 +47,17 @@ import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 class DesktopDownloader(
     private val files: FileLocationsProvider,
     private val tokenStore: TokenStore,
     private val digestVerifier: DigestVerifier,
+    private val pickedArchivesDir: suspend () -> String? = { null },
 ) : Downloader {
     private val activeDownloads = ConcurrentHashMap<String, Call>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
@@ -544,70 +543,24 @@ class DesktopDownloader(
             file.absolutePath
         }
 
-    override suspend fun saveAssetToDirectory(
-        url: String,
-        directoryPath: String,
-        fileName: String,
-    ): String =
-        withContext(Dispatchers.IO) {
-            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
-            require(safeName.isNotBlank() && safeName != "." && safeName != "..") {
-                "Invalid file name: $fileName"
-            }
-
-            val directory = File(directoryPath)
-            require(directory.isDirectory) { "Selected directory does not exist" }
-
-            val target = File(directory, safeName)
-            if (target.exists()) {
-                throw FileAlreadyExistsException(target)
-            }
-
-            val request = buildRequest(url, null)
-            val call = downloadClient()
-                .newBuilder()
-                .connectTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
-                .build()
-                .newCall(request)
-            try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw java.io.IOException("Download failed: HTTP ${response.code}")
-                    }
-
-                    response.body.byteStream().use { input ->
-                        Files.newOutputStream(
-                            target.toPath(),
-                            StandardOpenOption.CREATE_NEW,
-                            StandardOpenOption.WRITE,
-                        ).use { output ->
-                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                runCatching { target.delete() }
-                throw e
-            }
-
-            if (target.length() <= 0L) {
-                runCatching { target.delete() }
-                throw java.io.IOException("Download produced an empty file")
-            }
-
-            target.absolutePath
-        }
-
     override suspend fun getDownloadedFilePath(fileName: String): String? =
         withContext(Dispatchers.IO) {
             val file = File(files.userDownloadsDir(), fileName)
             if (file.exists() && file.length() > 0) file.absolutePath else null
+        }
+
+    override suspend fun moveToArchivesDir(
+        filePath: String,
+        originalName: String,
+    ): String =
+        withContext(Dispatchers.IO) {
+            val dir = File(files.archivesDir(pickedArchivesDir()))
+            val target =
+                generateSequence(0) { it + 1 }
+                    .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
+                    .first { !it.exists() }
+            Files.move(File(filePath).toPath(), target.toPath())
+            target.absolutePath
         }
 
     override suspend fun cancelDownload(fileName: String): Boolean =

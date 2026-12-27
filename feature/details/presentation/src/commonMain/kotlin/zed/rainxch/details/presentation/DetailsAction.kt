@@ -169,8 +169,4 @@ sealed interface DetailsAction {
     data class OnDownloadForTransfer(
         val assetUrl: String,
     ) : DetailsAction
-
-    data class SaveZipAsset(
-        val asset: GithubAsset,
-    ) : DetailsAction
 }

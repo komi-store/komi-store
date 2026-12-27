@@ -20,12 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
@@ -43,8 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
@@ -79,10 +75,10 @@ import zed.rainxch.githubstore.core.presentation.res.obtainium_description
 import zed.rainxch.githubstore.core.presentation.res.open_in_obtainium
 import zed.rainxch.githubstore.core.presentation.res.open_with_external_installer
 import zed.rainxch.githubstore.core.presentation.res.architecture_compatible
+import zed.rainxch.githubstore.core.presentation.res.archive_save_action
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_unverified_explainer
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_verified_explainer
 import zed.rainxch.githubstore.core.presentation.res.checking_attestation
-import zed.rainxch.githubstore.core.presentation.res.copy_link
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.install_latest
@@ -101,7 +97,6 @@ import zed.rainxch.githubstore.core.presentation.res.uninstall
 import zed.rainxch.githubstore.core.presentation.res.update_to_version
 import zed.rainxch.githubstore.core.presentation.res.updating
 import zed.rainxch.githubstore.core.presentation.res.verified_build
-import zed.rainxch.githubstore.core.presentation.res.zip_save_action
 import zed.rainxch.githubstore.core.presentation.res.verifying
 
 private val ButtonHeight = 56.dp
@@ -164,9 +159,8 @@ fun SmartInstallButton(
         primaryAsset != null && !isDownloading && !isInstalling
     } && !primaryCooldown.active
     val isActiveDownload = state.isDownloading || state.downloadStage != DownloadStage.IDLE
-    val zipPrimaryAsset = primaryAsset?.takeIf { isArchiveAsset(it.name, it.downloadUrl) }
 
-    if (isSameVersionInstalled && !isActiveDownload && zipPrimaryAsset == null) {
+    if (isSameVersionInstalled && !isActiveDownload) {
         Column(modifier = modifier) {
             InstalledSplitRow(
                 onUninstall = { onAction(DetailsAction.OnRequestUninstall) },
@@ -190,7 +184,7 @@ fun SmartInstallButton(
         !enabled && primaryAsset == null && !state.selectedHasDeviceBuild ->
             stringResource(Res.string.no_build_for_this_device)
         !enabled && primaryAsset == null -> stringResource(Res.string.not_available)
-        zipPrimaryAsset != null -> stringResource(Res.string.zip_save_action)
+        primaryAsset != null && isArchiveAsset(primaryAsset.name) -> stringResource(Res.string.archive_save_action)
         state.isPendingInstallReady -> stringResource(Res.string.install_ready)
         showUpdateAffordance -> stringResource(
             Res.string.update_to_version,
@@ -243,12 +237,7 @@ fun SmartInstallButton(
                 state = state,
                 progress = progress,
                 onClick = {
-                    val zip = zipPrimaryAsset
-                    if (zip != null) {
-                        primaryCooldown.run {
-                            onAction(DetailsAction.SaveZipAsset(zip))
-                        }
-                    } else if (!state.isDownloading && state.downloadStage == DownloadStage.IDLE) {
+                    if (!state.isDownloading && state.downloadStage == DownloadStage.IDLE) {
                         primaryCooldown.run {
                             if (showUpdateAffordance) {
                                 onAction(DetailsAction.UpdateApp)
@@ -308,40 +297,6 @@ fun SmartInstallButton(
         }
 
         AttestationBadge(attestationStatus = state.attestationStatus)
-
-        val linkAsset = primaryAsset
-        if (linkAsset != null && !isActiveDownload) {
-            DownloadLinkRow(url = linkAsset.downloadUrl)
-        }
-    }
-}
-
-@Suppress("DEPRECATION")
-@Composable
-private fun DownloadLinkRow(url: String) {
-    val colors = LocalPersonality.current.colors
-    val clipboard = LocalClipboardManager.current
-    Spacer(modifier = Modifier.height(2.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        SelectionContainer(modifier = Modifier.weight(1f)) {
-            KomiText(
-                text = url,
-                role = KomiTextRole.Caption,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        KomiSoftIconButton(
-            icon = Icons.Default.ContentCopy,
-            contentDescription = stringResource(Res.string.copy_link),
-            onClick = { clipboard.setText(AnnotatedString(url)) },
-            size = 28.dp,
-        )
     }
 }
 

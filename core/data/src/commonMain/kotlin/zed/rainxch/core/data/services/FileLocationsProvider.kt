@@ -5,7 +5,7 @@ interface FileLocationsProvider {
 
     fun userDownloadsDir(): String
 
-    fun setUserDownloadsDirOverride(path: String?) {}
+    fun archivesDir(picked: String?): String = userDownloadsDir()
 
     fun setExecutableIfNeeded(path: String)
 
