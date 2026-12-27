@@ -50,6 +50,7 @@ import zed.rainxch.search.data.utils.buildGithubSearchQuery
 import zed.rainxch.search.data.utils.firstInstallablePage
 import zed.rainxch.search.data.utils.installerCandidates
 import zed.rainxch.search.data.utils.needsGithubHits
+import zed.rainxch.search.data.utils.releaseCheckKey
 import zed.rainxch.search.data.utils.withGithubHits
 
 class SearchRepositoryImpl(
@@ -564,11 +565,6 @@ class SearchRepositoryImpl(
             null
         }
     }
-
-    private fun releaseCheckKey(
-        repo: GithubRepoNetworkModel,
-        targetPlatform: DiscoveryPlatform,
-    ): String = "${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}"
 
     // A failed or slow check leaves no entry, so it is asked again next time.
     private suspend fun areAllChecked(

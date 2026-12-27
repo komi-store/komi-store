@@ -2,6 +2,7 @@ package zed.rainxch.search.data.utils
 
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
+import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 
 private const val MAX_AUTO_SKIP_PAGES = 3
@@ -62,3 +63,8 @@ internal fun buildGithubSearchQuery(
     val languageFilter = languageQueryValue?.let { " language:$it" }.orEmpty()
     return "$term in:name,description archived:false fork:true$languageFilter"
 }
+
+internal fun releaseCheckKey(
+    repo: GithubRepoNetworkModel,
+    targetPlatform: DiscoveryPlatform,
+): String = "${repo.id}:${repo.owner.login}/${repo.name}:${repo.updatedAt}:${targetPlatform.name}"
