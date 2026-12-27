@@ -5,6 +5,7 @@ package zed.rainxch.core.data.repository
 import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -18,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -53,6 +55,7 @@ class StarredRepositoryImpl(
 
     companion object {
         private const val SYNC_THRESHOLD_MS = 24 * 60 * 60 * 1000L
+        private const val STARRED_PAGE_TIMEOUT_MS = 30_000L
         private const val STARRED_MEDIA_TYPE = "application/vnd.github.star+json"
     }
 
@@ -226,6 +229,7 @@ class StarredRepositoryImpl(
                 while (true) {
                     val response =
                         httpClient.get("/user/starred") {
+                            timeout { requestTimeoutMillis = STARRED_PAGE_TIMEOUT_MS }
                             header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
                             parameter("per_page", perPage)
                             parameter("page", page)
@@ -253,43 +257,40 @@ class StarredRepositoryImpl(
                 }
 
                 val now = Clock.System.now().toEpochMilliseconds()
-                val starredRepos = mutableListOf<zed.rainxch.core.domain.model.repository.StarredRepository>()
+                val releases = allRepos.lookupStarredReleases { repo -> checkForValidAssets(repo.owner.login, repo.name) }
+                // Both DAO queries order by installedAt descending. Keep the newest completed install per repo.
+                val installedByRepo =
+                    installedAppsDao
+                        .getAllInstalledApps()
+                        .first()
+                        .filterNot { it.isPendingInstall }
+                        .distinctBy { it.repoId }
+                        .associateBy { it.repoId }
+                val starredRepos =
+                    allRepos.mapIndexed { index, repo ->
+                        val release = releases[index]
+                        val firstInstalled = installedByRepo[repo.id]
 
-                coroutineScope {
-                    val semaphore = Semaphore(25)
-                    val deferredResults =
-                        allRepos.map { repo ->
-                            async {
-                                semaphore.withPermit {
-                                    val release = checkForValidAssets(repo.owner.login, repo.name)
-                                    val installedApps = installedAppsDao.getAppsByRepoId(repo.id)
-                                    val firstInstalled = installedApps.firstOrNull { !it.isPendingInstall }
-
-                                    zed.rainxch.core.domain.model.repository.StarredRepository(
-                                        repoId = repo.id,
-                                        repoName = repo.name,
-                                        repoOwner = repo.owner.login,
-                                        repoOwnerAvatarUrl = repo.owner.avatarUrl,
-                                        repoDescription = repo.description,
-                                        primaryLanguage = repo.language,
-                                        repoUrl = repo.htmlUrl,
-                                        stargazersCount = repo.stargazersCount,
-                                        forksCount = repo.forksCount,
-                                        openIssuesCount = repo.openIssuesCount,
-                                        isInstalled = firstInstalled != null,
-                                        installedPackageName = firstInstalled?.packageName,
-                                        latestVersion = release?.version,
-                                        latestReleaseUrl = release?.url,
-                                        starredAt = repo.starredAt.toEpochMillisecondsOrNull(),
-                                        addedAt = now,
-                                        lastSyncedAt = now,
-                                    )
-                                }
-                            }
-                        }
-
-                    starredRepos.addAll(deferredResults.awaitAll())
-                }
+                        zed.rainxch.core.domain.model.repository.StarredRepository(
+                            repoId = repo.id,
+                            repoName = repo.name,
+                            repoOwner = repo.owner.login,
+                            repoOwnerAvatarUrl = repo.owner.avatarUrl,
+                            repoDescription = repo.description,
+                            primaryLanguage = repo.language,
+                            repoUrl = repo.htmlUrl,
+                            stargazersCount = repo.stargazersCount,
+                            forksCount = repo.forksCount,
+                            openIssuesCount = repo.openIssuesCount,
+                            isInstalled = firstInstalled != null,
+                            installedPackageName = firstInstalled?.packageName,
+                            latestVersion = release?.version,
+                            latestReleaseUrl = release?.url,
+                            starredAt = repo.starredAt.toEpochMillisecondsOrNull(),
+                            addedAt = now,
+                            lastSyncedAt = now,
+                        )
+                    }
 
                 starredRepoDao.replaceAllStarred(starredRepos.map { it.toEntity() })
 
