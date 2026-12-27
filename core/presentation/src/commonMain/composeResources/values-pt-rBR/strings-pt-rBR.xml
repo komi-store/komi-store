@@ -934,7 +934,7 @@
     <string name="external_import_proposal_banner_review">Revisar</string>
     <string name="external_import_proposal_banner_dismiss">Dispensar</string>
     <string name="external_import_match_confidence_a11y">Confiança da correspondência: %1$d por cento</string>
-    <string name="external_import_match_confidence_chip">%1$d%%</string>
+    <string name="external_import_match_confidence_chip">%1$d%</string>
     <string name="external_import_error_link_failed">Não foi possível vincular este app — tente novamente.</string>
     <string name="external_import_error_link_network">Não foi possível acessar o GitHub. Tente mais tarde.</string>
     <string name="external_import_error_scan_failed_default">Falha na análise</string>
