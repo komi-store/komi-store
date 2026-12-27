@@ -45,6 +45,7 @@ import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
 import zed.rainxch.search.data.utils.LruCache
 import zed.rainxch.search.data.utils.buildGithubSearchQuery
 import zed.rainxch.search.data.utils.installerCandidates
+import zed.rainxch.search.data.utils.matchesWindowsArchive
 import zed.rainxch.search.data.utils.needsGithubHits
 import zed.rainxch.search.data.utils.withGithubHits
 
@@ -501,6 +502,7 @@ class SearchRepositoryImpl(
         nameRaw: String,
         platform: DiscoveryPlatform,
     ): Boolean {
+        if (matchesWindowsArchive(nameRaw, platform)) return true
         val name = nameRaw.lowercase()
         return when (platform) {
             DiscoveryPlatform.All -> {
