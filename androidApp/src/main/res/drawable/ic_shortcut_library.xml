@@ -5,7 +5,7 @@
     android:viewportHeight="24">
     <path
         android:fillColor="@color/ic_launcher_background"
-        android:pathData="M0,0h24v24H0z" />
+        android:pathData="M6,0H18A6,6 0,0 1,24 6V18A6,6 0,0 1,18 24H6A6,6 0,0 1,0 18V6A6,6 0,0 1,6 0Z" />
     <group
         android:scaleX="0.62"
         android:scaleY="0.62"

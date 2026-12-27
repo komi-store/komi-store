@@ -38,9 +38,7 @@
     <string name="unlock_full_experience">Desbloquea la experiencia\ncompleta</string>
 
     <string name="more_requests">Más solicitudes</string>
-    <string name="more_requests_description">
-        Inicia sesión para obtener límites de API más altos y evitar interrupciones.
-    </string>
+    <string name="more_requests_description">Inicia sesión para obtener límites de API más altos y evitar interrupciones.</string>
 
     <string name="sign_in_with_github">Iniciar sesión con GitHub</string>
 
