@@ -22,6 +22,7 @@ import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -366,23 +367,39 @@ class DefaultDownloadOrchestrator(
             Logger.i { "No digest for ${effectiveSpec.asset.name}, skipping SHA-256 verification" }
         }
 
-        val validationError = trackedUpdateValidationError(spec.packageName, filePath)
-        if (validationError != null) {
-            Logger.e { "Orchestrator: $validationError" }
-            markFailed(spec.packageName, validationError)
-            return
-        }
-
         val effectivePolicy =
             stateMutex.withLock {
                 _downloads.value[spec.packageName]?.installPolicy ?: spec.installPolicy
             }
 
         when (effectivePolicy) {
-            InstallPolicy.AlwaysInstall -> runInstall(effectiveSpec, filePath)
-            InstallPolicy.InstallWhileForeground -> parkForUser(effectiveSpec, filePath, notify = false)
-            InstallPolicy.DeferUntilUserAction -> parkForUser(effectiveSpec, filePath, notify = true)
+            InstallPolicy.AlwaysInstall -> {
+                if (differsFromTrackedApp(spec.packageName, filePath)) {
+                    // Handed back to the screen that asked, and not parked: no row may offer this file.
+                    Logger.w { "Orchestrator: ${spec.asset.name} is not the tracked ${spec.packageName}, not installing it" }
+                    updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
+                } else {
+                    runInstall(effectiveSpec, filePath)
+                }
+            }
+
+            InstallPolicy.InstallWhileForeground -> {
+                parkForUser(effectiveSpec, filePath, notify = false)
+            }
+
+            InstallPolicy.DeferUntilUserAction -> {
+                parkForUser(effectiveSpec, filePath, notify = true)
+            }
         }
+    }
+
+    private suspend fun differsFromTrackedApp(
+        packageName: String,
+        filePath: String,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(packageName) ?: return false
+        val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
+        return apkInfo != null && tracked.mismatchWith(apkInfo) != null
     }
 
     private suspend fun authenticatedGithubAssetUrl(spec: DownloadSpec): String? {
@@ -830,7 +847,6 @@ class DefaultDownloadOrchestrator(
         updateEntry(packageName) { it.copy(stage = DownloadStage.Installing) }
         var delegated = false
         return try {
-            trackedUpdateValidationError(packageName, filePath)?.let { throw IllegalStateException(it) }
             installer.ensurePermissionsOrThrow(ext)
             systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
             val outcome = installer.install(filePath, ext)
@@ -870,47 +886,6 @@ class DefaultDownloadOrchestrator(
             if (entryId != null) markFailed(packageName, t.message, onlyId = entryId)
             null
         }
-    }
-
-    // A download keyed by a tracked package is an update of that app: refuse a file that is
-    // really a different app (or signed by a different key) instead of installing it under the
-    // tracked app's name. Untracked downloads (keyed by repository) adopt the APK's own
-    // package, so they are not checked here. Unknown APK info stays silent, matching Details.
-    private suspend fun trackedUpdateValidationError(
-        packageName: String,
-        filePath: String,
-    ): String? {
-        val tracked =
-            try {
-                installedAppsRepository.getAppByPackage(packageName)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e) { "Orchestrator: could not read the tracked row for $packageName" }
-                null
-            } ?: return null
-        val apkInfo =
-            try {
-                installer.getApkInfoExtractor().extractPackageInfo(filePath)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e) { "Orchestrator: could not read the downloaded file for $packageName" }
-                null
-            } ?: return null
-        if (apkInfo.packageName != packageName) {
-            return "Package mismatch: the APK is ${apkInfo.packageName}, but the installed app is " +
-                "$packageName. Update blocked."
-        }
-        val expectedFingerprint = tracked.signingFingerprint?.trim()?.uppercase()
-        val actualFingerprint = apkInfo.signingFingerprint?.trim()?.uppercase()
-        if (expectedFingerprint != null && actualFingerprint != null &&
-            expectedFingerprint != actualFingerprint
-        ) {
-            return "Signing key mismatch: the update was signed by a different developer. " +
-                "Update blocked."
-        }
-        return null
     }
 
     private suspend fun adoptUntrackedDownload(

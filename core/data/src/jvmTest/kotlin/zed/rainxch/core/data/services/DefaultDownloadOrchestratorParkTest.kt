@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
@@ -30,6 +31,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import kotlin.test.Test
@@ -222,71 +224,73 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
-    fun a_tracked_update_with_a_different_package_is_blocked() =
-        runBlocking {
-            val repository = RecordingInstalledAppsRepository()
-            repository.tracked = trackedRow()
-            val installer =
-                SettlingInstaller(InstallOutcome.COMPLETED, extractor = ForeignApkExtractor)
-            val orchestrator =
-                orchestrator(
-                    repository,
-                    scope = this,
-                    installer = installer,
-                    serializer = SettledSystemInstallSerializer,
-                )
-
-            orchestrator.enqueue(spec(InstallPolicy.InstallWhileForeground))
-            val entry =
-                withTimeout(AWAIT_PARK_MS) {
-                    orchestrator.downloads.first {
-                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
-                    }
-                }.getValue("net.cozic.joplin")
-
-            assertTrue(
-                entry.errorMessage?.contains("dev.bikram.filepipe.gh") == true,
-                "error must name the foreign package, got " + entry.errorMessage,
-            )
-            assertTrue(
-                repository.awaitingInstallWrites.isEmpty(),
-                "a mismatched update must not park, got " + repository.awaitingInstallWrites,
-            )
-            assertEquals(0, installer.installCalls)
-        }
+    fun a_silent_update_with_another_package_is_handed_back() = assertHandedBack(ForeignApkExtractor)
 
     @Test
-    fun a_tracked_update_signed_by_a_different_key_is_blocked() =
+    fun a_silent_update_signed_by_another_key_is_handed_back() = assertHandedBack(DifferentlySignedJoplinExtractor)
+
+    @Test
+    fun a_silent_update_that_matches_the_tracked_app_installs() =
+        assertInstalledSilently(tracked = trackedRow(signingFingerprint = "BB"), extractor = DifferentlySignedJoplinExtractor)
+
+    @Test
+    fun a_silent_install_without_a_tracked_row_still_runs() = assertInstalledSilently(tracked = null, extractor = ForeignApkExtractor)
+
+    // Details validates the parked file itself and offers "Install anyway".
+    @Test
+    fun a_foreground_update_signed_by_another_key_still_parks() =
         runBlocking {
             val repository = RecordingInstalledAppsRepository()
             repository.tracked = trackedRow(signingFingerprint = "AA")
-            val installer =
-                SettlingInstaller(
-                    InstallOutcome.COMPLETED,
-                    extractor = DifferentlySignedJoplinExtractor,
-                )
-            val orchestrator =
-                orchestrator(
-                    repository,
-                    scope = this,
-                    installer = installer,
-                    serializer = SettledSystemInstallSerializer,
-                )
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor = DifferentlySignedJoplinExtractor)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
 
-            orchestrator.enqueue(spec(InstallPolicy.AlwaysInstall))
-            val entry =
-                withTimeout(AWAIT_PARK_MS) {
-                    orchestrator.downloads.first {
-                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
-                    }
-                }.getValue("net.cozic.joplin")
+            val entry = orchestrator.settle(InstallPolicy.InstallWhileForeground)
 
-            assertTrue(
-                entry.errorMessage?.contains("Signing key mismatch") == true,
-                "error must report the signing mismatch, got " + entry.errorMessage,
-            )
+            assertEquals(DownloadStage.AwaitingInstall, entry.stage)
+            assertEquals(listOf(parkedPath), repository.awaitingInstallWrites.map { it.path })
             assertEquals(0, installer.installCalls)
         }
+
+    private fun assertHandedBack(extractor: InstallerInfoExtractor) =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            repository.tracked = trackedRow(signingFingerprint = "AA")
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor)
+            val orchestrator = orchestrator(repository, this, notifier, installer, SettledSystemInstallSerializer)
+
+            val entry = orchestrator.settle(InstallPolicy.AlwaysInstall)
+
+            assertEquals(DownloadStage.AwaitingInstall, entry.stage)
+            assertEquals(parkedPath, entry.filePath)
+            assertEquals(0, installer.installCalls)
+            assertTrue(repository.awaitingInstallWrites.isEmpty(), "must not park, got " + repository.awaitingInstallWrites)
+            assertTrue(notifier.notified.isEmpty(), "must not notify, got " + notifier.notified)
+        }
+
+    private fun assertInstalledSilently(
+        tracked: InstalledApp?,
+        extractor: InstallerInfoExtractor,
+    ) = runBlocking {
+        val repository = RecordingInstalledAppsRepository()
+        repository.tracked = tracked
+        val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor)
+        val orchestrator =
+            orchestrator(repository, scope = this, installer = installer, serializer = SettledSystemInstallSerializer)
+
+        val entry = orchestrator.settle(InstallPolicy.AlwaysInstall)
+
+        assertEquals(DownloadStage.Completed, entry.stage)
+        assertEquals(1, installer.installCalls)
+    }
+
+    private suspend fun DefaultDownloadOrchestrator.settle(policy: InstallPolicy): OrchestratedDownload {
+        enqueue(spec(policy))
+        return withTimeout(AWAIT_PARK_MS) {
+            downloads.mapNotNull { it["net.cozic.joplin"] }.first { it.stage in SETTLED_STAGES }
+        }
+    }
 
     private fun trackedRow(signingFingerprint: String? = null) =
         InstalledApp(
@@ -322,6 +326,7 @@ class DefaultDownloadOrchestratorParkTest {
 
     private companion object {
         const val AWAIT_PARK_MS = 10_000L
+        val SETTLED_STAGES = setOf(DownloadStage.AwaitingInstall, DownloadStage.Completed, DownloadStage.Failed)
     }
 
     private fun trackedApp(
