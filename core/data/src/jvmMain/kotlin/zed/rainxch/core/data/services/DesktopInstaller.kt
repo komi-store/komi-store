@@ -138,10 +138,8 @@ class DesktopInstaller(
                 isArchitectureCompatible(asset.name.lowercase(), systemArchitecture)
             }
 
-        val assetsToConsider = compatibleAssets.ifEmpty { assets }
-
         return AssetSelector.choose(
-            assets = assetsToConsider,
+            assets = compatibleAssets,
             deviceArch = systemArchitecture,
             extensionPriority = priority,
         )
@@ -364,17 +362,7 @@ class DesktopInstaller(
     ): Boolean {
         val name = assetName.lowercase()
 
-        if (platform == Platform.MACOS) {
-            if (name.contains("universal") || name.contains("darwin")) {
-                return true
-            }
-
-            if ((name.endsWith(".dmg") || name.endsWith(".pkg")) &&
-                !listOf("x86_64", "amd64", "arm64", "aarch64").any { name.contains(it) }
-            ) {
-                return true
-            }
-        }
+        if (platform == Platform.MACOS && name.contains("universal")) return true
 
         return AssetArchitectureMatcher.isCompatible(name, systemArch)
     }
