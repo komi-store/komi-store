@@ -16,6 +16,30 @@ import zed.rainxch.tweaks.presentation.model.ProxyType
 sealed interface TweaksAction {
     data object OnNavigateBackClick : TweaksAction
 
+    data class OnAiSummaryProviderSelected(
+        val provider: AiSummaryProvider,
+    ) : TweaksAction
+
+    data class OnAiSummaryBaseUrlChanged(
+        val value: String,
+    ) : TweaksAction
+
+    data class OnAiSummaryApiKeyChanged(
+        val value: String,
+    ) : TweaksAction
+
+    data class OnAiSummaryModelChanged(
+        val value: String,
+    ) : TweaksAction
+
+    data class OnAiSummaryLanguageChanged(
+        val value: String,
+    ) : TweaksAction
+
+    data object OnAiSummaryApiKeyVisibilityToggle : TweaksAction
+
+    data object OnAiSummarySave : TweaksAction
+
     data class OnPersonalitySelected(
         val personality: AppPersonality,
     ) : TweaksAction
@@ -325,28 +349,4 @@ sealed interface TweaksAction {
     data object OnClearSeenHistoryConfirm : TweaksAction
 
     data object OnShareDiagnosticLogs : TweaksAction
-
-    data class OnAiSummaryProviderSelected(
-        val provider: AiSummaryProvider,
-    ) : TweaksAction
-
-    data class OnAiSummaryBaseUrlChanged(
-        val value: String,
-    ) : TweaksAction
-
-    data class OnAiSummaryApiKeyChanged(
-        val value: String,
-    ) : TweaksAction
-
-    data class OnAiSummaryModelChanged(
-        val value: String,
-    ) : TweaksAction
-
-    data class OnAiSummaryLanguageChanged(
-        val value: String,
-    ) : TweaksAction
-
-    data object OnAiSummaryApiKeyVisibilityToggle : TweaksAction
-
-    data object OnAiSummarySave : TweaksAction
 }
