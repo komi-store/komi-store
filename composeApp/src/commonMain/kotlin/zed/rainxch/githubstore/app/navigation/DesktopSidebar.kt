@@ -18,12 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -40,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,6 +90,14 @@ private val SidebarPlatforms =
         DiscoveryPlatform.Linux,
     )
 
+private val SidebarFavourites =
+    BottomNavigationItem(
+        titleRes = Res.string.favourites,
+        iconOutlined = Icons.Outlined.FavoriteBorder,
+        iconFilled = Icons.Filled.Favorite,
+        screen = GithubStoreGraph.FavouritesScreen,
+    )
+
 // Material's collapsed wide rail, wide enough for a label under each icon.
 private val ClassicRailWidth = 96.dp
 
@@ -109,16 +119,7 @@ fun DesktopSidebar(
         BottomNavigationUtils
             .items()
             .filterNot { it.screen == GithubStoreGraph.AppsScreen }
-            .let { items ->
-                items.take(3) +
-                    BottomNavigationItem(
-                        titleRes = Res.string.favourites,
-                        iconOutlined = Icons.Outlined.BookmarkBorder,
-                        iconFilled = Icons.Filled.Bookmark,
-                        screen = GithubStoreGraph.FavouritesScreen,
-                    ) +
-                    items.drop(3)
-            }
+            .flatMap { if (it.screen is GithubStoreGraph.SearchScreen) listOf(it, SidebarFavourites) else listOf(it) }
     val isBrowseScreen =
         currentScreen != null &&
             (
@@ -381,7 +382,7 @@ private fun ClassicNavRow(
                     } else {
                         Modifier.hoverWash(colors.onSurface)
                     },
-                ).clickable(onClick = onClick)
+                ).selectable(selected = selected, role = Role.Tab, onClick = onClick)
                 .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
