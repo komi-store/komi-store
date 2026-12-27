@@ -11,6 +11,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -30,6 +31,7 @@ import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.StarredRepoDao
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
+import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.domain.model.error.RateLimitException
@@ -60,6 +62,21 @@ class StarredRepositoryImpl(
             .map { it.map { entity -> entity.toDomain() } }
 
     override suspend fun isStarred(repoId: Long): Boolean = starredRepoDao.isStarred(repoId)
+
+    override suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean? =
+        withContext(Dispatchers.IO + BackgroundRequest()) {
+            try {
+                starStateOf(httpClient.get("/user/starred/$owner/$repo").status)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Failed to verify star state for $owner/$repo" }
+                null
+            }
+        }
 
     override suspend fun setStarred(
         owner: String,
@@ -309,13 +326,6 @@ class StarredRepositoryImpl(
         }
     }
 
-    private fun matchesAnyPlatform(assetName: String): Boolean {
-        val name = assetName.lowercase()
-        return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
-            name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
-            name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
-    }
-
     private suspend fun checkForValidAssets(
         owner: String,
         repo: String,
@@ -414,4 +424,19 @@ internal fun String?.toEpochMillisecondsOrNull(): Long? {
         Logger.w(e) { "Unparsable starred_at '$raw'; treating the entry as oldest" }
         null
     }
+}
+
+// Any other answer (signed out, rate limited, server error) leaves the state unknown.
+internal fun starStateOf(status: HttpStatusCode): Boolean? =
+    when (status) {
+        HttpStatusCode.NoContent -> true
+        HttpStatusCode.NotFound -> false
+        else -> null
+    }
+
+private fun matchesAnyPlatform(assetName: String): Boolean {
+    val name = assetName.lowercase()
+    return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
+        name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
+        name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
 }
