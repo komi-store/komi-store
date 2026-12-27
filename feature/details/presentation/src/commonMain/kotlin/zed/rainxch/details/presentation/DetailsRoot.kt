@@ -1,5 +1,7 @@
 package zed.rainxch.details.presentation
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +59,7 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
@@ -604,9 +607,6 @@ fun DetailsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // No scrollable modifier here: the list below already handles the wheel, and a
-                // second handler on the same state turned leftover wheel input at either end into
-                // a scroll the other way.
                 .onSizeChanged { size ->
 
                     val newHeight = with(density) { size.height.toDp() }
@@ -614,6 +614,21 @@ fun DetailsScreen(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // The wheel over the empty side margins. It sits behind the list and not around it, so
+            // the list never gets a second handler for its own wheel input.
+            if (isDesktop()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .scrollable(
+                                state = listState,
+                                orientation = Orientation.Vertical,
+                                reverseDirection = true,
+                            ),
+                )
+            }
+
             ScrollbarContainer(
                 listState = listState,
                 enabled = isScrollbarEnabled,
