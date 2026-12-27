@@ -597,6 +597,10 @@
     <string name="variant_picker_pinned_badge">고정됨</string>
     <string name="assets_section_available">사용 가능</string>
     <string name="assets_section_your_app">내 앱</string>
+    <string name="assets_section_archives">압축 파일</string>
+    <string name="archive_save_action">압축 파일 저장</string>
+    <string name="archive_saved">%1$s에 저장했습니다</string>
+    <string name="archive_save_failed">%1$s 저장 실패</string>
     <string name="variant_picker_open">변형 선택</string>
     <string name="variant_picker_open_filter">필터 조정</string>
     <string name="variant_first_pin_toast">앞으로의 업데이트는 %1$s 변형을 우선 사용합니다. 앱 설정에서 언제든지 변경할 수 있습니다.</string>
@@ -1295,6 +1299,12 @@
     <string name="tweaks_sources_mirror_default">기본 (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">업데이트를 빠르게 재개할 수 있도록 설치 파일을 보관합니다.</string>
     <string name="tweaks_storage_downloaded_apks_clear">지우기</string>
+    <string name="tweaks_storage_download_dir_title">압축 파일 저장 폴더</string>
+    <string name="tweaks_storage_download_dir_default">다운로드 폴더</string>
+    <string name="tweaks_storage_download_dir_pick">폴더 변경</string>
+    <string name="tweaks_storage_download_dir_pick_title">압축 파일을 저장할 폴더 선택</string>
+    <string name="tweaks_storage_download_dir_reset">기본값 사용</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s에 저장할 수 없습니다. 압축 파일은 다운로드 폴더에 저장됩니다.</string>
     <string name="tweaks_storage_downloaded_apks_title">다운로드된 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">사용 중: %1$s</string>
@@ -1500,6 +1510,8 @@
     <string name="repo_layout_title">저장소 레이아웃</string>
     <string name="repo_layout_list">목록</string>
     <string name="repo_layout_grid">그리드</string>
+    <string name="details_seed_colors_title">앱 아이콘 색상 사용</string>
+    <string name="details_seed_colors_description">상세 페이지의 강조 색상을 앱 아이콘이나 소유자 아바타에서 가져옵니다</string>
     <string name="apps_tag_updates_ignored">업데이트 무시됨</string>
     <string name="apps_tag_skipped">%1$s 건너뜀</string>
     <string name="apps_tag_asset_filter">에셋 필터</string>

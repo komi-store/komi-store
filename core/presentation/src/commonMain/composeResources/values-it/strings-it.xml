@@ -603,6 +603,10 @@
     <string name="variant_picker_pinned_badge">Bloccata</string>
     <string name="assets_section_available">Disponibili</string>
     <string name="assets_section_your_app">La tua app</string>
+    <string name="assets_section_archives">Archivi</string>
+    <string name="archive_save_action">Salva archivio</string>
+    <string name="archive_saved">Salvato in %1$s</string>
+    <string name="archive_save_failed">Impossibile salvare %1$s</string>
     <string name="variant_picker_open">Scegli variante</string>
     <string name="variant_picker_open_filter">Modifica filtro</string>
     <string name="variant_first_pin_toast">I prossimi aggiornamenti preferiranno la variante %1$s. Puoi modificarlo in qualsiasi momento dalle impostazioni dell'app.</string>
@@ -1310,6 +1314,12 @@
     <string name="tweaks_sources_mirror_default">Predefinito (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Conserviamo gli installer per riprendere gli aggiornamenti rapidamente.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Cancella</string>
+    <string name="tweaks_storage_download_dir_title">Cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_default">Cartella Download</string>
+    <string name="tweaks_storage_download_dir_pick">Cambia cartella</string>
+    <string name="tweaks_storage_download_dir_pick_title">Scegli una cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_reset">Usa predefinita</string>
+    <string name="tweaks_storage_download_dir_unavailable">Impossibile salvare in %1$s. Gli archivi vanno nella cartella Download.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK scaricati</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">In uso: %1$s</string>
@@ -1513,6 +1523,8 @@
     <string name="repo_layout_title">Layout del repository</string>
     <string name="repo_layout_list">Elenco</string>
     <string name="repo_layout_grid">Griglia</string>
+    <string name="details_seed_colors_title">Colori dall'icona dell'app</string>
+    <string name="details_seed_colors_description">La pagina dei dettagli prende il colore principale dall'icona dell'app o dall'avatar del proprietario</string>
     <string name="apps_tag_updates_ignored">Aggiornamenti ignorati</string>
     <string name="apps_tag_skipped">Saltato %1$s</string>
     <string name="apps_tag_asset_filter">Filtro asset</string>

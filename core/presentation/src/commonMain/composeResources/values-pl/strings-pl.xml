@@ -581,6 +581,10 @@
     <string name="variant_picker_pinned_badge">Przypięty</string>
     <string name="assets_section_available">Dostępne</string>
     <string name="assets_section_your_app">Twoja aplikacja</string>
+    <string name="assets_section_archives">Archiwa</string>
+    <string name="archive_save_action">Zapisz archiwum</string>
+    <string name="archive_saved">Zapisano w %1$s</string>
+    <string name="archive_save_failed">Nie udało się zapisać %1$s</string>
     <string name="variant_picker_open">Wybierz wariant</string>
     <string name="variant_picker_open_filter">Dostosuj filtr</string>
     <string name="variant_first_pin_toast">Przyszłe aktualizacje będą preferować wariant %1$s. Możesz to zmienić w dowolnym momencie w ustawieniach aplikacji.</string>
@@ -1307,6 +1311,12 @@
     <string name="tweaks_sources_mirror_default">Domyślny (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Trzymamy instalatory, aby aktualizacje były szybsze.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Wyczyść</string>
+    <string name="tweaks_storage_download_dir_title">Folder na zapisane archiwa</string>
+    <string name="tweaks_storage_download_dir_default">Folder Pobrane</string>
+    <string name="tweaks_storage_download_dir_pick">Zmień folder</string>
+    <string name="tweaks_storage_download_dir_pick_title">Wybierz folder na zapisane archiwa</string>
+    <string name="tweaks_storage_download_dir_reset">Użyj domyślnego</string>
+    <string name="tweaks_storage_download_dir_unavailable">Nie można zapisać w %1$s. Archiwa trafiają do folderu Pobrane.</string>
     <string name="tweaks_storage_downloaded_apks_title">Pobrane pliki APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">Zajmuje: %1$s</string>
@@ -1512,6 +1522,8 @@
     <string name="repo_layout_title">Układ repozytorium</string>
     <string name="repo_layout_list">Lista</string>
     <string name="repo_layout_grid">Siatka</string>
+    <string name="details_seed_colors_title">Kolory z ikony aplikacji</string>
+    <string name="details_seed_colors_description">Strona szczegółów bierze kolor akcentu z ikony aplikacji lub awatara właściciela</string>
     <string name="apps_tag_updates_ignored">Aktualizacje zignorowane</string>
     <string name="apps_tag_skipped">Pominięto %1$s</string>
     <string name="apps_tag_asset_filter">Filtr zasobów</string>
