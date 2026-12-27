@@ -155,12 +155,13 @@ class ImportStarsViewModel(
                                 )
                             }
                         _state.update {
-                            it.copy(
-                                isImporting = false,
-                                importedUsername = username,
-                                candidates = candidates.toImmutableList(),
-                                phase = ImportStarsState.Phase.Results,
-                            ).withFilteredCandidates()
+                            it
+                                .copy(
+                                    isImporting = false,
+                                    importedUsername = username,
+                                    candidates = candidates.toImmutableList(),
+                                    phase = ImportStarsState.Phase.Results,
+                                ).withFilteredCandidates()
                         }
                     },
                     onFailure = { error ->
