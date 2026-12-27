@@ -141,7 +141,7 @@ private fun LibraryRowContent(
                     text = status,
                     role = KomiTextRole.Body,
                     color = statusTone.color(),
-                    maxLines = 2,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
