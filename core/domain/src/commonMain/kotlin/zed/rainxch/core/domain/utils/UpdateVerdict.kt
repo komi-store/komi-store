@@ -114,6 +114,10 @@ object UpdateVerdict {
             !VersionMath.isOpaqueMarker(matched.tag) &&
                 VersionMath.isExactSameVersion(installed.versionName, matched.tag)
         val deviceRunsMatchedCommit = timestampTracked && deviceRunsMatchedRelease
+        val installedIsCommit =
+            VersionMath.isTimestampTrackedTag(installed.tag) && !VersionMath.isOpaqueMarker(installed.tag)
+        val sameReleaseStillPending =
+            stored.wasUpdateAvailable && VersionMath.isExactSameVersion(matched.tag, stored.latestTag)
 
         val tagVerdict =
             when {
@@ -125,8 +129,9 @@ object UpdateVerdict {
                     false
                 }
 
+                // A commit hash cannot be ordered against a version, so the publish time decides.
                 !reconcilable -> {
-                    false
+                    installedIsCommit && (publishedAtAdvanced || sameReleaseStillPending)
                 }
 
                 else -> {
