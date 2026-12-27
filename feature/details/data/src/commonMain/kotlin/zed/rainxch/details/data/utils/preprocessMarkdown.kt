@@ -8,7 +8,8 @@ fun preprocessMarkdown(
     val normalizedBaseUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
     val normalizedLinkBaseUrl = if (linkBaseUrl.endsWith("/")) linkBaseUrl else "$linkBaseUrl/"
 
-    var processed = markdown
+    val fencedCode = FencedCode()
+    var processed = fencedCode.protect(markdown)
 
     fun normalizeGitHubUrl(url: String): String =
         if (url.contains("github.com") && url.contains("/blob/")) {
@@ -214,7 +215,7 @@ fun preprocessMarkdown(
             } else {
                 val encodedSummary = encodeDetailsSummary(summary)
 
-                val longestRun = longestBacktickRun(body)
+                val longestRun = longestBacktickRun(fencedCode.restore(body))
                 val fence = "`".repeat(maxOf(4, longestRun + 1))
                 "\n\n${fence}ghs-details|$encodedSummary\n$body\n$fence\n\n"
             }
@@ -560,7 +561,54 @@ fun preprocessMarkdown(
 
     processed = joinAdjacentImageLines(processed)
 
-    return processed.trim()
+    return fencedCode.restore(processed.trim())
+}
+
+private val FENCE_LINE = Regex("""^ {0,3}(`{3,}|~{3,})([^\r\n]*)""", RegexOption.MULTILINE)
+private val CODE_MARKER = Regex("\u0000code\\d+\u0000")
+
+private class FencedCode {
+    private val blocks = mutableMapOf<String, String>()
+
+    fun protect(markdown: String): String {
+        if ("```" !in markdown && "~~~" !in markdown) return markdown
+        var opening = ""
+        var start = 0
+        return buildString {
+            for (line in FENCE_LINE.findAll(markdown)) {
+                val (fence, info) = line.destructured
+                if (opening.isEmpty()) {
+                    if (fence.first() == '`' && '`' in info) continue
+                    append(prose(markdown.substring(start, line.range.first)))
+                    start = line.range.first
+                    opening = fence
+                } else if (fence.startsWith(opening) && info.isBlank()) {
+                    val end = line.range.last + 1
+                    append(store(markdown.substring(start, end)))
+                    start = end
+                    opening = ""
+                }
+            }
+            val tail = markdown.substring(start)
+            append(if (opening.isEmpty()) prose(tail) else store(tail))
+        }
+    }
+
+    // A literal marker in the document must survive the same single restoration pass.
+    private fun prose(text: String): String = CODE_MARKER.replace(text) { store(it.value) }
+
+    private fun store(text: String): String {
+        val marker = "\u0000code${blocks.size}\u0000"
+        blocks[marker] = text
+        return marker
+    }
+
+    fun restore(text: String): String =
+        if (blocks.isEmpty()) {
+            text
+        } else {
+            CODE_MARKER.replace(text) { blocks[it.value] ?: it.value }
+        }
 }
 
 private fun longestBacktickRun(text: String): Int {
