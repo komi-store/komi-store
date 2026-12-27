@@ -26,7 +26,8 @@ class AndroidLocalNetworkAccessCoordinator(
     constructor(context: Context) : this(
         sdkInt = Build.VERSION.SDK_INT,
         checkGranted = {
-            context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
                 PackageManager.PERMISSION_GRANTED
         },
     )

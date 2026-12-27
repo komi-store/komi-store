@@ -1,10 +1,12 @@
 package zed.rainxch.core.data.services
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
@@ -16,6 +18,8 @@ internal fun signingFlagsCompat(): Int =
         PackageManager.GET_SIGNATURES
     }
 
+// MATCH_ARCHIVED_PACKAGES is a compile-time inlined constant; sdkInt gates API 35+ callers.
+@SuppressLint("InlinedApi")
 internal fun archivedPackagesFlag(
     includeArchived: Boolean,
     sdkInt: Int = Build.VERSION.SDK_INT,
@@ -75,24 +79,23 @@ internal fun Context.canPostNotificationsCompat(): Boolean =
         NotificationManagerCompat.from(this).areNotificationsEnabled()
     }
 
-internal fun Context.canScheduleUnattendedDefaultUpdates(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
-    sdkInt >= Build.VERSION_CODES.S &&
+@ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+internal fun Context.canScheduleUnattendedDefaultUpdates(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         runCatching { packageManager.canRequestPackageInstalls() }.getOrDefault(false)
 
 // Unattended PackageInstaller.Session updates only succeed when this store is the active
 // installer or (API 34+) update owner of the target package; initiatingPackageName is not enough.
-internal fun Context.ownsUnattendedUpdateFor(
-    packageName: String,
-    sdkInt: Int = Build.VERSION.SDK_INT,
-): Boolean =
-    canScheduleUnattendedDefaultUpdates(sdkInt) &&
+internal fun Context.ownsUnattendedUpdateFor(packageName: String): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        canScheduleUnattendedDefaultUpdates() &&
         runCatching { packageManager.getInstallSourceInfo(packageName) }
             .getOrNull()
             ?.let { sourceInfo ->
                 val self = this.packageName
                 val isInstaller = sourceInfo.installingPackageName == self
                 val isUpdateOwner =
-                    sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                         sourceInfo.updateOwnerPackageName == self
                 isInstaller || isUpdateOwner
             } == true

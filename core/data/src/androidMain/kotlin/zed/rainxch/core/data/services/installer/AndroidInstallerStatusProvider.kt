@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.services.installer
 
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +68,7 @@ class AndroidInstallerStatusProvider(
                 initialValue = RootAvailability.UNAVAILABLE,
             )
 
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
     override val supportsUnattendedDefaultUpdates: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
