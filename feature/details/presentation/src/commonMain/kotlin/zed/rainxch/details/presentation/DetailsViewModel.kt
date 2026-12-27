@@ -200,6 +200,7 @@ class DetailsViewModel(
                     observeChannelChipCoachmark()
                     observeCurrentUserForBadge()
                     observeShowAllPlatforms()
+                    observeSeedColors()
 
                     hasLoadedInitialData = true
                 }
@@ -1011,6 +1012,14 @@ class DetailsViewModel(
         viewModelScope.launch {
             tweaksRepository.getShowAllPlatforms().collect { enabled ->
                 _state.update { it.copy(showAllPlatforms = enabled) }
+            }
+        }
+    }
+
+    private fun observeSeedColors() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailsSeedColorsEnabled().collect { enabled ->
+                _state.update { it.copy(seedColorsEnabled = enabled) }
             }
         }
     }

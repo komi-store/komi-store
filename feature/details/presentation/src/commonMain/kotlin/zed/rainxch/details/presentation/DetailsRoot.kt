@@ -57,13 +57,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
-import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -169,12 +167,8 @@ fun DetailsRoot(
 
     // Classic takes the page's colors from the app's icon, sheets and dialogs included, unless the
     // user turned that off in the settings.
-    val tweaksRepository: TweaksRepository = koinInject()
-    val seedColorsEnabled by
-        remember(tweaksRepository) { tweaksRepository.getDetailsSeedColorsEnabled() }
-            .collectAsStateWithLifecycle(initialValue = true)
     val seed =
-        if (!seedColorsEnabled || LocalPersonality.current is MangaPersonality) {
+        if (!state.seedColorsEnabled || LocalPersonality.current is MangaPersonality) {
             null
         } else {
             rememberIconSeedColor(

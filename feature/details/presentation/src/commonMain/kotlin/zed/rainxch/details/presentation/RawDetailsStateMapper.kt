@@ -148,6 +148,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         selectedAppLabel = selectedLine?.let { releaseLineLabel(it, repository?.name.orEmpty()) },
         reviewSummary = reviewSummary?.toUi(),
         topReviews = topReviews.map { it.toUi(viewerId = null, votes = emptyMap()) }.toImmutableList(),
+        seedColorsEnabled = seedColorsEnabled,
     )
 }
 
