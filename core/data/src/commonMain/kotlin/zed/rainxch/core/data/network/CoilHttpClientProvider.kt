@@ -368,7 +368,6 @@ private suspend fun copyBoundedMediaChannel(
                 binding.oversizeTripped.set(true)
                 (destination as ByteWriteChannel).close(error)
                 cancelQuietly { source.cancel(error) }
-                cancelQuietly { originCall.cancel() }
                 return
             }
             if (read > 0) destination.writeFully(buffer, 0, read)
