@@ -52,6 +52,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.ClassicPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.Personality
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
@@ -171,6 +172,8 @@ fun KomiListRow(
     selected: Boolean = false,
     enabled: Boolean = true,
     showDivider: Boolean = false,
+    titleMaxLines: Int = 1,
+    subtitleMaxLines: Int = 1,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val personality = LocalPersonality.current
@@ -189,34 +192,26 @@ fun KomiListRow(
     val subtitleColor =
         if (selected && !isManga) colors.onPrimaryContainer else colors.onSurfaceVariant
     val clickModifier =
-        when {
-            onClick == null && onLongClick == null -> {
-                Modifier
-            }
-
-            isManga -> {
-                Modifier.combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    onLongClick = onLongClick,
-                    onClick = onClick ?: {},
-                )
-            }
-
-            else -> {
-                Modifier.combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick ?: {})
-            }
-        }
+        rowClickModifier(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            enabled = enabled,
+            isManga = isManga,
+            interaction = interaction,
+        )
+    val rowDecoration =
+        personality.rowDecorModifier(
+            selected = selected,
+            hovered = hovered,
+            focused = focused,
+            showDivider = showDivider,
+            hasLeading = icon != null,
+        )
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .then(if (isManga) Modifier.inkFocusRing(focused = { focused }, color = colors.primary) else Modifier)
-                .then(if (!isManga) Modifier.clip(RoundedCornerShape(shape.cornerSmall)) else Modifier)
-                .then(rowFill(selected, hovered, isManga, colors.surfaceVariant, colors.primaryContainer))
-                .then(rowDivider(showDivider, isManga, icon != null, colors.outline, colors.outlineVariant))
-                .then(selectionBar(selected && isManga, colors.primary))
+                .then(rowDecoration)
                 .then(clickModifier)
                 .padding(
                     horizontal = if (isManga) 14.dp else 12.dp,
@@ -241,7 +236,7 @@ fun KomiListRow(
                 text = title,
                 role = if (strong) KomiTextRole.CardTitle else KomiTextRole.ItemTitle,
                 color = titleColor,
-                maxLines = 1,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
 
@@ -250,7 +245,7 @@ fun KomiListRow(
                     text = it,
                     role = KomiTextRole.Body,
                     color = subtitleColor,
-                    maxLines = 1,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -259,6 +254,51 @@ fun KomiListRow(
         trailing?.invoke()
     }
 }
+
+private fun Personality.rowDecorModifier(
+    selected: Boolean,
+    hovered: Boolean,
+    focused: Boolean,
+    showDivider: Boolean,
+    hasLeading: Boolean,
+): Modifier {
+    val isManga = this is MangaPersonality
+    return Modifier
+        .then(if (isManga) Modifier.inkFocusRing(focused = { focused }, color = colors.primary) else Modifier)
+        .then(if (!isManga) Modifier.clip(RoundedCornerShape(shape.cornerSmall)) else Modifier)
+        .then(rowFill(selected, hovered, isManga, colors.surfaceVariant, colors.primaryContainer))
+        .then(rowDivider(showDivider, isManga, hasLeading, colors.outline, colors.outlineVariant))
+        .then(selectionBar(selected && isManga, colors.primary))
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rowClickModifier(
+    onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
+    enabled: Boolean,
+    isManga: Boolean,
+    interaction: MutableInteractionSource,
+): Modifier =
+    when {
+        onClick == null && onLongClick == null -> {
+            Modifier
+        }
+
+        isManga -> {
+            Modifier.combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onLongClick = onLongClick,
+                onClick = onClick ?: {},
+            )
+        }
+
+        else -> {
+            Modifier.combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick ?: {})
+        }
+    }
 
 @Composable
 private fun RowLeadingIcon(
