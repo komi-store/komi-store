@@ -2110,6 +2110,7 @@ class AppsViewModel(
                     repoUrl = "",
                     repoValidationError = null,
                     fetchedRepoInfo = null,
+                    linkSelectedAsset = null,
                     linkSuggestions = persistentListOf(),
                     linkSearchError = null,
                     linkSearchLoading = false,
@@ -2221,7 +2222,7 @@ class AppsViewModel(
                 zed.rainxch.core.domain.utils.RepositoryUrlParser
                     .parse(url, customHosts)
             if (parsedRef == null) {
-                _state.update { it.copy(repoValidationError = getString(Res.string.invalid_github_url)) }
+                _state.update { it.linkValidationFailed(getString(Res.string.invalid_github_url)) }
                 return@launch
             }
 
@@ -2245,13 +2246,7 @@ class AppsViewModel(
 
                 val repoInfo = appsRepository.fetchRepoInfo(owner, repo, sourceHost)
                 if (repoInfo == null) {
-                    _state.update {
-                        it.copy(
-                            isValidatingRepo = false,
-                            linkValidationStatus = null,
-                            repoValidationError = getString(Res.string.repo_not_found, owner, repo),
-                        )
-                    }
+                    _state.update { it.linkValidationFailed(getString(Res.string.repo_not_found, owner, repo)) }
                     return@launch
                 }
 
@@ -2263,17 +2258,7 @@ class AppsViewModel(
                     )
                 }
 
-                val latestRelease =
-                    try {
-                        appsRepository.getLatestRelease(owner, repo, sourceHost = sourceHost)
-                    } catch (e: RateLimitException) {
-                        throw e
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        logger.debug("Could not fetch release for validation: ${e.message}")
-                        return@launch
-                    }
+                val latestRelease = appsRepository.getLatestRelease(owner, repo, sourceHost = sourceHost)
 
                 if (latestRelease == null) {
                     appsRepository.linkAppToRepo(selectedApp.toDomain(), repoInfo, sourceHost = sourceHost)
@@ -2345,24 +2330,13 @@ class AppsViewModel(
                     )
                 }
             } catch (_: RateLimitException) {
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.rate_limit_try_again),
-                    )
-                }
+                _state.update { it.linkValidationFailed(getString(Res.string.rate_limit_try_again)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger.error("Failed to link app: ${e.message}")
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
-                    )
-                }
+                logger.error("Failed to link app", e)
+                val message = getString(Res.string.external_import_error_link_failed)
+                _state.update { it.linkValidationFailed(message) }
             }
         }
     }
@@ -2423,6 +2397,7 @@ class AppsViewModel(
                 logger.error("Failed to link app: ${e.message}")
                 _state.update {
                     it.copy(
+                        linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
                         repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
