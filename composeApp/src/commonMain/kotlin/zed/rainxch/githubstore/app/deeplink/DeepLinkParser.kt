@@ -262,9 +262,9 @@ object DeepLinkParser {
 
     fun extractSupportedUrl(text: String): String? {
         val regex =
-            """https?://(?:www\.)?(?:github\.com|github-store\.org)(?=[/\s?#]|$)[^\s<>"')\],;.!]*""".toRegex(
+            """https?://(?:www\.)?(?:github\.com|github-store\.org)(?=[/\s?#]|$)[^\s<>"')\],;!]*""".toRegex(
                 RegexOption.IGNORE_CASE,
             )
-        return regex.find(text)?.value
+        return regex.find(text)?.value?.trimEnd('.')
     }
 }
