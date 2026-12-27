@@ -1,10 +1,13 @@
 package zed.rainxch.core.data.network
 
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +49,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 
 class LateProxyConfigTest {
@@ -181,19 +185,20 @@ class LateProxyConfigTest {
     }
 
     @Test
-    fun requests_go_out_directly_when_the_proxy_does_not_load_in_two_seconds() =
+    fun requests_go_out_directly_when_the_proxy_does_not_load_in_five_seconds() =
         runBlocking {
             sendDirectRequestsTo(startupProxy)
-            val provider = gitHubClientProvider(loading)
+            // Its requests time out after five seconds of their own, which the wait must not use up.
+            val api = BackendApiClient(loading, FakeTokenStore())
 
-            val sending = launch(Dispatchers.Default) { repeat(3) { provider.client.get("http://github.test/") } }
-            delay(1_500)
+            val sending = launch(Dispatchers.Default) { repeat(2) { api.getCategory("trending", "android") } }
+            delay(4_500)
             assertEquals(emptyList(), startupProxy.requestLines.toList())
 
-            // Too short for every request to wait two seconds of its own.
-            withTimeout(3_500) { sending.join() }
-            assertEquals(3, startupProxy.requestLines.size)
-            provider.close()
+            // Too short for the second request to wait five seconds of its own.
+            withTimeout(4_500) { sending.join() }
+            assertEquals(List(2) { "CONNECT api.github-store.org:443 HTTP/1.1" }, startupProxy.requestLines.toList())
+            api.close()
         }
 
     @Test
@@ -209,6 +214,54 @@ class LateProxyConfigTest {
             withTimeout(1_500) { sending.join() }
             assertEquals(1, startupProxy.requestLines.size)
             provider.close()
+        }
+
+    @Test
+    fun the_wait_does_not_use_up_a_requests_own_timeout() =
+        runBlocking {
+            val provider = DiscoveryClientProvider(loading)
+            val response =
+                async(Dispatchers.Default) {
+                    provider.client.get("http://images.test/") { timeout { requestTimeoutMillis = 1_000 } }
+                }
+
+            delay(1_500)
+            loading.value = savedProxy.config
+
+            assertEquals(HttpStatusCode.NotFound, withTimeout(5_000) { response.await() }.status)
+        }
+
+    @Test
+    fun a_waiting_request_survives_its_client_being_closed() =
+        runBlocking {
+            val client = DiscoveryClientProvider(loading).client
+            val response = async(Dispatchers.Default) { client.get("http://images.test/") }
+
+            delay(300)
+            client.close()
+            loading.value = savedProxy.config
+
+            assertEquals(HttpStatusCode.NotFound, withTimeout(5_000) { response.await() }.status)
+        }
+
+    @Test
+    fun a_waiting_request_still_times_out_after_its_client_is_closed() =
+        runBlocking {
+            ServerSocket(0, 0, InetAddress.getLoopbackAddress()).use { silentProxy ->
+                val client = DiscoveryClientProvider(loading).client
+                val sending =
+                    launch(Dispatchers.Default) {
+                        assertFailsWith<HttpRequestTimeoutException> {
+                            client.get("http://images.test/") { timeout { requestTimeoutMillis = 500 } }
+                        }
+                    }
+
+                delay(300)
+                client.close()
+                loading.value = ProxyConfig.Http(host = "127.0.0.1", port = silentProxy.localPort)
+
+                withTimeout(5_000) { sending.join() }
+            }
         }
 
     private fun assertHeldUntilLoaded(
