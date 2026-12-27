@@ -2873,7 +2873,7 @@ class AppsViewModel(
             _state.update { it.copy(isExporting = true) }
             try {
                 val json = appsRepository.exportApps()
-                val fileName = "github-store-apps-${Clock.System.now().toEpochMilliseconds()}.json"
+                val fileName = "komi-store-apps-${Clock.System.now().toEpochMilliseconds()}.json"
                 shareManager.shareFile(fileName, json)
             } catch (e: CancellationException) {
                 throw e
@@ -2923,7 +2923,7 @@ class AppsViewModel(
             _state.update { it.copy(isExporting = true) }
             try {
                 val json = appsRepository.exportObtainium()
-                val fileName = "github-store-obtainium-${Clock.System.now().toEpochMilliseconds()}.json"
+                val fileName = "komi-store-obtainium-${Clock.System.now().toEpochMilliseconds()}.json"
                 shareManager.shareFile(fileName, json)
             } catch (e: CancellationException) {
                 throw e

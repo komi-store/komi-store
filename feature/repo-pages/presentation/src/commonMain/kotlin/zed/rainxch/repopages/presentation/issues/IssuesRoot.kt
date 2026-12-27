@@ -50,6 +50,7 @@ import zed.rainxch.repopages.presentation.components.RepoPagesEmpty
 import zed.rainxch.repopages.presentation.components.RepoPagesError
 import zed.rainxch.repopages.presentation.components.RepoPagesLoading
 import zed.rainxch.repopages.presentation.components.RepoPagesTopBar
+import zed.rainxch.repopages.presentation.components.issueByline
 
 @Composable
 fun IssuesRoot(
@@ -338,16 +339,9 @@ private fun IssueRow(
                 )
 
                 KomiText(
-                    text =
-                        "#${issue.issueId} · " +
-                            stringResource(
-                                Res.string.repo_pages_issue_opened_by,
-                                issue.authorLogin,
-                            ),
+                    text = issueByline(issue.authorLogin, issue.createdAt, issue.issueId),
                     role = KomiTextRole.Body,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
 
                 if (issue.labels.isNotEmpty()) {
