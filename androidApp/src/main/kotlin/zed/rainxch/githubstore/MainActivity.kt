@@ -11,13 +11,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -67,7 +65,10 @@ class MainActivity : ComponentActivity() {
         getViewModel<MainViewModel>()
         splash.setKeepOnScreenCondition { !contentPainted.get() }
 
-        handleIncomingIntent(intent)
+        // A recreated activity gets its original launch intent again.
+        if (savedInstanceState == null) handleIncomingIntent(intent)
+        // Registered before setContent: after process death Android delivers a new link before the first composition.
+        addOnNewIntentListener { handleIncomingIntent(it) }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -94,19 +95,6 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            DisposableEffect(Unit) {
-                val listener =
-                    Consumer<Intent> { newIntent ->
-                        handleIncomingIntent(newIntent)
-                    }
-
-                addOnNewIntentListener(listener)
-
-                onDispose {
-                    removeOnNewIntentListener(listener)
-                }
-            }
-
             App(
                 deepLinkUri = deepLinkUri,
                 onResolvedDarkTheme = { isDarkTheme ->
