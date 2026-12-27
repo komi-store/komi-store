@@ -24,6 +24,7 @@ import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -378,10 +379,27 @@ class DefaultDownloadOrchestrator(
             }
 
         when (effectivePolicy) {
-            InstallPolicy.AlwaysInstall -> runInstall(effectiveSpec, filePath)
-            InstallPolicy.InstallWhileForeground -> parkForUser(effectiveSpec, filePath, notify = false)
-            InstallPolicy.DeferUntilUserAction -> parkForUser(effectiveSpec, filePath, notify = true)
-            InstallPolicy.SaveOnly -> saveArchive(effectiveSpec, filePath)
+            InstallPolicy.AlwaysInstall -> {
+                if (differsFromTrackedApp(spec.packageName, filePath)) {
+                    // Handed back to the screen that asked, and not parked: no row may offer this file.
+                    Logger.w { "Orchestrator: ${spec.asset.name} is not the tracked ${spec.packageName}, not installing it" }
+                    updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
+                } else {
+                    runInstall(effectiveSpec, filePath)
+                }
+            }
+
+            InstallPolicy.InstallWhileForeground -> {
+                parkForUser(effectiveSpec, filePath, notify = false)
+            }
+
+            InstallPolicy.DeferUntilUserAction -> {
+                parkForUser(effectiveSpec, filePath, notify = true)
+            }
+
+            InstallPolicy.SaveOnly -> {
+                saveArchive(effectiveSpec, filePath)
+            }
         }
     }
 
@@ -396,6 +414,15 @@ class DefaultDownloadOrchestrator(
                 it.copy(filePath = savedPath, stage = DownloadStage.Completed)
             }
         }
+    }
+
+    private suspend fun differsFromTrackedApp(
+        packageName: String,
+        filePath: String,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(packageName) ?: return false
+        val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
+        return apkInfo != null && tracked.mismatchWith(apkInfo) != null
     }
 
     private suspend fun authenticatedGithubAssetUrl(spec: DownloadSpec): String? {
