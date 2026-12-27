@@ -1,6 +1,6 @@
 [versions]
 agp = "9.5.3"
-composeBom = "2025.07.00"
+composeBom = "2026.09.00"
 kermit = "2.0.8"
 kotlin = "2.4.21"
 ksp = "2.3.14"
@@ -34,7 +34,7 @@ kotlinx-collections-immutable = "0.5.2"
 
 # Third party
 koin = "4.2.2"
-ktor = "3.6.1"
+ktor = "3.6.3"
 room = "2.8.5"
 slf4jSimple = "2.0.20"
 jna = "5.19.1"
