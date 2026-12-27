@@ -8,7 +8,7 @@ Open-source app store for apps released on GitHub, Codeberg and other Forgejo fo
 - `androidApp/`: the Android application: `MainActivity`, `GithubStoreApp`, manifest, resources, R8 rules
 - `core/domain`: interfaces, models and pure logic, no framework imports
 - `core/data`: repositories, Ktor clients, Room, Koin modules, Android and Desktop implementations
-- `core/presentation`: the `Personality` design system, `Komi*` components, strings for 14 locales
+- `core/presentation`: the `Personality` design system, `Komi*` components, strings for 15 locales
 - `feature/<name>/{domain,data,presentation}`: one folder per feature; some have only `presentation`
 - `konsist-test/`: architecture rules; `build-logic/convention/`: convention plugins; versions in `gradle/libs.versions.toml`
 
