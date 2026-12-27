@@ -7,7 +7,7 @@ Repo search with source / platform / language / sort filters. Paginated results.
 ```text
 feature/search/
   domain/   # package zed.rainxch.domain (not zed.rainxch.search.domain): SearchRepository, SearchHistoryRepository; SearchSource, ProgrammingLanguage, SortBy, SortOrder, ExploreResult
-  data/     # SearchRepositoryImpl, SearchHistoryRepositoryImpl, dto/, di
+  data/     # SearchRepositoryImpl, SearchHistoryRepositoryImpl, dto/, utils/ (SearchFallbackPolicy, BlockedRepos), di
   presentation/
     SearchViewModel / State / Action / Event / Root
     model/ + mappers/  # UI models (SearchSourceUi, SortByUi, ...) and toDomain()
@@ -25,7 +25,12 @@ Platform filter type is `DiscoveryPlatform` (core/domain).
 ## Notes
 
 - No search while typing: a search runs on IME submit, a history tap or a filter change, and needs at least 2 chars.
-- GitHub source order: page cache (`CacheManager`) -> backend search (platform + sort; skipped for `MostForks` and `Ios`) -> direct GitHub `/search/repositories` fallback (`in:name,description archived:false fork:true`, `language:` qualifier). Fallback results are kept only when their latest stable release has an installer for the platform (`verifyBatch`, auto-skips up to 3 empty pages). The backend path does not send the language filter. Signed-in users get matching private repos prepended on page 1.
+- GitHub source order: page cache (`CacheManager`) -> backend search (platform + sort; skipped for `MostForks` and `Ios`) -> direct GitHub `/search/repositories` fallback (`in:name,description archived:false fork:true`, `language:` qualifier, words never quoted). Fallback results are kept only when their latest stable release has an installer for the platform (`verifyBatch`, auto-skips up to 3 empty pages). The backend path does not send the language filter. Signed-in users get matching private repos prepended on page 1.
+- **GitHub hits below the index:** page 1 also asks GitHub when the index returned fewer than 20 repos or none of them contains every typed word (`needsGithubHits`). The index page is sent first and stays on top; a second emission carries only the new hits, which the VM appends by id. Later pages come from the backend only.
+  - One GitHub search request with a 4 s limit, then at most 10 repos are checked for an installer, 3 s each, through the backend release proxy (`BackendApiClient.getReleases`), so a signed-out search costs no core GitHub quota. The backend-down fallback still checks on api.github.com.
+  - Private repos, repos the index already returned and repos matching `BLOCKED_TERMS` are dropped before the cap of 10, and a query with a blocked term never asks GitHub. `BLOCKED_TERMS` is a copy of `blockedTerms` in the backend's `GitHubSearchClient.kt`; change both together.
+  - The request runs as `BackgroundRequest`, so a used-up limit never opens the rate limit dialog, and it is skipped while the GitHub search limit is used up.
+  - The combined page is cached only when GitHub answered and every check finished. Failed checks are not remembered.
 - **Source toggle (`SearchSourceUi`):** UI surfaces `GitHub`, `Codeberg`, and per-user-added `CustomForge(host)` chips (from `TweaksRepository.getCustomForgeHosts()`). `state.selectedSource` -> repository's `source: SearchSource` param. Forgejo branch in `SearchRepositoryImpl` hits `ForgejoClientRegistry.clientFor(host)` (`/repos/search`) with query + page only (platform / language / sort ignored), no backend mediator.
 - `computeVisibleRepos` filters `state.repositories` at render time by `hiddenRepoIds` AND (when `isHideSeenEnabled`) `seenRepoIds`. Unhide restores without re-fetch.
 - Empty-grid-after-Hide-seen banner offers one-tap reset (issue #574) -> `OnDisableHideSeenForResults`, which turns the Hide seen setting off.

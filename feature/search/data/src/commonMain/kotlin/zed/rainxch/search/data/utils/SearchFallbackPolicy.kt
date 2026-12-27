@@ -1,0 +1,51 @@
+package zed.rainxch.search.data.utils
+
+import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
+import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
+
+private val WORD_SEPARATORS = Regex("""[\s/_.\-"]+""")
+
+internal fun PaginatedDiscoveryRepositories.needsGithubHits(
+    query: String,
+    fullPageSize: Int,
+): Boolean = !query.hasBlockedTerm() && (repos.size < fullPageSize || !repos.anyMentions(query))
+
+internal fun List<GithubRepoSummary>.anyMentions(query: String): Boolean {
+    val words = query.lowercase().split(WORD_SEPARATORS).filter { it.isNotEmpty() }
+    return any { repo ->
+        val searchable = listOf(repo.fullName, repo.description.orEmpty()) + repo.topics.orEmpty()
+        val text = searchable.joinToString(" ").lowercase()
+        words.all { it in text }
+    }
+}
+
+internal fun List<GithubRepoNetworkModel>.installerCandidates(
+    known: List<GithubRepoSummary>,
+    limit: Int,
+): List<GithubRepoNetworkModel> {
+    // The index can hold a stale id for a repo, so compare names as well.
+    val knownIds = known.mapTo(mutableSetOf()) { it.id }
+    val knownNames = known.mapTo(mutableSetOf()) { it.fullName.lowercase() }
+    return filterNot { repo ->
+        repo.private ||
+            repo.isBlocked() ||
+            repo.id in knownIds ||
+            repo.fullName.lowercase() in knownNames
+    }.take(limit)
+}
+
+internal fun PaginatedDiscoveryRepositories.withGithubHits(hits: List<GithubRepoSummary>): PaginatedDiscoveryRepositories =
+    copy(
+        repos = repos + hits,
+        totalCount = totalCount?.plus(hits.size),
+    )
+
+internal fun buildGithubSearchQuery(
+    userQuery: String,
+    languageQueryValue: String?,
+): String {
+    val term = userQuery.replace("\"", "").trim().ifEmpty { "stars:>100" }
+    val languageFilter = languageQueryValue?.let { " language:$it" }.orEmpty()
+    return "$term in:name,description archived:false fork:true$languageFilter"
+}

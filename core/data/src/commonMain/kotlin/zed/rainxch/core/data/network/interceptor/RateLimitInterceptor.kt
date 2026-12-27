@@ -4,15 +4,13 @@ import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpClientPlugin
 import io.ktor.client.statement.HttpReceivePipeline
-import io.ktor.client.statement.request
 import io.ktor.http.Headers
 import io.ktor.util.AttributeKey
+import kotlinx.coroutines.currentCoroutineContext
+import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.repository.RateLimitRepository
-
-// Marks a request the user did not ask for, so an exhausted limit does not open the rate limit dialog.
-val QUIET_RATE_LIMIT: AttributeKey<Boolean> = AttributeKey("QuietRateLimit")
 
 class RateLimitInterceptor(
     private val rateLimitRepository: RateLimitRepository,
@@ -44,10 +42,10 @@ class RateLimitInterceptor(
 
                 parseRateLimitFromHeaders(response.headers)?.let { rateLimitInfo ->
                     val isErrorResponse = response.status.value == 403 || response.status.value == 429
-                    val isQuiet = response.request.attributes.contains(QUIET_RATE_LIMIT)
+                    val isBackground = currentCoroutineContext()[BackgroundRequest] != null
                     plugin.rateLimitRepository.updateRateLimit(
                         rateLimitInfo = rateLimitInfo,
-                        notifyExhausted = isErrorResponse && rateLimitInfo.isExhausted && !isQuiet,
+                        notifyExhausted = isErrorResponse && rateLimitInfo.isExhausted && !isBackground,
                     )
 
                     if (isErrorResponse && rateLimitInfo.isExhausted) {
