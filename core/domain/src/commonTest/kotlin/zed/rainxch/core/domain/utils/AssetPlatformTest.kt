@@ -51,6 +51,17 @@ class AssetPlatformTest {
     }
 
     @Test
+    fun windows_packages_exclude_signatures_and_checksums() {
+        for (name in listOf("app.msix", "App.MSIXBUNDLE", "setup.msi", "setup.exe")) {
+            assertEquals(DiscoveryPlatform.Windows, assetPlatformOf(name))
+            assertFalse(isArchiveAsset(name))
+        }
+        assertFalse(isWindowsInstaller("app.msix.sha256"))
+        assertFalse(isWindowsInstaller("app.msixbundle.sig"))
+        assertFalse(isWindowsInstaller("app.msixupload"))
+    }
+
+    @Test
     fun archives_are_detected_by_name() {
         assertTrue(isArchiveAsset("komi-store-1.0.0.zip"))
         assertTrue(isArchiveAsset("komi-store-1.0.0.ZIP"))

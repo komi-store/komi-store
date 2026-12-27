@@ -64,6 +64,18 @@ class ReleasePlatformsTest {
     }
 
     @Test
+    fun msixOnlyReleaseSupersedesOlderWindowsInstaller() {
+        val releases =
+            listOf(
+                release("v3", "app.msix.sha256"),
+                release("v2", "app.Msix"),
+                release("v1", "setup.exe"),
+            )
+        val windows = newestReleasePerPlatform(releases, devicePlatform = DiscoveryPlatform.Windows)
+        assertEquals(PlatformRelease(DiscoveryPlatform.Windows, releases[1]), windows.single())
+    }
+
+    @Test
     fun noReleasesMeansNoPlatforms() {
         assertEquals(emptyList(), newestReleasePerPlatform(emptyList(), devicePlatform = DiscoveryPlatform.Android))
     }
