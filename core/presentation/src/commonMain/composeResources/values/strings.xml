@@ -53,9 +53,7 @@
     <string name="unlock_full_experience">Unlock the Full\nExperience</string>
 
     <string name="more_requests">More Requests</string>
-    <string name="more_requests_description">
-        Sign in to get higher API rate limits and avoid interruptions.
-    </string>
+    <string name="more_requests_description">Sign in to get higher API rate limits and avoid interruptions.</string>
 
     <string name="sign_in_with_github">Sign in with GitHub</string>
 
