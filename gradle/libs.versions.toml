@@ -71,6 +71,7 @@ projectVersionCode = "23"
 projectMinSdkVersion = "26"
 projectTargetSdkVersion = "37"
 projectCompileSdkVersion = "37"
+projectCompileSdkMinorVersion = "1"
 
 [libraries]
 # Kotlin
