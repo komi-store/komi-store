@@ -101,6 +101,8 @@ import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
+import zed.rainxch.details.presentation.utils.hasCurrentInstaller
+import zed.rainxch.details.presentation.utils.likelyWindowsZips
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
@@ -191,6 +193,9 @@ class DetailsViewModel(
     // Set once the user picks a release, asset, channel or installed app; an update check then
     // leaves the selection where they put it.
     private var hasUserPickedRelease = false
+
+    // Set on Windows only, for a repo without a current installer.
+    private var shipsWindowsZip = false
 
     private val _state = MutableStateFlow(RawDetailsState(devicePlatform = platform.toDiscoveryPlatform()))
     val state: StateFlow<DetailsState> =
@@ -1054,6 +1059,7 @@ class DetailsViewModel(
                         sourceHost = sourceHostParam,
                     )
 
+                checkForWindowsZip(repo, releases)
                 val deviceBuildIds = deviceBuildReleaseIds(releases)
                 val byPrevCategory =
                     releases.filter { it.id in deviceBuildIds }.firstInCategory(prevCategory)
@@ -1167,7 +1173,10 @@ class DetailsViewModel(
             } else {
                 null
             }
-        val primary = variantMatch ?: samePositionMatch ?: installer.choosePrimaryAsset(candidates)
+        val primary =
+            variantMatch
+                ?: samePositionMatch
+                ?: installer.choosePrimaryAsset(candidates.ifEmpty { release?.windowsBuildZips().orEmpty() })
         return installable to primary
     }
 
@@ -1515,13 +1524,31 @@ class DetailsViewModel(
         }
 
     private fun platformsByRelease(releases: List<GithubRelease>): ImmutableMap<Long, Set<DiscoveryPlatform>> =
-        releases.associate { it.id to it.platforms() }.toImmutableMap()
+        releases
+            .associate { release ->
+                val zipPlatform = DiscoveryPlatform.Windows.takeIf { release.windowsBuildZips().isNotEmpty() }
+                release.id to release.platforms() + setOfNotNull(zipPlatform)
+            }.toImmutableMap()
 
     private fun deviceBuildReleaseIds(releases: List<GithubRelease>): ImmutableSet<Long> =
         releases
-            .filter { release -> release.assets.any { installer.isAssetInstallable(it.name) } }
-            .map { it.id }
+            .filter { release ->
+                release.assets.any { installer.isAssetInstallable(it.name) } || release.windowsBuildZips().isNotEmpty()
+            }.map { it.id }
             .toImmutableSet()
+
+    // Empty until the server has confirmed the repo: a name alone says little about a ZIP.
+    private fun GithubRelease.windowsBuildZips(): List<GithubAsset> = if (shipsWindowsZip) likelyWindowsZips(assets) else emptyList()
+
+    private suspend fun checkForWindowsZip(
+        repo: GithubRepoSummary,
+        releases: List<GithubRelease>,
+    ) {
+        if (platform != Platform.WINDOWS || sourceHostParam != null || shipsWindowsZip) return
+        if (hasCurrentInstaller(releases, installer::isAssetInstallable)) return
+        if (releases.none { likelyWindowsZips(it.assets).isNotEmpty() }) return
+        shipsWindowsZip = detailsRepository.shipsWindowsZip(repo.owner.login, repo.name)
+    }
 
     private fun openAppManager() {
         currentDownloadJob?.cancel()
@@ -3096,6 +3123,7 @@ class DetailsViewModel(
                     } else {
                         ReleaseCategory.STABLE
                     }
+                checkForWindowsZip(repo, allReleases)
                 val deviceBuildIds = deviceBuildReleaseIds(allReleases)
                 val selectedRelease =
                     allReleases.updateTargetOf(installedApp)
@@ -3233,6 +3261,7 @@ class DetailsViewModel(
                         bypassCache = true,
                     )
                 if (freshReleases.isEmpty()) return@launch
+                checkForWindowsZip(repo, freshReleases)
 
                 val previousSelectedId = _state.value.selectedRelease?.id
                 _state.update { it.withFreshReleases(freshReleases) }
@@ -3379,6 +3408,7 @@ class DetailsViewModel(
                     }
                 val freshReleases = releasesDeferred.await()
                 val freshStats = statsDeferred.await()
+                freshReleases?.let { checkForWindowsZip(refreshed, it) }
 
                 if (freshReleases == null) {
                     _events.send(DetailsEvent.OnRefreshError(kind = RefreshError.UPSTREAM))

@@ -334,6 +334,11 @@ class DetailsRepositoryImpl(
         }
     }
 
+    override suspend fun shipsWindowsZip(
+        owner: String,
+        repo: String,
+    ): Boolean = backendApiClient.getWindowsPackage(owner, repo).getOrNull()?.windowsPackage != null
+
     override suspend fun getCachedReleases(
         owner: String,
         repo: String,

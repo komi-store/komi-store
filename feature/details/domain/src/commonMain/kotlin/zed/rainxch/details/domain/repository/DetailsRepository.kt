@@ -42,6 +42,12 @@ interface DetailsRepository {
         preferDirectSource: Boolean = false,
     ): List<GithubRelease>
 
+    // Whether the server opened a recent ZIP of this GitHub repo and found a Windows program in it.
+    suspend fun shipsWindowsZip(
+        owner: String,
+        repo: String,
+    ): Boolean
+
     suspend fun getCachedReleases(
         owner: String,
         repo: String,

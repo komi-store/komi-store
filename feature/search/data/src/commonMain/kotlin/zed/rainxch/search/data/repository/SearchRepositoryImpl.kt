@@ -580,7 +580,8 @@ class SearchRepositoryImpl(
     private fun releaseCheckKey(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
-    ): String = "${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}"
+        viaBackend: Boolean,
+    ): String = "${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}:$viaBackend"
 
     // A failed or slow check leaves no entry, so it is asked again next time.
     private suspend fun areAllChecked(
@@ -588,7 +589,7 @@ class SearchRepositoryImpl(
         targetPlatform: DiscoveryPlatform,
     ): Boolean =
         cacheMutex.withLock {
-            repos.all { releaseCheckCache.contains(releaseCheckKey(it, targetPlatform)) }
+            repos.all { releaseCheckCache.contains(releaseCheckKey(it, targetPlatform, viaBackend = true)) }
         }
 
     private suspend fun checkRepoHasInstallersCached(
@@ -596,7 +597,7 @@ class SearchRepositoryImpl(
         targetPlatform: DiscoveryPlatform,
         viaBackend: Boolean,
     ): GithubRepoSummary? {
-        val key = releaseCheckKey(repo, targetPlatform)
+        val key = releaseCheckKey(repo, targetPlatform, viaBackend)
         val cached =
             cacheMutex.withLock {
                 if (releaseCheckCache.contains(key)) releaseCheckCache.get(key) else null
