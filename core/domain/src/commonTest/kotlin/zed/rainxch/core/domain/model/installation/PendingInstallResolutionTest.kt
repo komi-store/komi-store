@@ -158,6 +158,34 @@ class PendingInstallResolutionTest {
         )
     }
 
+    @Test
+    fun cancelledDetailsInstallKeepsTheParkWithoutATargetCode() {
+        val app =
+            parked(
+                installedVersion = "2.0.0",
+                installedVersionName = "2.0.0",
+                latestVersionCode = null,
+                pendingInstallVersion = "v2.0.0",
+            ).copy(installedVersionCode = 200L)
+
+        assertEquals(PendingInstallResolution.Keep, app.pendingInstallResolution(system("1.0.0", 100L)))
+    }
+
+    @Test
+    fun intermediateUpdateDoesNotSettleACodeLessTarget() {
+        val app = parked(latestVersionCode = null)
+
+        assertEquals(PendingInstallResolution.Keep, app.pendingInstallResolution(system("1.5.0", 150L)))
+        assertTrue(app.pendingInstallResolution(system("2.1.0", 210L)) is PendingInstallResolution.Reached)
+    }
+
+    @Test
+    fun aNewerSnapshotDoesNotChangeTheParkedTarget() {
+        val app = parked(latestVersionCode = null, latestVersion = "3.0.0", pendingInstallVersion = "v2.0.0")
+
+        assertTrue(app.pendingInstallResolution(system("2.0.0", 200L)) is PendingInstallResolution.Reached)
+    }
+
     private fun system(
         versionName: String,
         versionCode: Long,

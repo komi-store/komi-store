@@ -181,7 +181,14 @@ private fun InstalledApp.installReachedTarget(
         }
 
         else -> {
-            versionName.isNotBlank() &&
+            // Details can record the target name before the installer returns. On cancellation
+            // the older device name then looks like a change, but it cannot prove this install.
+            val target = pendingInstallVersion ?: latestVersion
+            val belowTarget =
+                VersionMath.versionsReconcilable(versionName, target) &&
+                    VersionMath.isVersionNewer(target, versionName)
+            !belowTarget &&
+                versionName.isNotBlank() &&
                 versionName != SystemPackageInfo.UNKNOWN_VERSION_NAME &&
                 (
                     installedVersionName == null ||
