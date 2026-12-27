@@ -46,6 +46,7 @@ import zed.rainxch.details.data.utils.ReadmeLocalizationHelper
 import zed.rainxch.details.data.utils.preprocessMarkdown
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.domain.model.WindowsZip
 import zed.rainxch.details.domain.repository.DetailsRepository
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
@@ -334,10 +335,14 @@ class DetailsRepositoryImpl(
         }
     }
 
-    override suspend fun shipsWindowsZip(
+    override suspend fun getWindowsZip(
         owner: String,
         repo: String,
-    ): Boolean = backendApiClient.getWindowsPackage(owner, repo).getOrNull()?.windowsPackage != null
+    ): WindowsZip? {
+        val answer = backendApiClient.getWindowsPackage(owner, repo).getOrNull() ?: return null
+        val tag = answer.windowsPackage?.tag ?: return null
+        return WindowsZip(tag, answer.files)
+    }
 
     override suspend fun getCachedReleases(
         owner: String,

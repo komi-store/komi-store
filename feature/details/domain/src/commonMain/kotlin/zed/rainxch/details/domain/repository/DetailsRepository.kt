@@ -5,6 +5,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUserProfile
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.domain.model.WindowsZip
 
 typealias ReadmeContent = String
 typealias ReadmePath = String
@@ -42,11 +43,11 @@ interface DetailsRepository {
         preferDirectSource: Boolean = false,
     ): List<GithubRelease>
 
-    // Whether the server opened a recent ZIP of this GitHub repo and found a Windows program in it.
-    suspend fun shipsWindowsZip(
+    // Null unless the server opened the ZIPs of this GitHub repo and found a Windows program in one.
+    suspend fun getWindowsZip(
         owner: String,
         repo: String,
-    ): Boolean
+    ): WindowsZip?
 
     suspend fun getCachedReleases(
         owner: String,

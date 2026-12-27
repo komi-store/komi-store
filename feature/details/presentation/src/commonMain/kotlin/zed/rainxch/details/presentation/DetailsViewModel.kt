@@ -85,6 +85,7 @@ import zed.rainxch.details.domain.model.FingerprintCheckResult
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.SaveInstalledAppParams
 import zed.rainxch.details.domain.model.UpdateInstalledAppParams
+import zed.rainxch.details.domain.model.WindowsZip
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.domain.system.AttestationVerifier
@@ -104,6 +105,7 @@ import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
 import zed.rainxch.details.presentation.utils.hasCurrentInstaller
 import zed.rainxch.details.presentation.utils.likelyWindowsZips
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
+import zed.rainxch.details.presentation.utils.windowsZipsIn
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
 import zed.rainxch.githubstore.core.presentation.res.archive_save_failed
@@ -195,7 +197,7 @@ class DetailsViewModel(
     private var hasUserPickedRelease = false
 
     // Set on Windows only, for a repo without a current installer.
-    private var shipsWindowsZip = false
+    private var windowsZip: WindowsZip? = null
 
     private val _state = MutableStateFlow(RawDetailsState(devicePlatform = platform.toDiscoveryPlatform()))
     val state: StateFlow<DetailsState> =
@@ -1538,16 +1540,16 @@ class DetailsViewModel(
             .toImmutableSet()
 
     // Empty until the server has confirmed the repo: a name alone says little about a ZIP.
-    private fun GithubRelease.windowsBuildZips(): List<GithubAsset> = if (shipsWindowsZip) likelyWindowsZips(assets) else emptyList()
+    private fun GithubRelease.windowsBuildZips(): List<GithubAsset> = windowsZip?.let { windowsZipsIn(this, it) }.orEmpty()
 
     private suspend fun checkForWindowsZip(
         repo: GithubRepoSummary,
         releases: List<GithubRelease>,
     ) {
-        if (platform != Platform.WINDOWS || sourceHostParam != null || shipsWindowsZip) return
+        if (platform != Platform.WINDOWS || sourceHostParam != null || windowsZip != null) return
         if (hasCurrentInstaller(releases, installer::isAssetInstallable)) return
         if (releases.none { likelyWindowsZips(it.assets).isNotEmpty() }) return
-        shipsWindowsZip = detailsRepository.shipsWindowsZip(repo.owner.login, repo.name)
+        windowsZip = detailsRepository.getWindowsZip(repo.owner.login, repo.name)
     }
 
     private fun openAppManager() {

@@ -3,7 +3,9 @@ package zed.rainxch.details.presentation.utils
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
+import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.presentation.utils.daysSinceIso
+import zed.rainxch.details.domain.model.WindowsZip
 
 private const val STALE_INSTALLER_DAYS = 365
 
@@ -24,6 +26,17 @@ internal fun likelyWindowsZips(assets: List<GithubAsset>): List<GithubAsset> {
     return zips
         .filter { windowsName.containsMatchIn(it.name.lowercase()) }
         .ifEmpty { zips.filterNot { otherSystemName.containsMatchIn(it.name.lowercase()) } }
+}
+
+// The server names the files of one release. Other releases get the ZIPs of the same family.
+internal fun windowsZipsIn(
+    release: GithubRelease,
+    confirmed: WindowsZip,
+): List<GithubAsset> {
+    if (release.tagName == confirmed.tag) return release.assets.filter { it.name in confirmed.fileNames }
+    return likelyWindowsZips(release.assets).filter { asset ->
+        confirmed.fileNames.any { AssetOwnership.isSameApp(asset.name, it, release.tagName, confirmed.tag) }
+    }
 }
 
 // As on the server: an installer a year older than the newest stable release counts as dropped.

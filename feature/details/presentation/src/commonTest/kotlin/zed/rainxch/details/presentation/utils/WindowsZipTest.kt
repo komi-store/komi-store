@@ -2,6 +2,7 @@ package zed.rainxch.details.presentation.utils
 
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.details.domain.model.WindowsZip
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -11,10 +12,11 @@ class WindowsZipTest {
     private fun release(
         publishedAt: String,
         vararg assets: String,
+        tag: String = "v1.0",
         isPrerelease: Boolean = false,
     ) = GithubRelease(
         id = 1,
-        tagName = "v1.0",
+        tagName = tag,
         name = null,
         publishedAt = publishedAt,
         description = null,
@@ -37,6 +39,18 @@ class WindowsZipTest {
         )
         assertEquals(listOf("app-portable.zip"), zipsAmong("app-portable.zip", "app-macos.zip", "app-src.zip"))
         assertEquals(emptyList(), zipsAmong("app-linux.zip", "app-win-symbols.zip", "app.dmg"))
+    }
+
+    @Test
+    fun the_confirmed_file_wins_over_other_zips_in_every_release() {
+        val confirmed = WindowsZip(tag = "2026.05.27", fileNames = listOf("snapshot_2026-05-27_12-59.zip"))
+        val newest = release("2026-05-27T00:00:00Z", "snapshot_2026-05-27_12-59.zip", "x64dbg-pluginsdk.zip", tag = "2026.05.27")
+        val older = release("2026-01-02T00:00:00Z", "snapshot_2026-01-02_10-11.zip", "x64dbg-pluginsdk.zip", tag = "2026.01.02")
+
+        assertEquals(listOf("snapshot_2026-05-27_12-59.zip"), windowsZipsIn(newest, confirmed).map { it.name })
+        val sdkOnly = release("2026-01-01T00:00:00Z", "x64dbg-pluginsdk.zip", tag = "2026.01.01")
+        assertEquals(listOf("snapshot_2026-01-02_10-11.zip"), windowsZipsIn(older, confirmed).map { it.name })
+        assertEquals(emptyList(), windowsZipsIn(sdkOnly, confirmed))
     }
 
     @Test
