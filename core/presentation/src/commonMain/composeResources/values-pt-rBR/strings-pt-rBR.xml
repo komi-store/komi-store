@@ -147,7 +147,7 @@
 
     <!-- Dialog -->
     <string name="warning">Atenção!</string>
-    <string name="logout_confirmation">Tem certeza de que deseja sair?</string>
+    <string name="logout_confirmation">Tem certeza de que deseja sair da conta?</string>
 
     <!-- Theme names -->
     <string name="theme_forest">Floresta</string>
@@ -653,7 +653,7 @@
     <string name="checking_release">Verificando a versão mais recente…</string>
     <string name="verifying_signing_key">Verificando a chave de assinatura…</string>
     <string name="package_name_mismatch">Nome de pacote diferente: o APK é %1$s, mas o app selecionado é %2$s</string>
-    <string name="signing_key_mismatch_link">Chave de assinatura diferente: o APK deste repositório foi assinado por um desenvolvedor diferente do app instalado</string>
+    <string name="signing_key_mismatch_link">Chave de assinatura diferente: o APK deste repositório não foi assinado pelo mesmo desenvolvedor do app instalado</string>
     <string name="select_asset_title">Selecionar instalador</string>
     <string name="select_asset_description">Escolha o APK para comparar com o app instalado</string>
     <string name="export_apps">Exportar biblioteca</string>
@@ -692,7 +692,7 @@
     <string name="starred_picker_sign_in_required">Entre no GitHub para ver seus repositórios com estrela.</string>
     <string name="starred_picker_rate_limited">Limite de requisições do GitHub atingido. Retome para continuar verificando.</string>
     <string name="starred_picker_resume">Retomar</string>
-    <string name="starred_picker_star_dedup_tooltip">Remover a estrela no GitHub não deixa de acompanhar o app.</string>
+    <string name="starred_picker_star_dedup_tooltip">Remover a estrela no GitHub não interrompe o acompanhamento do app.</string>
     <string name="starred_picker_cd_ships_apk">tem APK</string>
     <string name="starred_picker_cd_already_tracked">já acompanhado</string>
     <string name="starred_picker_cd_latest">mais recente: %1$s</string>
@@ -812,7 +812,7 @@
     <string name="advanced_preview_title">Prévia</string>
     <string name="advanced_preview_refresh">Atualizar prévia</string>
     <string name="advanced_preview_pending">Digite um filtro para ver os arquivos correspondentes.</string>
-    <string name="advanced_preview_no_match">Nenhuma versão recente tem arquivos correspondentes. Tente ativar o uso de versões anteriores ou ajustar a regex.</string>
+    <string name="advanced_preview_no_match">Nenhuma versão recente tem arquivos correspondentes. Tente ativar “Recorrer a versões anteriores” ou ajustar a regex.</string>
     <string name="advanced_preview_failed">Não foi possível carregar a prévia. Verifique sua conexão e tente novamente.</string>
     <plurals name="advanced_preview_release">
         <item quantity="one">Encontrado em %1$s · %2$d arquivo</item>
@@ -982,15 +982,15 @@
     <string name="details_linked_repo_banner_body">Vinculado manualmente — verificado por você. Desvincule para analisar de novo.</string>
 
     <!-- Details manual refresh -->
-    <string name="details_refresh">Atualizar</string>
-    <string name="details_refresh_cooldown">Atualizar (%1$d s)</string>
+    <string name="details_refresh">Recarregar</string>
+    <string name="details_refresh_cooldown">Recarregar (%1$d s)</string>
     <string name="details_refresh_more_options">Mais ações</string>
-    <string name="details_refresh_snackbar_cooldown">Você acabou de atualizar — tente novamente em %1$d s.</string>
-    <string name="details_refresh_snackbar_budget_exhausted">O serviço de atualização está ocupado — tente novamente em %1$d s.</string>
+    <string name="details_refresh_snackbar_cooldown">Você acabou de recarregar. Tente novamente em %1$d s.</string>
+    <string name="details_refresh_snackbar_budget_exhausted">O serviço está ocupado. Tente novamente em %1$d s.</string>
     <string name="details_refresh_snackbar_archived">Este repositório está arquivado no GitHub.</string>
     <string name="details_refresh_snackbar_not_found">Este repositório não existe mais no GitHub.</string>
-    <string name="details_refresh_snackbar_upstream">Não foi possível atualizar. Tente daqui a pouco.</string>
-    <string name="details_refresh_snackbar_generic">Falha ao atualizar. Tente novamente.</string>
+    <string name="details_refresh_snackbar_upstream">Não foi possível recarregar. Tente daqui a pouco.</string>
+    <string name="details_refresh_snackbar_generic">Falha ao recarregar. Tente novamente.</string>
 
     <string name="feedback_title">Enviar feedback</string>
     <string name="feedback_close">Fechar</string>
@@ -1044,7 +1044,7 @@
     <string name="done">Concluído</string>
 
     <string name="mirror_picker_title">Espelho de download</string>
-    <string name="mirror_picker_description">Usado para baixar os arquivos das versões. Chamadas à API do GitHub são sempre diretas. A maioria deve manter GitHub direto.</string>
+    <string name="mirror_picker_description">Usado para baixar os arquivos das versões. Chamadas à API do GitHub são sempre diretas. A maioria deve manter “Direct GitHub”.</string>
 
     <!-- Mirror - Sections -->
     <string name="mirror_section_official">Oficial</string>
@@ -1085,7 +1085,7 @@
     <string name="mirror_deploy_your_own_hint">Nenhum espelho funciona? Você pode hospedar o seu em 5 minutos — veja a documentação.</string>
 
     <!-- Mirror - Removed notice + verification -->
-    <string name="mirror_removed_toast">%1$s não está mais disponível; alterado para GitHub direto.</string>
+    <string name="mirror_removed_toast">%1$s não está mais disponível; alterado para “Direct GitHub”.</string>
 
 
     <string name="apps_section_up_to_date">Atualizados</string>
@@ -1103,7 +1103,7 @@
     <string name="apps_section_header_static_cd">%1$s, %2$d</string>
     <string name="apps_ignore_updates">Ignorar atualizações</string>
     <string name="apps_tag_updates_ignored">Atualizações ignoradas</string>
-    <string name="apps_tag_skipped">%1$s ignorada</string>
+    <string name="apps_tag_skipped">%1$s pulada</string>
     <string name="apps_tag_asset_filter">Filtro de arquivos</string>
     <string name="apps_variant_stale_pick">A variante mudou. Escolha de novo.</string>
     <string name="apps_no_release_found">Nenhuma versão encontrada para instalar.</string>
@@ -1229,7 +1229,7 @@
     <string name="apk_inspect_section_services">Serviços</string>
     <string name="apk_inspect_section_receivers">Receptores</string>
     <string name="apk_inspect_section_main_activity">Atividade principal</string>
-    <string name="apk_inspect_debuggable">Build depurável — suspeito se for uma versão final.</string>
+    <string name="apk_inspect_debuggable">Build depurável: suspeita se for uma versão final.</string>
     <string name="apk_inspect_protection_dangerous">Sensível</string>
     <string name="apk_inspect_protection_signature">Assinatura</string>
     <string name="apk_inspect_protection_privileged">Privilegiada</string>
@@ -1274,7 +1274,7 @@
     <string name="apps_skip_version_error">Não foi possível salvar a preferência de pular</string>
     <string name="apps_unskip_version_error">Não foi possível restaurar o aviso de atualização</string>
     <string name="skipped_updates_entry_title">Atualizações puladas</string>
-    <string name="skipped_updates_entry_description">Versões que você escolheu ignorar</string>
+    <string name="skipped_updates_entry_description">Versões que você escolheu pular</string>
     <string name="skipped_updates_title">Atualizações puladas</string>
     <string name="skipped_updates_empty_title">Nenhuma versão pulada</string>
     <string name="skipped_updates_empty_description">Quando você pular uma atualização na tela de apps, ela aparecerá aqui para você reverter.</string>
@@ -1379,7 +1379,7 @@
     <string name="tweaks_privacy_usage_data_section">Dados de uso</string>    <string name="tweaks_privacy_clipboard_title">Detectar links na área de transferência</string>
     <string name="tweaks_privacy_clipboard_body">Ao copiar um link do github.com ou codeberg.org, perguntaremos se deseja abri-lo.</string>
     <string name="tweaks_privacy_hide_seen_title">Ocultar repositórios já vistos</string>
-    <string name="tweaks_privacy_hide_seen_body">Pula repositórios vistos nos feeds e na pesquisa.</string>
+    <string name="tweaks_privacy_hide_seen_body">Nos feeds e na pesquisa, pula os repositórios já vistos.</string>
     <string name="tweaks_privacy_clear_viewed_title">Limpar histórico de vistos</string>
     <string name="tweaks_privacy_clear_viewed_body">Esquece quais repositórios você já abriu.</string>
     <string name="tweaks_privacy_clear_viewed_dialog_title">Limpar histórico de vistos?</string>
@@ -1573,8 +1573,8 @@
         <item quantity="other">%1$s avaliações</item>
     </plurals>
     <plurals name="reviews_star_bar">
-        <item quantity="one">%1$d estrela(s): %2$d avaliação</item>
-        <item quantity="other">%1$d estrela(s): %2$d avaliações</item>
+        <item quantity="one">Nota %1$d: %2$d avaliação</item>
+        <item quantity="other">Nota %1$d: %2$d avaliações</item>
     </plurals>
     <string name="reviews_edited">Editada</string>
     <string name="reviews_upvote">Voto positivo</string>
@@ -1650,7 +1650,7 @@
     <string name="reviews_error_sign_in">Entre com o GitHub novamente para continuar.</string>
     <string name="reviews_error_network">Sem conexão. Verifique sua rede e tente novamente.</string>
     <string name="reviews_error_too_long">Está longo demais.</string>
-    <string name="reviews_error_own_review">Você não pode votar nem denunciar sua própria avaliação.</string>
+    <string name="reviews_error_own_review">Você não pode votar na sua própria avaliação nem denunciá-la.</string>
     <string name="reviews_error_not_maintainer">Só quem mantém este repositório pode responder.</string>
     <string name="reviews_error_not_moderator">Só moderadores podem fazer isso.</string>
     <string name="reviews_moderation_open">Fila de moderação</string>
