@@ -15,6 +15,9 @@ updates:
       # Compose Multiplatform 1.12 ships with; lift with Compose Multiplatform 1.13.
       - dependency-name: "org.jetbrains.compose.material3:*"
         versions: ["[1.13.0-alpha01,1.13.0)"]
+      # BOMs from 2026.11.01 pin Compose 1.13; lift with Compose Multiplatform 1.13.
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: ["[2026.11.01,)"]
     groups:
       kotlin-toolchain:
         patterns:
