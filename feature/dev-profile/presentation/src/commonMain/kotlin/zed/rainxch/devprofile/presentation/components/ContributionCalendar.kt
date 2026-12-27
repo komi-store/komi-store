@@ -57,10 +57,11 @@ fun ContributionCalendarCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 KomiText(
                     text = stringResource(Res.string.dev_profile_contribution_activity),
+                    modifier = Modifier.weight(1f),
                     role = KomiTextRole.SectionTitle,
                     color = colors.onSurface,
                 )

@@ -7,9 +7,9 @@ enum class KomiTextRole(
     internal val style: (PersonalityType) -> TextStyle,
     internal val case: KomiTextCase = KomiTextCase.AsWritten,
 ) {
-    Display(PersonalityType::display, KomiTextCase.Heading),
-    ScreenTitle(PersonalityType::screenTitle, KomiTextCase.Heading),
-    SectionTitle(PersonalityType::sectionTitle, KomiTextCase.Heading),
+    Display(PersonalityType::display),
+    ScreenTitle(PersonalityType::screenTitle),
+    SectionTitle(PersonalityType::sectionTitle),
     CardTitle(PersonalityType::cardTitle),
     ItemTitle(PersonalityType::itemTitle),
     Body(PersonalityType::body),
@@ -20,22 +20,11 @@ enum class KomiTextRole(
     Label(PersonalityType::label),
     LabelSmall(PersonalityType::labelSmall),
     Overline(PersonalityType::overline, KomiTextCase.Upper),
-    Stamp(PersonalityType::stamp, KomiTextCase.Heading),
+    Stamp(PersonalityType::stamp),
     Numeral(PersonalityType::numeral),
 }
 
 internal enum class KomiTextCase {
     AsWritten,
-
-    // In capitals only where the personality sets its headings in capitals (Manga).
-    Heading,
     Upper,
-    ;
-
-    fun isUpper(type: PersonalityType): Boolean =
-        when (this) {
-            AsWritten -> false
-            Heading -> type.uppercaseHeadings
-            Upper -> true
-        }
 }

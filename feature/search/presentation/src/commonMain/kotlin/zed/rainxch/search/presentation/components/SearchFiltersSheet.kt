@@ -34,12 +34,15 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
+import zed.rainxch.core.presentation.components.chips.KomiChip
+import zed.rainxch.core.presentation.components.chips.KomiChipKind
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.overlays.KomiSheet
 import zed.rainxch.core.presentation.components.overlays.KomiSheetPlacement
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.search_filters_apply
 import zed.rainxch.githubstore.core.presentation.res.search_filters_reset
@@ -174,15 +177,20 @@ private fun FilterSection(
 }
 
 @Composable
-private fun SelectableChip(
+internal fun SelectableChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
+    icon: ImageVector? = null,
 ) {
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiChip(label = text, kind = KomiChipKind.Filter, selected = selected, leadingIcon = icon, onClick = onClick)
+        return
+    }
     val colors = LocalPersonality.current.colors
     val shape = LocalPersonality.current.shape
     val container = if (selected) {
-        colors.primary
+        colors.primaryFill
     } else {
         colors.surfaceContainerHigh
     }
@@ -209,9 +217,10 @@ private fun SelectableChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (selected) {
+            val leading = if (selected) Icons.Default.Check else icon
+            if (leading != null) {
                 KomiIcon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = leading,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
                     tint = content,
@@ -241,7 +250,7 @@ private fun NavRow(
             .clip(RoundedCornerShape(shape.corner))
             .border(
                 width = 1.dp,
-                color = colors.divider,
+                color = if (LocalPersonality.current is MangaPersonality) colors.controlOutline else colors.divider,
                 shape = RoundedCornerShape(shape.corner),
             )
             .clickable(onClick = onClick)

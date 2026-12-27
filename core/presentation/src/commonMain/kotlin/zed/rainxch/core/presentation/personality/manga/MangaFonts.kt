@@ -33,8 +33,7 @@ private fun mangaDisplayFamily(script: KomiScript): FontFamily =
 @Composable
 private fun mangaBodyFamily(script: KomiScript): FontFamily =
     when (script) {
-        KomiScript.Latin -> KomiFontFamily.notoSans()
-        KomiScript.Cyrillic -> KomiFontFamily.notoSans()
+        KomiScript.Latin, KomiScript.Cyrillic -> KomiFontFamily.libreFranklin()
         KomiScript.Arabic -> KomiFontFamily.notoSansArabic()
         KomiScript.Devanagari -> KomiFontFamily.notoSansDevanagari()
         KomiScript.Bengali -> KomiFontFamily.notoSansBengali()

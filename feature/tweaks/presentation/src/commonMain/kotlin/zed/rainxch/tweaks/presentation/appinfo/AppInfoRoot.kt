@@ -99,7 +99,6 @@ fun AppInfoRoot(
             )
         },
         grid = true,
-        screentone = true,
         toastState = toastState
     ) { innerPadding ->
         Box(

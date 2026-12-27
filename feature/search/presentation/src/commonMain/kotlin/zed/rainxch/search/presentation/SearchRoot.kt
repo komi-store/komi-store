@@ -1,6 +1,13 @@
 package zed.rainxch.search.presentation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.rounded.FilterList
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.badge.KomiBadgedBox
@@ -43,7 +50,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +81,9 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiFab
 import zed.rainxch.core.presentation.components.cards.DiscoveryRepoCard
+import zed.rainxch.core.presentation.components.chips.KomiChip
+import zed.rainxch.core.presentation.components.chips.KomiChipKind
+import zed.rainxch.core.presentation.components.dividers.KomiHorizontalDivider
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
@@ -89,6 +98,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.layout.CardGridSpec
 import zed.rainxch.core.presentation.layout.rememberWidthCappedStaggeredCells
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
@@ -116,6 +126,7 @@ import zed.rainxch.githubstore.core.presentation.res.show_all_results
 import zed.rainxch.search.presentation.components.LanguageFilterBottomSheet
 import zed.rainxch.search.presentation.components.SearchFiltersSheet
 import zed.rainxch.search.presentation.components.SearchHistorySection
+import zed.rainxch.search.presentation.components.SelectableChip
 import zed.rainxch.search.presentation.components.SortByBottomSheet
 import zed.rainxch.search.presentation.model.ParsedGithubLink
 import zed.rainxch.search.presentation.model.ProgrammingLanguageUi
@@ -333,13 +344,18 @@ fun SearchScreen(
         }
     }
 
+    val isManga = LocalPersonality.current is MangaPersonality
+
     KomiScaffold(
         topBar = {
-            SearchTopbar(
-                onAction = onAction,
-                state = state,
-                focusRequester = focusRequester,
-            )
+            Column(modifier = if (isManga) Modifier.background(colors.background) else Modifier) {
+                SearchTopbar(
+                    onAction = onAction,
+                    state = state,
+                    focusRequester = focusRequester,
+                )
+                if (isManga) MangaFilterRows(state = state, onAction = onAction)
+            }
         },
         toastState = toastState,
         floatingActionButton = {
@@ -349,6 +365,8 @@ fun SearchScreen(
                 },
                 icon = Icons.Default.Link,
                 contentDescription = stringResource(Res.string.open_github_link),
+                // In line with the cards, so its edge and theirs do not add up to one thick bar.
+                modifier = if (isManga) Modifier.offset(x = 4.dp) else Modifier,
                 label = stringResource(Res.string.open_github_link),
             )
         },
@@ -364,6 +382,8 @@ fun SearchScreen(
                         .fillMaxHeight()
                         .padding(horizontal = gridEdgeInset),
             ) {
+                if (isManga) Spacer(Modifier.height(6.dp))
+
                 AnimatedVisibility(
                     visible = state.isClipboardBannerVisible && state.clipboardLinks.isNotEmpty(),
                     enter = slideInVertically() + fadeIn(),
@@ -393,17 +413,19 @@ fun SearchScreen(
                     )
                 }
 
-                PlatformPicker(
-                    state = state,
-                    onAction = onAction
-                )
+                if (!isManga) {
+                    PlatformPicker(
+                        state = state,
+                        onAction = onAction
+                    )
 
-                ActiveFiltersStrip(
-                    state = state,
-                    onAction = onAction
-                )
+                    ActiveFiltersStrip(
+                        state = state,
+                        onAction = onAction
+                    )
 
-                Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(6.dp))
+                }
 
                 if (state.totalCount != null) {
                     KomiText(
@@ -516,7 +538,7 @@ fun SearchScreen(
                                 KomiText(
                                     text = stringResource(Res.string.searching_for_unseen_repos),
                                     role = KomiTextRole.Body,
-                                    color = colors.outline,
+                                    color = colors.controlOutline,
                                 )
                             }
                         }
@@ -652,13 +674,43 @@ fun SearchScreen(
     }
 }
 
+// The same chips and band as on Explore and Top Charts, under the search field.
+@Composable
+private fun MangaFilterRows(
+    state: SearchState,
+    onAction: (SearchAction) -> Unit,
+) {
+    KomiHorizontalDivider(color = LocalPersonality.current.colors.outline)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
+    ) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(DiscoveryPlatform.entries) { platform ->
+                KomiChip(
+                    label = platform.toLabel(),
+                    kind = KomiChipKind.Filter,
+                    selected = state.selectedSearchPlatform == platform,
+                    leadingIcon = platform.toIcon(),
+                    onClick = { onAction(SearchAction.OnPlatformTypeSelected(platform)) },
+                )
+            }
+        }
+        ActiveFiltersStrip(state = state, onAction = onAction)
+    }
+}
+
 @Composable
 fun PlatformPicker(
     state: SearchState,
     onAction: (SearchAction) -> Unit
 ) {
-    val colors = LocalPersonality.current.colors
-    val shape = RoundedCornerShape(LocalPersonality.current.shape.cornerSmall)
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -667,39 +719,12 @@ fun PlatformPicker(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(DiscoveryPlatform.entries) { platform ->
-            Row(
-                modifier = Modifier
-                    .clip(shape)
-                    .background(
-                        if (state.selectedSearchPlatform == platform) {
-                            colors.primaryTint
-                        } else colors.surface,
-                        shape = shape
-                    )
-                    .border(1.dp, colors.primary.copy(alpha = 0.4f), shape)
-                    .clickable(onClick = {
-                        onAction(SearchAction.OnPlatformTypeSelected(platform))
-                    })
-                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val icon = platform.toIcon()
-                if (icon != null) {
-                    KomiIcon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = colors.primary,
-                    )
-                }
-
-                KomiText(
-                    text = platform.toLabel(),
-                    role = KomiTextRole.LabelSmall,
-                    color = colors.primary,
-                )
-            }
+            SelectableChip(
+                text = platform.toLabel(),
+                selected = state.selectedSearchPlatform == platform,
+                onClick = { onAction(SearchAction.OnPlatformTypeSelected(platform)) },
+                icon = platform.toIcon(),
+            )
         }
     }
 }
@@ -893,7 +918,7 @@ private fun FiltersButton(
             contentDescription = stringResource(Res.string.search_filters_button),
             onClick = onClick,
             variant = if (activeCount > 0) KomiButtonVariant.Primary else KomiButtonVariant.Tonal,
-            size = KomiIconButtonSize.Lg,
+            size = if (LocalPersonality.current is MangaPersonality) KomiIconButtonSize.Md else KomiIconButtonSize.Lg,
         )
     }
 }
@@ -905,6 +930,7 @@ private fun ActiveFiltersStrip(
 ) {
     val languageLabel = stringResource(state.selectedLanguage.label())
     val sortByLabel = stringResource(state.selectedSortBy.label())
+    val isManga = LocalPersonality.current is MangaPersonality
     val items = buildList {
         if (state.selectedSource != SearchSourceUi.GitHub) {
             add(
@@ -924,7 +950,7 @@ private fun ActiveFiltersStrip(
                     second = {
                         onAction(SearchAction.OnLanguageSelected(ProgrammingLanguageUi.All))
                     },
-                    third = Icons.Outlined.KeyboardArrowDown,
+                    third = Icons.Outlined.Language,
                 ),
             )
         }
@@ -945,7 +971,9 @@ private fun ActiveFiltersStrip(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
+            .padding(
+                if (isManga) PaddingValues(start = 12.dp, top = 2.dp, end = 12.dp, bottom = 6.dp) else PaddingValues(vertical = 4.dp),
+            ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -965,6 +993,15 @@ private fun ActiveFilterChip(
     leadingIcon: ImageVector?,
     onRemove: () -> Unit,
 ) {
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiChip(
+            label = label,
+            kind = KomiChipKind.Input,
+            leadingIcon = leadingIcon,
+            onClick = onRemove,
+        )
+        return
+    }
     val colors = LocalPersonality.current.colors
     val shape = RoundedCornerShape(LocalPersonality.current.shape.cornerSmall)
     Row(
@@ -973,7 +1010,7 @@ private fun ActiveFilterChip(
             .background(colors.primaryTint, shape)
             .border(1.dp, colors.primary.copy(alpha = 0.4f), shape)
             .clickable(onClick = onRemove)
-            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -1036,7 +1073,7 @@ private fun ExploreFromGithubButton(
                 KomiText(
                     text = stringResource(Res.string.no_more_github_results),
                     role = KomiTextRole.Body,
-                    color = LocalPersonality.current.colors.outline,
+                    color = LocalPersonality.current.colors.controlOutline,
                 )
             }
         }

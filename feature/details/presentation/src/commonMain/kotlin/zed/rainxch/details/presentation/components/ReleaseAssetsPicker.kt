@@ -1,6 +1,8 @@
 package zed.rainxch.details.presentation.components
 
 import androidx.compose.animation.animateContentSize
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.core.presentation.utils.formatFileSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -120,7 +122,7 @@ fun ReleaseAssetsPicker(
                 .clip(rowShape)
                 .border(
                     width = 1.dp,
-                    color = colors.outline,
+                    color = colors.controlOutline,
                     shape = rowShape,
                 )
                 .background(colors.surface)
@@ -226,7 +228,7 @@ private fun ReleaseAssetsItemsPicker(
                     .clip(rowShape)
                     .border(
                         width = 1.dp,
-                        color = colors.outline,
+                        color = colors.controlOutline,
                         shape = rowShape,
                     )
                     .background(colors.surface)
@@ -417,20 +419,22 @@ private fun ReleaseAssetsAboutDialog(
 ) {
     if (!showDialog) return
 
-    val colors = LocalPersonality.current.colors
-    val dialogShape = RoundedCornerShape(LocalPersonality.current.shape.corner)
-    KomiDialog(onDismissRequest = onDismiss, modifier = modifier, properties = properties) {
-        Column(
-            modifier = Modifier
+    val personality = LocalPersonality.current
+    val colors = personality.colors
+    val dialogShape = RoundedCornerShape(personality.shape.corner)
+    // Manga's dialog brings its own panel.
+    val panel =
+        if (personality is MangaPersonality) {
+            Modifier
+        } else {
+            Modifier
                 .clip(dialogShape)
                 .background(colors.surface)
-                .border(
-                    width = 1.5.dp,
-                    color = colors.outline,
-                    shape = dialogShape,
-                )
-                .padding(24.dp),
-        ) {
+                .border(width = 1.5.dp, color = colors.outline, shape = dialogShape)
+                .padding(24.dp)
+        }
+    KomiDialog(onDismissRequest = onDismiss, modifier = modifier, properties = properties) {
+        Column(modifier = panel) {
             KomiText(
                 text = stringResource(Res.string.multiple_assets_info_dialog_title),
                 role = KomiTextRole.CardTitle,
@@ -506,6 +510,7 @@ private fun ReleaseAssetItem(
                         role = KomiTextRole.Caption,
                         color = colors.onPrimaryContainer,
                         modifier = Modifier
+                            .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.cornerSmall))
                             .clip(RoundedCornerShape(shape.cornerSmall))
                             .background(colors.primaryContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -599,7 +604,7 @@ private fun PlatformSectionCard(
             }
 
             KomiHorizontalDivider(
-                color = colors.outlineVariant,
+                color = colors.divider,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
 
@@ -643,6 +648,7 @@ private fun SectionChip(
         role = KomiTextRole.LabelSmall,
         color = content,
         modifier = Modifier
+            .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.cornerSmall))
             .clip(RoundedCornerShape(shape.cornerSmall))
             .background(container)
             .padding(horizontal = 8.dp, vertical = 3.dp),

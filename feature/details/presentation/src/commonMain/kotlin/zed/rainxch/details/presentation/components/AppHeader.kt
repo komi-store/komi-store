@@ -45,7 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import kotlinx.coroutines.flow.first
@@ -73,7 +72,6 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.core.presentation.utils.formatReleasedAgo
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -85,7 +83,7 @@ import zed.rainxch.githubstore.core.presentation.res.self_owned_badge
 
 // Classic sets the header on a tinted card (the page takes its colors from the app's icon, see
 // DetailsRoot) and badges the picture with the install status; Manga inks it into a panel with the
-// status as a sticker on its corner. Both share the body below.
+// status as a flat tag across its top edge. Both share the body below.
 @Composable
 fun AppHeader(
     author: GithubUserProfile?,
@@ -151,9 +149,9 @@ fun AppHeader(
             )
         }
     }
-    // Manga's sticker hangs off the panel's corner, so the panel leaves room for it.
-    val stickerRoom = if (manga) Modifier.padding(top = Spacing.md, end = Spacing.sm) else Modifier
-    Box(modifier = modifier.fillMaxWidth().then(stickerRoom)) {
+    // Manga's status tag sits across the panel's top edge, so the panel leaves room for it.
+    val tagRoom = if (manga && status != null) Modifier.padding(top = Spacing.md) else Modifier
+    Box(modifier = modifier.fillMaxWidth().then(tagRoom)) {
         KomiSurface(
             modifier = Modifier.fillMaxWidth(),
             paper = KomiSurfacePaper.Tinted,
@@ -162,9 +160,9 @@ fun AppHeader(
             content = body,
         )
         if (manga && status != null) {
-            StatusSticker(
+            StatusTag(
                 status = status,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = Spacing.sm, y = -Spacing.md),
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = -Spacing.md, y = -Spacing.md),
             )
         }
     }
@@ -270,13 +268,7 @@ private fun HeaderPicture(
                         scaleY = scale
                         rotationZ = if (manga) MANGA_PICTURE_TILT else 0f
                     }.then(
-                        if (manga) {
-                            Modifier
-                                .hardShadow(offset = DpOffset(4.dp, 4.dp), color = colors.shadow)
-                                .border(3.dp, colors.outline)
-                        } else {
-                            Modifier
-                        },
+                        if (manga) Modifier.border(1.dp, colors.outline) else Modifier,
                     ).clip(shape)
                     .background(if (manga || deviceApp == null) colors.surfaceContainerHigh else colors.primaryContainer),
             contentAlignment = Alignment.Center,
@@ -383,7 +375,6 @@ private fun OwnerLine(
 private fun RepoTitle(name: String) {
     val personality = LocalPersonality.current
     val type = personality.type
-    // BasicText keeps the repository's own case; KomiText would capitalize a display role in Manga.
     BasicText(
         text = name,
         style = type.displayEmphasized.copy(color = personality.colors.onSurface),

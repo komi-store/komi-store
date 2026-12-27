@@ -20,13 +20,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.overlays.KomiTooltip
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 
 @Composable
 fun AccentSwatch(
@@ -62,18 +60,27 @@ private fun SwatchBody(
         modifier =
             Modifier
                 .size(40.dp)
-                .then(if (selected && isManga) Modifier.hardShadow(DpOffset(3.dp, 3.dp), colors.shadow) else Modifier)
                 .clip(shape)
                 .background(fill)
                 .border(
-                    width = if (isManga || selected) 2.5.dp else 1.5.dp,
-                    color = if (!isManga && selected) colors.primary else colors.outline,
+                    width =
+                        when {
+                            isManga -> 1.dp
+                            selected -> 2.5.dp
+                            else -> 1.5.dp
+                        },
+                    color =
+                        when {
+                            isManga && !selected -> colors.controlOutline
+                            !isManga && selected -> colors.primary
+                            else -> colors.outline
+                        },
                     shape = shape,
                 ).selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        if (mono) {
+        if (mono && !selected) {
             Box(
                 modifier =
                     Modifier

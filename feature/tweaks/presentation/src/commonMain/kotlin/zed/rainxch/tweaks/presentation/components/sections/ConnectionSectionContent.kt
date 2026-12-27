@@ -1,12 +1,14 @@
 package zed.rainxch.tweaks.presentation.components.sections
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -205,18 +207,21 @@ private fun ProxyTypeSegmented(
     selected: ProxyType,
     onSelected: (ProxyType) -> Unit,
 ) {
-    KomiSegmented(
-        selected = selected,
-        onSelect = onSelected,
-        size = KomiIconButtonSize.Sm,
-        items =
-            persistentListOf(
-                KomiSegmentedItem(value = ProxyType.NONE, title = stringResource(Res.string.tweaks_connection_mode_no_proxy)),
-                KomiSegmentedItem(value = ProxyType.SYSTEM, title = stringResource(Res.string.tweaks_connection_mode_system)),
-                KomiSegmentedItem(value = ProxyType.HTTP, title = stringResource(Res.string.tweaks_connection_mode_http)),
-                KomiSegmentedItem(value = ProxyType.SOCKS, title = stringResource(Res.string.tweaks_connection_mode_socks)),
-            ),
-    )
+    // Four labels run wider than a phone in some languages, so the group scrolls sideways.
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        KomiSegmented(
+            selected = selected,
+            onSelect = onSelected,
+            size = KomiIconButtonSize.Sm,
+            items =
+                persistentListOf(
+                    KomiSegmentedItem(value = ProxyType.NONE, title = stringResource(Res.string.tweaks_connection_mode_no_proxy)),
+                    KomiSegmentedItem(value = ProxyType.SYSTEM, title = stringResource(Res.string.tweaks_connection_mode_system)),
+                    KomiSegmentedItem(value = ProxyType.HTTP, title = stringResource(Res.string.tweaks_connection_mode_http)),
+                    KomiSegmentedItem(value = ProxyType.SOCKS, title = stringResource(Res.string.tweaks_connection_mode_socks)),
+                ),
+        )
+    }
 }
 
 @Composable

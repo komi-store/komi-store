@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.toImmutableList
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.chips.KomiChip
+import zed.rainxch.core.presentation.components.chips.KomiChipKind
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
 import zed.rainxch.core.presentation.components.overlays.KomiDropdown
@@ -32,6 +34,8 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
 import zed.rainxch.devprofile.presentation.DeveloperProfileAction
@@ -125,10 +129,14 @@ private fun FilterPill(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiChip(label = label, kind = KomiChipKind.Filter, selected = isSelected, onClick = onClick)
+        return
+    }
     val colors = LocalPersonality.current.colors
     val container by animateColorAsState(
         targetValue = if (isSelected) {
-            colors.primary
+            colors.primaryFill
         } else {
             colors.surfaceContainerHigh
         },
@@ -188,6 +196,11 @@ private fun SortButton(
             Box(
                 modifier = Modifier
                     .size(40.dp)
+                    .inkEdge(
+                        personality = LocalPersonality.current,
+                        shape = RoundedCornerShape(LocalPersonality.current.shape.cornerSmall),
+                        color = colors.controlOutline,
+                    )
                     .clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall))
                     .background(colors.surfaceContainerHigh)
                     .clickable { onClick() },

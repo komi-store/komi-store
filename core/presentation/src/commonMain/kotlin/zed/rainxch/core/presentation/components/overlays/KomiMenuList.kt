@@ -199,7 +199,7 @@ internal fun MangaMenuEntries(
     entries.forEach { entry ->
         when (entry) {
             KomiMenuDivider -> {
-                HorizontalDivider(thickness = 2.dp, color = colors.divider)
+                HorizontalDivider(thickness = 1.dp, color = colors.divider)
             }
 
             is KomiMenuItem -> {

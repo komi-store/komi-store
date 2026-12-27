@@ -38,6 +38,7 @@ import zed.rainxch.core.presentation.components.progress.KomiLinearProgress
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_empty
@@ -153,7 +154,8 @@ private fun StarredPickerScreen(
                                         state.scanProgress,
                                         state.scanTotal,
                                     ),
-                                    role = KomiTextRole.Caption,
+                                    // Libre Franklin has no equal-width digits, so a running count would jitter.
+                                    role = if (LocalPersonality.current is MangaPersonality) KomiTextRole.Mono else KomiTextRole.Caption,
                                     color = colors.onSurfaceVariant,
                                 )
                             }

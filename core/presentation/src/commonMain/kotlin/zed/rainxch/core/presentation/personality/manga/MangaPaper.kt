@@ -2,6 +2,9 @@ package zed.rainxch.core.presentation.personality.manga
 
 enum class MangaPaper {
     DAY,
-    NIGHT,
+    DUSK,
+
+    // The Rain paper.
     NORD,
+    NIGHT,
 }

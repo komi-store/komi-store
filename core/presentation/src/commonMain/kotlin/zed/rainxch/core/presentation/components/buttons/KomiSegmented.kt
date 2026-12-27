@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -47,7 +46,6 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.personality.manga.decoration.inkFocusRing
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
@@ -105,9 +103,8 @@ private fun <T> MangaSegmented(
         modifier =
             modifier
                 .height(metrics.box)
-                .hardShadow(offset = DpOffset(metrics.shadow, metrics.shadow), color = colors.shadow, shape = shape)
                 .background(colors.surface, shape)
-                .border(metrics.border, colors.outline, shape)
+                .border(personality.shape.borderButton, colors.controlOutline, shape)
                 .clip(shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -116,9 +113,9 @@ private fun <T> MangaSegmented(
                 Box(
                     modifier =
                         Modifier
-                            .width(metrics.border)
+                            .width(personality.shape.borderButton)
                             .fillMaxHeight()
-                            .background(colors.outline),
+                            .background(colors.controlOutline),
                 )
             }
 
@@ -146,7 +143,7 @@ private fun <T> MangaSegmentCell(
     val focused by interaction.collectIsFocusedAsState()
     val background =
         when {
-            active -> colors.primary
+            active -> colors.primaryFill
             hovered -> colors.surfaceVariant
             else -> Color.Transparent
         }

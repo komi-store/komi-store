@@ -16,6 +16,9 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
+import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -64,6 +67,7 @@ fun LibraryDownloadRow(
         onClick = onOpenRepo,
         modifier = modifier,
         progress = download.progress(),
+        statusRole = download.statusRole(),
     ) {
         DownloadActions(
             stage = download.stage,
@@ -107,6 +111,13 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
             versionText(installedVersion) to LibraryStatusTone.Plain
         }
     }
+
+// Libre Franklin has no equal-width digits, so Manga counts bytes in the mono face.
+@Composable
+private fun OrchestratedDownload.statusRole(): KomiTextRole {
+    val counting = stage == DownloadStage.Queued || stage == DownloadStage.Downloading || stage == DownloadStage.Paused
+    return if (counting && LocalPersonality.current is MangaPersonality) KomiTextRole.Mono else KomiTextRole.Body
+}
 
 @Composable
 private fun OrchestratedDownload.versionText(installedVersion: String?): String =

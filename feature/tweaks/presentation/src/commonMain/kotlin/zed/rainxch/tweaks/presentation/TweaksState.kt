@@ -13,6 +13,7 @@ import zed.rainxch.core.domain.model.appearance.AppTheme
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.FontTheme
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.domain.model.installation.DhizukuAvailability
 import zed.rainxch.core.domain.model.installation.ExternalInstallerApp
 import zed.rainxch.core.domain.model.installation.InstallerAttribution
@@ -32,6 +33,7 @@ data class TweaksState(
     val selectedPersonality: AppPersonality = AppPersonality.MANGA,
     val selectedAccent: AccentId = AccentId.CRIMSON,
     val mangaPaper: MangaPaperId = MangaPaperId.DAY,
+    val rainMotion: RainMotion = RainMotion.GENTLE,
     val selectedThemeColor: AppTheme = AppTheme.NORD,
     val selectedFontTheme: FontTheme = FontTheme.CUSTOM,
     val isAmoledThemeEnabled: Boolean = false,

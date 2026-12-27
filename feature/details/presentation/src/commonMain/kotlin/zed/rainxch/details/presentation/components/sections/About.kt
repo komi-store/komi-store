@@ -77,7 +77,7 @@ fun LazyListScope.about(
                     KomiText(
                         text = it,
                         role = KomiTextRole.Caption,
-                        color = colors.outline,
+                        color = colors.controlOutline,
                     )
                 }
             }

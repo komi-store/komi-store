@@ -81,7 +81,7 @@ fun RateLimitDialog(
                             )
                         },
                     role = KomiTextRole.Body,
-                    color = colors.outline,
+                    color = colors.controlOutline,
                 )
 
                 KomiText(

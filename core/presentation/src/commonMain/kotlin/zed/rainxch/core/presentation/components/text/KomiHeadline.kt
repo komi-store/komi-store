@@ -89,7 +89,7 @@ private fun MangaHeadline(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when (marker) {
-            HeadlineMarker.Stamp -> HeadlineStamp(fill = colors.primary, border = colors.outline)
+            HeadlineMarker.Stamp -> HeadlineStamp(fill = colors.primaryFill, border = colors.outline)
             HeadlineMarker.SpeedLines -> HeadlineSpeedLines(color = colors.onSurface)
             HeadlineMarker.None -> Unit
         }
@@ -123,7 +123,7 @@ private fun HeadlineStamp(
             Modifier
                 .size(width = 12.dp, height = 22.dp)
                 .background(color = fill, shape = SkewStampShape)
-                .border(width = 2.dp, color = border, shape = SkewStampShape),
+                .border(width = 1.dp, color = border, shape = SkewStampShape),
     )
 }
 

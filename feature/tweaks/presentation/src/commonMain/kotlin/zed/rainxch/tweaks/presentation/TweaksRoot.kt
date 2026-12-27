@@ -178,7 +178,6 @@ fun TweaksRoot(
         KomiScaffold(
             toastState = toastState,
             grid = false,
-            screentone = false
         ) { innerPadding ->
             TweaksDesktopContent(
                 state = state,
@@ -208,7 +207,6 @@ fun TweaksRoot(
             },
             toastState = toastState,
             grid = true,
-            screentone = true,
         ) { innerPadding ->
             Box(
                 modifier = Modifier

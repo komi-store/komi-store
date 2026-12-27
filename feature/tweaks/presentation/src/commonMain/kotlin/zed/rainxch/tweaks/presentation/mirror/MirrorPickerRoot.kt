@@ -117,7 +117,6 @@ fun MirrorPickerRoot(
     KomiScaffold(
         toastState = toastState,
         grid = true,
-        screentone = true,
         topBar = {
             KomiTopBar(
                 title = stringResource(Res.string.mirror_picker_title),

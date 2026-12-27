@@ -40,6 +40,8 @@ import org.intellij.markdown.parser.MarkdownParser
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.utils.applyThemeAwareImages
+import zed.rainxch.core.presentation.components.buttons.KomiButton
+import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
 import zed.rainxch.core.presentation.components.icon.KomiIcon
@@ -48,6 +50,7 @@ import zed.rainxch.core.presentation.components.markdown.rememberMarkdownTypogra
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.githubstore.core.presentation.res.*
 
@@ -161,7 +164,6 @@ private fun ExpandableMarkdownContent(
         githubStoreMarkdownComponents(imageTransformer, isDark)
     }
     val personalityColors = LocalPersonality.current.colors
-    val shape = LocalPersonality.current.shape
     val cardColor = personalityColors.background
 
     val collapsedHeightPx = with(density) { collapsedHeight.toPx() }
@@ -231,34 +233,54 @@ private fun ExpandableMarkdownContent(
 
         if (needsExpansion) {
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .clip(RoundedCornerShape(shape.cornerSmall))
-                    .background(personalityColors.onSurface)
-                    .clickable(onClick = onToggleExpanded)
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                KomiText(
-                    text = if (isExpanded) {
-                        stringResource(Res.string.show_less)
-                    } else {
-                        stringResource(Res.string.read_more)
-                    },
-                    role = KomiTextRole.CardTitle,
-                    color = personalityColors.surface,
-                )
-                if (!isExpanded) {
-                    KomiIcon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = personalityColors.surface,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            ReadMoreButton(
+                isExpanded = isExpanded,
+                onClick = onToggleExpanded,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadMoreButton(
+    isExpanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(if (isExpanded) Res.string.show_less else Res.string.read_more)
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiButton(
+            onClick = onClick,
+            label = label,
+            modifier = modifier,
+            variant = KomiButtonVariant.Tonal,
+            trailingIcon = if (isExpanded) null else Icons.AutoMirrored.Filled.ArrowForward,
+        )
+        return
+    }
+    val colors = LocalPersonality.current.colors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall))
+            .background(colors.onSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        KomiText(
+            text = label,
+            role = KomiTextRole.CardTitle,
+            color = colors.surface,
+        )
+        if (!isExpanded) {
+            KomiIcon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = colors.surface,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

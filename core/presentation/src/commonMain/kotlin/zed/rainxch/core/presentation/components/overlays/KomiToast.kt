@@ -48,7 +48,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -194,9 +193,9 @@ private fun MangaToastPanel(
                 .fillMaxWidth()
                 .widthIn(max = ToastMaxWidth)
                 .hoverable(interaction)
-                .hardShadow(DpOffset(5.dp, 5.dp), colors.shadow)
+                .hardShadow(DpOffset(3.dp, 3.dp), colors.shadow)
                 .background(colors.surface)
-                .border(3.dp, colors.outline),
+                .border(2.dp, colors.outline),
     ) {
         Column {
             Row(
@@ -209,9 +208,8 @@ private fun MangaToastPanel(
                         modifier =
                             Modifier
                                 .size(30.dp)
-                                .rotate(-4f)
                                 .background(cue)
-                                .border(2.5.dp, colors.outline),
+                                .border(1.dp, colors.outline),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -251,7 +249,7 @@ private fun MangaToastPanel(
                             Modifier
                                 .size(26.dp)
                                 .background(colors.background)
-                                .border(2.dp, colors.outline)
+                                .border(1.dp, colors.outline)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -321,8 +319,8 @@ private fun SfxKicker(
                 alpha = alphaAnim.value
                 rotationZ = -8f
             },
-        // A comic sound effect, so it stays in Anton; buttons no longer are.
-        style = personality.type.sectionTitle,
+        // A comic sound effect, so it keeps Anton.
+        style = personality.type.screenTitle,
         color = color,
     )
 }

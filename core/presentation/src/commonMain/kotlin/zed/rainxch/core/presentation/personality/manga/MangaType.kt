@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import zed.rainxch.core.presentation.personality.model.PersonalityType
 
-// Real families (Anton / Noto Sans per script / JetBrains Mono) are injected at theme time
+// Real families (Anton / Libre Franklin per script / JetBrains Mono) are injected at theme time
 // by withMangaFonts() — @Composable, since CMP Res fonts require composition. These
 // defaults only show if a Personality is read without PersonalityTheme wrapping it.
 private val MangaDisplayFamily = FontFamily.Default
@@ -50,12 +50,10 @@ internal val MangaType =
             ),
         sectionTitle =
             TextStyle(
-                fontFamily = MangaDisplayFamily,
-                fontWeight = FontWeight.Normal,
+                fontFamily = MangaBodyFamily,
+                fontWeight = FontWeight.Bold,
                 fontSize = 20.sp,
                 lineHeight = 24.sp,
-                letterSpacing = 0.02.em,
-                fontSynthesis = SingleWeight,
             ),
         cardTitle =
             TextStyle(
@@ -88,7 +86,7 @@ internal val MangaType =
         caption =
             TextStyle(
                 fontFamily = MangaBodyFamily,
-                fontWeight = FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontFeatureSettings = "tnum",
@@ -128,28 +126,23 @@ internal val MangaType =
         overline =
             TextStyle(
                 fontFamily = MangaBodyFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
                 lineHeight = 16.sp,
-                letterSpacing = 0.08.em,
+                letterSpacing = 0.02.em,
             ),
         stamp =
             TextStyle(
-                fontFamily = MangaDisplayFamily,
-                fontWeight = FontWeight.Normal,
+                fontFamily = MangaBodyFamily,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
                 lineHeight = 16.sp,
-                letterSpacing = 0.06.em,
-                fontSynthesis = SingleWeight,
             ),
         numeral =
             TextStyle(
-                fontFamily = MangaDisplayFamily,
-                fontWeight = FontWeight.Normal,
+                fontFamily = MangaBodyFamily,
+                fontWeight = FontWeight.Bold,
                 fontSize = 24.sp,
                 lineHeight = 28.sp,
-                letterSpacing = 0.01.em,
-                fontSynthesis = SingleWeight,
             ),
-        uppercaseHeadings = true,
     )

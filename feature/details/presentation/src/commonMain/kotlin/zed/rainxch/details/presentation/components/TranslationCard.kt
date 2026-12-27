@@ -34,6 +34,8 @@ import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -183,9 +185,9 @@ private fun TargetLanguageRow(
     displayName: String,
     onPick: () -> Unit,
 ) {
-    val colors = LocalPersonality.current.colors
-    val shape = LocalPersonality.current.shape
-    val rowShape = RoundedCornerShape(shape.corner)
+    val personality = LocalPersonality.current
+    val colors = personality.colors
+    val rowShape = RoundedCornerShape(personality.shape.corner)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         KomiText(
             text = stringResource(Res.string.translation_card_target_label),
@@ -198,7 +200,7 @@ private fun TargetLanguageRow(
                     .fillMaxWidth()
                     .clip(rowShape)
                     .background(colors.surfaceContainerHigh)
-                    .border(1.dp, colors.divider, rowShape)
+                    .border(1.dp, if (personality is MangaPersonality) colors.controlOutline else colors.divider, rowShape)
                     .clickable(onClick = onPick)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -306,6 +308,7 @@ private fun ErrorRow(
         Box(
             modifier =
                 Modifier
+                    .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.cornerSmall), color = colors.onError)
                     .clip(RoundedCornerShape(shape.cornerSmall))
                     .background(colors.error)
                     .clickable(onClick = onRetry)

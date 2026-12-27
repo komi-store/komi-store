@@ -72,7 +72,6 @@ fun SkippedUpdatesRoot(
     KomiScaffold(
         toastState = toastState,
         grid = true,
-        screentone = true,
         topBar = {
             KomiTopBar(
                 title = stringResource(Res.string.skipped_updates_title),

@@ -40,6 +40,8 @@ import zed.rainxch.core.presentation.components.overlays.KomiCoachmark
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.details.presentation.DetailsAction
 import zed.rainxch.details.presentation.DetailsState
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -152,7 +154,7 @@ fun LazyListScope.releaseChannel(
                         Modifier
                             .fillMaxWidth()
                             .clip(cardShape)
-                            .background(colors.errorTint)
+                            .background(if (LocalPersonality.current is MangaPersonality) colors.error else colors.errorTint)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     KomiIcon(
@@ -195,6 +197,7 @@ private fun ChannelChip(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             Modifier
+                .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.corner), color = colors.controlOutline)
                 .clip(RoundedCornerShape(shape.corner))
                 .background(colors.surfaceContainerHigh)
                 .clickable(onClick = onClick)

@@ -40,6 +40,7 @@ import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.apps.presentation.import.model.CandidateUi
 import zed.rainxch.apps.presentation.import.model.RepoSuggestionUi
 import zed.rainxch.apps.presentation.import.util.LocalReducedMotion
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.external_import_card_action_less
 import zed.rainxch.githubstore.core.presentation.res.external_import_card_action_link
@@ -246,6 +247,13 @@ private fun PreselectedRow(suggestion: RepoSuggestionUi?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (suggestion != null) {
+                    Modifier.inkEdge(LocalPersonality.current, RoundedCornerShape(shape.corner))
+                } else {
+                    Modifier
+                },
+            )
             .clip(RoundedCornerShape(shape.corner))
             .background(containerColor),
     ) {

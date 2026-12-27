@@ -12,24 +12,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.locals.LocalPersonality
-import zed.rainxch.core.presentation.personality.MangaPersonality
 
 @Composable
 fun KomiHorizontalDivider(
     modifier: Modifier = Modifier,
-    thickness: Dp = Dp.Unspecified,
+    thickness: Dp = 1.dp,
     color: Color = Color.Unspecified,
 ) {
     val personality = LocalPersonality.current
-    val isManga = personality is MangaPersonality
-    val resolvedThickness =
-        if (thickness != Dp.Unspecified) {
-            thickness
-        } else if (isManga) {
-            2.5.dp
-        } else {
-            1.dp
-        }
     val resolvedColor =
         if (color != Color.Unspecified) {
             color
@@ -39,7 +29,7 @@ fun KomiHorizontalDivider(
     Box(
         modifier
             .fillMaxWidth()
-            .height(resolvedThickness)
+            .height(thickness)
             .background(resolvedColor),
     )
 }
@@ -47,19 +37,10 @@ fun KomiHorizontalDivider(
 @Composable
 fun KomiVerticalDivider(
     modifier: Modifier = Modifier,
-    thickness: Dp = Dp.Unspecified,
+    thickness: Dp = 1.dp,
     color: Color = Color.Unspecified,
 ) {
     val personality = LocalPersonality.current
-    val isManga = personality is MangaPersonality
-    val resolvedThickness =
-        if (thickness != Dp.Unspecified) {
-            thickness
-        } else if (isManga) {
-            2.5.dp
-        } else {
-            1.dp
-        }
     val resolvedColor =
         if (color != Color.Unspecified) {
             color
@@ -69,7 +50,7 @@ fun KomiVerticalDivider(
     Box(
         modifier
             .fillMaxHeight()
-            .width(resolvedThickness)
+            .width(thickness)
             .background(resolvedColor),
     )
 }

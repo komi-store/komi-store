@@ -106,7 +106,7 @@ private fun WideMenu(
                 containerColor = colors.surface,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
-                border = BorderStroke(3.dp, colors.outline),
+                border = BorderStroke(2.dp, colors.outline),
             ) {
                 MangaMenuEntries(entries = entries, value = value, onPick = onPick)
             }
@@ -150,7 +150,7 @@ private fun PreviewMenuPanel() {
             modifier =
                 Modifier
                     .background(colors.surface)
-                    .then(if (isManga) Modifier.border(3.dp, colors.outline) else Modifier),
+                    .then(if (isManga) Modifier.border(2.dp, colors.outline) else Modifier),
         ) {
             KomiMenuList(entries = PreviewMenu, onSelect = {})
         }
@@ -158,7 +158,7 @@ private fun PreviewMenuPanel() {
             modifier =
                 Modifier
                     .background(colors.surface)
-                    .then(if (isManga) Modifier.border(3.dp, colors.outline) else Modifier),
+                    .then(if (isManga) Modifier.border(2.dp, colors.outline) else Modifier),
         ) {
             KomiMenuList(entries = PreviewSorts, onSelect = {}, value = "stars")
         }

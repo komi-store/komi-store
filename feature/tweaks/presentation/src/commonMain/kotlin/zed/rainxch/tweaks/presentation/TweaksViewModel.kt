@@ -105,6 +105,7 @@ class TweaksViewModel(
             .onStart {
                 if (!hasLoadedInitialData) {
                     loadCurrentTheme()
+                    loadRainMotion()
                     loadRepoLayout()
                     loadVersionName()
                     loadProxyConfig()
@@ -188,6 +189,14 @@ class TweaksViewModel(
         viewModelScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isRepoGridLayout = grid) }
+            }
+        }
+    }
+
+    private fun loadRainMotion() {
+        viewModelScope.launch {
+            tweaksRepository.getRainMotion().collect { motion ->
+                _state.update { it.copy(rainMotion = motion) }
             }
         }
     }
@@ -624,6 +633,12 @@ class TweaksViewModel(
             is TweaksAction.OnMangaPaperSelected -> {
                 viewModelScope.launch {
                     tweaksRepository.setMangaPaper(action.paper)
+                }
+            }
+
+            is TweaksAction.OnRainMotionSelected -> {
+                viewModelScope.launch {
+                    tweaksRepository.setRainMotion(action.motion)
                 }
             }
 

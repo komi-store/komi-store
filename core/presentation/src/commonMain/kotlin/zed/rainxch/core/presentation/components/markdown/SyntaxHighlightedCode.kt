@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import zed.rainxch.core.presentation.personality.MangaPersonality
 
 private const val MAX_HIGHLIGHTABLE_CHARS = 16_000
 
@@ -47,16 +48,17 @@ fun SyntaxHighlightedCode(
             extractFenceContent(model.node, model.content)
         }
 
-    var highlighted by remember(code, language, isDark) {
+    val isManga = LocalPersonality.current is MangaPersonality
+    var highlighted by remember(code, language, isDark, isManga) {
         mutableStateOf(AnnotatedString(code))
     }
-    LaunchedEffect(code, language, isDark) {
+    LaunchedEffect(code, language, isDark, isManga) {
         if (code.isEmpty() || language == SyntaxLanguage.DEFAULT) return@LaunchedEffect
 
         if (code.length > MAX_HIGHLIGHTABLE_CHARS) return@LaunchedEffect
         val result =
             withContext(Dispatchers.Default) {
-                buildHighlighted(code, language, isDark)
+                buildHighlighted(code, language, isDark, isManga)
             }
         highlighted = result
     }
@@ -134,9 +136,15 @@ private fun buildHighlighted(
     code: String,
     language: SyntaxLanguage,
     isDark: Boolean,
+    isManga: Boolean,
 ): AnnotatedString {
     if (code.isEmpty()) return AnnotatedString(code)
-    val theme = if (isDark) SyntaxThemes.darcula() else SyntaxThemes.atom()
+    val theme =
+        when {
+            !isDark -> SyntaxThemes.atom()
+            isManga -> SyntaxThemes.pastel(darkMode = true)
+            else -> SyntaxThemes.darcula()
+        }
     val tokens =
         runCatching {
             Highlights

@@ -1408,8 +1408,9 @@
     <string name="repo_pages_pulls_empty_closed">沒有已關閉的拉取請求。</string>
     <string name="repo_pages_pr_state_merged">已合併</string>
     <string name="repo_pages_pr_draft">草稿</string>
-    <string name="feed_end_cap">続く · TO BE CONTINUED</string>
-    <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
+    <string name="feed_end_cap">未完待續</string>
+    <string name="repo_card_new_badge">新發布</string>
+    <string name="feed_masthead_subtitle">發現 · 探索應用程式</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
     <string name="sidebar_browse_jp">航行</string>
@@ -1422,7 +1423,8 @@
     <string name="feed_masthead_title">Komi Store</string>
     <string name="feed_masthead_title_accent">Store</string>
     <string name="platform_section_ios">iOS</string>
-    <string name="paper_nord">Nord</string>
+    <string name="paper_dusk">傍晚</string>
+    <string name="paper_rain">雨天</string>
     <string name="appearance_section_paper">紙張</string>
     <string name="bottom_nav_top_charts_title">排行榜</string>
     <string name="cd_more_actions">更多操作</string>

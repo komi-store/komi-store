@@ -410,7 +410,8 @@ private fun ShizukuStatusBadge(availability: ShizukuAvailability) {
             ShizukuAvailability.READY -> LocalStatusColors.current.statusReady to stringResource(Res.string.shizuku_status_ready)
             ShizukuAvailability.PERMISSION_NEEDED -> LocalStatusColors.current.statusWarning to stringResource(Res.string.shizuku_status_permission_needed)
             ShizukuAvailability.NOT_RUNNING -> LocalStatusColors.current.statusError to stringResource(Res.string.shizuku_status_not_running)
-            ShizukuAvailability.UNAVAILABLE -> LocalPersonality.current.colors.outline to stringResource(Res.string.shizuku_status_not_installed)
+            ShizukuAvailability.UNAVAILABLE ->
+                LocalPersonality.current.colors.controlOutline to stringResource(Res.string.shizuku_status_not_installed)
         }
     StatusDot(color, label)
 }
@@ -422,7 +423,8 @@ private fun DhizukuStatusBadge(availability: DhizukuAvailability) {
             DhizukuAvailability.READY -> LocalStatusColors.current.statusReady to stringResource(Res.string.dhizuku_status_ready)
             DhizukuAvailability.PERMISSION_NEEDED -> LocalStatusColors.current.statusWarning to stringResource(Res.string.dhizuku_status_permission_needed)
             DhizukuAvailability.NOT_RUNNING -> LocalStatusColors.current.statusError to stringResource(Res.string.dhizuku_status_not_running)
-            DhizukuAvailability.UNAVAILABLE -> LocalPersonality.current.colors.outline to stringResource(Res.string.dhizuku_status_not_installed)
+            DhizukuAvailability.UNAVAILABLE ->
+                LocalPersonality.current.colors.controlOutline to stringResource(Res.string.dhizuku_status_not_installed)
         }
     StatusDot(color, label)
 }
@@ -433,7 +435,8 @@ private fun RootStatusBadge(availability: RootAvailability) {
         when (availability) {
             RootAvailability.READY -> LocalStatusColors.current.statusReady to stringResource(Res.string.root_status_ready)
             RootAvailability.PERMISSION_NEEDED -> LocalStatusColors.current.statusWarning to stringResource(Res.string.root_status_permission_needed)
-            RootAvailability.UNAVAILABLE -> LocalPersonality.current.colors.outline to stringResource(Res.string.root_status_unavailable)
+            RootAvailability.UNAVAILABLE ->
+                LocalPersonality.current.colors.controlOutline to stringResource(Res.string.root_status_unavailable)
         }
     StatusDot(color, label)
 }

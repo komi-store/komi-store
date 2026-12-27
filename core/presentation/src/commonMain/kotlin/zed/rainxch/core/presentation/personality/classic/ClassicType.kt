@@ -129,5 +129,4 @@ internal val ClassicType =
                 fontSize = 24.sp,
                 lineHeight = 32.sp,
             ),
-        uppercaseHeadings = false,
     )

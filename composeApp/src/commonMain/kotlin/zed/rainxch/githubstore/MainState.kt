@@ -4,6 +4,7 @@ import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 
 data class MainState(
@@ -14,6 +15,7 @@ data class MainState(
     val personality: AppPersonality = AppPersonality.MANGA,
     val accent: AccentId = AccentId.CRIMSON,
     val mangaPaper: MangaPaperId = MangaPaperId.DAY,
+    val rainMotion: RainMotion = RainMotion.GENTLE,
     val isAmoledTheme: Boolean = false,
     val isDarkTheme: Boolean? = null,
     val isScrollbarEnabled: Boolean = false,

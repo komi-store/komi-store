@@ -24,7 +24,6 @@ data class PersonalityType(
     val overline: TextStyle,
     val stamp: TextStyle,
     val numeral: TextStyle,
-    val uppercaseHeadings: Boolean,
 ) {
     fun withFamilies(
         display: FontFamily,
@@ -40,7 +39,7 @@ data class PersonalityType(
             display = this.display.inDisplay(),
             displayEmphasized = displayEmphasized.inDisplay(),
             screenTitle = screenTitle.inDisplay(),
-            sectionTitle = sectionTitle.inDisplay(),
+            sectionTitle = sectionTitle.inBody(),
             cardTitle = cardTitle.inBody(),
             itemTitle = itemTitle.inBody(),
             body = this.body.inBody(),
@@ -51,8 +50,8 @@ data class PersonalityType(
             label = label.inBody(),
             labelSmall = labelSmall.inBody(),
             overline = overline.inBody(),
-            stamp = stamp.inDisplay(),
-            numeral = numeral.inDisplay(),
+            stamp = stamp.inBody(),
+            numeral = numeral.inBody(),
         )
     }
 }

@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -39,9 +38,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
@@ -50,12 +49,13 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.personality.manga.decoration.inkFocusRing
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.model.PersonalityColors
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.spacing.Spacing
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.remove_search_history_item
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.tan
@@ -68,7 +68,6 @@ fun KomiChip(
     kind: KomiChipKind = KomiChipKind.Info,
     size: KomiChipSize = KomiChipSize.Md,
     selected: Boolean = false,
-    index: Int = 0,
     tilt: Boolean = true,
     leadingIcon: ImageVector? = null,
     leadingContent: (@Composable () -> Unit)? = null,
@@ -85,7 +84,6 @@ fun KomiChip(
                 kind = kind,
                 size = size,
                 selected = selected,
-                index = index,
                 tilt = tilt,
                 leadingIcon = leadingIcon,
                 leadingContent = leadingContent,
@@ -119,7 +117,6 @@ private fun MangaChip(
     kind: KomiChipKind,
     size: KomiChipSize,
     selected: Boolean,
-    index: Int,
     tilt: Boolean,
     leadingIcon: ImageVector?,
     leadingContent: (@Composable () -> Unit)?,
@@ -133,20 +130,20 @@ private fun MangaChip(
     val tappable = onClick != null || isFilter
     val compound = count != null || kind == KomiChipKind.Input
     val doSkew = kind == KomiChipKind.Filter && tilt && !compound
-    val rot =
-        if (doSkew) {
-            if (index % 2 != 0) 0.4f else -0.4f
-        } else {
-            0f
-        }
     val fg = if (selected) colors.onPrimary else colors.onSurface
     val bg =
         when {
-            selected -> colors.primary
+            selected -> colors.primaryFill
             isFilter -> colors.surface
             else -> colors.background
         }
-    val hasShadow = selected && isFilter
+    // A chip that only informs gets the quiet line, so it does not pass for a button.
+    val edge =
+        when {
+            selected -> colors.outline
+            tappable -> colors.controlOutline
+            else -> colors.divider
+        }
     val shape = remember(doSkew) { if (doSkew) chipStampShape(CHIP_SKEW_DEGREES) else RectangleShape }
 
     val interaction = remember { MutableInteractionSource() }
@@ -157,17 +154,10 @@ private fun MangaChip(
     Row(
         modifier =
             modifier
-                .then(if (rot != 0f) Modifier.rotate(rot) else Modifier)
                 .then(if (tappable) Modifier.inkFocusRing(focused = { focused }, color = colors.primary) else Modifier)
                 .offset { IntOffset(0, (1.dp.toPx() * pressProgress.value).roundToInt()) }
-                .then(
-                    if (hasShadow) {
-                        Modifier.hardShadow(offset = DpOffset(2.5.dp, 2.5.dp), color = colors.shadow, shape = shape)
-                    } else {
-                        Modifier
-                    },
-                ).background(color = bg, shape = shape)
-                .border(width = metrics.border, color = colors.outline, shape = shape)
+                .background(color = bg, shape = shape)
+                .border(width = personality.shape.borderChip, color = edge, shape = shape)
                 .then(
                     if (tappable) {
                         Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick ?: {})
@@ -189,7 +179,7 @@ private fun MangaChip(
             role = if (isFilter) KomiTextRole.Stamp else KomiTextRole.LabelSmall,
             color = fg,
             maxLines = 1,
-            overflow = TextOverflow.Clip,
+            overflow = TextOverflow.Ellipsis,
         )
         if (count != null) {
             ChipCountPill(count = count, selected = selected, color = fg, colors = colors)
@@ -228,10 +218,21 @@ private fun ChipRemove(
         modifier =
             Modifier
                 .size(20.dp)
-                .clickable(interactionSource = interaction, indication = null, onClick = onRemove ?: {}),
+                .then(
+                    if (onRemove != null) {
+                        Modifier.clickable(interactionSource = interaction, indication = null, onClick = onRemove)
+                    } else {
+                        Modifier
+                    },
+                ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(imageVector = Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(iconSize), tint = color)
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = stringResource(Res.string.remove_search_history_item),
+            modifier = Modifier.size(iconSize),
+            tint = color,
+        )
     }
 }
 
@@ -288,7 +289,7 @@ private fun ClassicChip(
                 trailingIcon = {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Remove",
+                        contentDescription = stringResource(Res.string.remove_search_history_item),
                         modifier = Modifier.size(18.dp).clickable(onClick = onRemove ?: {}),
                     )
                 },
@@ -339,7 +340,6 @@ private data class ChipMetrics(
     val height: Dp,
     val paddingX: Dp,
     val icon: Dp,
-    val border: Dp,
 )
 
 private fun chipMetrics(
@@ -348,10 +348,10 @@ private fun chipMetrics(
 ): ChipMetrics {
     val filterLike = kind == KomiChipKind.Filter || kind == KomiChipKind.Input
     return when {
-        filterLike && size == KomiChipSize.Sm -> ChipMetrics(26.dp, 11.dp, 14.dp, 2.5.dp)
-        filterLike && size == KomiChipSize.Md -> ChipMetrics(34.dp, 14.dp, 16.dp, 2.5.dp)
-        size == KomiChipSize.Sm -> ChipMetrics(24.dp, 9.dp, 13.dp, 2.dp)
-        else -> ChipMetrics(28.dp, 10.dp, 14.dp, 2.dp)
+        filterLike && size == KomiChipSize.Sm -> ChipMetrics(26.dp, 11.dp, 14.dp)
+        filterLike && size == KomiChipSize.Md -> ChipMetrics(34.dp, 14.dp, 16.dp)
+        size == KomiChipSize.Sm -> ChipMetrics(24.dp, 9.dp, 13.dp)
+        else -> ChipMetrics(28.dp, 10.dp, 14.dp)
     }
 }
 
@@ -368,8 +368,8 @@ private fun PreviewInfoRow() {
 @Composable
 private fun PreviewFilterRow() {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        listOf("all", "media", "privacy", "ai", "dev tools").forEachIndexed { i, c ->
-            KomiChip(c, kind = KomiChipKind.Filter, index = i, selected = c == "media", onClick = {})
+        listOf("all", "media", "privacy", "ai", "dev tools").forEach { c ->
+            KomiChip(c, kind = KomiChipKind.Filter, selected = c == "media", onClick = {})
         }
     }
 }

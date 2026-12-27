@@ -22,6 +22,7 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.Personality
 import zed.rainxch.core.presentation.personality.classic.withClassicFonts
 import zed.rainxch.core.presentation.personality.fonts.komiScriptForLanguageTag
+import zed.rainxch.core.presentation.personality.manga.MangaPaper
 import zed.rainxch.core.presentation.personality.manga.withMangaFonts
 import zed.rainxch.core.presentation.personality.model.PersonalityColors
 import zed.rainxch.core.presentation.status.statusColors
@@ -48,7 +49,7 @@ fun PersonalityTheme(
     val typography = resolved.toMaterialTypography()
     CompositionLocalProvider(
         LocalPersonality provides resolved,
-        LocalStatusColors provides statusColors(resolved.colors.isDark),
+        LocalStatusColors provides statusColors(resolved.colors.isDark, tintedPaper = resolved.isTintedPaper),
         LocalContentColor provides resolved.colors.onBackground,
     ) {
         when (resolved) {
@@ -62,6 +63,10 @@ fun PersonalityTheme(
         }
     }
 }
+
+// Dusk and Rain panels are light enough that the usual dark-mode status colors lose contrast.
+private val Personality.isTintedPaper: Boolean
+    get() = this is MangaPersonality && (paper == MangaPaper.DUSK || paper == MangaPaper.NORD)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun Personality.toMaterialTypography(): Typography {
@@ -103,8 +108,8 @@ private fun Personality.toMaterialTypography(): Typography {
     )
 }
 
-// Material never uppercases, and Anton is drawn for capitals, so Manga's Material
-// slots (markdown headings, dialog titles) take the body face instead.
+// Anton is only for screen titles, so Manga's Material slots (markdown headings, dialog
+// titles) take the body face instead.
 private fun Personality.materialHeading(style: TextStyle): TextStyle =
     when (this) {
         is ClassicPersonality -> style
@@ -128,11 +133,11 @@ private fun PersonalityColors.toMaterialColorScheme(): ColorScheme {
     val base = if (isDark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = primary,
-        onPrimary = onPrimary,
+        onPrimary = background,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondary = primary,
-        onSecondary = onPrimary,
+        onSecondary = background,
         secondaryContainer = primaryContainer,
         onSecondaryContainer = onPrimaryContainer,
         background = background,
@@ -146,7 +151,7 @@ private fun PersonalityColors.toMaterialColorScheme(): ColorScheme {
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceContainerHigh,
         surfaceContainerHighest = surfaceContainerHigh,
-        outline = outline,
+        outline = controlOutline,
         outlineVariant = outlineVariant,
         error = error,
         onError = onError,

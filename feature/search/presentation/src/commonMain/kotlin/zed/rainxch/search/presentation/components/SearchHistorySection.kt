@@ -47,6 +47,7 @@ fun SearchHistorySection(
         ) {
             KomiText(
                 text = stringResource(Res.string.recent_searches),
+                modifier = Modifier.weight(1f),
                 role = KomiTextRole.SectionTitle,
                 color = colors.onSurfaceVariant,
             )

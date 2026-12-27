@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import zed.rainxch.core.domain.model.account.github.GithubRelease
@@ -42,7 +40,7 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.core.presentation.personality.model.PersonalityColors
 import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.core.presentation.utils.daysSinceIso
@@ -114,6 +112,12 @@ private fun PlatformTile(
         animationSpec = personality.motion.fastSpatial(),
         label = "platform-tile-corner",
     )
+    val edge =
+        when {
+            isDevice -> colors.outline
+            stale -> colors.divider
+            else -> colors.controlOutline
+        }
     val shape = tileShape(manga = manga, isDevice = isDevice, first = first, last = last, inner = inner)
     val entrance = remember { Animatable(if (entranceDelayMillis != null) 0f else 1f) }
     LaunchedEffect(Unit) {
@@ -121,22 +125,15 @@ private fun PlatformTile(
         delay(entranceDelayMillis.toLong())
         entrance.animateTo(1f, personality.motion.bouncySpatial())
     }
-    val ink =
-        if (manga) {
-            Modifier.hardShadow(offset = DpOffset(2.dp, 2.dp), color = colors.shadow)
-        } else {
-            Modifier
-        }
     Column(
         modifier =
             modifier
                 .graphicsLayer {
                     alpha = entrance.value.coerceIn(0f, 1f)
                     translationY = (1f - entrance.value) * ENTRANCE_RISE.toPx()
-                }.then(ink)
+                }.inkEdge(personality, shape, color = edge)
                 .clip(shape)
                 .background(container)
-                .then(if (manga) Modifier.border(2.dp, colors.outline) else Modifier)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
@@ -194,7 +191,7 @@ private fun platformTileColors(
     stale: Boolean,
 ): Pair<Color, Color> =
     when {
-        isDevice -> colors.primary to colors.onPrimary
+        isDevice -> colors.primaryFill to colors.onPrimary
         stale -> colors.surface to colors.disabledContent
         else -> colors.surface to colors.onSurfaceVariant
     }

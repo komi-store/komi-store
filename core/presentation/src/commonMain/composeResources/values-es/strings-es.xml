@@ -1417,8 +1417,9 @@
     <string name="repo_pages_pulls_empty_closed">No hay pull requests cerrados.</string>
     <string name="repo_pages_pr_state_merged">Fusionado</string>
     <string name="repo_pages_pr_draft">Borrador</string>
-    <string name="feed_end_cap">続く · TO BE CONTINUED</string>
-    <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
+    <string name="feed_end_cap">続く · Continuará</string>
+    <string name="repo_card_new_badge">Nuevo</string>
+    <string name="feed_masthead_subtitle">発見 · Descubre apps</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
     <string name="sidebar_browse_jp">航行</string>
@@ -1431,7 +1432,8 @@
     <string name="feed_masthead_title">Komi Store</string>
     <string name="feed_masthead_title_accent">Store</string>
     <string name="platform_section_ios">iOS</string>
-    <string name="paper_nord">Nord</string>
+    <string name="paper_dusk">Ocaso</string>
+    <string name="paper_rain">Lluvia</string>
     <string name="appearance_section_paper">Papel</string>
     <string name="bottom_nav_top_charts_title">Populares</string>
     <string name="cd_more_actions">Más acciones</string>

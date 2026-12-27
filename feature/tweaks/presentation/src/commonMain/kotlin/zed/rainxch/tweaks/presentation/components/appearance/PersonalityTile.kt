@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -54,24 +55,15 @@ fun PersonalityTile(
     val isManga = kind == AppPersonality.MANGA
     val isActiveManga = LocalPersonality.current is MangaPersonality
     val tileShape = if (isActiveManga) RectangleShape else RoundedCornerShape(LocalPersonality.current.shape.corner)
-    val borderColor = if (selected) colors.primary else colors.divider
 
     Column(
         modifier =
             modifier
                 .then(
-                    if (selected) {
-                        if (isActiveManga) {
-                            Modifier.hardShadow(DpOffset(5.dp, 5.dp), colors.shadow, tileShape)
-                        } else {
-                            Modifier.shadow(6.dp, tileShape)
-                        }
-                    } else {
-                        Modifier
-                    },
+                    if (selected && !isActiveManga) Modifier.shadow(6.dp, tileShape) else Modifier,
                 ).clip(tileShape)
                 .background(colors.surface)
-                .border(if (isActiveManga) 3.dp else 1.5.dp, borderColor, tileShape)
+                .then(tileBorder(selected, tileShape))
                 .clickable(onClick = onClick),
     ) {
         Box(
@@ -88,9 +80,17 @@ fun PersonalityTile(
                         },
                     ),
         ) {
-            MiniCard(isManga = isManga, accent = colors.primary, onSurface = colors.onSurface, surface = colors.surface)
+            MiniCard(
+                isManga = isManga,
+                accent = colors.primaryFill,
+                onSurface = colors.onSurface,
+                surface = colors.surface,
+                line = if (isActiveManga) colors.outline else colors.onSurface,
+                shadow = if (isActiveManga) colors.shadow else colors.onSurface,
+                thin = isActiveManga,
+            )
 
-            if (isManga) {
+            if (isManga && !isActiveManga) {
                 KomiText(
                     text = "ドン",
                     role = KomiTextRole.Label,
@@ -102,26 +102,7 @@ fun PersonalityTile(
                             .rotate(-6f),
                 )
             }
-            if (selected) {
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopStart)
-                            .padding(top = 6.dp, start = 8.dp)
-                            .size(22.dp)
-                            .then(if (isActiveManga) Modifier else Modifier.clip(CircleShape))
-                            .background(colors.primary)
-                            .then(if (isActiveManga) Modifier.border(2.dp, colors.outline) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    KomiIcon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = colors.onPrimary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-            }
+            if (selected) SelectedMark()
         }
 
         Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
@@ -141,11 +122,51 @@ fun PersonalityTile(
 }
 
 @Composable
+private fun tileBorder(
+    selected: Boolean,
+    shape: Shape,
+): Modifier {
+    val colors = LocalPersonality.current.colors
+    return when {
+        LocalPersonality.current !is MangaPersonality -> Modifier.border(1.5.dp, if (selected) colors.primary else colors.divider, shape)
+        selected -> Modifier.border(2.dp, colors.primary, shape)
+        else -> Modifier.border(1.dp, colors.controlOutline, shape)
+    }
+}
+
+@Composable
+private fun BoxScope.SelectedMark() {
+    val colors = LocalPersonality.current.colors
+    val isActiveManga = LocalPersonality.current is MangaPersonality
+    Box(
+        modifier =
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 6.dp, start = 8.dp)
+                .size(22.dp)
+                .then(if (isActiveManga) Modifier else Modifier.clip(CircleShape))
+                .background(colors.primaryFill)
+                .then(if (isActiveManga) Modifier.border(1.dp, colors.outline) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        KomiIcon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            tint = colors.onPrimary,
+            modifier = Modifier.size(13.dp),
+        )
+    }
+}
+
+@Composable
 private fun BoxScope.MiniCard(
     isManga: Boolean,
     accent: Color,
     onSurface: Color,
     surface: Color,
+    line: Color,
+    shadow: Color,
+    thin: Boolean,
 ) {
     Row(
         modifier =
@@ -157,9 +178,9 @@ private fun BoxScope.MiniCard(
                 .then(
                     if (isManga) {
                         Modifier
-                            .hardShadow(DpOffset(3.dp, 3.dp), onSurface)
+                            .hardShadow(if (thin) DpOffset(2.dp, 2.dp) else DpOffset(3.dp, 3.dp), shadow)
                             .background(surface)
-                            .border(2.5.dp, onSurface)
+                            .border(if (thin) 1.dp else 2.5.dp, line)
                     } else {
                         Modifier
                             .shadow(4.dp, RoundedCornerShape(14.dp))
@@ -175,7 +196,7 @@ private fun BoxScope.MiniCard(
                     .size(26.dp)
                     .then(
                         if (isManga) {
-                            Modifier.rotate(-3f).background(accent).border(2.dp, onSurface)
+                            Modifier.rotate(-3f).background(accent).border(if (thin) 1.dp else 2.dp, line)
                         } else {
                             Modifier.background(ClassicAccent, RoundedCornerShape(8.dp))
                         },

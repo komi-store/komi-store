@@ -21,6 +21,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.githubstore.core.presentation.res.*
 
 @Composable
@@ -31,6 +32,16 @@ fun ClearDownloadsDialog(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPersonality.current.colors
+    val panel =
+        if (LocalPersonality.current is MangaPersonality) {
+            Modifier.padding(16.dp)
+        } else {
+            Modifier
+                .padding(16.dp)
+                .clip(RoundedCornerShape(LocalPersonality.current.shape.corner))
+                .background(colors.surfaceContainer)
+                .padding(20.dp)
+        }
     KomiDialog(
         onDismissRequest = onDismissRequest,
         properties =
@@ -38,12 +49,7 @@ fun ClearDownloadsDialog(
                 dismissOnClickOutside = true,
                 usePlatformDefaultWidth = false,
             ),
-        modifier =
-            modifier
-                .padding(16.dp)
-                .clip(RoundedCornerShape(LocalPersonality.current.shape.corner))
-                .background(colors.surfaceContainer)
-                .padding(20.dp),
+        modifier = modifier.then(panel),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),

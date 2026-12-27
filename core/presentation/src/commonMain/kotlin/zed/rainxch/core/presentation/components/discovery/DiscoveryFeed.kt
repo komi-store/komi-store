@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -158,7 +158,9 @@ private fun DiscoveryGrid(
     cards: LazyStaggeredGridScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val gridPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp + bottomInset)
+    // Manga rules a line under the chips, so the first card needs room not to run into it.
+    val topGap = if (chips.isNotEmpty() && LocalPersonality.current is MangaPersonality) 12.dp else 0.dp
+    val gridPadding = PaddingValues(start = 12.dp, top = topGap, end = 12.dp, bottom = 32.dp + bottomInset)
     val cells =
         rememberWidthCappedStaggeredCells(
             contentPadding = gridPadding,
@@ -241,18 +243,17 @@ private fun DiscoveryChipRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            itemsIndexed(chips, key = { _, chip -> chip.id }) { index, chip ->
+            items(chips, key = { chip -> chip.id }) { chip ->
                 KomiChip(
                     label = chip.label,
                     kind = KomiChipKind.Filter,
                     selected = chip.id == selected,
-                    index = index,
                     onClick = { onSelect(chip.id) },
                 )
             }
         }
         if (LocalPersonality.current is MangaPersonality) {
-            KomiHorizontalDivider(thickness = 3.dp, color = colors.outline)
+            KomiHorizontalDivider(color = colors.outline)
         }
     }
 }
@@ -269,6 +270,7 @@ private fun DiscoveryOffline() {
 
 @Composable
 private fun DiscoveryEndCap() {
+    val thickness = if (LocalPersonality.current is MangaPersonality) 1.dp else 2.dp
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -276,7 +278,7 @@ private fun DiscoveryEndCap() {
     ) {
         KomiHorizontalDivider(
             modifier = Modifier.weight(1f),
-            thickness = 2.dp,
+            thickness = thickness,
             color = LocalPersonality.current.colors.divider,
         )
 
@@ -290,7 +292,7 @@ private fun DiscoveryEndCap() {
 
         KomiHorizontalDivider(
             modifier = Modifier.weight(1f),
-            thickness = 2.dp,
+            thickness = thickness,
             color = LocalPersonality.current.colors.divider,
         )
     }

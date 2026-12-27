@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -23,7 +22,6 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.ClassicPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 
 @Composable
 fun SettingsValuePill(
@@ -38,9 +36,8 @@ fun SettingsValuePill(
                 modifier =
                     modifier
                         .height(32.dp)
-                        .hardShadow(DpOffset(2.dp, 2.dp), colors.shadow)
                         .background(colors.surface)
-                        .border(2.5.dp, colors.outline)
+                        .border(1.dp, colors.controlOutline)
                         .clickable(onClick = onClick)
                         .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,

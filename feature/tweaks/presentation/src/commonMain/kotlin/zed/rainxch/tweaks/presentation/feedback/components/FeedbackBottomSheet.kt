@@ -1,6 +1,7 @@
 package zed.rainxch.tweaks.presentation.feedback.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,8 @@ import zed.rainxch.core.presentation.components.overlays.KomiSheet
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.feedback_close
@@ -83,6 +86,15 @@ fun FeedbackBottomSheet(
             )
         }
     } else {
+        val personality = LocalPersonality.current
+        val frame =
+            if (personality is MangaPersonality) {
+                Modifier
+                    .hardShadow(personality.shadow.modal, personality.colors.shadow)
+                    .border(personality.shape.borderPanel, personality.colors.outline)
+            } else {
+                Modifier
+            }
         Dialog(
             onDismissRequest = dismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -91,6 +103,7 @@ fun FeedbackBottomSheet(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .heightIn(max = 720.dp)
+                    .then(frame)
                     .clip(RoundedCornerShape(LocalPersonality.current.shape.corner))
                     .background(LocalPersonality.current.colors.surface),
             ) {

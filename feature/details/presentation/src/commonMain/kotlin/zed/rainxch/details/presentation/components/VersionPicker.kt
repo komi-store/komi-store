@@ -52,6 +52,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiSheetPlacement
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
@@ -103,7 +104,7 @@ fun VersionPicker(
                     .clip(rowShape)
                     .border(
                         width = 1.dp,
-                        color = colors.outline,
+                        color = colors.controlOutline,
                         shape = rowShape,
                     ).background(colors.surface)
                     .clickable(enabled = isPickerEnabled) {
@@ -228,10 +229,7 @@ fun VersionPicker(
                             platforms = releasePlatforms[release.id].orEmpty(),
                             devicePlatform = devicePlatform,
                         )
-                        KomiHorizontalDivider(
-                            color = colors.divider,
-                            thickness = 0.5.dp,
-                        )
+                        VersionDivider()
                     }
                 }
             }
@@ -279,19 +277,7 @@ private fun VersionListItem(
                         },
                 )
                 if (isLatest) {
-                    KomiText(
-                        text = stringResource(Res.string.latest_badge),
-                        role = KomiTextRole.Overline,
-                        color = colors.primary,
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(shape.cornerSmall))
-                                .border(
-                                    width = 1.dp,
-                                    color = colors.primary,
-                                    shape = RoundedCornerShape(shape.cornerSmall),
-                                ).padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                    LatestTag()
                 }
                 latestForPlatform?.let { platform ->
                     VersionBadge(text = stringResource(Res.string.latest_for_platform, platform.toLabel()))
@@ -390,4 +376,31 @@ private fun ReleasePlatformIcons(
             }
         }
     }
+}
+
+@Composable
+private fun LatestTag() {
+    val colors = LocalPersonality.current.colors
+    val shape = RoundedCornerShape(LocalPersonality.current.shape.cornerSmall)
+    val manga = LocalPersonality.current is MangaPersonality
+    KomiText(
+        text = stringResource(Res.string.latest_badge),
+        role = KomiTextRole.Overline,
+        color = if (manga) colors.onPrimary else colors.primary,
+        modifier =
+            Modifier
+                .clip(shape)
+                .then(if (manga) Modifier.background(colors.primaryFill) else Modifier)
+                .border(width = 1.dp, color = if (manga) colors.outline else colors.primary, shape = shape)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun VersionDivider() {
+    val personality = LocalPersonality.current
+    KomiHorizontalDivider(
+        color = personality.colors.divider,
+        thickness = if (personality is MangaPersonality) 1.dp else 0.5.dp,
+    )
 }

@@ -55,6 +55,14 @@ private fun zed.rainxch.search.presentation.FiltersButton(activeCount: kotlin.In
     - onClick: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.search.presentation.MangaFilterRows(state: zed.rainxch.search.presentation.SearchState, onAction: kotlin.Function1<zed.rainxch.search.presentation.SearchAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - onAction: STABLE (function type)
+
+@Composable
 public fun zed.rainxch.search.presentation.PlatformPicker(state: zed.rainxch.search.presentation.SearchState, onAction: kotlin.Function1<zed.rainxch.search.presentation.SearchAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -146,13 +154,14 @@ public fun zed.rainxch.search.presentation.components.SearchHistorySection(recen
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-private fun zed.rainxch.search.presentation.components.SelectableChip(text: kotlin.String, selected: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+internal fun zed.rainxch.search.presentation.components.SelectableChip(text: kotlin.String, selected: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>, icon: androidx.compose.ui.graphics.vector.ImageVector?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - text: STABLE (String is immutable)
     - selected: STABLE (primitive type)
     - onClick: STABLE (function type)
+    - icon: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun zed.rainxch.search.presentation.components.SortByBottomSheet(selectedSortBy: zed.rainxch.search.presentation.model.SortByUi, selectedSortOrder: zed.rainxch.search.presentation.model.SortOrderUi, onSortBySelected: kotlin.Function1<zed.rainxch.search.presentation.model.SortByUi, kotlin.Unit>, onSortOrderSelected: kotlin.Function1<zed.rainxch.search.presentation.model.SortOrderUi, kotlin.Unit>, onDismissRequest: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit

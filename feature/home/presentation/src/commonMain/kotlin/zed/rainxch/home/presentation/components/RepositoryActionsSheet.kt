@@ -87,7 +87,7 @@ fun RepositoryActionsSheet(
 
         Spacer(Modifier.height(4.dp))
 
-        KomiHorizontalDivider(color = colors.outlineVariant)
+        KomiHorizontalDivider(color = colors.divider)
 
         SheetRow(
             label = stringResource(Res.string.share_repository),
@@ -108,7 +108,7 @@ fun RepositoryActionsSheet(
             onClick = onToggleSeen,
         )
 
-        KomiHorizontalDivider(color = colors.outlineVariant)
+        KomiHorizontalDivider(color = colors.divider)
 
         SheetRow(
             label = stringResource(Res.string.hide_repository),

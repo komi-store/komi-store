@@ -8,6 +8,7 @@ import zed.rainxch.core.domain.model.appearance.AppTheme
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.FontTheme
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.TranslationProvider
@@ -28,6 +29,10 @@ interface TweaksRepository {
     fun getMangaPaper(): Flow<MangaPaperId>
 
     suspend fun setMangaPaper(paper: MangaPaperId)
+
+    fun getRainMotion(): Flow<RainMotion>
+
+    suspend fun setRainMotion(motion: RainMotion)
 
     fun getFontTheme(): Flow<FontTheme>
 

@@ -68,7 +68,6 @@ fun HiddenRepositoriesRoot(
     KomiScaffold(
         toastState = toastState,
         grid = true,
-        screentone = true,
         topBar = {
             KomiTopBar(
                 title = stringResource(Res.string.hidden_repositories_title),

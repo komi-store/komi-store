@@ -31,13 +31,13 @@ import zed.rainxch.apps.presentation.import.components.PermissionRationaleScreen
 import zed.rainxch.apps.presentation.import.components.WizardList
 import zed.rainxch.apps.presentation.import.model.ImportPhase
 import zed.rainxch.apps.presentation.import.util.LocalReducedMotion
-import zed.rainxch.apps.presentation.import.util.rememberSystemReducedMotion
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.KomiTopBarSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
+import zed.rainxch.core.presentation.utils.rememberSystemReducedMotion
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.external_import_overflow_more
 import zed.rainxch.githubstore.core.presentation.res.external_import_overflow_skip_remaining

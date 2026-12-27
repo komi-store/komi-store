@@ -19,7 +19,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classic.classicAccentSwatch
 import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
-import zed.rainxch.core.presentation.personality.manga.mangaAccentSwatch
+import zed.rainxch.core.presentation.personality.manga.mangaColors
 import zed.rainxch.core.presentation.personality.toAccentId
 import zed.rainxch.core.presentation.personality.toMangaAccent
 import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
@@ -113,15 +113,21 @@ private fun AccentRow(
     onAccentSelected: (AccentId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isManga = LocalPersonality.current is MangaPersonality
+    val manga = LocalPersonality.current as? MangaPersonality
+    val isManga = manga != null
     val colors = LocalPersonality.current.colors
     val wallpaper = if (isManga) null else systemWallpaperColorScheme(colors.isDark)
     val swatches =
-        remember(isManga, colors.isDark, wallpaper) {
+        remember(manga?.paper, colors.isDark, wallpaper) {
             val wallpaperSwatch = wallpaper?.let { AccentId.WALLPAPER to (it.primary to it.onPrimary) }
             listOfNotNull(wallpaperSwatch) +
                 AccentOrder.map { entry ->
-                    entry to if (isManga) mangaAccentSwatch(entry.toMangaAccent()) else classicAccentSwatch(entry, colors.isDark)
+                    entry to
+                        if (manga != null) {
+                            mangaColors(manga.paper, entry.toMangaAccent()).let { it.primaryFill to it.onPrimary }
+                        } else {
+                            classicAccentSwatch(entry, colors.isDark)
+                        }
                 }
         }
     // Manga has no wallpaper accent and draws it as Crimson, so Crimson shows as picked.
@@ -133,8 +139,8 @@ private fun AccentRow(
     ) {
         swatches.forEach { (entry, swatch) ->
             AccentSwatch(
-                fill = swatch?.first ?: colors.onSurface,
-                onFill = swatch?.second ?: colors.background,
+                fill = swatch.first,
+                onFill = swatch.second,
                 mono = isManga && entry == AccentId.MONO,
                 selected = picked == entry,
                 label = stringResource(entry.label),

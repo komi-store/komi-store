@@ -23,6 +23,8 @@ import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.overlays.KomiCoachmark
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apk_inspect_button_label
 import zed.rainxch.githubstore.core.presentation.res.apk_inspect_coachmark_body
@@ -52,12 +54,13 @@ fun InspectApkButton(
         Box(
             modifier =
                 Modifier
-                    .size(52.dp)
+                    .size(if (LocalPersonality.current is MangaPersonality) 56.dp else 52.dp)
                     .graphicsLayer {
                         scaleX = pulse
                         scaleY = pulse
                         rotationZ = tilt
-                    }.clip(buttonShape)
+                    }.inkEdge(LocalPersonality.current, buttonShape, shadow = 2.dp)
+                    .clip(buttonShape)
                     .background(colors.surfaceContainerHigh)
                     .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,

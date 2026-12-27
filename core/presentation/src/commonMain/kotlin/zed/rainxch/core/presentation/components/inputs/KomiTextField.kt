@@ -46,7 +46,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -57,7 +56,6 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.model.PersonalityColors
 import zed.rainxch.core.presentation.personality.model.PersonalityType
@@ -185,14 +183,13 @@ private fun MangaTextField(
     val visualTransformation =
         if (password && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None
 
-    val borderColor = if (hasError) colors.error else colors.outline
-    val borderWidth = metrics.border + if (focused && !hasAccent && !hasError) 0.5.dp else 0.dp
-    val shadowColor =
+    val borderColor =
         when {
             hasError -> colors.error
-            focused && hasAccent -> colors.primary
-            else -> colors.shadow
+            focused -> colors.primary
+            else -> colors.controlOutline
         }
+    val borderWidth = if (focused || hasError) 2.dp else 1.dp
     val iconColor =
         when {
             hasError -> colors.error
@@ -228,17 +225,7 @@ private fun MangaTextField(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (enabled) {
-                            Modifier.hardShadow(
-                                offset = DpOffset(metrics.shadow, metrics.shadow),
-                                color = shadowColor,
-                                shape = RectangleShape,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ).background(color = fill, shape = RectangleShape)
+                    .background(color = fill, shape = RectangleShape)
                     .border(width = borderWidth, color = borderColor, shape = RectangleShape)
                     .then(
                         if (enabled) {
@@ -341,7 +328,7 @@ private fun ClearButton(
             Modifier
                 .size(iconSize + 7.dp)
                 .background(color = colors.background, shape = RectangleShape)
-                .border(width = 2.dp, color = colors.outline, shape = RectangleShape)
+                .border(width = 1.dp, color = colors.controlOutline, shape = RectangleShape)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClear),
         contentAlignment = Alignment.Center,
     ) {
@@ -377,15 +364,13 @@ private data class FieldMetrics(
     val height: Dp,
     val paddingX: Dp,
     val icon: Dp,
-    val border: Dp,
-    val shadow: Dp,
 )
 
 private fun fieldMetrics(size: KomiTextFieldSize): FieldMetrics =
     when (size) {
-        KomiTextFieldSize.Sm -> FieldMetrics(38.dp, 11.dp, 16.dp, 2.5.dp, 3.dp)
-        KomiTextFieldSize.Md -> FieldMetrics(46.dp, 12.dp, 19.dp, 3.dp, 4.dp)
-        KomiTextFieldSize.Lg -> FieldMetrics(54.dp, 14.dp, 21.dp, 3.dp, 5.dp)
+        KomiTextFieldSize.Sm -> FieldMetrics(38.dp, 11.dp, 16.dp)
+        KomiTextFieldSize.Md -> FieldMetrics(46.dp, 12.dp, 19.dp)
+        KomiTextFieldSize.Lg -> FieldMetrics(54.dp, 14.dp, 21.dp)
     }
 
 @Composable

@@ -6,6 +6,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +55,12 @@ fun KomiCircularProgress(
         progress = progress,
         modifier = modifier,
         color = resolved,
+        trackColor =
+            if (personality is MangaPersonality) {
+                personality.colors.surfaceVariant
+            } else {
+                ProgressIndicatorDefaults.circularDeterminateTrackColor
+            },
         strokeCap = if (personality is MangaPersonality) StrokeCap.Butt else StrokeCap.Round,
     )
 }
@@ -90,6 +97,7 @@ fun KomiLinearProgress(
     progress: () -> Float,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
+    trackColor: Color = LocalPersonality.current.colors.surfaceVariant,
 ) {
     val personality = LocalPersonality.current
     val resolved = if (color != Color.Unspecified) color else personality.colors.primary
@@ -97,7 +105,7 @@ fun KomiLinearProgress(
         progress = progress,
         modifier = modifier,
         color = resolved,
-        trackColor = personality.colors.surfaceVariant,
+        trackColor = trackColor,
         strokeCap = if (personality is MangaPersonality) StrokeCap.Butt else StrokeCap.Round,
     )
 }

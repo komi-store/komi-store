@@ -15,9 +15,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -27,8 +25,6 @@ import zed.rainxch.core.presentation.components.overlays.KomiTooltip
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
-import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.installed
 import zed.rainxch.githubstore.core.presentation.res.pending_install
@@ -64,22 +60,20 @@ internal fun StatusBadge(
 }
 
 @Composable
-internal fun StatusSticker(
+internal fun StatusTag(
     status: HeaderStatus,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalPersonality.current.colors
     KomiText(
         text = stringResource(status.label),
-        role = KomiTextRole.Stamp,
+        role = KomiTextRole.LabelSmall,
         color = if (status.emphasized) colors.onPrimary else colors.onSurface,
         modifier =
             modifier
-                .rotate(STICKER_TILT)
-                .hardShadow(offset = DpOffset(3.dp, 3.dp), color = colors.shadow)
-                .background(if (status.emphasized) colors.primary else colors.surface)
-                .border(3.dp, colors.outline)
-                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                .background(if (status.emphasized) colors.primaryFill else colors.surface)
+                .border(1.dp, colors.outline)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -105,5 +99,3 @@ internal fun headerStatusOf(
         showAppSwitcher -> null
         else -> HeaderStatus.Installed
     }
-
-private const val STICKER_TILT = 6f

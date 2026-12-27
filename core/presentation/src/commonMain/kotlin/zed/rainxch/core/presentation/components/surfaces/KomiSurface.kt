@@ -44,7 +44,7 @@ import zed.rainxch.core.presentation.personality.manga.MangaPaper
 import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.personality.manga.decoration.inkFocusRing
 import zed.rainxch.core.presentation.personality.manga.decoration.inkPress
-import zed.rainxch.core.presentation.personality.manga.decoration.screentoneCorner
+import zed.rainxch.core.presentation.personality.manga.decoration.paperCorner
 import zed.rainxch.core.presentation.personality.manga.decoration.screentoneFill
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
@@ -106,10 +106,10 @@ private data class MangaElevation(
 
 private fun mangaElevation(elevation: KomiSurfaceElevation): MangaElevation =
     when (elevation) {
-        KomiSurfaceElevation.Flat -> MangaElevation(0.dp, 3.dp)
-        KomiSurfaceElevation.Card -> MangaElevation(6.dp, 3.dp)
-        KomiSurfaceElevation.Raised -> MangaElevation(10.dp, 3.dp)
-        KomiSurfaceElevation.Modal -> MangaElevation(14.dp, 4.dp)
+        KomiSurfaceElevation.Flat -> MangaElevation(0.dp, 1.dp)
+        KomiSurfaceElevation.Card -> MangaElevation(3.dp, 2.dp)
+        KomiSurfaceElevation.Raised -> MangaElevation(3.dp, 2.dp)
+        KomiSurfaceElevation.Modal -> MangaElevation(3.dp, 2.dp)
     }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -167,7 +167,6 @@ private fun MangaSurface(
                     shadow = DpOffset(elev.shadow, elev.shadow),
                     shadowColor = colors.shadow,
                     shape = shape,
-                    pressInset = 2.dp,
                     hoverLift = 3.dp,
                 ).combinedClickable(
                     interactionSource = interaction,
@@ -192,11 +191,7 @@ private fun MangaSurface(
             }
 
             KomiScreentone.Corner -> {
-                Modifier.screentoneCorner(
-                    colors.onSurface,
-                    colors.screentoneOpacity,
-                    boost = screentoneBoost,
-                )
+                Modifier.paperCorner(personality, boost = screentoneBoost)
             }
 
             KomiScreentone.Fill -> {

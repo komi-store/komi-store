@@ -20,9 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.chips.KomiChip
+import zed.rainxch.core.presentation.components.chips.KomiChipKind
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.feedback_category_label
 import zed.rainxch.tweaks.presentation.feedback.model.FeedbackCategory
@@ -64,10 +67,14 @@ internal fun FeedbackPillChip(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiChip(label = label, kind = KomiChipKind.Filter, selected = isSelected, onClick = onClick)
+        return
+    }
     val colors = LocalPersonality.current.colors
     val container by animateColorAsState(
         targetValue = if (isSelected) {
-            colors.primary
+            colors.primaryFill
         } else {
             colors.surfaceContainerHigh
         },

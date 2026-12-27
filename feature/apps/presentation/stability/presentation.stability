@@ -203,7 +203,7 @@ public fun zed.rainxch.apps.presentation.components.LibraryGroupDivider(modifier
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.apps.presentation.components.LibraryRow(app: zed.rainxch.apps.presentation.components.LibraryRowApp, status: kotlin.String, statusTone: zed.rainxch.apps.presentation.components.LibraryStatusTone, onClick: kotlin.Function0<kotlin.Unit>?, modifier: androidx.compose.ui.Modifier, tags: kotlinx.collections.immutable.ImmutableList<kotlin.String>, progress: zed.rainxch.apps.presentation.components.LibraryProgress?, framed: kotlin.Boolean, actions: @[Composable] @[ExtensionFunctionType] androidx.compose.runtime.internal.ComposableFunction1<androidx.compose.foundation.layout.RowScope, kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.apps.presentation.components.LibraryRow(app: zed.rainxch.apps.presentation.components.LibraryRowApp, status: kotlin.String, statusTone: zed.rainxch.apps.presentation.components.LibraryStatusTone, onClick: kotlin.Function0<kotlin.Unit>?, modifier: androidx.compose.ui.Modifier, tags: kotlinx.collections.immutable.ImmutableList<kotlin.String>, progress: zed.rainxch.apps.presentation.components.LibraryProgress?, framed: kotlin.Boolean, statusRole: zed.rainxch.core.presentation.components.text.KomiTextRole, actions: @[Composable] @[ExtensionFunctionType] androidx.compose.runtime.internal.ComposableFunction1<androidx.compose.foundation.layout.RowScope, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -215,10 +215,11 @@ public fun zed.rainxch.apps.presentation.components.LibraryRow(app: zed.rainxch.
     - tags: STABLE (known stable type)
     - progress: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - framed: STABLE (primitive type)
+    - statusRole: STABLE (class with no mutable properties)
     - actions: STABLE (composable function type)
 
 @Composable
-private fun zed.rainxch.apps.presentation.components.LibraryRowContent(app: zed.rainxch.apps.presentation.components.LibraryRowApp, status: kotlin.String, statusTone: zed.rainxch.apps.presentation.components.LibraryStatusTone, tags: kotlinx.collections.immutable.ImmutableList<kotlin.String>, progress: zed.rainxch.apps.presentation.components.LibraryProgress?, showOwner: kotlin.Boolean, actions: @[Composable] @[ExtensionFunctionType] androidx.compose.runtime.internal.ComposableFunction1<androidx.compose.foundation.layout.RowScope, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+private fun zed.rainxch.apps.presentation.components.LibraryRowContent(app: zed.rainxch.apps.presentation.components.LibraryRowApp, status: kotlin.String, statusTone: zed.rainxch.apps.presentation.components.LibraryStatusTone, tags: kotlinx.collections.immutable.ImmutableList<kotlin.String>, progress: zed.rainxch.apps.presentation.components.LibraryProgress?, showOwner: kotlin.Boolean, statusRole: zed.rainxch.core.presentation.components.text.KomiTextRole, actions: @[Composable] @[ExtensionFunctionType] androidx.compose.runtime.internal.ComposableFunction1<androidx.compose.foundation.layout.RowScope, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -228,6 +229,7 @@ private fun zed.rainxch.apps.presentation.components.LibraryRowContent(app: zed.
     - tags: STABLE (known stable type)
     - progress: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - showOwner: STABLE (primitive type)
+    - statusRole: STABLE (class with no mutable properties)
     - actions: STABLE (composable function type)
     - modifier: STABLE (marked @Stable or @Immutable)
 

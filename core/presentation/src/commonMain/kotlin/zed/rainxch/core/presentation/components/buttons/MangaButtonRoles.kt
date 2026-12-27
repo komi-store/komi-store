@@ -9,10 +9,9 @@ internal fun mangaButtonContainer(
     colors: PersonalityColors,
 ): Color =
     when (variant) {
-        KomiButtonVariant.Primary -> colors.primary
-        KomiButtonVariant.Destructive -> colors.error
+        KomiButtonVariant.Primary -> colors.primaryFill
         KomiButtonVariant.Tonal -> colors.surfaceVariant
-        KomiButtonVariant.Outline, KomiButtonVariant.Text -> Color.Transparent
+        KomiButtonVariant.Outline, KomiButtonVariant.Text, KomiButtonVariant.Destructive -> Color.Transparent
     }
 
 internal fun mangaButtonContent(
@@ -22,11 +21,11 @@ internal fun mangaButtonContent(
 ): Color =
     when (variant) {
         KomiButtonVariant.Primary -> {
-            ensureContrast(colors.onPrimary, colors.primary, colors.onBackground, colors.background)
+            ensureContrast(colors.onPrimary, colors.primaryFill, colors.onBackground, colors.background)
         }
 
         KomiButtonVariant.Destructive -> {
-            ensureContrast(colors.onError, colors.error, colors.onBackground, colors.background)
+            colors.error
         }
 
         KomiButtonVariant.Tonal -> {

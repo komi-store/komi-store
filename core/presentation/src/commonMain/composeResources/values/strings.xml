@@ -1156,7 +1156,13 @@
     <string name="appearance_section_paper">Paper</string>
     <string name="paper_day">Day</string>
     <string name="paper_night">Night</string>
-    <string name="paper_nord">Nord</string>
+    <string name="paper_dusk">Dusk</string>
+    <string name="paper_rain">Rain</string>
+    <string name="rain_test_title">Rain test</string>
+    <string name="rain_test_description">Pick one, then scroll a page</string>
+    <string name="rain_test_still">Still</string>
+    <string name="rain_test_gentle">A little</string>
+    <string name="rain_test_lively">More</string>
     <string name="appearance_section_display">Display</string>
     <string name="tweaks_accent_crimson">Crimson</string>
     <string name="tweaks_accent_cobalt">Cobalt</string>
@@ -1519,7 +1525,7 @@
     <string name="bottom_nav_top_charts_title">Top Charts</string>
     <string name="feed_masthead_title">Komi Store</string>
     <string name="feed_masthead_title_accent">Store</string>
-    <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
+    <string name="feed_masthead_subtitle">発見 · Discover apps</string>
     <string name="feed_browsing">Browsing</string>
     <string name="feed_cd_search">Search</string>
     <string name="feed_cd_profile">Profile</string>
@@ -1532,7 +1538,8 @@
     <string name="feed_empty_reset">Reset filters</string>
     <string name="feed_offline">Offline — showing a saved feed</string>
     <string name="feed_failed_to_load">Couldn\'t load the feed</string>
-    <string name="feed_end_cap">続く · TO BE CONTINUED</string>
+    <string name="feed_end_cap">続く · To be continued</string>
+    <string name="repo_card_new_badge">New</string>
     <string name="feed_category_ai">AI</string>
     <string name="feed_category_privacy">Privacy</string>
     <string name="feed_category_networking">Networking</string>

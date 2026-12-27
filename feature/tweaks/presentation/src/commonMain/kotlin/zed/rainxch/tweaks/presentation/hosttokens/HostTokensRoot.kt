@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,8 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
 import zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot
 import zed.rainxch.tweaks.presentation.components.shell.settingsRowDivider
@@ -128,7 +131,6 @@ fun HostTokensRoot(
 
     KomiScaffold(
         grid = true,
-        screentone = true,
         topBar = {
             KomiTopBar(
                 title = stringResource(Res.string.host_tokens_title),
@@ -323,7 +325,7 @@ private fun PresetForgeCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .settingsRowDivider(colors.divider, show = !last)
+            .tokenRowDivider(show = !last)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -402,6 +404,16 @@ private fun OtherForgeCard(onPick: () -> Unit) {
 }
 
 @Composable
+private fun Modifier.tokenRowDivider(show: Boolean): Modifier {
+    val personality = LocalPersonality.current
+    return settingsRowDivider(
+        color = personality.colors.divider,
+        show = show,
+        thickness = if (personality is MangaPersonality) 1.dp else 2.dp,
+    )
+}
+
+@Composable
 private fun PickerDialog(
     presetForges: List<ForgeKind>,
     onPickPreset: (ForgeKind) -> Unit,
@@ -409,20 +421,25 @@ private fun PickerDialog(
     onOpenTokenCreationPage: (ForgeKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val rows: @Composable ColumnScope.() -> Unit = {
+        presetForges.forEach { kind ->
+            PresetForgeCard(
+                kind = kind,
+                onPick = { onPickPreset(kind) },
+                onOpenTokenCreationPage = { onOpenTokenCreationPage(kind) },
+                last = false,
+            )
+        }
+        OtherForgeCard(onPick = onPickOther)
+    }
     KomiDialog(
         onDismissRequest = onDismiss,
         title = { KomiText(stringResource(Res.string.host_tokens_picker_title), role = KomiTextRole.CardTitle) },
         text = {
-            SettingsGroup {
-                presetForges.forEach { kind ->
-                    PresetForgeCard(
-                        kind = kind,
-                        onPick = { onPickPreset(kind) },
-                        onOpenTokenCreationPage = { onOpenTokenCreationPage(kind) },
-                        last = false,
-                    )
-                }
-                OtherForgeCard(onPick = onPickOther)
+            if (LocalPersonality.current is MangaPersonality) {
+                Column(modifier = Modifier.fillMaxWidth().inkEdge(LocalPersonality.current), content = rows)
+            } else {
+                SettingsGroup(content = rows)
             }
         },
         confirmButton = {
@@ -453,7 +470,7 @@ private fun TokenRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .settingsRowDivider(colors.divider, show = !last)
+            .tokenRowDivider(show = !last)
             .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

@@ -639,7 +639,7 @@ private fun protectionStyle(level: ProtectionLevel): Pair<Color, String> {
     val amber = LocalStatusColors.current.protectionSignature
     val deepAmber = LocalStatusColors.current.protectionPrivileged
     val neutral = colors.onSurfaceVariant
-    val muted = colors.outline
+    val muted = colors.controlOutline
     return when (level) {
         ProtectionLevel.DANGEROUS -> red to stringResource(Res.string.apk_inspect_protection_dangerous)
         ProtectionLevel.PRIVILEGED -> deepAmber to stringResource(Res.string.apk_inspect_protection_privileged)

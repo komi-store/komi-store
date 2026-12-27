@@ -9,11 +9,28 @@ import com.mikepenz.markdown.model.DefaultMarkdownColors
 import com.mikepenz.markdown.model.DefaultMarkdownTypography
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownTypography
+import com.mikepenz.markdown.model.markdownAlertColors
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.LocalStatusColors
+import zed.rainxch.core.presentation.personality.MangaPersonality
 
 @Composable
 fun rememberMarkdownColors(): MarkdownColors {
     val colorScheme = MaterialTheme.colorScheme
+    val personality = LocalPersonality.current
+    val alert =
+        if (personality is MangaPersonality) {
+            val status = LocalStatusColors.current
+            markdownAlertColors(
+                note = status.protectionSignature,
+                tip = status.statusReady,
+                important = status.issueClosed,
+                warning = status.statusWarning,
+                caution = personality.colors.error,
+            )
+        } else {
+            markdownAlertColors()
+        }
 
     return DefaultMarkdownColors(
         text = colorScheme.onBackground,
@@ -23,6 +40,7 @@ fun rememberMarkdownColors(): MarkdownColors {
         tableBackground = colorScheme.surface,
         highlightText = colorScheme.onSecondaryContainer,
         highlightBackground = colorScheme.secondaryContainer,
+        alert = alert,
     )
 }
 

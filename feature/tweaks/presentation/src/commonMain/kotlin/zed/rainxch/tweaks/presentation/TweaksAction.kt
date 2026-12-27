@@ -6,6 +6,7 @@ import zed.rainxch.core.domain.model.appearance.AppTheme
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.FontTheme
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.model.settings.TranslationProvider
@@ -25,6 +26,10 @@ sealed interface TweaksAction {
 
     data class OnMangaPaperSelected(
         val paper: MangaPaperId,
+    ) : TweaksAction
+
+    data class OnRainMotionSelected(
+        val motion: RainMotion,
     ) : TweaksAction
 
     data class OnThemeColorSelected(

@@ -116,6 +116,7 @@ fun App(
                 mangaPersonality(
                     paper = mainState.mangaPaper.toMangaPaper(),
                     accent = mainState.accent.toMangaAccent(),
+                    rain = mainState.rainMotion,
                 )
             }
 

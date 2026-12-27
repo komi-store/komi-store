@@ -177,7 +177,7 @@ private fun LanguageListItem(
             KomiText(
                 text = language.code,
                 role = KomiTextRole.Caption,
-                color = colors.outline,
+                color = colors.controlOutline,
             )
         }
 

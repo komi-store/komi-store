@@ -52,30 +52,37 @@ fun SettingsSectionHead(
                 modifier =
                     Modifier
                         .size(width = 11.dp, height = 21.dp)
-                        .background(colors.primary, SkewedStamp)
-                        .border(2.dp, colors.outline, SkewedStamp),
+                        .background(colors.primaryFill, SkewedStamp)
+                        .border(1.dp, colors.outline, SkewedStamp),
             )
         }
 
-        KomiText(
-            text = label,
-            role = KomiTextRole.SectionTitle,
-            color = colors.onSurface,
-        )
-
-        if (kicker != null) {
+        // Their own row, so a long label wraps instead of squeezing the kicker out.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             KomiText(
-                text = kicker,
-                role = KomiTextRole.Caption,
-                color = colors.onSurfaceVariant,
+                text = label,
+                modifier = Modifier.weight(1f, fill = false),
+                role = KomiTextRole.SectionTitle,
+                color = colors.onSurface,
             )
+
+            if (kicker != null) {
+                KomiText(
+                    text = kicker,
+                    role = KomiTextRole.Caption,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
 
         Box(
             modifier =
                 Modifier
                     .weight(1f)
-                    .height(if (isManga) 2.dp else 1.dp)
+                    .height(1.dp)
                     .background(colors.divider),
         )
     }

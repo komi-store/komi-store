@@ -25,9 +25,11 @@ import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.overlays.KomiSheet
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
+import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.language_follow_system
 import zed.rainxch.tweaks.presentation.model.LanguagePickerOption
@@ -115,6 +117,7 @@ private fun LanguageRow(
     val colors = LocalPersonality.current.colors
     KomiSurface(
         modifier = Modifier.fillMaxWidth(),
+        elevation = if (LocalPersonality.current is MangaPersonality) KomiSurfaceElevation.Flat else KomiSurfaceElevation.Card,
         onClick = onClick,
     ) {
         Row(

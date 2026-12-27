@@ -5,18 +5,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import zed.rainxch.core.presentation.components.lists.KomiListRow
 
 fun Modifier.settingsRowDivider(
     color: Color,
     show: Boolean,
+    thickness: Dp,
 ): Modifier =
     if (!show) {
         this
     } else {
         drawBehind {
-            val stroke = 2.dp.toPx()
+            val stroke = thickness.toPx()
             drawLine(
                 color = color,
                 start = Offset(0f, size.height - stroke / 2f),

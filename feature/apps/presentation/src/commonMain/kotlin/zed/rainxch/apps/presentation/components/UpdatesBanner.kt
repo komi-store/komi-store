@@ -37,6 +37,7 @@ import zed.rainxch.core.presentation.components.progress.KomiLinearProgress
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apps_updates_banner_hide
 import zed.rainxch.githubstore.core.presentation.res.apps_updates_banner_show
@@ -67,6 +68,7 @@ fun UpdatesBanner(
     )
     val colors = LocalPersonality.current.colors
     val shape = LocalPersonality.current.shape
+    val manga = LocalPersonality.current is MangaPersonality
     val title = if (count == 1) {
         stringResource(Res.string.apps_updates_banner_title_one)
     } else {
@@ -79,8 +81,8 @@ fun UpdatesBanner(
             .clip(RoundedCornerShape(shape.corner))
             .background(colors.primaryContainer)
             .border(
-                width = 0.5.dp,
-                color = colors.divider,
+                width = if (manga) 1.dp else 0.5.dp,
+                color = if (manga) colors.outline else colors.divider,
                 shape = RoundedCornerShape(shape.corner),
             ),
     ) {
@@ -185,6 +187,8 @@ fun UpdatesBanner(
                             progress = { updateAllProgress.current.toFloat() / updateAllProgress.total.coerceAtLeast(1) },
                             modifier = Modifier.fillMaxWidth(),
                             color = colors.onPrimaryContainer,
+                            trackColor =
+                                if (manga) colors.onPrimaryTint else colors.surfaceVariant,
                         )
                     }
                 } else {

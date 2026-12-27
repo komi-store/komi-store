@@ -27,6 +27,10 @@ data class PersonalityColors(
     val scrim: Color,
     val screentoneOpacity: Float,
     val gridOpacity: Float,
+    // The accent as a solid block. Manga's primary is tuned for text and thin lines instead.
+    val primaryFill: Color = primary,
+    // Edges of fields and switches, and quiet text, where a dark ink outline would vanish.
+    val controlOutline: Color = outline,
 ) {
     val isDark: Boolean get() = background.luminance() < 0.5f
 

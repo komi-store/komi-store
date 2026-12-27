@@ -37,11 +37,15 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.GitHubStoreImage
+import zed.rainxch.core.presentation.components.chips.KomiChip
+import zed.rainxch.core.presentation.components.chips.KomiChipKind
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.core.presentation.utils.formatCount
 import zed.rainxch.devprofile.domain.model.DeveloperProfile
 import zed.rainxch.devprofile.presentation.DeveloperProfileAction
@@ -223,6 +227,7 @@ private fun OrgPill() {
     val shape = LocalPersonality.current.shape
     Box(
         modifier = Modifier
+            .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.cornerSmall))
             .clip(RoundedCornerShape(shape.cornerSmall))
             .background(colors.primaryContainer),
     ) {
@@ -302,6 +307,10 @@ fun IdentityRailCard(
 
 @Composable
 private fun StaticChip(icon: ImageVector, text: String) {
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiChip(label = text, kind = KomiChipKind.Info, leadingIcon = icon)
+        return
+    }
     val colors = LocalPersonality.current.colors
     val shape = LocalPersonality.current.shape
     Box(
@@ -339,6 +348,10 @@ private fun StaticChip(icon: ImageVector, text: String) {
 
 @Composable
 private fun LinkChip(icon: ImageVector, text: String, onClick: () -> Unit) {
+    if (LocalPersonality.current is MangaPersonality) {
+        KomiChip(label = text, kind = KomiChipKind.Info, leadingIcon = icon, onClick = onClick)
+        return
+    }
     val colors = LocalPersonality.current.colors
     val shape = LocalPersonality.current.shape
     Box(

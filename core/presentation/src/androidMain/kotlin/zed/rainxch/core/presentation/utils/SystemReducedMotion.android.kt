@@ -1,4 +1,4 @@
-package zed.rainxch.apps.presentation.import.util
+package zed.rainxch.core.presentation.utils
 
 import android.provider.Settings
 import androidx.compose.runtime.Composable

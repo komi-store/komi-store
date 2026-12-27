@@ -1,16 +1,27 @@
 package zed.rainxch.tweaks.presentation.components.sections
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.domain.repository.SYSTEM_DEFAULT_DISPLAY_MODE_ID
 import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.overlays.KomiDropdown
 import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
+import zed.rainxch.core.presentation.components.text.KomiText
+import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.displayName
 import zed.rainxch.core.presentation.utils.rememberDisplayModeOptions
 import zed.rainxch.githubstore.core.presentation.res.*
@@ -28,6 +39,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem
 import zed.rainxch.githubstore.core.presentation.res.repo_layout_grid
 import zed.rainxch.githubstore.core.presentation.res.repo_layout_list
 import zed.rainxch.githubstore.core.presentation.res.repo_layout_title
+import zed.rainxch.tweaks.presentation.components.shell.settingsRowDivider
 
 private enum class ModeChoice { LIGHT, DARK, SYSTEM }
 
@@ -69,22 +81,27 @@ fun appearanceSectionContent(
     SettingsGroup(modifier = modifier) {
         when (state.selectedPersonality) {
             AppPersonality.MANGA -> {
-                SettingsRow(
-                    title = stringResource(Res.string.appearance_section_paper),
-                    trailing = {
-                        KomiSegmented(
-                            selected = state.mangaPaper,
-                            onSelect = { onAction(TweaksAction.OnMangaPaperSelected(it)) },
-                            size = KomiIconButtonSize.Sm,
-                            items =
-                                persistentListOf(
-                                    KomiSegmentedItem(value = MangaPaperId.DAY, title = stringResource(Res.string.paper_day)),
-                                    KomiSegmentedItem(value = MangaPaperId.NIGHT, title = stringResource(Res.string.paper_night)),
-                                    KomiSegmentedItem(value = MangaPaperId.NORD, title = stringResource(Res.string.paper_nord)),
-                                ),
-                        )
-                    },
-                )
+                PaperRow(selected = state.mangaPaper, onSelect = { onAction(TweaksAction.OnMangaPaperSelected(it)) })
+
+                if (state.mangaPaper == MangaPaperId.NORD) {
+                    SettingsRow(
+                        title = stringResource(Res.string.rain_test_title),
+                        subtitle = stringResource(Res.string.rain_test_description),
+                        trailing = {
+                            KomiSegmented(
+                                selected = state.rainMotion,
+                                onSelect = { onAction(TweaksAction.OnRainMotionSelected(it)) },
+                                size = KomiIconButtonSize.Sm,
+                                items =
+                                    persistentListOf(
+                                        KomiSegmentedItem(value = RainMotion.STILL, title = stringResource(Res.string.rain_test_still)),
+                                        KomiSegmentedItem(value = RainMotion.GENTLE, title = stringResource(Res.string.rain_test_gentle)),
+                                        KomiSegmentedItem(value = RainMotion.LIVELY, title = stringResource(Res.string.rain_test_lively)),
+                                    ),
+                            )
+                        },
+                    )
+                }
             }
 
             AppPersonality.CLASSIC -> {
@@ -205,5 +222,44 @@ fun appearanceSectionContent(
                 },
             )
         }
+    }
+}
+
+// Four names do not fit beside the title on a small phone in every language, so the picker wraps
+// below it there.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PaperRow(
+    selected: MangaPaperId,
+    onSelect: (MangaPaperId) -> Unit,
+) {
+    FlowRow(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .settingsRowDivider(LocalPersonality.current.colors.divider, show = true, thickness = 1.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        KomiText(
+            text = stringResource(Res.string.appearance_section_paper),
+            role = KomiTextRole.ItemTitle,
+            color = LocalPersonality.current.colors.onSurface,
+            modifier = Modifier.padding(end = 14.dp),
+        )
+        KomiSegmented(
+            selected = selected,
+            onSelect = onSelect,
+            size = KomiIconButtonSize.Sm,
+            items =
+                persistentListOf(
+                    KomiSegmentedItem(value = MangaPaperId.DAY, title = stringResource(Res.string.paper_day)),
+                    KomiSegmentedItem(value = MangaPaperId.DUSK, title = stringResource(Res.string.paper_dusk)),
+                    KomiSegmentedItem(value = MangaPaperId.NORD, title = stringResource(Res.string.paper_rain)),
+                    KomiSegmentedItem(value = MangaPaperId.NIGHT, title = stringResource(Res.string.paper_night)),
+                ),
+        )
     }
 }

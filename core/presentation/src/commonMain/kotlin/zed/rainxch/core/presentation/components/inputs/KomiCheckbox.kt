@@ -40,7 +40,7 @@ fun KomiCheckbox(
             val alpha = if (enabled) 1f else 0.45f
             val shape = RoundedCornerShape(personality.shape.cornerSmall)
             val fill by animateColorAsState(
-                if (checked) colors.primary else colors.surface,
+                if (checked) colors.primaryFill else colors.surface,
                 label = "komiCheckboxFill",
             )
             val interaction = remember { MutableInteractionSource() }
@@ -59,6 +59,7 @@ fun KomiCheckbox(
                 } else {
                     Modifier
                 }
+            val edge = if (checked) colors.outline else colors.controlOutline
             Box(
                 modifier =
                     modifier
@@ -66,7 +67,7 @@ fun KomiCheckbox(
                         .size(22.dp)
                         .inkFocusRing(focused = { focused || hovered }, color = colors.primary)
                         .background(color = fill.copy(alpha = fill.alpha * alpha), shape = shape)
-                        .border(width = 2.5.dp, color = colors.outline.copy(alpha = alpha), shape = shape),
+                        .border(width = 1.dp, color = edge.copy(alpha = alpha), shape = shape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (checked) {

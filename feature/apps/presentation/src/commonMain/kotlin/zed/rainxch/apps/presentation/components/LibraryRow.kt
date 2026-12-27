@@ -78,6 +78,7 @@ fun LibraryRow(
     tags: ImmutableList<String> = persistentListOf(),
     progress: LibraryProgress? = null,
     framed: Boolean = true,
+    statusRole: KomiTextRole = KomiTextRole.Body,
     actions: @Composable RowScope.() -> Unit,
 ) {
     val content: @Composable (Modifier) -> Unit = { contentModifier ->
@@ -88,6 +89,7 @@ fun LibraryRow(
             tags = tags,
             progress = progress,
             showOwner = framed,
+            statusRole = statusRole,
             actions = actions,
             modifier = contentModifier,
         )
@@ -110,6 +112,7 @@ private fun LibraryRowContent(
     tags: ImmutableList<String>,
     progress: LibraryProgress?,
     showOwner: Boolean,
+    statusRole: KomiTextRole,
     actions: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -139,7 +142,7 @@ private fun LibraryRowContent(
                 )
                 KomiText(
                     text = status,
-                    role = KomiTextRole.Body,
+                    role = statusRole,
                     color = statusTone.color(),
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,

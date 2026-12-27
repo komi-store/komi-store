@@ -136,7 +136,7 @@ fun KomiListContainer(
                 modifier =
                     modifier
                         .fillMaxWidth()
-                        .hardShadow(offset = DpOffset(4.dp, 4.dp), color = colors.shadow, shape = RectangleShape)
+                        .hardShadow(offset = DpOffset(3.dp, 3.dp), color = colors.shadow, shape = RectangleShape)
                         .background(color = colors.surface)
                         .border(width = personality.shape.borderPanel, color = colors.outline),
                 content = content,
@@ -267,7 +267,7 @@ private fun Personality.rowDecorModifier(
         .then(if (isManga) Modifier.inkFocusRing(focused = { focused }, color = colors.primary) else Modifier)
         .then(if (!isManga) Modifier.clip(RoundedCornerShape(shape.cornerSmall)) else Modifier)
         .then(rowFill(selected, hovered, isManga, colors.surfaceVariant, colors.primaryContainer))
-        .then(rowDivider(showDivider, isManga, hasLeading, colors.outline, colors.outlineVariant))
+        .then(rowDivider(showDivider, isManga, hasLeading, colors.divider, colors.outlineVariant))
         .then(selectionBar(selected && isManga, colors.primary))
 }
 
@@ -373,7 +373,7 @@ private fun rowDivider(
         Modifier
     } else {
         Modifier.drawBehind {
-            val stroke = (if (isManga) 2.dp else 1.dp).toPx()
+            val stroke = 1.dp.toPx()
             val startX = if (!isManga && hasLeading) ClassicDividerInset.toPx() else 0f
             val y = size.height - stroke / 2f
             drawLine(
@@ -423,14 +423,14 @@ private fun RowTrailing(trailing: KomiListTrailing) {
                     modifier =
                         Modifier
                             .then(if (isManga) Modifier else Modifier.clip(RoundedCornerShape(50)))
-                            .background(if (isManga) colors.primary else colors.error)
+                            .background(if (isManga) colors.onSurface else colors.error)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     KomiText(
                         text = trailing.count.toString(),
                         role = KomiTextRole.Mono,
-                        color = if (isManga) colors.onPrimary else colors.onError,
+                        color = if (isManga) colors.background else colors.onError,
                         maxLines = 1,
                     )
                 }

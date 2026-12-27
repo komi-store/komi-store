@@ -46,7 +46,7 @@ fun SessionExpiredDialog(
                 KomiText(
                     text = stringResource(Res.string.session_expired_message),
                     role = KomiTextRole.Body,
-                    color = colors.outline,
+                    color = colors.controlOutline,
                 )
 
                 KomiText(

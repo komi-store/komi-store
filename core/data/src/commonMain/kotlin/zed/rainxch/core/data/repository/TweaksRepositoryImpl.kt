@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.model.appearance.AppTheme
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.FontTheme
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.AppLanguages
@@ -96,6 +97,13 @@ class TweaksRepositoryImpl(
     override suspend fun setMangaPaper(paper: MangaPaperId) {
         migrationDeferred.await()
         ksafe.safePut(K_MANGA_PAPER, paper.name)
+    }
+
+    override fun getRainMotion(): Flow<RainMotion> = gatedGetFlow(K_RAIN_MOTION, "").map { RainMotion.fromName(it.ifEmpty { null }) }
+
+    override suspend fun setRainMotion(motion: RainMotion) {
+        migrationDeferred.await()
+        ksafe.safePut(K_RAIN_MOTION, motion.name)
     }
 
     override fun getFontTheme(): Flow<FontTheme> = gatedGetFlow(K_FONT, "").map { FontTheme.fromName(it.ifEmpty { null }) }
@@ -612,6 +620,7 @@ class TweaksRepositoryImpl(
         private const val K_BATTERY_OPT_PROMPT_DISMISSED = "battery_opt_prompt_dismissed"
         private const val K_LAST_SEEN_WHATS_NEW_VERSION_CODE = "last_seen_whats_new_version_code"
         private const val K_MANGA_PAPER = "manga_paper"
+        private const val K_RAIN_MOTION = "rain_motion"
         private const val K_ANNOUNCEMENTS_DISMISSED_IDS = "announcements_dismissed_ids"
         private const val K_ANNOUNCEMENTS_ACKNOWLEDGED_IDS = "announcements_acknowledged_ids"
         private const val K_ANNOUNCEMENTS_MUTED_CATEGORIES = "announcements_muted_categories"

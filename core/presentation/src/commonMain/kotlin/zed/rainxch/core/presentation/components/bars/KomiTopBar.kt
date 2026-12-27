@@ -35,7 +35,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.toUpperCase
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -45,7 +44,6 @@ import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
-import zed.rainxch.core.presentation.locals.appLocale
 import zed.rainxch.core.presentation.personality.ClassicPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
@@ -170,10 +168,9 @@ private fun MangaTopBar(
 ) {
     val colors = personality.colors
     val isMast = size == KomiTopBarSize.Masthead
-    val locale = appLocale()
     val annotatedTitle =
-        remember(title, titleAccent, colors.primary, locale) {
-            mangaTitle(title.toUpperCase(locale), titleAccent?.toUpperCase(locale), colors.primary)
+        remember(title, titleAccent, colors.primary) {
+            mangaTitle(title, titleAccent, colors.primary)
         }
 
     Row(

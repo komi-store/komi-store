@@ -73,9 +73,10 @@ private fun MangaSwitch(
     val thumb = 22.dp
     val shape = RoundedCornerShape(personality.shape.cornerSmall)
     val track by animateColorAsState(
-        if (checked) colors.primary else colors.surfaceVariant,
+        if (checked) colors.primaryFill else colors.surfaceVariant,
         label = "komiSwitchTrack",
     )
+    val edge = if (checked) colors.outline else colors.controlOutline
     val thumbOffset by animateDpAsState(
         if (checked) trackWidth - thumb - 4.dp else 4.dp,
         label = "komiSwitchThumb",
@@ -103,7 +104,7 @@ private fun MangaSwitch(
                 .size(width = trackWidth, height = trackHeight)
                 .inkFocusRing(focused = { focused || hovered }, color = colors.primary)
                 .background(color = track.copy(alpha = track.alpha * alpha), shape = shape)
-                .border(width = 2.5.dp, color = colors.outline.copy(alpha = alpha), shape = shape),
+                .border(width = 1.dp, color = edge.copy(alpha = alpha), shape = shape),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
@@ -115,8 +116,8 @@ private fun MangaSwitch(
                         color = (if (checked) colors.onPrimary else colors.surface).copy(alpha = alpha),
                         shape = RoundedCornerShape(personality.shape.cornerSmall),
                     ).border(
-                        width = 2.dp,
-                        color = colors.outline.copy(alpha = alpha),
+                        width = 1.dp,
+                        color = edge.copy(alpha = alpha),
                         shape = RoundedCornerShape(personality.shape.cornerSmall),
                     ),
         )

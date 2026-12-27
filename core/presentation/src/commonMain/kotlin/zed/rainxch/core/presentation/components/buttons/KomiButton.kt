@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -158,9 +157,7 @@ private fun MangaButton(
     val borderColor =
         if (overrideColorsGiven || container == Color.Transparent) resolvedContentColor else colors.outline
     val stamped = !flat && container != Color.Transparent
-    val sweep =
-        emphasized && active &&
-            (variant == KomiButtonVariant.Primary || variant == KomiButtonVariant.Destructive)
+    val sweep = emphasized && active && variant == KomiButtonVariant.Primary
     val clipNeeded = personality.shape.cornerSmall > 0.dp || sweep
 
     val interaction = remember { MutableInteractionSource() }
@@ -179,7 +176,7 @@ private fun MangaButton(
             Modifier.inkPress(
                 pressProgress = { pressProgress.value },
                 hoverProgress = { hoverProgress.value },
-                shadow = DpOffset(metrics.shadow, metrics.shadow),
+                shadow = personality.shadow.button,
                 shadowColor = colors.shadow.copy(alpha = alpha),
                 shape = shape,
             )
@@ -207,7 +204,7 @@ private fun MangaButton(
                 ).then(
                     if (!flat) {
                         Modifier.border(
-                            width = metrics.border,
+                            width = personality.shape.borderButton,
                             color = borderColor.copy(alpha = borderColor.alpha * alpha),
                             shape = shape,
                         )
@@ -434,15 +431,13 @@ private data class ButtonMetrics(
     val labelRole: KomiTextRole,
     val icon: Dp,
     val gap: Dp,
-    val shadow: Dp,
-    val border: Dp,
 )
 
 private fun buttonMetrics(size: KomiButtonSize): ButtonMetrics =
     when (size) {
-        KomiButtonSize.Sm -> ButtonMetrics(34.dp, 14.dp, KomiTextRole.LabelSmall, 15.dp, 7.dp, 3.dp, 1.5.dp)
-        KomiButtonSize.Md -> ButtonMetrics(44.dp, 20.dp, KomiTextRole.Label, 18.dp, 9.dp, 4.dp, 2.5.dp)
-        KomiButtonSize.Lg -> ButtonMetrics(54.dp, 26.dp, KomiTextRole.LabelLarge, 22.dp, 10.dp, 5.dp, 3.dp)
+        KomiButtonSize.Sm -> ButtonMetrics(34.dp, 14.dp, KomiTextRole.LabelSmall, 15.dp, 7.dp)
+        KomiButtonSize.Md -> ButtonMetrics(44.dp, 20.dp, KomiTextRole.Label, 18.dp, 9.dp)
+        KomiButtonSize.Lg -> ButtonMetrics(54.dp, 26.dp, KomiTextRole.LabelLarge, 22.dp, 10.dp)
     }
 
 @Composable

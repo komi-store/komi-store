@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
+import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import zed.rainxch.core.presentation.components.surfaces.KomiSurfacePaper
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
@@ -34,6 +35,7 @@ fun DiagnosticsPreview(
     KomiSurface(
         modifier = modifier.fillMaxWidth(),
         paper = KomiSurfacePaper.Background,
+        elevation = KomiSurfaceElevation.Flat,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(

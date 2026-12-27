@@ -14,7 +14,7 @@ import zed.rainxch.githubstore.core.presentation.res.geist_mono
 import zed.rainxch.githubstore.core.presentation.res.jetbrains_mono
 import zed.rainxch.githubstore.core.presentation.res.khand
 import zed.rainxch.githubstore.core.presentation.res.lalezar
-import zed.rainxch.githubstore.core.presentation.res.noto_sans
+import zed.rainxch.githubstore.core.presentation.res.libre_franklin
 import zed.rainxch.githubstore.core.presentation.res.noto_sans_arabic
 import zed.rainxch.githubstore.core.presentation.res.noto_sans_bengali
 import zed.rainxch.githubstore.core.presentation.res.noto_sans_devanagari
@@ -72,7 +72,7 @@ object KomiFontFamily {
     fun blackHanSans(): FontFamily = heavy(Res.font.black_han_sans)
 
     @Composable
-    fun notoSans(): FontFamily = text(Res.font.noto_sans)
+    fun libreFranklin(): FontFamily = text(Res.font.libre_franklin)
 
     @Composable
     fun notoSansArabic(): FontFamily = text(Res.font.noto_sans_arabic)

@@ -23,7 +23,7 @@ fun StatusDot(
             MirrorStatus.OK -> colors.primary
             MirrorStatus.DEGRADED -> colors.primary
             MirrorStatus.DOWN -> colors.error
-            MirrorStatus.UNKNOWN -> colors.outline
+            MirrorStatus.UNKNOWN -> colors.controlOutline
         }
     Box(
         modifier =

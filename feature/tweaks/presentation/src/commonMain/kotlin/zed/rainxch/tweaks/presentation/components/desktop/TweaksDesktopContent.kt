@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
@@ -35,7 +34,6 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.presentation.personality.manga.decoration.gridPaper
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.section_app_block
 import zed.rainxch.githubstore.core.presentation.res.section_connectivity
@@ -97,7 +95,7 @@ fun TweaksDesktopContent(
                     .fillMaxHeight()
                     .background(colors.surface)
                     .drawBehind {
-                        val stroke = (if (isManga) 3.dp else 1.dp).toPx()
+                        val stroke = 1.dp.toPx()
                         drawLine(
                             color = if (isManga) colors.outline else colors.outlineVariant,
                             start = Offset(size.width - stroke / 2f, 0f),
@@ -213,9 +211,8 @@ private fun NavRow(
                     if (active) {
                         if (isManga) {
                             Modifier
-                                .hardShadow(DpOffset(3.dp, 3.dp), colors.shadow, shape)
-                                .background(colors.primary, shape)
-                                .border(2.5.dp, colors.outline, shape)
+                                .background(colors.primaryFill, shape)
+                                .border(1.dp, colors.outline, shape)
                         } else {
                             Modifier.background(colors.primary, shape)
                         }

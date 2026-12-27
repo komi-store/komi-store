@@ -16,6 +16,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.appLocale
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
@@ -35,7 +36,8 @@ fun KomiText(
 ) {
     val personality = LocalPersonality.current
     Text(
-        text = if (role.case.isUpper(personality.type)) text.toUpperCase(appLocale()) else text,
+        // Manga frames and tints its small labels already, so capitals on top make them shout.
+        text = if (role.case == KomiTextCase.Upper && personality !is MangaPersonality) text.toUpperCase(appLocale()) else text,
         modifier = modifier,
         color = if (color != Color.Unspecified) color else personality.colors.onSurface,
         autoSize = autoSize,

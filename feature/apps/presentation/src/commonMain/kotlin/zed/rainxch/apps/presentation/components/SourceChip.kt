@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 
 @Composable
 fun SourceChip(
@@ -29,6 +30,7 @@ fun SourceChip(
         color = colors.onPrimaryContainer,
         modifier =
             modifier
+                .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.cornerSmall))
                 .clip(RoundedCornerShape(shape.cornerSmall))
                 .background(colors.primaryContainer)
                 .padding(horizontal = 6.dp, vertical = 2.dp),

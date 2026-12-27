@@ -18,6 +18,7 @@ import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.whats_new_section_fixed
 import zed.rainxch.githubstore.core.presentation.res.whats_new_section_heads_up
@@ -31,7 +32,7 @@ fun SectionBlock(section: WhatsNewSection) {
 
         KomiSurface(
             modifier = Modifier.fillMaxWidth(),
-            elevation = KomiSurfaceElevation.Card,
+            elevation = if (LocalPersonality.current is MangaPersonality) KomiSurfaceElevation.Flat else KomiSurfaceElevation.Card,
         ) {
             Column(
                 modifier = Modifier

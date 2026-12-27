@@ -99,14 +99,14 @@ private fun MangaFab(
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val press = animateFloatAsState(if (pressed) 1f else 0f, label = "komiFabPress")
-    val shadow = DpOffset((5 - 5 * press.value).dp, (5 - 5 * press.value).dp)
+    val shadow = DpOffset((2 - 2 * press.value).dp, (2 - 2 * press.value).dp)
 
     val base =
         modifier
             .hardShadow(offset = shadow, color = colors.shadow, shape = shape)
             .clip(shape)
-            .background(colors.primary, shape)
-            .border(3.dp, colors.outline, shape)
+            .background(colors.primaryFill, shape)
+            .border(1.dp, colors.outline, shape)
             .inkFocusRing(focused = { focused || hovered }, color = colors.primary)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 

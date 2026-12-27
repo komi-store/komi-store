@@ -81,7 +81,6 @@ fun DiscoveryRepoCard(
         feed = feed,
         rank = rank,
         dailyStars = repo.dailyStars ?: 0,
-        version = repo.latestReleaseTag,
         compact = compact,
         index = index,
         ratingAverage = repo.ratingAverage,

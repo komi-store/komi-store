@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
@@ -40,7 +39,6 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.model.MotionLevel
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
@@ -76,6 +74,7 @@ fun KomiBadge(
     when (personality) {
         is MangaPersonality -> {
         val metrics = badgeMetrics(size)
+        val badgeFill = if (dot) fill else colors.onSurface
         val motionOff = personality.motion.level == MotionLevel.OFF
         val popScale = remember { Animatable(if (animate && !motionOff) 0f else 1f) }
         LaunchedEffect(animate) {
@@ -107,9 +106,8 @@ fun KomiBadge(
                 modifier
                     .then(transformMod)
                     .then(sizeMod)
-                    .hardShadow(DpOffset(metrics.shadow, metrics.shadow), colors.shadow)
-                    .background(fill)
-                    .border(metrics.border, colors.outline)
+                    .background(badgeFill)
+                    .border(personality.shape.borderChip, colors.outline)
                     .then(if (dot) Modifier else Modifier.padding(horizontal = metrics.padX))
                     .semanticsLabel(a11y),
             contentAlignment = Alignment.Center,
@@ -117,7 +115,7 @@ fun KomiBadge(
             if (text != null) {
                 Text(
                     text = text,
-                    color = fg,
+                    color = colors.background,
                     style = personality.type.labelSmall.copy(fontFeatureSettings = "tnum"),
                 )
             }
@@ -173,8 +171,6 @@ private fun Modifier.semanticsLabel(label: String?): Modifier =
 
 private data class BadgeMetrics(
     val height: Dp,
-    val border: Dp,
-    val shadow: Dp,
     val padX: Dp,
     val dot: Dp,
 )
@@ -183,16 +179,12 @@ private fun badgeMetrics(size: KomiBadgeSize): BadgeMetrics =
     when (size) {
         KomiBadgeSize.Sm -> BadgeMetrics(
             height = 16.dp,
-            border = 2.dp,
-            shadow = 1.5.dp,
             padX = 4.dp,
             dot = 9.dp
         )
 
         KomiBadgeSize.Md -> BadgeMetrics(
             height = 20.dp,
-            border = 2.dp,
-            shadow = 2.dp,
             padX = 5.dp,
             dot = 11.dp
         )

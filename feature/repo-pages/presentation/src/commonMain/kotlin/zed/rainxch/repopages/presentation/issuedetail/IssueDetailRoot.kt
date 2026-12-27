@@ -38,6 +38,7 @@ import zed.rainxch.core.presentation.components.surfaces.KomiSurfacePaper
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -271,7 +272,7 @@ private fun ThumbChip(
 ) {
     val colors = LocalPersonality.current.colors
     KomiSurface(
-        elevation = KomiSurfaceElevation.Raised,
+        elevation = if (LocalPersonality.current is MangaPersonality) KomiSurfaceElevation.Flat else KomiSurfaceElevation.Raised,
         onClick = if (enabled) onClick else null,
     ) {
         Row(

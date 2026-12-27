@@ -10,7 +10,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +39,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.reviews.ReviewVote
@@ -49,7 +47,6 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.reviews_downvote
@@ -72,17 +69,13 @@ internal fun VotePill(
     val manga = personality is MangaPersonality
     val ink =
         if (manga) {
-            Modifier
-                .hardShadow(offset = DpOffset(2.dp, 2.dp), color = colors.shadow)
-                .background(colors.outline)
-                .border(2.dp, colors.outline)
-                .padding(2.dp)
+            Modifier.background(if (onVote != null) colors.controlOutline else colors.divider).padding(1.dp)
         } else {
             Modifier
         }
     Row(
         modifier = modifier.height(VOTE_HEIGHT).then(ink),
-        horizontalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
+        horizontalArrangement = Arrangement.spacedBy(if (manga) 1.dp else SEGMENT_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onVote != null) {
@@ -108,7 +101,7 @@ private fun VoteSegment(
     val container by animateColorAsState(
         targetValue =
             when {
-                selected -> colors.primary
+                selected -> colors.primaryFill
                 manga -> colors.surface
                 else -> colors.surfaceVariant
             },

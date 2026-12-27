@@ -298,7 +298,7 @@ private fun DeviceAppItem(
             KomiText(
                 text = version,
                 role = KomiTextRole.Caption,
-                color = colors.outline,
+                color = colors.controlOutline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 96.dp),

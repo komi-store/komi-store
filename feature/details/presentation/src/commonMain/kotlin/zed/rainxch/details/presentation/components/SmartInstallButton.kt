@@ -1,5 +1,7 @@
 package zed.rainxch.details.presentation.components
 
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.core.presentation.utils.formatFileSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,6 +100,7 @@ import zed.rainxch.githubstore.core.presentation.res.verified_build
 import zed.rainxch.githubstore.core.presentation.res.verifying
 
 private val ButtonHeight = 56.dp
+private val InkShadow = 2.dp
 
 @Composable
 fun SmartInstallButton(
@@ -171,7 +174,7 @@ fun SmartInstallButton(
 
     val accent = when {
         !enabled && !isActiveDownload -> colors.surfaceContainerHigh
-        else -> colors.primary
+        else -> colors.primaryFill
     }
     val onAccent = when {
         !enabled && !isActiveDownload -> colors.disabledContent
@@ -335,6 +338,7 @@ private fun PrimaryAction(
         modifier = modifier
             .fillMaxWidth()
             .height(ButtonHeight)
+            .inkEdge(LocalPersonality.current, shape, shadow = if (enabled && !isActiveDownload) InkShadow else 0.dp)
             .clip(shape)
             .then(
                 if (isActiveDownload) {
@@ -504,7 +508,8 @@ private fun DownloadingLabel(
             }
             KomiText(
                 text = progressText,
-                role = KomiTextRole.Caption,
+                // Libre Franklin has no equal-width digits, so a running count would jitter.
+                role = if (LocalPersonality.current is MangaPersonality) KomiTextRole.Mono else KomiTextRole.Caption,
                 color = contentColor.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -566,6 +571,7 @@ private fun TrailingActionPill(
     Box(
         modifier = Modifier
             .size(width = ButtonHeight, height = ButtonHeight)
+            .inkEdge(LocalPersonality.current, pillShape, shadow = InkShadow)
             .clip(pillShape)
             .background(container)
             .clickable(onClick = onClick),
@@ -638,8 +644,9 @@ private fun InstalledSplitRow(
             modifier = Modifier
                 .weight(1f)
                 .height(ButtonHeight)
+                .inkEdge(LocalPersonality.current, rightShape, shadow = InkShadow)
                 .clip(rightShape)
-                .background(colors.primary)
+                .background(colors.primaryFill)
                 .clickable(onClick = onOpenApp),
             contentAlignment = Alignment.Center,
         ) {
@@ -712,6 +719,7 @@ private fun AttestationBadge(attestationStatus: AttestationStatus) {
                 icon = icon,
                 label = label,
                 checking = attestationStatus == AttestationStatus.CHECKING,
+                verified = attestationStatus == AttestationStatus.VERIFIED,
             )
         }
         if (explainer != null) {
@@ -729,16 +737,18 @@ private fun AttestationChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
     label: String,
     checking: Boolean,
+    verified: Boolean,
 ) {
     val colors = LocalPersonality.current.colors
+    val manga = LocalPersonality.current is MangaPersonality
     val shape = LocalPersonality.current.shape
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(shape.cornerSmall))
             .background(container)
             .border(
-                width = 0.5.dp,
-                color = colors.divider,
+                width = if (manga) 1.dp else 0.5.dp,
+                color = if (manga && verified) colors.outline else colors.divider,
                 shape = RoundedCornerShape(shape.cornerSmall),
             ),
     ) {

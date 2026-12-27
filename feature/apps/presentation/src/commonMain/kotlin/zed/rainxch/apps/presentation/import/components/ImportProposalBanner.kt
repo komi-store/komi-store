@@ -12,7 +12,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +29,8 @@ import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.external_import_proposal_banner_body
 import zed.rainxch.githubstore.core.presentation.res.external_import_proposal_banner_dismiss
@@ -46,6 +50,7 @@ fun ImportProposalBanner(
     Row(
         modifier =
             modifier
+                .inkEdge(LocalPersonality.current, RoundedCornerShape(shape.corner))
                 .clip(RoundedCornerShape(shape.corner))
                 .background(colors.primaryContainer)
                 .padding(12.dp),
@@ -84,12 +89,17 @@ fun ImportProposalBanner(
 
         Spacer(Modifier.width(8.dp))
 
-        KomiButton(
-            onClick = onReview,
-            label = stringResource(Res.string.external_import_proposal_banner_review),
-            variant = KomiButtonVariant.Text,
-            size = KomiButtonSize.Sm,
-        )
+        val isManga = LocalPersonality.current is MangaPersonality
+        CompositionLocalProvider(
+            LocalContentColor provides if (isManga) colors.onPrimaryContainer else LocalContentColor.current,
+        ) {
+            KomiButton(
+                onClick = onReview,
+                label = stringResource(Res.string.external_import_proposal_banner_review),
+                variant = KomiButtonVariant.Text,
+                size = KomiButtonSize.Sm,
+            )
+        }
 
         KomiIconButton(
             icon = Icons.Default.Close,

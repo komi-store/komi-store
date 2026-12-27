@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.presentation.components.GitHubStoreImage
 import zed.rainxch.core.presentation.components.chips.KomiChip
@@ -68,6 +69,8 @@ import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.core.presentation.utils.formatReleasedAgo
 import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.repo_card_new_badge
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -88,7 +91,6 @@ fun KomiRepoCard(
     imageUrl: String? = null,
     feed: KomiRepoCardFeed = KomiRepoCardFeed.Plain,
     rank: Int = 1,
-    version: String? = null,
     dailyStars: Int = 0,
     compact: Boolean = false,
     index: Int = 0,
@@ -170,7 +172,6 @@ fun KomiRepoCard(
                         feed = feed,
                         rank = rank,
                         dailyStars = dailyStars,
-                        version = version,
                         releasedAgoDays = releasedAgoDays,
                         colors = colors,
                     )
@@ -208,7 +209,6 @@ fun KomiRepoCard(
                         feed = feed,
                         rank = rank,
                         dailyStars = dailyStars,
-                        version = version,
                         releasedAgoDays = releasedAgoDays,
                         colors = colors,
                     )
@@ -243,7 +243,7 @@ fun KomiRepoCard(
 
             HorizontalDivider(
                 modifier = Modifier.padding(top = if (compact) 9.dp else 12.dp),
-                thickness = 2.dp,
+                thickness = if (LocalPersonality.current is MangaPersonality) 1.dp else 2.dp,
                 color = colors.divider,
             )
             Row(
@@ -298,6 +298,9 @@ fun KomiRepoCard(
     }
 }
 
+// Shallower spikes than the default, so a four character count stays clear of them.
+private val BurstShape = StarburstShape(innerRatio = 0.8f)
+
 private fun inkAvatarFilter(dark: Boolean): ColorFilter {
     val saturation = 0.15f
     val contrast = if (dark) 1.05f else 1.15f
@@ -349,6 +352,7 @@ private fun CardIconTile(
     val hasImage = !imageUrl.isNullOrBlank()
     when (LocalPersonality.current) {
         is MangaPersonality -> {
+            val iconTone = if (colors.screentoneOpacity > 0f) colors.screentoneOpacity + 0.06f else 0f
             Box(
                 modifier =
                     Modifier
@@ -361,10 +365,10 @@ private fun CardIconTile(
                             } else {
                                 Modifier.screentoneFill(
                                     color = colors.onSurface,
-                                    opacity = colors.screentoneOpacity + 0.06f,
+                                    opacity = iconTone,
                                 )
                             },
-                        ).border(width = 2.5.dp, color = colors.outline),
+                        ).border(width = 1.dp, color = colors.outline),
                 contentAlignment = Alignment.Center,
             ) {
                 if (hasImage) {
@@ -375,7 +379,7 @@ private fun CardIconTile(
                                 .matchParentSize()
                                 .halftoneOverlay(
                                     color = colors.onSurface,
-                                    opacity = colors.screentoneOpacity + 0.06f,
+                                    opacity = iconTone,
                                 ),
                         colorFilter = if (colors.isDark) InkAvatarFilterNight else InkAvatarFilterDay,
                     )
@@ -412,7 +416,6 @@ private fun CardBadge(
     feed: KomiRepoCardFeed,
     rank: Int,
     dailyStars: Int,
-    version: String?,
     releasedAgoDays: Int,
     colors: PersonalityColors,
 ) {
@@ -431,11 +434,7 @@ private fun CardBadge(
                 }
 
                 KomiRepoCardFeed.Release -> {
-                    NewReleaseStamp(
-                        version = version,
-                        showStamp = releasedAgoDays <= 7,
-                        colors = colors,
-                    )
+                    if (releasedAgoDays <= 7) NewReleaseTag(colors = colors)
                 }
 
                 KomiRepoCardFeed.Plain -> {}
@@ -465,24 +464,18 @@ private fun RankStamp(
                 Modifier
                     .matchParentSize()
                     .clip(CircleShape)
-                    .background(colors.primary)
-                    .border(width = 2.5.dp, color = colors.outline, shape = CircleShape),
-        )
-        Box(
-            modifier =
-                Modifier
-                    .matchParentSize()
-                    .padding(
-                        3.dp,
-                    ).border(
-                        width = 1.5.dp,
-                        color = colors.onPrimary.copy(alpha = 0.55f),
-                        shape = CircleShape,
-                    ),
+                    .background(colors.primaryFill)
+                    .border(width = 1.dp, color = colors.outline, shape = CircleShape),
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            KomiText(text = "NO.", role = KomiTextRole.Overline, color = colors.onPrimary)
-            KomiText(text = rank.toString().padStart(2, '0'), role = KomiTextRole.Numeral, color = colors.onPrimary)
+            KomiText(text = "No.", role = KomiTextRole.LabelSmall, color = colors.onPrimary)
+            // Three digits at the numeral size run over the edge.
+            KomiText(
+                text = rank.toString().padStart(2, '0'),
+                role = if (rank < 100) KomiTextRole.Numeral else KomiTextRole.CardTitle,
+                color = colors.onPrimary,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -497,8 +490,8 @@ private fun BurstBadge(
             modifier =
                 Modifier
                     .matchParentSize()
-                    .background(color = colors.primary, shape = StarburstShape())
-                    .border(width = 2.dp, color = colors.outline, shape = StarburstShape()),
+                    .background(color = colors.primaryFill, shape = BurstShape)
+                    .border(width = 1.dp, color = colors.outline, shape = BurstShape),
         )
         KomiText(
             text = text,
@@ -510,32 +503,18 @@ private fun BurstBadge(
 }
 
 @Composable
-private fun NewReleaseStamp(
-    version: String?,
-    showStamp: Boolean,
-    colors: PersonalityColors,
-) {
-    if (!showStamp) return
-    Column(horizontalAlignment = Alignment.End) {
-        Box(
-            modifier =
-                Modifier
-                    .rotate(2f)
-                    .background(color = colors.primary)
-                    .border(width = 2.dp, color = colors.outline)
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-        ) {
-            KomiText(text = "New Release", role = KomiTextRole.Overline, color = colors.onPrimary)
-        }
-        if (version != null) {
-            KomiText(
-                text = "v$version",
-                role = KomiTextRole.Mono,
-                color = colors.onSurface,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
+private fun NewReleaseTag(colors: PersonalityColors) {
+    KomiText(
+        text = stringResource(Res.string.repo_card_new_badge),
+        role = KomiTextRole.LabelSmall,
+        color = colors.onPrimary,
+        maxLines = 1,
+        modifier =
+            Modifier
+                .background(color = colors.primaryFill)
+                .border(width = 1.dp, color = colors.outline)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
 
 @Composable
@@ -550,7 +529,7 @@ private fun ClassicBadge(
         when (feed) {
             KomiRepoCardFeed.Popular -> "No. $rank"
             KomiRepoCardFeed.Trending -> "+${fmtCompact(dailyStars)}"
-            KomiRepoCardFeed.Release -> "New"
+            KomiRepoCardFeed.Release -> stringResource(Res.string.repo_card_new_badge)
             KomiRepoCardFeed.Plain -> ""
         }
     val show =
@@ -668,7 +647,6 @@ private fun PreviewCards() {
             releasedAgoDays = 5,
             feed = KomiRepoCardFeed.Trending,
             dailyStars = 980,
-            version = "1.17.0",
             onOpen = {},
         )
         KomiRepoCard(
@@ -681,7 +659,6 @@ private fun PreviewCards() {
             downloads = 12040000,
             releasedAgoDays = 3,
             feed = KomiRepoCardFeed.Release,
-            version = "10.9.11",
             onOpen = {},
         )
     }

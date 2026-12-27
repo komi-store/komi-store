@@ -61,7 +61,7 @@ fun KomiRadioButton(
                         .size(22.dp)
                         .inkFocusRing(focused = { focused || hovered }, color = colors.primary)
                         .background(color = colors.surface.copy(alpha = alpha), shape = shape)
-                        .border(width = 2.5.dp, color = colors.outline.copy(alpha = alpha), shape = shape),
+                        .border(width = 1.dp, color = colors.controlOutline.copy(alpha = alpha), shape = shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

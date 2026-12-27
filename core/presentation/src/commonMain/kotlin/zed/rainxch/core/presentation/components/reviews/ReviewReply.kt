@@ -21,6 +21,7 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.core.presentation.utils.formatRelativeLong
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -47,7 +48,7 @@ internal fun ReplyBubble(
             modifier
                 .fillMaxWidth()
                 .background(if (manga) colors.surface else colors.primaryContainer, shape)
-                .then(if (manga) Modifier.border(2.dp, colors.outline, shape) else Modifier)
+                .then(if (manga) Modifier.border(1.dp, colors.outline, shape) else Modifier)
                 .padding(start = 12.dp, end = 12.dp, top = TAIL_HEIGHT + 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -85,7 +86,8 @@ private fun DeveloperBadge() {
         maxLines = 1,
         modifier =
             Modifier
-                .background(colors.primary, if (personality is MangaPersonality) RectangleShape else CircleShape)
+                .background(colors.primaryFill, if (personality is MangaPersonality) RectangleShape else CircleShape)
+                .inkEdge(personality)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }

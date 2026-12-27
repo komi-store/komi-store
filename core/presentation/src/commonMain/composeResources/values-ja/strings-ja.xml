@@ -1407,8 +1407,9 @@
     <string name="repo_pages_pr_draft">ドラフト</string>
 
     <!-- Feed / For You masthead, sidebar, categories -->
-    <string name="feed_end_cap">続く · TO BE CONTINUED</string>
-    <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
+    <string name="feed_end_cap">続く</string>
+    <string name="repo_card_new_badge">新着</string>
+    <string name="feed_masthead_subtitle">発見 · アプリを見つける</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
     <string name="sidebar_browse_jp">航行</string>
@@ -1421,7 +1422,8 @@
     <string name="feed_masthead_title">Komi Store</string>
     <string name="feed_masthead_title_accent">Store</string>
     <string name="platform_section_ios">iOS</string>
-    <string name="paper_nord">Nord</string>
+    <string name="paper_dusk">夕方</string>
+    <string name="paper_rain">雨</string>
     <string name="appearance_section_paper">ペーパー</string>
     <string name="bottom_nav_top_charts_title">ランキング</string>
     <string name="cd_more_actions">その他の操作</string>

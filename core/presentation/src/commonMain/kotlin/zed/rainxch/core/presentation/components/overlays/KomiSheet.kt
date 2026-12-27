@@ -62,7 +62,7 @@ import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
 import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
-import zed.rainxch.core.presentation.personality.manga.decoration.screentoneCorner
+import zed.rainxch.core.presentation.personality.manga.decoration.paperCorner
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.model.MotionLevel
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
@@ -184,7 +184,7 @@ private fun MangaBottomSheet(
         dragHandle = null,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(4.dp).background(colors.outline))
+            Box(Modifier.fillMaxWidth().height(2.dp).background(colors.outline))
             MangaSheetInner(
                 personality = personality,
                 title = title,
@@ -246,9 +246,9 @@ private fun MangaCenterDialog(
                             scaleY = 0.92f + 0.08f * p
                             alpha = p
                             rotationZ = -0.5f * (1f - p)
-                        }.hardShadow(DpOffset(14.dp, 14.dp), colors.shadow)
+                        }.hardShadow(DpOffset(3.dp, 3.dp), colors.shadow)
                         .background(colors.background)
-                        .border(personality.shape.borderPanel + 1.dp, colors.outline),
+                        .border(personality.shape.borderPanel, colors.outline),
             ) {
                 MangaSheetInner(
                     personality = personality,
@@ -296,13 +296,7 @@ private fun MangaSheetInner(
     val colors = personality.colors
     val toneMod =
         if (screentone) {
-            Modifier.screentoneCorner(
-                color = colors.onSurface,
-                opacity = colors.screentoneOpacity,
-                boost = 1.6f,
-                regionWidth = 150.dp,
-                regionHeight = 110.dp,
-            )
+            Modifier.paperCorner(personality)
         } else {
             Modifier
         }
@@ -326,7 +320,7 @@ private fun MangaSheetInner(
                     .padding(bottom = if (title != null) 12.dp else 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(width = 46.dp, height = 5.dp).background(colors.outline))
+                Box(Modifier.size(width = 46.dp, height = 5.dp).background(colors.controlOutline))
             }
         }
 
@@ -340,8 +334,8 @@ private fun MangaSheetInner(
                 Box(
                     Modifier
                         .size(width = 10.dp, height = 18.dp)
-                        .background(colors.primary, MangaMarkerShape)
-                        .border(2.dp, colors.outline, MangaMarkerShape),
+                        .background(colors.primaryFill, MangaMarkerShape)
+                        .border(1.dp, colors.outline, MangaMarkerShape),
                 )
                 KomiText(
                     text = title,
@@ -389,9 +383,9 @@ private fun CloseStamp(
             modifier =
                 Modifier
                     .size(38.dp)
-                    .hardShadow(DpOffset(3.dp, 3.dp), colors.shadow)
+                    .hardShadow(DpOffset(2.dp, 2.dp), colors.shadow)
                     .background(colors.surface)
-                    .border(3.dp, colors.outline),
+                    .border(1.dp, colors.outline),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

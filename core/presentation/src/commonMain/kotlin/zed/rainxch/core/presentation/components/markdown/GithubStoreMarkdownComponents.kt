@@ -14,6 +14,8 @@ import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.personality.MangaPersonality
 
 fun githubStoreMarkdownComponents(
     imageTransformer: ImageTransformer,
@@ -41,7 +43,9 @@ fun githubStoreMarkdownComponents(
                     imageTransformer = imageTransformer,
                 )
             } else {
-                SyntaxHighlightedCode(model, isDark)
+                val personality = LocalPersonality.current
+                val dark = if (personality is MangaPersonality) personality.colors.isDark else isDark
+                SyntaxHighlightedCode(model, dark)
             }
         },
         image = { model -> LinkAwareMarkdownImage(model.content, model.node, imageTransformer) },

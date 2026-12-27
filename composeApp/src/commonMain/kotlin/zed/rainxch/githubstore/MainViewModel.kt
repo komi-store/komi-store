@@ -137,6 +137,12 @@ class MainViewModel(
         }
 
         viewModelScope.launch {
+            tweaksRepository.getRainMotion().collect { motion ->
+                _state.update { it.copy(rainMotion = motion) }
+            }
+        }
+
+        viewModelScope.launch {
             tweaksRepository.getContentWidth().collect { width ->
                 _state.update { it.copy(contentWidth = width) }
             }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import zed.rainxch.core.presentation.personality.manga.decoration.inkEdge
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.tweaks.presentation.TweaksAction
 import zed.rainxch.tweaks.presentation.TweaksState
@@ -140,6 +141,7 @@ private fun TranslationTargetDropdown(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .inkEdge(personality, RoundedCornerShape(personality.shape.corner), color = colors.controlOutline)
                 .clip(RoundedCornerShape(personality.shape.corner))
                 .background(colors.surface)
                 .clickable(onClick = { onAction(TweaksAction.OnTranslationTargetPickerOpen) })

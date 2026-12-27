@@ -38,7 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
@@ -52,7 +51,6 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
-import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.personality.usesDecor
 import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
@@ -126,7 +124,7 @@ fun DesktopSidebar(
                 ).fillMaxHeight()
                 .background(colors.surface)
                 .drawBehind {
-                    val w = (if (isManga) 3.dp else 1.dp).toPx()
+                    val w = 1.dp.toPx()
                     drawRect(
                         color = if (isManga) colors.outline else colors.outlineVariant,
                         topLeft = Offset(size.width - w, 0f),
@@ -219,7 +217,7 @@ private fun SidebarSideHeading(
                 modifier =
                     Modifier
                         .width(30.dp)
-                        .height(2.5.dp)
+                        .height(if (LocalPersonality.current is MangaPersonality) 1.dp else 2.5.dp)
                         .background(colors.outline),
             )
         }
@@ -269,20 +267,10 @@ private fun SidebarNavRow(
     val rowModifier =
         Modifier
             .fillMaxWidth()
-            .then(
-                if (selected && isManga) {
-                    Modifier.hardShadow(
-                        offset = DpOffset(3.dp, 3.dp),
-                        color = colors.shadow,
-                        shape = shape,
-                    )
-                } else {
-                    Modifier
-                },
-            ).clip(shape)
-            .then(if (selected) Modifier.background(colors.primary) else Modifier.hoverWash(colors.onSurface))
+            .clip(shape)
+            .then(if (selected) Modifier.background(colors.primaryFill) else Modifier.hoverWash(colors.onSurface))
             .border(
-                width = if (selected && isManga) 2.5.dp else 0.dp,
+                width = if (selected && isManga) 1.dp else 0.dp,
                 color = if (selected && isManga) colors.outline else Color.Transparent,
                 shape = shape,
             ).clickable(onClick = onClick)
@@ -401,8 +389,8 @@ private fun SidebarPlatformRow(
                         if (selected) {
                             if (isManga) {
                                 Modifier.border(
-                                    2.dp,
-                                    colors.outline,
+                                    1.dp,
+                                    colors.controlOutline,
                                     RoundedCornerShape(LocalPersonality.current.shape.cornerSmall),
                                 )
                             } else {
@@ -484,8 +472,8 @@ private fun SidebarCategoryRow(
                         if (selected) {
                             if (isManga) {
                                 Modifier.border(
-                                    2.dp,
-                                    colors.outline,
+                                    1.dp,
+                                    colors.controlOutline,
                                     RoundedCornerShape(LocalPersonality.current.shape.cornerSmall),
                                 )
                             } else {
@@ -530,7 +518,7 @@ private fun InkCheckbox(checked: Boolean) {
     val shape = if (isManga) RectangleShape else RoundedCornerShape(4.dp)
     val borderColor =
         if (isManga) {
-            colors.outline
+            if (checked) colors.outline else colors.controlOutline
         } else if (checked) {
             colors.primary
         } else {
@@ -541,8 +529,8 @@ private fun InkCheckbox(checked: Boolean) {
             Modifier
                 .size(14.dp)
                 .clip(shape)
-                .background(if (checked) colors.primary else Color.Transparent)
-                .border(if (isManga) 2.dp else 1.5.dp, borderColor, shape),
+                .background(if (checked) colors.primaryFill else Color.Transparent)
+                .border(if (isManga) 1.dp else 1.5.dp, borderColor, shape),
         contentAlignment = Alignment.Center,
     ) {
         if (checked) {
@@ -570,7 +558,7 @@ private fun InkDiamond(filled: Boolean) {
                         if (filled) {
                             Modifier.background(colors.primary)
                         } else {
-                            Modifier.border(1.5.dp, colors.onSurfaceVariant)
+                            Modifier.border(1.dp, colors.onSurfaceVariant)
                         },
                     ),
         )

@@ -131,10 +131,10 @@ private fun MangaBottomBar(
                             Modifier
                                 .size(width = 48.dp, height = 30.dp)
                                 .background(
-                                    color = if (selected) colors.primary else Color.Transparent,
+                                    color = if (selected) colors.primaryFill else Color.Transparent,
                                     shape = pillShape,
                                 ).border(
-                                    width = 2.5.dp,
+                                    width = 1.dp,
                                     color = if (selected) colors.outline else Color.Transparent,
                                     shape = pillShape,
                                 ),

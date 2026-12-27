@@ -42,9 +42,9 @@ fun ReviewsEmpty(
         if (personality is MangaPersonality) {
             Modifier
                 .rotate(MANGA_PLATE_TILT)
-                .hardShadow(offset = DpOffset(3.dp, 3.dp), color = colors.shadow)
+                .hardShadow(offset = DpOffset(2.dp, 2.dp), color = colors.shadow)
                 .background(colors.surface)
-                .border(3.dp, colors.outline)
+                .border(1.dp, colors.outline)
         } else {
             Modifier.background(colors.primaryContainer, MaterialShapes.SoftBurst.toShape())
         }

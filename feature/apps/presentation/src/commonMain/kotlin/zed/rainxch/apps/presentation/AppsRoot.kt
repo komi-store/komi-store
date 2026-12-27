@@ -3,6 +3,7 @@
 package zed.rainxch.apps.presentation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import zed.rainxch.core.presentation.layout.CardGridSpec
 import zed.rainxch.core.presentation.layout.rememberWidthCappedStaggeredCells
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
+import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
@@ -235,6 +237,8 @@ fun AppsScreen(
             KomiFab(
                 icon = Icons.Rounded.Add,
                 contentDescription = stringResource(Res.string.add_by_link),
+                // In line with the cards, so its edge and theirs do not add up to one thick bar.
+                modifier = if (LocalPersonality.current is MangaPersonality) Modifier.offset(x = 4.dp) else Modifier,
                 onClick = {
                     onAction(AppsAction.OnAddByLinkClick)
                 },

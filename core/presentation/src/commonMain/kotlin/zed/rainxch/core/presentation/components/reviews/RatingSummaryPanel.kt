@@ -130,9 +130,9 @@ private fun AverageBadge(
                 Modifier
                     .size(76.dp)
                     .rotate(MANGA_STAMP_TILT)
-                    .hardShadow(offset = DpOffset(3.dp, 3.dp), color = colors.shadow)
-                    .background(colors.primary)
-                    .border(3.dp, colors.outline),
+                    .hardShadow(offset = DpOffset(2.dp, 2.dp), color = colors.shadow)
+                    .background(colors.primaryFill)
+                    .border(1.dp, colors.outline),
             contentAlignment = Alignment.Center,
         ) {
             AverageText(average = average, color = colors.onPrimary)
@@ -159,11 +159,17 @@ private fun AverageText(
     color: Color,
 ) {
     if (average != null) {
+        val personality = LocalPersonality.current
+        val type = personality.type
+        val style =
+            if (personality is MangaPersonality) {
+                type.numeral.copy(fontSize = type.display.fontSize, lineHeight = type.display.lineHeight)
+            } else {
+                type.displayEmphasized
+            }
         BasicText(
             text = formatAverage(average),
-            style =
-                LocalPersonality.current.type.displayEmphasized
-                    .copy(color = color),
+            style = style.copy(color = color),
         )
     } else {
         KomiIcon(imageVector = Icons.Rounded.StarBorder, contentDescription = null, tint = color, modifier = Modifier.size(36.dp))
@@ -206,7 +212,7 @@ private fun StarBar(
                         !selected -> Modifier
 
                         // Manga's container is the bar's own red, so the row gets an ink frame instead.
-                        manga -> Modifier.border(2.dp, colors.outline)
+                        manga -> Modifier.border(1.dp, colors.outline)
 
                         else -> Modifier.background(colors.primaryContainer, rowShape)
                     },
@@ -247,7 +253,7 @@ private fun BarTrack(
                 .height(if (manga) 12.dp else 10.dp)
                 .clip(shape)
                 .background(if (manga) colors.surface else colors.surfaceVariant)
-                .then(if (manga) Modifier.border(2.dp, colors.outline) else Modifier),
+                .then(if (manga) Modifier.border(1.dp, colors.outline) else Modifier),
     ) {
         Box(
             modifier =

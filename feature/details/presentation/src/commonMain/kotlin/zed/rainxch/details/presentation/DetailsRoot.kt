@@ -436,7 +436,12 @@ fun DetailsRoot(
                             viewModel.onAction(DetailsAction.OnConfirmUninstall)
                         },
                         label = stringResource(Res.string.uninstall),
-                        variant = KomiButtonVariant.Text,
+                        variant =
+                            if (LocalPersonality.current is MangaPersonality) {
+                                KomiButtonVariant.Destructive
+                            } else {
+                                KomiButtonVariant.Text
+                            },
                         size = KomiButtonSize.Sm,
                     )
                 },

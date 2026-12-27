@@ -51,7 +51,7 @@ fun LazyListScope.logs(state: DetailsState) {
                 if (log.result is LogResult.Error) {
                     colors.error
                 } else {
-                    colors.outline
+                    colors.controlOutline
                 },
         )
     }

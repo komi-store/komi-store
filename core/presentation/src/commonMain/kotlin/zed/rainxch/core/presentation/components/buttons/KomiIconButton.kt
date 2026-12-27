@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import zed.rainxch.core.presentation.components.bars.LocalInBar
@@ -134,7 +133,7 @@ private fun MangaIconButton(
             Modifier.inkPress(
                 pressProgress = { pressProgress.value },
                 hoverProgress = { hoverProgress.value },
-                shadow = DpOffset(metrics.shadow, metrics.shadow),
+                shadow = personality.shadow.button,
                 shadowColor = colors.shadow.copy(alpha = alpha),
                 shape = shape,
             )
@@ -162,7 +161,7 @@ private fun MangaIconButton(
                     .then(
                         if (!flat) {
                             Modifier.border(
-                                width = metrics.border,
+                                width = personality.shape.borderButton,
                                 color = borderColor.copy(alpha = alpha),
                                 shape = shape,
                             )

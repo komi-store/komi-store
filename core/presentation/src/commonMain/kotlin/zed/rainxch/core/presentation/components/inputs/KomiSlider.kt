@@ -30,11 +30,11 @@ fun KomiSlider(
         onValueChangeFinished = onValueChangeFinished,
         colors =
             SliderDefaults.colors(
-                thumbColor = colors.primary,
-                activeTrackColor = colors.primary,
+                thumbColor = colors.primaryFill,
+                activeTrackColor = colors.primaryFill,
                 inactiveTrackColor = if (isManga) colors.surfaceVariant else colors.surfaceVariant,
                 activeTickColor = colors.onPrimary,
-                inactiveTickColor = colors.outline,
+                inactiveTickColor = colors.controlOutline,
             ),
     )
 }

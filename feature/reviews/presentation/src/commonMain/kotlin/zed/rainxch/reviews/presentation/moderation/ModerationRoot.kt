@@ -173,7 +173,7 @@ private fun StatusFilter(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ModerationStatus.entries.forEachIndexed { index, entry ->
+        ModerationStatus.entries.forEach { entry ->
             KomiChip(
                 label =
                     stringResource(
@@ -186,7 +186,6 @@ private fun StatusFilter(
                 kind = KomiChipKind.Filter,
                 size = KomiChipSize.Sm,
                 selected = status == entry,
-                index = index,
                 onClick = { onStatusChange(entry) },
             )
         }

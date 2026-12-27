@@ -1,6 +1,7 @@
 package zed.rainxch.core.presentation.personality
 
 import androidx.compose.runtime.Immutable
+import zed.rainxch.core.domain.model.appearance.RainMotion
 import zed.rainxch.core.presentation.personality.manga.HeadlineMarker
 import zed.rainxch.core.presentation.personality.manga.MangaAccent
 import zed.rainxch.core.presentation.personality.manga.MangaPaper
@@ -19,6 +20,8 @@ import zed.rainxch.core.presentation.personality.model.PersonalityType
 
 @Immutable
 data class MangaPersonality(
+    val paper: MangaPaper,
+    val rain: RainMotion,
     override val colors: PersonalityColors,
     override val type: PersonalityType,
     override val shape: PersonalityShape,
@@ -37,10 +40,13 @@ data class MangaPersonality(
 fun mangaPersonality(
     paper: MangaPaper = MangaPaper.DAY,
     accent: MangaAccent = MangaAccent.CRIMSON,
+    rain: RainMotion = RainMotion.GENTLE,
     motion: MotionLevel = MotionLevel.SUBTLE,
     headlineMarker: HeadlineMarker = HeadlineMarker.Stamp,
 ): MangaPersonality =
     MangaPersonality(
+        paper = paper,
+        rain = rain,
         colors = mangaColors(paper, accent),
         type = MangaType,
         shape = MangaShape,

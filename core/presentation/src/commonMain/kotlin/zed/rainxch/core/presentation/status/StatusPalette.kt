@@ -1,8 +1,17 @@
 package zed.rainxch.core.presentation.status
 
 import androidx.compose.ui.graphics.Color
+import zed.rainxch.core.presentation.personality.manga.StatusColorsTinted
 
-fun statusColors(dark: Boolean): StatusColors = if (dark) StatusColorsDark else StatusColorsLight
+fun statusColors(
+    dark: Boolean,
+    tintedPaper: Boolean = false,
+): StatusColors =
+    when {
+        tintedPaper -> StatusColorsTinted
+        dark -> StatusColorsDark
+        else -> StatusColorsLight
+    }
 
 private val StatusColorsLight =
     StatusColors(

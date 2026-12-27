@@ -1,5 +1,6 @@
 package zed.rainxch.core.presentation.personality.manga.decoration
 
+import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -20,6 +21,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import zed.rainxch.core.presentation.personality.MangaPersonality
+import zed.rainxch.core.presentation.personality.Personality
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -58,6 +61,22 @@ fun Modifier.hardShadow(
         translate(dx, dy) {
             drawOutline(outline = outline, color = color)
         }
+    }
+
+// Manga's thin line, with an optional short ink shadow, for blocks that are not Komi components.
+// Goes before the clip, which would cut the shadow off. Classic sets such blocks apart by color alone.
+fun Modifier.inkEdge(
+    personality: Personality,
+    shape: Shape = RectangleShape,
+    color: Color = personality.colors.outline,
+    shadow: Dp = 0.dp,
+): Modifier =
+    if (personality is MangaPersonality) {
+        this
+            .then(if (shadow > 0.dp) Modifier.hardShadow(DpOffset(shadow, shadow), personality.colors.shadow, shape) else Modifier)
+            .border(1.dp, color, shape)
+    } else {
+        this
     }
 
 fun Modifier.hardShadow(
@@ -110,45 +129,6 @@ fun Modifier.speedLines(
                     alpha = opacity,
                 )
             }
-        }
-    }
-
-// Top-right corner wash: a dot lattice radial-masked from the top-right corner (opaque at
-// the corner, fading to nothing by 70% of the region diagonal). Draws behind content.
-fun Modifier.screentoneCorner(
-    color: Color,
-    opacity: Float,
-    boost: Float = 1f,
-    regionWidth: Dp = 120.dp,
-    regionHeight: Dp = 90.dp,
-    dotRadius: Float = 1.1f,
-    spacing: Float = 5f,
-): Modifier =
-    drawWithCache {
-        val wPx = regionWidth.toPx()
-        val hPx = regionHeight.toPx()
-        val maskRadius = hypot(wPx, hPx) * 0.7f
-        val bw = wPx.coerceAtMost(size.width).roundToInt().coerceAtLeast(1)
-        val bh = hPx.coerceAtMost(size.height).roundToInt().coerceAtLeast(1)
-        val region = ImageBitmap(bw, bh)
-        val canvas = Canvas(region)
-        val paint = Paint().apply { isAntiAlias = true }
-        var y = 0f
-        while (y <= bh) {
-            var x = 0f
-            while (x <= bw) {
-                val falloff = (1f - hypot(bw - x, y) / maskRadius).coerceIn(0f, 1f)
-                if (falloff > 0f) {
-                    paint.color = color.copy(alpha = opacity * boost * falloff)
-                    canvas.drawCircle(Offset(x, y), dotRadius, paint)
-                }
-                x += spacing
-            }
-            y += spacing
-        }
-        onDrawBehind {
-            val left = (size.width - bw).coerceAtLeast(0f)
-            drawImage(image = region, topLeft = Offset(left, 0f))
         }
     }
 
