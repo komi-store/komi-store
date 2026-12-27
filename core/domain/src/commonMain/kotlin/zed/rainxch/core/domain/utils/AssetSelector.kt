@@ -17,6 +17,10 @@ object AssetSelector {
     private const val DEVICE_VARIANT_MOBILE = 2
     private const val DEVICE_VARIANT_DEFAULT = 1
     private const val DEVICE_VARIANT_LEANBACK = 0
+    private const val DEVICE_VARIANT_OLD_DEVICE = 0
+
+    // Brave ships this next to Bravearm64Universal.apk and recommends it only for old devices.
+    private const val BRAVE_OLD_DEVICE_APK = "bravemonoarm64.apk"
 
     private val debugRegex = boundary("debug")
     private val unstableRegex = boundary("nightly", "canary", "snapshot")
@@ -91,6 +95,7 @@ object AssetSelector {
         val name = assetName.lowercase()
         if (!name.endsWith(".apk")) return DEVICE_VARIANT_DEFAULT
         return when {
+            name == BRAVE_OLD_DEVICE_APK -> DEVICE_VARIANT_OLD_DEVICE
             mobileRegex.containsMatchIn(name) -> DEVICE_VARIANT_MOBILE
             leanbackRegex.containsMatchIn(name) -> DEVICE_VARIANT_LEANBACK
             else -> DEVICE_VARIANT_DEFAULT

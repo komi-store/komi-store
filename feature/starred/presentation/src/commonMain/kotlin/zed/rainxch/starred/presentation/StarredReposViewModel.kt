@@ -4,17 +4,15 @@ package zed.rainxch.starred.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -37,44 +35,21 @@ class StarredReposViewModel(
     private val favouritesRepository: FavouritesRepository,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
-    private var hasLoadedInitialData = false
-
     private val _state = MutableStateFlow(StarredReposState())
-    val state =
-        _state
-            .map { state ->
-                val matching = filterStarred(state.starredRepositories, state.searchQuery)
-                val installable = matching.filter { it.latestRelease != null }
-                state.copy(
-                    filteredRepositories = if (state.showAllStarred) matching else installable.toImmutableList(),
-                    notInstallableCount = matching.size - installable.size,
-                )
-            }.flowOn(Dispatchers.Default)
-            .onStart {
-                if (!hasLoadedInitialData) {
-                    checkAuthAndLoad()
-                    hasLoadedInitialData = true
+    val state = _state.asStateFlow()
+
+    init {
+        checkAuthAndLoad()
+        viewModelScope.launch {
+            _state
+                .map { it.filterInputs() }
+                .distinctUntilChanged()
+                .map { it.filterRows() }
+                .flowOn(Dispatchers.Default)
+                .collect { filtered ->
+                    _state.update { filtered.applyTo(it) }
                 }
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = StarredReposState(),
-            )
-
-    private fun filterStarred(
-        repositories: ImmutableList<StarredRepositoryUi>,
-        query: String,
-    ): ImmutableList<StarredRepositoryUi> {
-        val normalized = query.trim().lowercase()
-        if (normalized.isBlank()) return repositories
-
-        return repositories
-            .filter { repository ->
-                repository.repoName.lowercase().contains(normalized) ||
-                    repository.repoOwner.lowercase().contains(normalized) ||
-                    repository.repoDescription?.lowercase()?.contains(normalized) == true ||
-                    repository.primaryLanguage?.lowercase()?.contains(normalized) == true
-            }.toImmutableList()
+        }
     }
 
     private suspend fun lastSyncSubtitle(lastSyncTime: Long?): String? {

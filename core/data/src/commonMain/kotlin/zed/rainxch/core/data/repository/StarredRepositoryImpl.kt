@@ -37,6 +37,7 @@ import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.utils.isWindowsInstaller
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -312,7 +313,7 @@ class StarredRepositoryImpl(
             }
 
             Platform.WINDOWS -> {
-                name.endsWith(".msi") || name.endsWith(".exe")
+                isWindowsInstaller(name)
             }
 
             Platform.MACOS -> {
@@ -436,7 +437,7 @@ internal fun starStateOf(status: HttpStatusCode): Boolean? =
 
 private fun matchesAnyPlatform(assetName: String): Boolean {
     val name = assetName.lowercase()
-    return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
+    return name.endsWith(".apk") || isWindowsInstaller(name) ||
         name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
         name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
 }
