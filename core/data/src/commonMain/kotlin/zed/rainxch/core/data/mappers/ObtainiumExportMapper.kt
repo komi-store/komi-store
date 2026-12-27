@@ -10,7 +10,7 @@ private const val KOMI_PACKAGE_NAME = "zed.rainxch.githubstore"
 private const val KOMI_REPO_URL = "https://github.com/komi-store/komi-store"
 
 private val QUOTED_REGEX_SEGMENT = Regex("""\\Q(.*?)(?:\\E|$)""")
-private val REGEX_META_CHARACTER = Regex("""[\\.+*?()|\[\]\{\}^$]""")
+private const val REGEX_META_CHARACTERS = "\\.+*?()|[]{}^$"
 
 fun InstalledApp.toObtainiumApp(): ObtainiumApp {
     val additional =
@@ -19,15 +19,16 @@ fun InstalledApp.toObtainiumApp(): ObtainiumApp {
             if (!filter.isNullOrBlank()) {
                 put("apkFilterRegEx", JsonPrimitive(filter.toPortableRegex()))
                 put("invertAPKFilter", JsonPrimitive(false))
+                // Komi only reads this flag for filtered apps. Obtainium applies it to every app.
+                put("fallbackToOlderReleases", JsonPrimitive(fallbackToOlderReleases))
             }
             put("includePrereleases", JsonPrimitive(includePreReleases))
-            put("fallbackToOlderReleases", JsonPrimitive(fallbackToOlderReleases))
             put("trackOnly", JsonPrimitive(false))
             put("dontSortReleasesList", JsonPrimitive(false))
         }
 
     // Rows tracked before the rename still carry the old GitHub Store repo URL.
-    val isKomiItself = packageName == KOMI_PACKAGE_NAME
+    val isKomiItself = packageName == KOMI_PACKAGE_NAME && sourceHost == null
 
     return ObtainiumApp(
         id = packageName,
@@ -47,7 +48,15 @@ fun InstalledApp.toObtainiumApp(): ObtainiumApp {
 }
 
 // Regex.escape emits \Q...\E quoting, which Obtainium's Dart regex engine does not support.
+// Komi ignores case in filters and Obtainium does not, so a quoted letter matches both cases.
 internal fun String.toPortableRegex(): String =
     QUOTED_REGEX_SEGMENT.replace(this) { segment ->
-        REGEX_META_CHARACTER.replace(segment.groupValues[1]) { "\\${it.value}" }
+        segment.groupValues[1].map { it.toPortableRegex() }.joinToString("")
+    }
+
+private fun Char.toPortableRegex(): String =
+    when {
+        this in REGEX_META_CHARACTERS -> "\\$this"
+        lowercaseChar() != uppercaseChar() -> "[${lowercaseChar()}${uppercaseChar()}]"
+        else -> toString()
     }

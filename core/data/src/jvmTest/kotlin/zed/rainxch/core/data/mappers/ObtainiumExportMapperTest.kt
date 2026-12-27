@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.mappers
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -8,6 +9,7 @@ import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ObtainiumExportMapperTest {
@@ -17,17 +19,31 @@ class ObtainiumExportMapperTest {
 
         val raw = exported.additionalSettingsRaw?.jsonPrimitive
         assertTrue(raw?.isString == true)
-        val settings = Json.parseToJsonElement(raw!!.content).jsonObject
+        val settings = Json.parseToJsonElement(raw.content).jsonObject
         assertEquals("^gallery-", settings["apkFilterRegEx"]?.jsonPrimitive?.content)
         assertEquals(true, settings["includePrereleases"]?.jsonPrimitive?.boolean)
     }
 
     @Test
     fun kotlin_quoted_regex_is_rewritten_for_obtainium() {
-        assertEquals("^gallery-", "^\\Qgallery-\\E".toPortableRegex())
-        assertEquals("^app\\.v1\\+x", "^\\Qapp.v1+x\\E".toPortableRegex())
+        assertEquals("^[aA][pP]-", "^\\Qap-\\E".toPortableRegex())
+        assertEquals("^1\\.2\\+\\(3\\)|4", "^\\Q1.2+(3)\\E|\\Q4".toPortableRegex())
         assertEquals("plain.*", "plain.*".toPortableRegex())
-        assertEquals("a\\(b\\)|c", "\\Qa(b)\\E|\\Qc".toPortableRegex())
+    }
+
+    @Test
+    fun a_rewritten_filter_still_ignores_case() {
+        val filter = Regex(Regex.escape("newpipe_").toPortableRegex())
+        assertTrue(filter.containsMatchIn("NewPipe_v0.27.2.apk"))
+    }
+
+    @Test
+    fun older_releases_are_only_limited_for_filtered_apps() {
+        assertFalse("fallbackToOlderReleases" in app().exportedSettings())
+        assertEquals(
+            false,
+            app(assetFilterRegex = "arm64").exportedSettings()["fallbackToOlderReleases"]?.jsonPrimitive?.boolean,
+        )
     }
 
     @Test
@@ -63,6 +79,9 @@ class ObtainiumExportMapperTest {
         assertEquals("komi-store", exported.author)
         assertEquals("komi-store", exported.name)
     }
+
+    private fun InstalledApp.exportedSettings(): JsonObject =
+        Json.parseToJsonElement(toObtainiumApp().additionalSettingsRaw?.jsonPrimitive?.content.orEmpty()).jsonObject
 
     private fun app(
         packageName: String = "com.example.app",
