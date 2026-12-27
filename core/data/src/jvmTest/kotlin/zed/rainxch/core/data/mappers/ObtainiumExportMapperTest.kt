@@ -81,7 +81,14 @@ class ObtainiumExportMapperTest {
     }
 
     private fun InstalledApp.exportedSettings(): JsonObject =
-        Json.parseToJsonElement(toObtainiumApp().additionalSettingsRaw?.jsonPrimitive?.content.orEmpty()).jsonObject
+        Json
+            .parseToJsonElement(
+                toObtainiumApp()
+                    .additionalSettingsRaw
+                    ?.jsonPrimitive
+                    ?.content
+                    .orEmpty(),
+            ).jsonObject
 
     private fun app(
         packageName: String = "com.example.app",
