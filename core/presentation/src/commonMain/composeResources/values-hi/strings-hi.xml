@@ -50,9 +50,7 @@
     <string name="unlock_full_experience">पूरा अनुभव अनलॉक\nकरें</string>
 
     <string name="more_requests">और अनुरोध</string>
-    <string name="more_requests_description">
-        ज़्यादा API रेट लिमिट पाने और रुकावटों से बचने के लिए साइन इन करें।
-    </string>
+    <string name="more_requests_description">ज़्यादा API रेट लिमिट पाने और रुकावटों से बचने के लिए साइन इन करें।</string>
 
     <string name="sign_in_with_github">GitHub से साइन इन करें</string>
 
