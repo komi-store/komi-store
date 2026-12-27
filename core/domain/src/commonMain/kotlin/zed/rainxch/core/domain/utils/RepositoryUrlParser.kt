@@ -23,12 +23,12 @@ object RepositoryUrlParser {
         additionalForgejoHosts: Set<String> = emptySet(),
     ): RepositorySource? {
         if (app.repoUrl.isBlank()) return RepositorySource.GitHub
-        val ref = parse(app.repoUrl, additionalForgejoHosts) ?: return null
-        // An imported file may only select a built-in forge or one configured on this device.
-        val allowed = ref.source == RepositorySource.GitHub || isKnownForge(ref.source.host, additionalForgejoHosts)
-        return ref.source.takeIf {
-            allowed && ref.owner.equals(app.repoOwner, ignoreCase = true) && ref.repo.equals(app.repoName, ignoreCase = true)
-        }
+        return parse(app.repoUrl, additionalForgejoHosts)
+            ?.takeIf { ref ->
+                // An imported file may only select a built-in forge or one configured on this device.
+                val allowed = ref.source == RepositorySource.GitHub || isKnownForge(ref.source.host, additionalForgejoHosts)
+                allowed && ref.owner.equals(app.repoOwner, ignoreCase = true) && ref.repo.equals(app.repoName, ignoreCase = true)
+            }?.source
     }
 
     fun parse(
