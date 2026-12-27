@@ -8,6 +8,11 @@ interface StarredRepository {
 
     suspend fun isStarred(repoId: Long): Boolean
 
+    suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean?
+
     suspend fun setStarred(
         owner: String,
         repo: String,
