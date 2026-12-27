@@ -339,9 +339,8 @@ class DetailsRepositoryImpl(
         owner: String,
         repo: String,
     ): WindowsZip? {
-        val answer = backendApiClient.getWindowsPackage(owner, repo).getOrNull() ?: return null
-        val tag = answer.windowsPackage?.tag ?: return null
-        return WindowsZip(tag, answer.files)
+        val answer = backendApiClient.getWindowsPackage(owner, repo).getOrNull()
+        return answer?.windowsPackage?.tag?.let { WindowsZip(it, answer.files) }
     }
 
     override suspend fun getCachedReleases(

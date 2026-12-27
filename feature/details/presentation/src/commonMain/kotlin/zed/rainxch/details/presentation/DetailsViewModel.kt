@@ -1547,9 +1547,10 @@ class DetailsViewModel(
         releases: List<GithubRelease>,
     ) {
         if (platform != Platform.WINDOWS || sourceHostParam != null || windowsZip != null) return
-        if (hasCurrentInstaller(releases, installer::isAssetInstallable)) return
-        if (releases.none { likelyWindowsZips(it.assets).isNotEmpty() }) return
-        windowsZip = detailsRepository.getWindowsZip(repo.owner.login, repo.name)
+        val hasOnlyZips =
+            !hasCurrentInstaller(releases, installer::isAssetInstallable) &&
+                releases.any { likelyWindowsZips(it.assets).isNotEmpty() }
+        if (hasOnlyZips) windowsZip = detailsRepository.getWindowsZip(repo.owner.login, repo.name)
     }
 
     private fun openAppManager() {
