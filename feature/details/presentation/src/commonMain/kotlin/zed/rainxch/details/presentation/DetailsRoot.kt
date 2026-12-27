@@ -790,15 +790,17 @@ private fun DetailsActions(
                 },
             ),
         )
-        add(
-            KomiActionRowItem(
-                icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                title = starLabel,
-                onClick = {
-                    onAction(DetailsAction.OnToggleStar)
-                },
-            ),
-        )
+        if (state.repository?.supportsGitHubStars == true) {
+            add(
+                KomiActionRowItem(
+                    icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    title = starLabel,
+                    onClick = {
+                        onAction(DetailsAction.OnToggleStar)
+                    },
+                ),
+            )
+        }
         add(
             KomiActionRowItem(
                 icon = if (state.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
