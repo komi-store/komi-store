@@ -1,6 +1,8 @@
 package zed.rainxch.core.domain.helpers
 
 interface ShareManager {
+    val canPickDirectory: Boolean
+
     fun shareText(text: String)
 
     fun shareFile(

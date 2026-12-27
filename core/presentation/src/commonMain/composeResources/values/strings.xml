@@ -491,11 +491,6 @@
     <string name="no_assets_selected">No Assets</string>
     <string name="no_assets_in_list">No assets associated with this release</string>
     <string name="assets_selection_label">Select Asset Option</string>
-    <string name="tweaks_connection_download_dir_title">Download folder</string>
-    <string name="tweaks_connection_download_dir_default">Default location</string>
-    <string name="tweaks_connection_download_dir_pick">Change folder</string>
-    <string name="tweaks_connection_download_dir_pick_title">Select download folder</string>
-    <string name="tweaks_connection_download_dir_reset">Use default</string>
     <string name="multiple_assets_info_dialog_title">Multiple Assets Available</string>
     <string name="multiple_assets_info_dialog_text">There are multiple installable files and application downloaders available for this release. Please review the list and select the one that matches your device requirements.</string>
     <string name="icon_content_description_info">Info</string>
@@ -1399,6 +1394,12 @@
     <string name="tweaks_privacy_hidden_repos_title">Hidden repositories</string>
     <string name="tweaks_privacy_hidden_repos_body">Repos you've muted from feeds and search.</string>
 
+    <string name="tweaks_storage_download_dir_title">Folder for saved archives</string>
+    <string name="tweaks_storage_download_dir_default">Downloads folder</string>
+    <string name="tweaks_storage_download_dir_pick">Change folder</string>
+    <string name="tweaks_storage_download_dir_pick_title">Choose a folder for saved archives</string>
+    <string name="tweaks_storage_download_dir_reset">Use default</string>
+    <string name="tweaks_storage_download_dir_unavailable">Cannot save to %1$s. Archives go to the Downloads folder.</string>
     <string name="tweaks_storage_downloaded_apks_title">Downloaded APKs</string>
     <string name="tweaks_storage_downloaded_apks_body">We keep installers around so updates resume fast.</string>
     <string name="tweaks_storage_using_label">Using: %1$s</string>

@@ -19,10 +19,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 import zed.rainxch.core.domain.helpers.ShareManager
@@ -55,10 +52,10 @@ import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_timeout
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unknown
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unreachable
 import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_failed
-import zed.rainxch.githubstore.core.presentation.res.tweaks_connection_download_dir_pick_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_storage_download_dir_pick_title
 import zed.rainxch.tweaks.presentation.connection.parseProxyUrl
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
@@ -199,9 +196,11 @@ class TweaksViewModel(
     }
 
     private fun loadDownloadDirectory() {
+        _state.update { it.copy(canPickDownloadDirectory = shareManager.canPickDirectory) }
         viewModelScope.launch {
             tweaksRepository.getDownloadDirectory().collect { path ->
-                _state.update { it.copy(downloadDirectory = path) }
+                val isUnavailable = path != null && !cacheRepository.canSaveArchivesTo(path)
+                _state.update { it.copy(downloadDirectory = path, isDownloadDirectoryUnavailable = isUnavailable) }
             }
         }
     }
@@ -216,14 +215,9 @@ class TweaksViewModel(
 
     private fun pickDownloadDirectory() {
         viewModelScope.launch {
-            suspendCancellableCoroutine<String?> { continuation ->
-                shareManager.pickDirectory(
-                    title = runBlocking { getString(Res.string.tweaks_connection_download_dir_pick_title) },
-                ) { path ->
-                    if (continuation.isActive) continuation.resume(path)
-                }
-            }?.takeIf { it.isNotBlank() }?.let { path ->
-                tweaksRepository.setDownloadDirectory(path)
+            val title = getString(Res.string.tweaks_storage_download_dir_pick_title)
+            shareManager.pickDirectory(title) { path ->
+                if (path != null) viewModelScope.launch { tweaksRepository.setDownloadDirectory(path) }
             }
         }
     }

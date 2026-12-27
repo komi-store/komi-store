@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.utils
 
 import zed.rainxch.core.domain.helpers.ShareManager
+import zed.rainxch.core.domain.system.DesktopOs
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
@@ -9,6 +10,9 @@ import javax.swing.SwingUtilities
 import javax.swing.filechooser.FileNameExtensionFilter
 
 class DesktopShareManager : ShareManager {
+    // The Flatpak sandbox only shares Downloads. Files saved anywhere else are lost when the app closes.
+    override val canPickDirectory: Boolean = !DesktopOs.isFlatpak
+
     override fun shareText(text: String) {
         val clipboard = Toolkit.getDefaultToolkit().systemClipboard
         val selection = StringSelection(text)
