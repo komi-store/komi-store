@@ -43,7 +43,6 @@ import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.network.ProxyTesterImpl
 import zed.rainxch.core.data.network.TranslationClientProvider
 import zed.rainxch.core.data.network.createPlatformHttpClient
-import zed.rainxch.core.data.repository.AiSummaryRepositoryImpl
 import zed.rainxch.core.data.repository.AnnouncementsCacheStoreImpl
 import zed.rainxch.core.data.repository.AnnouncementsRepositoryImpl
 import zed.rainxch.core.data.repository.BrowseFilterStoreImpl
@@ -258,7 +257,7 @@ val coreModule =
         }
 
         single<AiSummaryRepository> {
-            AiSummaryRepositoryImpl(
+            zed.rainxch.core.data.repository.AiSummaryRepositoryImpl(
                 cacheManager = get(),
             )
         }
