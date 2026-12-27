@@ -1,19 +1,29 @@
 package zed.rainxch.core.data.network
 
 import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.repository.RateLimitRepositoryImpl
+import zed.rainxch.core.data.services.DesktopDownloader
+import zed.rainxch.core.data.services.FakeFileLocations
 import zed.rainxch.core.data.services.FakeTokenStore
 import zed.rainxch.core.domain.model.account.HostToken
 import zed.rainxch.core.domain.model.account.SessionSnapshot
@@ -24,7 +34,13 @@ import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
 import java.net.ServerSocket
+import java.net.SocketAddress
+import java.net.URI
+import java.nio.file.Files
 import java.util.Collections
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
@@ -36,9 +52,12 @@ class LateProxyConfigTest {
     private val startupProxy = FakeProxy()
     private val savedProxy = FakeProxy()
     private val config = LateProxyConfig(startup = startupProxy.config, saved = savedProxy.config)
+    private val loading = MutableStateFlow<ProxyConfig?>(null)
+    private val systemProxies = ProxySelector.getDefault()
 
     @AfterTest
     fun tearDown() {
+        ProxySelector.setDefault(systemProxies)
         startupProxy.close()
         savedProxy.close()
     }
@@ -58,14 +77,7 @@ class LateProxyConfigTest {
     @Test
     fun the_github_client_moves_to_a_proxy_that_loads_before_it_listens() =
         runBlocking {
-            val provider =
-                GitHubClientProvider(
-                    tokenStore = FakeTokenStore(),
-                    rateLimitRepository = RateLimitRepositoryImpl(),
-                    userSessionRepository = FakeUserSessionRepository(),
-                    hostTokenRepository = FakeHostTokenRepository(),
-                    proxyConfigFlow = config,
-                )
+            val provider = gitHubClientProvider(config)
 
             config.loadSaved()
             provider.client.get("http://github.test/")
@@ -97,6 +109,147 @@ class LateProxyConfigTest {
             assertNotSame(beforeLoad, registry.clientFor("codeberg.org"))
             registry.close()
         }
+
+    @Test
+    fun the_backend_client_holds_requests_until_the_proxy_loads() {
+        val api = BackendApiClient(loading, FakeTokenStore())
+
+        assertHeldUntilLoaded("CONNECT api.github-store.org:443 HTTP/1.1") {
+            api.getCategory(category = "trending", platform = "android")
+        }
+        api.close()
+    }
+
+    @Test
+    fun the_github_client_holds_requests_until_the_proxy_loads() {
+        val provider = gitHubClientProvider(loading)
+
+        assertHeldUntilLoaded("GET http://github.test/ HTTP/1.1") {
+            assertEquals(HttpStatusCode.NotFound, provider.client.get("http://github.test/").status)
+        }
+        provider.close()
+    }
+
+    @Test
+    fun the_translation_client_holds_requests_until_the_proxy_loads() {
+        val provider = TranslationClientProvider(loading)
+
+        assertHeldUntilLoaded("GET http://translate.test/ HTTP/1.1") {
+            provider.client.get("http://translate.test/")
+        }
+        provider.close()
+    }
+
+    @Test
+    fun the_image_client_holds_requests_until_the_proxy_loads() {
+        val provider = DiscoveryClientProvider(loading)
+
+        assertHeldUntilLoaded("GET http://images.test/ HTTP/1.1") {
+            provider.client.get("http://images.test/")
+        }
+    }
+
+    @Test
+    fun a_forge_client_holds_requests_until_the_proxy_loads() {
+        val registry = ForgejoClientRegistry(loading, FakeHostTokenRepository())
+
+        assertHeldUntilLoaded("CONNECT codeberg.org:443 HTTP/1.1") {
+            // Stops before the client's own retries, which take several seconds.
+            withTimeoutOrNull(1_500) { registry.clientFor("codeberg.org").getRepository("owner", "repo") }
+        }
+        runBlocking { registry.close() }
+    }
+
+    @Test
+    fun downloads_wait_until_the_proxy_loads() {
+        val dir = Files.createTempDirectory("komi-late-proxy").toFile()
+        val downloader =
+            DesktopDownloader(
+                files = FakeFileLocations(dir),
+                tokenStore = FakeTokenStore(),
+                digestVerifier = DesktopDigestVerifier(),
+                proxyConfigFlow = loading,
+            )
+
+        assertHeldUntilLoaded("GET http://files.test/app.exe HTTP/1.1") {
+            downloader
+                .download(url = "http://files.test/app.exe", suggestedFileName = "app.exe", bypassMirror = true, identity = null)
+                .catch { }
+                .collect()
+        }
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun requests_go_out_directly_when_the_proxy_does_not_load_in_two_seconds() =
+        runBlocking {
+            sendDirectRequestsTo(startupProxy)
+            val provider = gitHubClientProvider(loading)
+
+            val sending = launch(Dispatchers.Default) { repeat(3) { provider.client.get("http://github.test/") } }
+            delay(1_500)
+            assertEquals(emptyList(), startupProxy.requestLines.toList())
+
+            // Too short for every request to wait two seconds of its own.
+            withTimeout(3_500) { sending.join() }
+            assertEquals(3, startupProxy.requestLines.size)
+            provider.close()
+        }
+
+    @Test
+    fun requests_do_not_wait_out_the_limit_when_no_proxy_is_saved() =
+        runBlocking {
+            sendDirectRequestsTo(startupProxy)
+            val provider = gitHubClientProvider(loading)
+
+            val sending = launch(Dispatchers.Default) { provider.client.get("http://github.test/") }
+            delay(300)
+            loading.value = ProxyConfig.System
+
+            withTimeout(1_500) { sending.join() }
+            assertEquals(1, startupProxy.requestLines.size)
+            provider.close()
+        }
+
+    private fun assertHeldUntilLoaded(
+        requestLine: String,
+        request: suspend () -> Unit,
+    ) = runBlocking {
+        sendDirectRequestsTo(startupProxy)
+        val sending = launch(Dispatchers.Default) { request() }
+        delay(300)
+        assertEquals(emptyList(), startupProxy.requestLines.toList())
+
+        loading.value = savedProxy.config
+
+        withTimeout(5_000) { sending.join() }
+        assertOnlySavedProxyGot(requestLine)
+    }
+
+    // "System" on desktop asks the default selector, so a request that skips the hold shows up here.
+    private fun sendDirectRequestsTo(proxy: FakeProxy) {
+        val address = Proxy(Proxy.Type.HTTP, InetSocketAddress(proxy.config.host, proxy.config.port))
+        ProxySelector.setDefault(
+            object : ProxySelector() {
+                override fun select(uri: URI?): List<Proxy> = listOf(address)
+
+                override fun connectFailed(
+                    uri: URI?,
+                    address: SocketAddress?,
+                    failure: IOException?,
+                ) = Unit
+            },
+        )
+    }
+
+    private fun gitHubClientProvider(proxyConfigFlow: StateFlow<ProxyConfig?>) =
+        GitHubClientProvider(
+            tokenStore = FakeTokenStore(),
+            rateLimitRepository = RateLimitRepositoryImpl(),
+            userSessionRepository = FakeUserSessionRepository(),
+            hostTokenRepository = FakeHostTokenRepository(),
+            proxyConfigFlow = proxyConfigFlow,
+        )
 
     private fun assertOnlySavedProxyGot(requestLine: String) {
         assertEquals(emptySet(), startupProxy.requestLines.toSet())

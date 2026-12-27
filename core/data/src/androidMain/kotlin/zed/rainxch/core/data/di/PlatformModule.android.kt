@@ -10,6 +10,7 @@ import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.initDatabase
 import zed.rainxch.core.data.network.AndroidDigestVerifier
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.services.AndroidApkInspector
 import zed.rainxch.core.data.services.AndroidDownloadProgressNotifier
 import zed.rainxch.core.data.services.AndroidDownloader
@@ -41,6 +42,7 @@ import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
+import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
@@ -62,6 +64,7 @@ actual val corePlatformModule =
                 files = get(),
                 tokenStore = get(),
                 digestVerifier = get(),
+                proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DOWNLOAD),
             )
         }
 

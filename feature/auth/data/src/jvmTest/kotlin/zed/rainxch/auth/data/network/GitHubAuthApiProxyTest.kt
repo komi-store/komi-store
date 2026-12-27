@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -97,6 +98,23 @@ class GitHubAuthApiProxyTest {
                     assertEquals(0, startup.requestLines.size)
                     assertEquals(1, saved.requestLines.size)
                 }
+            }
+        }
+
+    @Test
+    fun sign_in_requests_wait_until_the_proxy_loads() =
+        runBlocking {
+            FakeProxy().use { saved ->
+                val proxyConfig = MutableStateFlow<ProxyConfig?>(null)
+                val api = GitHubAuthApi(proxyConfig, appScope)
+
+                val start = async(Dispatchers.Default) { api.startDeviceFlowViaBackend(BACKEND) }
+                delay(300)
+                assertTrue(start.isActive)
+                proxyConfig.value = saved.config
+
+                assertEquals("ABCD-1234", withTimeout(5_000) { start.await() }.userCode)
+                assertEquals(listOf("POST $BACKEND/v1/auth/device/start HTTP/1.1"), saved.requestLines)
             }
         }
 
