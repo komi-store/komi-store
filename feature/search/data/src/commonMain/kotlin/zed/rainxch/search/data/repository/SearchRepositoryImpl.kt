@@ -44,6 +44,7 @@ import zed.rainxch.search.data.dto.AssetNetworkModel
 import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
 import zed.rainxch.search.data.utils.LruCache
 import zed.rainxch.search.data.utils.buildGithubSearchQuery
+import zed.rainxch.search.data.utils.firstInstallablePage
 import zed.rainxch.search.data.utils.installerCandidates
 import zed.rainxch.search.data.utils.needsGithubHits
 import zed.rainxch.search.data.utils.withGithubHits
@@ -64,7 +65,6 @@ class SearchRepositoryImpl(
         private const val PER_PAGE = 100
         private const val VERIFY_CONCURRENCY = 15
         private const val PER_CHECK_TIMEOUT_MS = 2000L
-        private const val MAX_AUTO_SKIP_PAGES = 3
         private const val BACKEND_PAGE_SIZE = 20
         private const val RELEASES_PER_CHECK = 5
         private const val MAX_GITHUB_CHECKS = 10
@@ -327,69 +327,19 @@ class SearchRepositoryImpl(
         val searchQuery = buildGithubSearchQuery(query, language.queryValue)
 
         try {
-            var currentPage = page
-            var pagesSkipped = 0
-
-            while (pagesSkipped <= MAX_AUTO_SKIP_PAGES) {
-                currentCoroutineContext().ensureActive()
-
-                val response = githubSearchPage(searchQuery, sortBy, sortOrder, currentPage, PER_PAGE)
-
-                val total = response.totalCount
-                val baseHasMore =
-                    (currentPage * PER_PAGE) < total && response.items.isNotEmpty()
-
-                if (response.items.isEmpty()) {
-                    send(
-                        PaginatedDiscoveryRepositories(
-                            repos = emptyList(),
-                            hasMore = false,
-                            nextPageIndex = currentPage + 1,
-                            totalCount = total,
-                        ).prepend(privateMatches),
+            val result =
+                firstInstallablePage(page) { currentPage ->
+                    currentCoroutineContext().ensureActive()
+                    val response = githubSearchPage(searchQuery, sortBy, sortOrder, currentPage, PER_PAGE)
+                    PaginatedDiscoveryRepositories(
+                        repos = verifyBatch(response.items, platform),
+                        hasMore = response.items.isNotEmpty() && currentPage * PER_PAGE < response.totalCount,
+                        nextPageIndex = currentPage + 1,
+                        totalCount = response.totalCount,
                     )
-                    return
                 }
-
-                val verified = verifyBatch(response.items, platform)
-
-                if (verified.isNotEmpty()) {
-                    val result =
-                        PaginatedDiscoveryRepositories(
-                            repos = verified,
-                            hasMore = baseHasMore,
-                            nextPageIndex = currentPage + 1,
-                            totalCount = total,
-                        )
-                    cacheManager.put(cacheKey, result, SEARCH_RESULTS)
-                    send(result.prepend(privateMatches))
-                    return
-                }
-
-                if (!baseHasMore) {
-                    send(
-                        PaginatedDiscoveryRepositories(
-                            repos = emptyList(),
-                            hasMore = false,
-                            nextPageIndex = currentPage + 1,
-                            totalCount = total,
-                        ).prepend(privateMatches),
-                    )
-                    return
-                }
-
-                currentPage++
-                pagesSkipped++
-            }
-
-            send(
-                PaginatedDiscoveryRepositories(
-                    repos = emptyList(),
-                    hasMore = true,
-                    nextPageIndex = currentPage + 1,
-                    totalCount = null,
-                ).prepend(privateMatches),
-            )
+            if (result.repos.isNotEmpty()) cacheManager.put(cacheKey, result, SEARCH_RESULTS)
+            send(result.prepend(privateMatches))
         } catch (e: RateLimitException) {
             throw e
         } catch (e: CancellationException) {

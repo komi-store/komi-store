@@ -12,6 +12,37 @@ import kotlin.test.assertTrue
 
 class SearchFallbackPolicyTest {
     @Test
+    fun an_empty_window_resumes_on_the_first_page_not_yet_checked() {
+        val requested = mutableListOf<Int>()
+        val emptyPage = page(emptyList()).copy(hasMore = true)
+        val match = page(listOf(repo(id = 1, fullName = "a/one")))
+
+        fun fetch(index: Int): PaginatedDiscoveryRepositories {
+            requested += index
+            return (if (index == 7) match else emptyPage).copy(nextPageIndex = index + 1)
+        }
+
+        val first = firstInstallablePage(3, ::fetch)
+        assertEquals(listOf(3, 4, 5, 6), requested)
+        assertTrue(first.hasMore)
+        assertEquals(7, first.nextPageIndex)
+        val second = firstInstallablePage(first.nextPageIndex, ::fetch)
+        assertEquals(match.repos, second.repos)
+        assertEquals(listOf(3, 4, 5, 6, 7), requested)
+    }
+
+    @Test
+    fun an_empty_final_page_stops_the_scan_immediately() {
+        val last = page(emptyList()).copy(hasMore = false, nextPageIndex = 3)
+        val result =
+            firstInstallablePage(2) { index ->
+                assertEquals(2, index)
+                last
+            }
+        assertEquals(last, result)
+    }
+
+    @Test
     fun a_sparse_backend_page_is_supplemented_from_github() {
         assertTrue(page(repos = emptyList()).needsGithubHits("one", fullPageSize = 2))
         assertTrue(page(repos = listOf(repo(id = 1, fullName = "a/one"))).needsGithubHits("one", fullPageSize = 2))
