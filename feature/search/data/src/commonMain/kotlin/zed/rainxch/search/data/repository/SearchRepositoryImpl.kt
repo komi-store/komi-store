@@ -50,7 +50,7 @@ import zed.rainxch.search.data.utils.LruCache
 import zed.rainxch.search.data.utils.buildGithubSearchQuery
 import zed.rainxch.search.data.utils.firstInstallablePage
 import zed.rainxch.search.data.utils.installerCandidates
-import zed.rainxch.search.data.utils.matchesWindowsArchive
+import zed.rainxch.search.data.utils.mayHoldWindowsApp
 import zed.rainxch.search.data.utils.needsGithubHits
 import zed.rainxch.search.data.utils.withGithubHits
 
@@ -464,7 +464,6 @@ class SearchRepositoryImpl(
         nameRaw: String,
         platform: DiscoveryPlatform,
     ): Boolean {
-        if (isDesktop() && matchesWindowsArchive(nameRaw, platform)) return true
         val name = nameRaw.lowercase()
         return when (platform) {
             DiscoveryPlatform.All -> {
@@ -550,22 +549,32 @@ class SearchRepositoryImpl(
             return null
         }
 
-        val hasRelevantAssets =
-            stableRelease.assets.any { asset ->
-                assetMatchesPlatform(asset.name, targetPlatform)
-            }
+        val assetNames = stableRelease.assets.map { it.name }
+        val hasRelevantAssets = assetNames.any { assetMatchesPlatform(it, targetPlatform) }
+        val hasWindowsPackage =
+            !hasRelevantAssets &&
+                viaBackend &&
+                isDesktop() &&
+                mayHoldWindowsApp(assetNames, targetPlatform) &&
+                hasWindowsPackage(repo)
 
-        return if (hasRelevantAssets) {
-            val assetNames = stableRelease.assets.map { it.name }
+        return if (hasRelevantAssets || hasWindowsPackage) {
             val platforms = detectAvailablePlatforms(assetNames)
             val summary = repo.toSummary()
             summary.copy(
                 updatedAt = stableRelease.publishedAt ?: summary.updatedAt,
-                availablePlatforms = platforms,
+                availablePlatforms = if (hasWindowsPackage) platforms + DiscoveryPlatform.Windows else platforms,
             )
         } else {
             null
         }
+    }
+
+    private suspend fun hasWindowsPackage(repo: GithubRepoNetworkModel): Boolean {
+        val answer = backendApiClient.getWindowsPackage(repo.owner.login, repo.name).getOrThrow()
+        // Failing keeps a "not yet" out of releaseCheckCache, so the next search asks again.
+        check(answer.checked || answer.windowsPackage != null) { "The server is still opening the files" }
+        return answer.windowsPackage != null
     }
 
     private fun releaseCheckKey(
