@@ -174,7 +174,7 @@
     <ID>PrintStackTrace:DesktopInstaller.kt$DesktopInstaller$e</ID>
     <ID>ReturnCount:AndroidClipboardHelper.kt$AndroidClipboardHelper$override fun getText(): String?</ID>
     <ID>ReturnCount:AndroidDownloadProgressNotifier.kt$AndroidDownloadProgressNotifier$private fun formatBytes(bytes: Long): String</ID>
-    <ID>ReturnCount:AndroidDownloader.kt$AndroidDownloader$private fun downloadClient(): OkHttpClient</ID>
+    <ID>ReturnCount:AndroidDownloader.kt$AndroidDownloader$private suspend fun downloadClient(): OkHttpClient</ID>
     <ID>ReturnCount:AndroidDownloader.kt$AndroidDownloader$private fun totalBytes( response: Response, resumeFrom: Long, contentRange: ContentRange?, ): Long?</ID>
     <ID>ReturnCount:AndroidFileLocationsProvider.kt$AndroidFileLocationsProvider$override fun appDownloadsDir(): String</ID>
     <ID>ReturnCount:AndroidFileLocationsProvider.kt$AndroidFileLocationsProvider$private fun ensureUsable(dir: File): File?</ID>
@@ -198,7 +198,7 @@
     <ID>ReturnCount:DesktopAppDataPaths.kt$DesktopAppDataPaths$fun migrateFromTmpIfNeeded(filename: String): Boolean</ID>
     <ID>ReturnCount:DesktopAppLauncher.kt$DesktopAppLauncher$private fun launchLinuxApp(installedApp: InstalledApp)</ID>
     <ID>ReturnCount:DesktopAppLauncher.kt$DesktopAppLauncher$private fun launchMacOSApp(installedApp: InstalledApp)</ID>
-    <ID>ReturnCount:DesktopDownloader.kt$DesktopDownloader$private fun downloadClient(): OkHttpClient</ID>
+    <ID>ReturnCount:DesktopDownloader.kt$DesktopDownloader$private suspend fun downloadClient(): OkHttpClient</ID>
     <ID>ReturnCount:DesktopDownloader.kt$DesktopDownloader$private fun totalBytes( response: Response, resumeFrom: Long, contentRange: ContentRange?, ): Long?</ID>
     <ID>ReturnCount:DesktopInstaller.kt$DesktopInstaller$private fun detectHostLinuxPackageType(): LinuxPackageType</ID>
     <ID>ReturnCount:DesktopInstaller.kt$DesktopInstaller$private fun determineLinuxPackageType(): LinuxPackageType</ID>

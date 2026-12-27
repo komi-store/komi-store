@@ -10,9 +10,9 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 
 // For requests to any host: unlike GitHubClientProvider, this client never sends the GitHub token.
 class DiscoveryClientProvider(
-    private val proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
 ) {
-    private var current: Pair<ProxyConfig, HttpClient>? = null
+    private var current: Pair<ProxyConfig?, HttpClient>? = null
 
     // Read this for every request. A proxy change closes the client returned before it.
     val client: HttpClient
@@ -21,14 +21,14 @@ class DiscoveryClientProvider(
             val previous = current
             if (previous != null && previous.first == config) return previous.second
 
-            val replacement = buildClient(config)
+            val replacement = buildClient()
             current = config to replacement
             previous?.second?.close()
             return replacement
         }
 
-    private fun buildClient(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildClient(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(HttpTimeout)
             defaultRequest {
                 header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")

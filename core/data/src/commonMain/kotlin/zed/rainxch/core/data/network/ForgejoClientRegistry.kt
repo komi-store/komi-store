@@ -15,7 +15,7 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
 
 class ForgejoClientRegistry(
-    private val proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     private val hostTokenRepository: HostTokenRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,7 +40,7 @@ class ForgejoClientRegistry(
         val key = host.lowercase().trim()
         return mutex.withLock {
             clients.getOrPut(key) {
-                ForgejoApiClient(key, proxyConfigFlow.value, hostTokenRepository)
+                ForgejoApiClient(key, proxyConfigFlow, hostTokenRepository)
             }
         }
     }

@@ -49,7 +49,7 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import kotlin.coroutines.cancellation.CancellationException
 
 class BackendApiClient(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     private val tokenStore: TokenStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -58,23 +58,23 @@ class BackendApiClient(
     private val startupProxyConfig = proxyConfigFlow.value
 
     @Volatile
-    private var httpClient: HttpClient = buildClient(startupProxyConfig)
+    private var httpClient: HttpClient = buildClient()
 
     init {
         proxyConfigFlow
             // Not drop(1): the saved proxy can load before this collector starts.
             .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { config ->
+            .onEach { _ ->
                 mutex.withLock {
                     httpClient.close()
-                    httpClient = buildClient(config)
+                    httpClient = buildClient()
                 }
             }.launchIn(scope)
     }
 
-    private fun buildClient(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildClient(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
             }
