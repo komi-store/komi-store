@@ -603,6 +603,10 @@
     <string name="variant_picker_pinned_badge">পিন করা</string>
     <string name="assets_section_available">উপলব্ধ</string>
     <string name="assets_section_your_app">আপনার অ্যাপ</string>
+    <string name="assets_section_archives">আর্কাইভ</string>
+    <string name="archive_save_action">আর্কাইভ সংরক্ষণ করুন</string>
+    <string name="archive_saved">%1$s-এ সংরক্ষিত হয়েছে</string>
+    <string name="archive_save_failed">%1$s সংরক্ষণ করা যায়নি</string>
     <string name="variant_picker_open">ভ্যারিয়েন্ট নির্বাচন</string>
     <string name="variant_picker_open_filter">ফিল্টার সমন্বয়</string>
     <string name="variant_first_pin_toast">ভবিষ্যতের আপডেটগুলি %1$s ভ্যারিয়েন্ট পছন্দ করবে। অ্যাপ সেটিংস থেকে যেকোনো সময় পরিবর্তন করুন।</string>
@@ -1301,6 +1305,12 @@
     <string name="tweaks_sources_mirror_default">ডিফল্ট (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">আপডেট দ্রুত আবার শুরু করতে আমরা ইনস্টলারগুলো রেখে দিই।</string>
     <string name="tweaks_storage_downloaded_apks_clear">পরিষ্কার করুন</string>
+    <string name="tweaks_storage_download_dir_title">সংরক্ষিত আর্কাইভের ফোল্ডার</string>
+    <string name="tweaks_storage_download_dir_default">ডাউনলোড ফোল্ডার</string>
+    <string name="tweaks_storage_download_dir_pick">ফোল্ডার বদলান</string>
+    <string name="tweaks_storage_download_dir_pick_title">সংরক্ষিত আর্কাইভের জন্য একটি ফোল্ডার বেছে নিন</string>
+    <string name="tweaks_storage_download_dir_reset">ডিফল্ট ব্যবহার করুন</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s-এ সংরক্ষণ করা যাচ্ছে না। আর্কাইভ ডাউনলোড ফোল্ডারে রাখা হয়।</string>
     <string name="tweaks_storage_downloaded_apks_title">ডাউনলোড করা APK</string>
     <string name="tweaks_storage_empty_size">০ B</string>
     <string name="tweaks_storage_using_label">ব্যবহার: %1$s</string>
@@ -1499,6 +1509,8 @@
     <string name="repo_layout_title">রিপোজিটরি লেআউট</string>
     <string name="repo_layout_list">তালিকা</string>
     <string name="repo_layout_grid">গ্রিড</string>
+    <string name="details_seed_colors_title">অ্যাপ আইকনের রং</string>
+    <string name="details_seed_colors_description">বিবরণ পৃষ্ঠার অ্যাকসেন্ট রং অ্যাপের আইকন বা মালিকের অবতার থেকে নেওয়া হয়</string>
     <string name="apps_tag_updates_ignored">আপডেট উপেক্ষা করা হয়েছে</string>
     <string name="apps_tag_skipped">%1$s এড়িয়ে যাওয়া হয়েছে</string>
     <string name="apps_tag_asset_filter">অ্যাসেট ফিল্টার</string>

@@ -581,6 +581,10 @@
     <string name="variant_picker_pinned_badge">Закреплено</string>
     <string name="assets_section_available">Доступные</string>
     <string name="assets_section_your_app">Твоё приложение</string>
+    <string name="assets_section_archives">Архивы</string>
+    <string name="archive_save_action">Сохранить архив</string>
+    <string name="archive_saved">Сохранено в %1$s</string>
+    <string name="archive_save_failed">Не удалось сохранить %1$s</string>
     <string name="variant_picker_open">Выбрать вариант</string>
     <string name="variant_picker_open_filter">Настроить фильтр</string>
     <string name="variant_first_pin_toast">Будущие обновления будут предпочитать вариант %1$s. Изменить это можно в любое время в настройках приложения.</string>
@@ -1307,6 +1311,12 @@
     <string name="tweaks_sources_mirror_default">По умолчанию (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Установщики остаются на диске, чтобы обновления возобновлялись быстро.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Очистить</string>
+    <string name="tweaks_storage_download_dir_title">Папка для сохранённых архивов</string>
+    <string name="tweaks_storage_download_dir_default">Папка «Загрузки»</string>
+    <string name="tweaks_storage_download_dir_pick">Сменить папку</string>
+    <string name="tweaks_storage_download_dir_pick_title">Выбери папку для сохранённых архивов</string>
+    <string name="tweaks_storage_download_dir_reset">По умолчанию</string>
+    <string name="tweaks_storage_download_dir_unavailable">Не удаётся сохранить в %1$s. Архивы попадают в папку «Загрузки».</string>
     <string name="tweaks_storage_downloaded_apks_title">Загруженные APK</string>
     <string name="tweaks_storage_empty_size">0 Б</string>
     <string name="tweaks_storage_using_label">Занято: %1$s</string>
@@ -1512,6 +1522,8 @@
     <string name="repo_layout_title">Макет репозитория</string>
     <string name="repo_layout_list">Список</string>
     <string name="repo_layout_grid">Сетка</string>
+    <string name="details_seed_colors_title">Цвета из иконки приложения</string>
+    <string name="details_seed_colors_description">Страница подробностей берёт акцентный цвет из иконки приложения или аватара владельца</string>
     <string name="apps_tag_updates_ignored">Обновления проигнорированы</string>
     <string name="apps_tag_skipped">Пропущено %1$s</string>
     <string name="apps_tag_asset_filter">Фильтр ресурсов</string>

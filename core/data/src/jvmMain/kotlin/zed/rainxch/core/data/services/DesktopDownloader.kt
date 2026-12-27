@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -57,6 +58,7 @@ class DesktopDownloader(
     private val tokenStore: TokenStore,
     private val digestVerifier: DigestVerifier,
     private val proxyConfigFlow: StateFlow<ProxyConfig?>,
+    private val pickedArchivesDir: suspend () -> String? = { null },
 ) : Downloader {
     private val activeDownloads = ConcurrentHashMap<String, Call>()
     private val idsByName = ConcurrentHashMap<String, MutableSet<String>>()
@@ -546,6 +548,20 @@ class DesktopDownloader(
         withContext(Dispatchers.IO) {
             val file = File(files.userDownloadsDir(), fileName)
             if (file.exists() && file.length() > 0) file.absolutePath else null
+        }
+
+    override suspend fun moveToArchivesDir(
+        filePath: String,
+        originalName: String,
+    ): String =
+        withContext(Dispatchers.IO) {
+            val dir = File(files.archivesDir(pickedArchivesDir()))
+            val target =
+                generateSequence(0) { it + 1 }
+                    .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
+                    .first { !it.exists() }
+            Files.move(File(filePath).toPath(), target.toPath())
+            target.absolutePath
         }
 
     override suspend fun cancelDownload(fileName: String): Boolean =

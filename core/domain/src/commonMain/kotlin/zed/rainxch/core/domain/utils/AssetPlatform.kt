@@ -50,3 +50,26 @@ fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
         }
     }
 }
+
+private val archiveExtensions =
+    listOf(
+        ".zip",
+        ".zipx",
+        ".7z",
+        ".rar",
+        ".tar",
+        ".tgz",
+        ".txz",
+        ".tbz",
+        ".tbz2",
+        ".tzst",
+        ".gz",
+        ".xz",
+        ".bz2",
+        ".zst",
+    )
+
+fun isArchiveAsset(assetName: String): Boolean {
+    val lower = assetName.lowercase()
+    return assetPlatformOf(assetName) == null && archiveExtensions.any { lower.endsWith(it) }
+}
