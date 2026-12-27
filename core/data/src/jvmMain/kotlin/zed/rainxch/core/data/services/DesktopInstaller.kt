@@ -14,6 +14,8 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.utils.AssetArchitectureMatcher
 import zed.rainxch.core.domain.utils.AssetSelector
+import zed.rainxch.core.domain.utils.isWindowsInstaller
+import zed.rainxch.core.domain.utils.windowsInstallerExtensions
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -75,7 +77,7 @@ class DesktopInstaller(
                 }
 
                 Platform.WINDOWS -> {
-                    name.endsWith(".msi") || name.endsWith(".exe")
+                    isWindowsInstaller(name)
                 }
 
                 Platform.MACOS -> {
@@ -105,7 +107,7 @@ class DesktopInstaller(
                 }
 
                 Platform.WINDOWS -> {
-                    listOf(".msi", ".exe")
+                    windowsInstallerExtensions
                 }
 
                 Platform.MACOS -> {
@@ -380,7 +382,7 @@ class DesktopInstaller(
     override suspend fun isSupported(extOrMime: String): Boolean {
         val ext = extOrMime.lowercase().removePrefix(".")
         return when (platform) {
-            Platform.WINDOWS -> ext in listOf("msi", "exe")
+            Platform.WINDOWS -> ".$ext" in windowsInstallerExtensions
             Platform.MACOS -> ext in listOf("dmg", "pkg")
             Platform.LINUX -> ext in listOf("appimage", "deb", "rpm", "pkg.tar.zst", "zst")
             else -> false
@@ -621,6 +623,10 @@ class DesktopInstaller(
             "msi" -> {
                 val pb = ProcessBuilder("msiexec", "/i", file.absolutePath)
                 pb.start()
+            }
+
+            "msix", "msixbundle" -> {
+                Desktop.getDesktop().open(file)
             }
 
             "exe" -> {

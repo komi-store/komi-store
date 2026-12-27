@@ -17,6 +17,10 @@ fun isAndroidApk(assetName: String): Boolean {
     return !alpineApkSignature.containsMatchIn(lower)
 }
 
+val windowsInstallerExtensions = listOf(".msi", ".exe", ".msixbundle", ".msix")
+
+fun isWindowsInstaller(assetName: String): Boolean = windowsInstallerExtensions.any { assetName.endsWith(it, ignoreCase = true) }
+
 fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
     val lower = assetName.lowercase()
     return when {
@@ -28,7 +32,7 @@ fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
             DiscoveryPlatform.Ios
         }
 
-        lower.endsWith(".exe") || lower.endsWith(".msi") -> {
+        isWindowsInstaller(lower) -> {
             DiscoveryPlatform.Windows
         }
 
