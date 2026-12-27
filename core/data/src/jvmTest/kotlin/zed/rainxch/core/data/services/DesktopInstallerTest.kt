@@ -26,6 +26,7 @@ class DesktopInstallerTest {
         val portable = asset("App-universal.pkg")
         assertFalse(installer.isAssetInstallable(wrong.name))
         assertFalse(installer.isAssetInstallable("App-$foreign.pkg"))
+        assertFalse(installer.isAssetInstallable("UniversalMediaServer-darwin-$foreign.dmg"))
         assertEquals(portable, installer.choosePrimaryAsset(listOf(wrong, portable)))
         assertNull(installer.choosePrimaryAsset(listOf(wrong)))
     }
@@ -34,6 +35,9 @@ class DesktopInstallerTest {
     fun unlabelled_and_universal_mac_installers_remain_available() {
         assertTrue(installer.isAssetInstallable("App-darwin.dmg"))
         assertTrue(installer.isAssetInstallable("App-universal.pkg"))
+        assertTrue(installer.isAssetInstallable("App-darwin-arm64-x86_64.dmg"))
+        assertTrue(installer.isAssetInstallable("App-1.0.386.dmg"))
+        assertTrue(installer.isAssetInstallable("App-universal2-x64.pkg"))
         assertTrue(installer.isAssetInstallable("App.dmg"))
         assertFalse(installer.isAssetInstallable("App-darwin.dmg.sha256"))
     }

@@ -46,6 +46,16 @@ class AssetArchitectureMatcherTest {
     }
 
     @Test
+    fun mac_installers_distinguish_platform_names_from_universal_builds() {
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("App-darwin-arm64.dmg"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("App-darwin-x86_64.pkg"))
+        assertEquals(Match.Universal, match("App-darwin-arm64-x86_64.dmg"))
+        assertEquals(Match.Universal, match("App-x64-aarch64.pkg"))
+        assertEquals(Match.Universal, match("App-universal2-x64.pkg"))
+        assertEquals(Match.Universal, match("App-1.0.386.dmg"))
+    }
+
+    @Test
     fun x64_token_wins_over_win32_platform_name() {
         assertEquals(Match.Known(SystemArchitecture.X86_64), match("xmcl-0.59.1-win32-x64.appx"))
     }

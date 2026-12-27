@@ -94,7 +94,7 @@ class DesktopInstaller(
 
         if (!hasValidExtension) return false
 
-        return isArchitectureCompatible(name, systemArchitecture)
+        return AssetArchitectureMatcher.isCompatible(name, systemArchitecture)
     }
 
     override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? {
@@ -135,7 +135,7 @@ class DesktopInstaller(
 
         val compatibleAssets =
             assets.filter { asset ->
-                isArchitectureCompatible(asset.name.lowercase(), systemArchitecture)
+                AssetArchitectureMatcher.isCompatible(asset.name, systemArchitecture)
             }
 
         return AssetSelector.choose(
@@ -355,17 +355,6 @@ class DesktopInstaller(
         } catch (_: Exception) {
             false
         }
-
-    private fun isArchitectureCompatible(
-        assetName: String,
-        systemArch: SystemArchitecture,
-    ): Boolean {
-        val name = assetName.lowercase()
-
-        if (platform == Platform.MACOS && name.contains("universal")) return true
-
-        return AssetArchitectureMatcher.isCompatible(name, systemArch)
-    }
 
     override suspend fun isSupported(extOrMime: String): Boolean {
         val ext = extOrMime.lowercase().removePrefix(".")

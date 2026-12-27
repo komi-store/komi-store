@@ -24,10 +24,14 @@ object AssetArchitectureMatcher {
         )
 
     private val universalRegex = boundary("universal", "noarch", "all-arch", "fat")
+    private val universal2Regex = boundary("universal2")
     private val x86_64Regex = boundary("x86[_-]64", "amd64", "win64", "x64")
     private val arm64Regex =
         boundary("aarch64", "arm64", "arm64-v8a", "armv8a", "armv8l", "armv8", "arm-v8", "v8a")
-    private val x86Regex = boundary("i386", "i586", "i686", "ia32", "win32", "x86", "386")
+    private val x86Regex = boundary("i386", "i586", "i686", "ia32", "win32", "x86")
+
+    // A bare Go 386 tag also matches Mac version numbers such as 1.0.386.
+    private val go386Regex = boundary("386")
     private val armRegex =
         boundary(
             "armeabi-v7a",
@@ -64,16 +68,22 @@ object AssetArchitectureMatcher {
     fun matchArchitecture(assetName: String): Match {
         val name = assetName.lowercase().replace('_', '-')
         braveApkArchitectures[name]?.let { return Match.Known(it) }
+        val macInstaller = name.endsWith(".dmg") || name.endsWith(".pkg")
         return when {
             universalRegex.containsMatchIn(name) -> Match.Universal
+            macInstaller && isUniversalMacBuild(name) -> Match.Universal
             x86_64Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.X86_64)
             arm64Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.AARCH64)
             x86Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.X86)
+            !macInstaller && go386Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.X86)
             armRegex.containsMatchIn(name) -> Match.Known(SystemArchitecture.ARM)
             foreignRegex.containsMatchIn(name) -> Match.Foreign
             else -> Match.Universal
         }
     }
+
+    private fun isUniversalMacBuild(name: String): Boolean =
+        universal2Regex.containsMatchIn(name) || (x86_64Regex.containsMatchIn(name) && arm64Regex.containsMatchIn(name))
 
     fun detectArchitecture(assetName: String): SystemArchitecture? = (matchArchitecture(assetName) as? Match.Known)?.arch
 
