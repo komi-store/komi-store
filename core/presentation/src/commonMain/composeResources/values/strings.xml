@@ -934,7 +934,7 @@
     <string name="external_import_proposal_banner_review">Review</string>
     <string name="external_import_proposal_banner_dismiss">Dismiss</string>
     <string name="external_import_match_confidence_a11y">Match confidence: %1$d percent</string>
-    <string name="external_import_match_confidence_chip">%1$d%%</string>
+    <string name="external_import_match_confidence_chip">%1$d%</string>
     <string name="external_import_error_link_failed">Couldn't link this app — try again.</string>
     <string name="external_import_error_link_network">Couldn't reach GitHub. Try again later.</string>
     <string name="external_import_error_scan_failed_default">Scan failed</string>
@@ -1531,7 +1531,7 @@
     <string name="feed_empty_subtitle">No %1$s apps for %2$s yet.</string>
     <string name="feed_empty_reset">Reset filters</string>
     <string name="feed_offline">Offline — showing a saved feed</string>
-    <string name="feed_failed_to_load">Couldn\'t load the feed</string>
+    <string name="feed_failed_to_load">Couldn't load the feed</string>
     <string name="feed_end_cap">続く · TO BE CONTINUED</string>
     <string name="feed_category_ai">AI</string>
     <string name="feed_category_privacy">Privacy</string>
@@ -1558,7 +1558,7 @@
     <string name="tweaks_diagnostics_share_body">Combines the session log, the latest crash report and device details into one text file.</string>
     <string name="tweaks_diagnostics_share_action">Share</string>
     <string name="tweaks_diagnostics_warning">Logs stay on this device and may contain app data. Nothing is uploaded automatically.</string>
-    <string name="tweaks_diagnostics_share_error">Couldn\'t prepare the diagnostic logs</string>
+    <string name="tweaks_diagnostics_share_error">Couldn't prepare the diagnostic logs</string>
 
     <!-- Reviews -->
     <string name="reviews_section_title">Ratings &amp; reviews</string>

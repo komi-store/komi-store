@@ -25,7 +25,7 @@
     <string name="updating_x_of_y">正在更新 %1$d / %2$d</string>
     <string name="currently_updating">當前：%1$s</string>
 
-    <string name="percent">%1$d%%</string>
+    <string name="percent">%1$d%</string>
 
     <string name="waiting_for_authorization">正在等待授權…</string>
     <string name="signed_in">登入成功！</string>

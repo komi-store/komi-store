@@ -1436,7 +1436,7 @@
     <string name="paper_nord">Nord</string>
     <string name="appearance_section_paper">Papier</string>
     <string name="bottom_nav_top_charts_title">Classements</string>
-    <string name="cd_more_actions">Plus d\'actions</string>
+    <string name="cd_more_actions">Plus d'actions</string>
     <string name="feed_category_ai">IA</string>
     <string name="feed_category_media">Médias</string>
     <string name="feed_category_networking">Réseau</string>
@@ -1452,7 +1452,7 @@
     <string name="feed_failed_to_load">Impossible de charger le fil</string>
     <string name="feed_browsing">Parcourir</string>
     <string name="feed_loading">Chargement des dernières nouveautés…</string>
-    <string name="feed_offline">Hors ligne — affichage d\'un fil enregistré</string>
+    <string name="feed_offline">Hors ligne — affichage d'un fil enregistré</string>
     <string name="feed_platform_all">Toutes les plateformes</string>
     <string name="feed_platform_picker_title">Choisissez votre OS</string>
     <string name="home_chart_popular">Populaire</string>
@@ -1472,7 +1472,7 @@
     <string name="get_it_on_platform">Obtenir pour %1$s</string>
     <string name="share_link">Partager le lien</string>
     <string name="display_mode_title">Fréquence de rafraîchissement</string>
-    <string name="display_mode_description">Demande une fréquence d\'affichage précise. Automatique laisse le système décider.</string>
+    <string name="display_mode_description">Demande une fréquence d'affichage précise. Automatique laisse le système décider.</string>
     <string name="display_mode_auto">Automatique</string>
     <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
     <string name="show_tabs">Afficher les onglets</string>

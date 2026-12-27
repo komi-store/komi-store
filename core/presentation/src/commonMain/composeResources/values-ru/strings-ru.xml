@@ -25,7 +25,7 @@
     <string name="updating_x_of_y">Обновление %1$d из %2$d</string>
     <string name="currently_updating">Сейчас: %1$s</string>
 
-    <string name="percent">%1$d%%</string>
+    <string name="percent">%1$d%</string>
 
     <string name="waiting_for_authorization">Ожидание авторизации…</string>
     <string name="signed_in">Вход выполнен!</string>
