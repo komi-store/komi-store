@@ -1,6 +1,8 @@
 package zed.rainxch.search.data.utils
 
+import io.ktor.http.HttpStatusCode
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 
@@ -18,6 +20,12 @@ internal inline fun firstInstallablePage(
     }
     return result
 }
+
+internal fun <T> Result<T>.getOrNullIfNotFound(): T? =
+    getOrElse { cause ->
+        if ((cause as? HttpStatusException)?.statusCode != HttpStatusCode.NotFound.value) throw cause
+        null
+    }
 
 internal fun PaginatedDiscoveryRepositories.needsGithubHits(
     query: String,
