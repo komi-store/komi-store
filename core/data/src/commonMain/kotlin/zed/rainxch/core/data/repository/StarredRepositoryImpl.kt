@@ -11,6 +11,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -67,10 +68,7 @@ class StarredRepositoryImpl(
     ): Boolean? =
         withContext(Dispatchers.IO) {
             try {
-                val response = httpClient.get("/user/starred/$owner/$repo")
-                starStatusFromHttpCode(response.status.value)
-            } catch (e: RateLimitException) {
-                throw e
+                starStateOf(httpClient.get("/user/starred/$owner/$repo").status)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -327,13 +325,6 @@ class StarredRepositoryImpl(
         }
     }
 
-    private fun matchesAnyPlatform(assetName: String): Boolean {
-        val name = assetName.lowercase()
-        return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
-            name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
-            name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
-    }
-
     private suspend fun checkForValidAssets(
         owner: String,
         repo: String,
@@ -434,11 +425,17 @@ internal fun String?.toEpochMillisecondsOrNull(): Long? {
     }
 }
 
-// GitHub answers GET /user/starred/{owner}/{repo} with 204 when starred and 404 when not.
-// Anything else (401 signed out, 403, 5xx) means the state is unknown, not "not starred".
-internal fun starStatusFromHttpCode(code: Int): Boolean? =
-    when (code) {
-        204 -> true
-        404 -> false
+// Any other answer (signed out, rate limited, server error) leaves the state unknown.
+internal fun starStateOf(status: HttpStatusCode): Boolean? =
+    when (status) {
+        HttpStatusCode.NoContent -> true
+        HttpStatusCode.NotFound -> false
         else -> null
     }
+
+private fun matchesAnyPlatform(assetName: String): Boolean {
+    val name = assetName.lowercase()
+    return name.endsWith(".apk") || name.endsWith(".msi") || name.endsWith(".exe") ||
+        name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
+        name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+}

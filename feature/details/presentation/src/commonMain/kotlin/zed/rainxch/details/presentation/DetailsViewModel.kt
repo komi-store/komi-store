@@ -2825,18 +2825,7 @@ class DetailsViewModel(
                 val isStarredDeferred =
                     async {
                         try {
-                            // The local table only holds repos the last sync stored; a repo
-                            // starred on GitHub can be missing from it (never synced, no
-                            // installable release, id mismatch). Ask GitHub before
-                            // defaulting to "not starred" for GitHub repos.
-                            starredRepository.isStarred(repo.id) ||
-                                (
-                                    sourceHostParam == null &&
-                                        starredRepository.verifyStarred(
-                                            repo.owner.login,
-                                            repo.name,
-                                        ) == true
-                                )
+                            starredRepository.isStarred(repo.id)
                         } catch (_: RateLimitException) {
                             rateLimited.set(true)
                             null
@@ -2859,6 +2848,16 @@ class DetailsViewModel(
                         isFavourite = isFavorite == true,
                         isStarred = isStarred == true,
                     )
+
+                // The local table only knows the last sync, so a star added elsewhere can be missing.
+                if (sourceHostParam == null && isStarred != true) {
+                    launch {
+                        val starredOnGitHub =
+                            userSessionRepository.isCurrentlyUserLoggedIn() &&
+                                starredRepository.verifyStarred(owner, name) == true
+                        if (starredOnGitHub) _state.update { it.copy(isStarred = true) }
+                    }
+                }
 
                 val allReleasesDeferred =
                     async {
