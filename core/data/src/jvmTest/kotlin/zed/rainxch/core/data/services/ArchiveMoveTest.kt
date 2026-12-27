@@ -1,7 +1,9 @@
 package zed.rainxch.core.data.services
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.domain.model.settings.ProxyConfig
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -22,6 +24,7 @@ class ArchiveMoveTest {
                         files = FakeFileLocations(root),
                         tokenStore = FakeTokenStore(),
                         digestVerifier = DesktopDigestVerifier(),
+                        proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
                         pickedArchivesDir = { archives.absolutePath },
                     )
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
@@ -31,10 +32,9 @@ import zed.rainxch.core.data.download.ProgressThrottle
 import zed.rainxch.core.data.download.RangeDecision
 import zed.rainxch.core.data.download.RangeRequest
 import zed.rainxch.core.data.network.GithubAssetAuth
-import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.network.awaitLoaded
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.settings.ProxyConfig
-import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
@@ -57,6 +57,7 @@ class DesktopDownloader(
     private val files: FileLocationsProvider,
     private val tokenStore: TokenStore,
     private val digestVerifier: DigestVerifier,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     private val pickedArchivesDir: suspend () -> String? = { null },
 ) : Downloader {
     private val activeDownloads = ConcurrentHashMap<String, Call>()
@@ -70,8 +71,8 @@ class DesktopDownloader(
     private var cachedConfig: ProxyConfig? = null
     private var cachedClient: OkHttpClient? = null
 
-    private fun downloadClient(): OkHttpClient {
-        val config = ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
+    private suspend fun downloadClient(): OkHttpClient {
+        val config = proxyConfigFlow.awaitLoaded()
         if (!config.isCacheable()) return buildClient(config)
         synchronized(clientLock) {
             cachedClient?.takeIf { cachedConfig == config }?.let { return it }
