@@ -1098,6 +1098,8 @@
     <string name="apps_updates_banner_title_other">%1$d aggiornamenti disponibili</string>
     <string name="cd_back">Indietro</string>
     <string name="cd_image">Immagine</string>
+    <string name="cd_markdown_quote">Citazione</string>
+    <string name="cd_markdown_code_block">Blocco di codice</string>
     <string name="common_see_all">Vedi tutto ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d host</item>

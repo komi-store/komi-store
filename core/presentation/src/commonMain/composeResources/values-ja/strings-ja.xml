@@ -1056,6 +1056,8 @@
     <string name="apps_updates_banner_title_other">%1$d 件の更新があります</string>
     <string name="cd_back">戻る</string>
     <string name="cd_image">画像</string>
+    <string name="cd_markdown_quote">引用</string>
+    <string name="cd_markdown_code_block">コードブロック</string>
     <string name="common_see_all">すべて見る ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d 件のホスト</item>

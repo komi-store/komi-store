@@ -333,6 +333,8 @@
     <string name="home_action_get">Get</string>
     <string name="cd_back">Back</string>
     <string name="cd_image">Image</string>
+    <string name="cd_markdown_quote">Quote</string>
+    <string name="cd_markdown_code_block">Code block</string>
     <string name="common_see_all">See all ›</string>
     <string name="home_view_all">View all</string>
     <string name="home_view_more">View more</string>

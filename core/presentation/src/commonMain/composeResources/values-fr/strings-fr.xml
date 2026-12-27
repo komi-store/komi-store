@@ -1064,6 +1064,8 @@
     <string name="apps_updates_banner_title_other">%1$d mises à jour disponibles</string>
     <string name="cd_back">Retour</string>
     <string name="cd_image">Image</string>
+    <string name="cd_markdown_quote">Citation</string>
+    <string name="cd_markdown_code_block">Bloc de code</string>
     <string name="common_see_all">Tout voir ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d hôte</item>

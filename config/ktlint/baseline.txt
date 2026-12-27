@@ -16,7 +16,6 @@ compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/gith
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/components/SessionExpiredDialog.kt
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/navigation/AppNavigation.kt
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/whatsnew/WhatsNewSheet.kt
-compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/AlertBlockQuote.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/ExpandableDetails.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/SyntaxHighlightedCode.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/personality/utils/PersonalityPreview.kt
