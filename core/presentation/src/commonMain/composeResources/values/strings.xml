@@ -737,6 +737,8 @@
     <string name="repo_layout_title">Repository layout</string>
     <string name="repo_layout_list">List</string>
     <string name="repo_layout_grid">Grid</string>
+    <string name="details_seed_colors_title">Colors from the app icon</string>
+    <string name="details_seed_colors_description">The details page takes its accent color from the app icon or the owner avatar</string>
     <string name="content_width_description">Controls the maximum column width of the details screen (desktop)</string>
     <string name="content_width_compact">Compact</string>
     <string name="content_width_wide">Wide</string>
@@ -843,6 +845,10 @@
     <string name="variant_picker_pinned_badge">Pinned</string>
     <string name="assets_section_available">Available</string>
     <string name="assets_section_your_app">Your app</string>
+    <string name="assets_section_archives">Archives</string>
+    <string name="archive_save_action">Save archive</string>
+    <string name="archive_saved">Saved to %1$s</string>
+    <string name="archive_save_failed">Could not save %1$s</string>
     <string name="variant_picker_open">Pick variant</string>
     <string name="variant_picker_open_filter">Adjust filter</string>
     <string name="variant_first_pin_toast">Future updates will prefer the %1$s variant. Change this anytime in app settings.</string>
@@ -1388,6 +1394,12 @@
     <string name="tweaks_privacy_hidden_repos_title">Hidden repositories</string>
     <string name="tweaks_privacy_hidden_repos_body">Repos you've muted from feeds and search.</string>
 
+    <string name="tweaks_storage_download_dir_title">Folder for saved archives</string>
+    <string name="tweaks_storage_download_dir_default">Downloads folder</string>
+    <string name="tweaks_storage_download_dir_pick">Change folder</string>
+    <string name="tweaks_storage_download_dir_pick_title">Choose a folder for saved archives</string>
+    <string name="tweaks_storage_download_dir_reset">Use default</string>
+    <string name="tweaks_storage_download_dir_unavailable">Cannot save to %1$s. Archives go to the Downloads folder.</string>
     <string name="tweaks_storage_downloaded_apks_title">Downloaded APKs</string>
     <string name="tweaks_storage_downloaded_apks_body">We keep installers around so updates resume fast.</string>
     <string name="tweaks_storage_using_label">Using: %1$s</string>

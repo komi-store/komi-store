@@ -3,6 +3,7 @@ package zed.rainxch.core.data.services
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
@@ -100,14 +102,18 @@ class DefaultDownloadOrchestrator(
                 progressPercent = null,
             )
         stateMutex.withLock {
-            val existing = _downloads.value[spec.packageName]
+            // A save takes over the repository's only entry from an installer that is just waiting.
+            val existing =
+                _downloads.value[spec.packageName]?.takeUnless {
+                    spec.installPolicy == InstallPolicy.SaveOnly && it.stage == DownloadStage.AwaitingInstall
+                }
             if (existing != null && existing.stage != DownloadStage.Failed &&
                 existing.stage != DownloadStage.Cancelled &&
                 existing.stage != DownloadStage.Paused &&
                 existing.stage != DownloadStage.Completed &&
                 !existing.lostItsFile()
             ) {
-                if (existing.installPolicy != spec.installPolicy &&
+                if (spec.installPolicy != InstallPolicy.SaveOnly &&
                     existing.installPolicy.priority < spec.installPolicy.priority
                 ) {
                     _downloads.update { state ->
@@ -390,6 +396,23 @@ class DefaultDownloadOrchestrator(
             InstallPolicy.DeferUntilUserAction -> {
                 parkForUser(effectiveSpec, filePath, notify = true)
             }
+
+            InstallPolicy.SaveOnly -> {
+                saveArchive(effectiveSpec, filePath)
+            }
+        }
+    }
+
+    private suspend fun saveArchive(
+        spec: DownloadSpec,
+        filePath: String,
+    ) {
+        // Pausing during a slow move to another drive would leave a finished file marked as paused.
+        withContext(NonCancellable) {
+            val savedPath = downloader.moveToArchivesDir(filePath, spec.asset.name)
+            updateEntry(spec.packageName) {
+                it.copy(filePath = savedPath, stage = DownloadStage.Completed)
+            }
         }
     }
 
@@ -621,7 +644,8 @@ class DefaultDownloadOrchestrator(
         val shouldNotify: Boolean
         val notifySpec: NotifyData?
         stateMutex.withLock {
-            val existing = _downloads.value[packageName] ?: return
+            val existing =
+                _downloads.value[packageName]?.takeUnless { it.installPolicy == InstallPolicy.SaveOnly } ?: return
             when (existing.stage) {
                 DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
                     _downloads.update { state ->
@@ -730,7 +754,8 @@ class DefaultDownloadOrchestrator(
 
         stateMutex.withLock {
             _downloads.update { state ->
-                val current = state[packageName] ?: return@update state
+                // A saved archive stays until the screen has told the user where it went.
+                val current = state[packageName]?.takeUnless { it.isSavedArchive } ?: return@update state
                 when (current.stage) {
                     DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
                         state + (packageName to current.copy(stage = DownloadStage.Paused))
@@ -990,10 +1015,14 @@ class DefaultDownloadOrchestrator(
     private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
 }
 
+private val OrchestratedDownload.isSavedArchive: Boolean
+    get() = installPolicy == InstallPolicy.SaveOnly && stage == DownloadStage.Completed
+
 private val InstallPolicy.priority: Int
     get() =
         when (this) {
             InstallPolicy.DeferUntilUserAction -> 0
             InstallPolicy.InstallWhileForeground -> 1
             InstallPolicy.AlwaysInstall -> 2
+            InstallPolicy.SaveOnly -> Int.MAX_VALUE
         }

@@ -568,6 +568,10 @@
     <string name="variant_picker_pinned_badge">固定中</string>
     <string name="assets_section_available">利用可能</string>
     <string name="assets_section_your_app">お使いのアプリ</string>
+    <string name="assets_section_archives">アーカイブ</string>
+    <string name="archive_save_action">アーカイブを保存</string>
+    <string name="archive_saved">%1$s に保存しました</string>
+    <string name="archive_save_failed">%1$s を保存できませんでした</string>
     <string name="variant_picker_open">バリアントを選択</string>
     <string name="variant_picker_open_filter">フィルターを調整</string>
     <string name="variant_first_pin_toast">今後のアップデートでは %1$s バリアントが優先されます。アプリ設定からいつでも変更できます。</string>
@@ -1265,6 +1269,12 @@
     <string name="tweaks_sources_mirror_default">デフォルト（github.com）</string>
     <string name="tweaks_storage_downloaded_apks_body">更新を素早く再開できるよう、インストーラーを保持しています。</string>
     <string name="tweaks_storage_downloaded_apks_clear">消去</string>
+    <string name="tweaks_storage_download_dir_title">アーカイブの保存先フォルダー</string>
+    <string name="tweaks_storage_download_dir_default">ダウンロードフォルダー</string>
+    <string name="tweaks_storage_download_dir_pick">フォルダーを変更</string>
+    <string name="tweaks_storage_download_dir_pick_title">アーカイブの保存先フォルダーを選択</string>
+    <string name="tweaks_storage_download_dir_reset">デフォルトに戻す</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s には保存できません。アーカイブはダウンロードフォルダーに保存されます。</string>
     <string name="tweaks_storage_downloaded_apks_title">ダウンロード済み APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">使用中: %1$s</string>
@@ -1468,6 +1478,8 @@
     <string name="repo_layout_title">リポジトリのレイアウト</string>
     <string name="repo_layout_list">リスト</string>
     <string name="repo_layout_grid">グリッド</string>
+    <string name="details_seed_colors_title">アプリアイコンの色を使う</string>
+    <string name="details_seed_colors_description">詳細ページのアクセントカラーをアプリアイコンまたは所有者のアバターから取得します</string>
     <string name="apps_tag_updates_ignored">更新を無視</string>
     <string name="apps_tag_skipped">%1$s をスキップ</string>
     <string name="apps_tag_asset_filter">アセットフィルター</string>

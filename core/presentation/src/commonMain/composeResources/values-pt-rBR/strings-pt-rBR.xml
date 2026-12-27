@@ -737,6 +737,8 @@
     <string name="repo_layout_title">Layout dos repositórios</string>
     <string name="repo_layout_list">Lista</string>
     <string name="repo_layout_grid">Grade</string>
+    <string name="details_seed_colors_title">Cores do ícone do app</string>
+    <string name="details_seed_colors_description">A tela de detalhes usa a cor de destaque do ícone do app ou do avatar do proprietário</string>
     <string name="content_width_description">Define a largura máxima da coluna na tela de detalhes (desktop)</string>
     <string name="content_width_compact">Compacta</string>
     <string name="content_width_wide">Larga</string>
@@ -843,6 +845,10 @@
     <string name="variant_picker_pinned_badge">Fixada</string>
     <string name="assets_section_available">Disponíveis</string>
     <string name="assets_section_your_app">Seu app</string>
+    <string name="assets_section_archives">Arquivos compactados</string>
+    <string name="archive_save_action">Salvar compactado</string>
+    <string name="archive_saved">Salvo em %1$s</string>
+    <string name="archive_save_failed">Não foi possível salvar %1$s</string>
     <string name="variant_picker_open">Escolher variante</string>
     <string name="variant_picker_open_filter">Ajustar filtro</string>
     <string name="variant_first_pin_toast">As próximas atualizações darão preferência à variante %1$s. Mude quando quiser nas configurações do app.</string>
@@ -1388,6 +1394,12 @@
     <string name="tweaks_privacy_hidden_repos_title">Repositórios ocultos</string>
     <string name="tweaks_privacy_hidden_repos_body">Repositórios que você ocultou dos feeds e da pesquisa.</string>
 
+    <string name="tweaks_storage_download_dir_title">Pasta para arquivos compactados</string>
+    <string name="tweaks_storage_download_dir_default">Pasta Downloads</string>
+    <string name="tweaks_storage_download_dir_pick">Alterar pasta</string>
+    <string name="tweaks_storage_download_dir_pick_title">Escolha uma pasta para os arquivos compactados</string>
+    <string name="tweaks_storage_download_dir_reset">Usar padrão</string>
+    <string name="tweaks_storage_download_dir_unavailable">Não é possível salvar em %1$s. Os arquivos compactados vão para a pasta Downloads.</string>
     <string name="tweaks_storage_downloaded_apks_title">APKs baixados</string>
     <string name="tweaks_storage_downloaded_apks_body">Guardamos os instaladores para retomar atualizações rapidamente.</string>
     <string name="tweaks_storage_using_label">Em uso: %1$s</string>

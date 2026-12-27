@@ -609,6 +609,10 @@
     <string name="variant_picker_pinned_badge">مثبت</string>
     <string name="assets_section_available">المتاحة</string>
     <string name="assets_section_your_app">تطبيقك</string>
+    <string name="assets_section_archives">الأرشيفات</string>
+    <string name="archive_save_action">حفظ الأرشيف</string>
+    <string name="archive_saved">تم الحفظ في %1$s</string>
+    <string name="archive_save_failed">تعذّر حفظ %1$s</string>
     <string name="variant_picker_open">اختيار النوع</string>
     <string name="variant_picker_open_filter">تعديل التصفية</string>
     <string name="variant_first_pin_toast">سوف تفضل التحديثات المستقبلية النوع %1$s. غيّر هذا في أي وقت من إعدادات التطبيق.</string>
@@ -1337,6 +1341,12 @@
     <string name="tweaks_sources_mirror_default">الافتراضي (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">نحتفظ بالمثبّتات لتُستأنف التحديثات بسرعة.</string>
     <string name="tweaks_storage_downloaded_apks_clear">مسح</string>
+    <string name="tweaks_storage_download_dir_title">مجلد الأرشيفات المحفوظة</string>
+    <string name="tweaks_storage_download_dir_default">مجلد التنزيلات</string>
+    <string name="tweaks_storage_download_dir_pick">تغيير المجلد</string>
+    <string name="tweaks_storage_download_dir_pick_title">اختر مجلدًا للأرشيفات المحفوظة</string>
+    <string name="tweaks_storage_download_dir_reset">استخدام الافتراضي</string>
+    <string name="tweaks_storage_download_dir_unavailable">تعذّر الحفظ في %1$s. تُحفظ الأرشيفات في مجلد التنزيلات.</string>
     <string name="tweaks_storage_downloaded_apks_title">ملفات APK المنزَّلة</string>
     <string name="tweaks_storage_empty_size">0 ب</string>
     <string name="tweaks_storage_using_label">يستخدم: %1$s</string>
@@ -1544,6 +1554,8 @@
     <string name="repo_layout_title">تخطيط المستودع</string>
     <string name="repo_layout_list">قائمة</string>
     <string name="repo_layout_grid">شبكة</string>
+    <string name="details_seed_colors_title">ألوان من أيقونة التطبيق</string>
+    <string name="details_seed_colors_description">تأخذ صفحة التفاصيل لونها المميز من أيقونة التطبيق أو الصورة الرمزية للمالك</string>
     <string name="apps_tag_updates_ignored">تم تجاهل التحديثات</string>
     <string name="apps_tag_skipped">تم تخطي %1$s</string>
     <string name="apps_tag_asset_filter">عامل تصفية الأصول</string>

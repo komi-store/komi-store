@@ -499,7 +499,7 @@
     <string name="clear_all_history">清除全部</string>
     <string name="remove_search_history_item">移除</string>
 
-    <string name="tweaks_title">调整</string>
+    <string name="tweaks_title">设置</string>
 
     <!-- Monorepo support -->
     <string name="asset_filter_label">资源筛选器</string>
@@ -549,6 +549,10 @@
     <string name="variant_picker_pinned_badge">已固定</string>
     <string name="assets_section_available">可用</string>
     <string name="assets_section_your_app">你的应用</string>
+    <string name="assets_section_archives">压缩包</string>
+    <string name="archive_save_action">保存压缩包</string>
+    <string name="archive_saved">已保存到 %1$s</string>
+    <string name="archive_save_failed">无法保存 %1$s</string>
     <string name="variant_picker_open">选择变体</string>
     <string name="variant_picker_open_filter">调整筛选器</string>
     <string name="variant_first_pin_toast">今后的更新将优先使用 %1$s 变体，可随时在应用设置中更改。</string>
@@ -1251,6 +1255,12 @@
     <string name="tweaks_sources_mirror_default">默认 (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">我们会保留安装包，以便更新可以快速继续。</string>
     <string name="tweaks_storage_downloaded_apks_clear">清除</string>
+    <string name="tweaks_storage_download_dir_title">压缩包保存文件夹</string>
+    <string name="tweaks_storage_download_dir_default">下载文件夹</string>
+    <string name="tweaks_storage_download_dir_pick">更改文件夹</string>
+    <string name="tweaks_storage_download_dir_pick_title">选择压缩包保存文件夹</string>
+    <string name="tweaks_storage_download_dir_reset">恢复默认</string>
+    <string name="tweaks_storage_download_dir_unavailable">无法保存到 %1$s，压缩包将保存到下载文件夹。</string>
     <string name="tweaks_storage_downloaded_apks_title">已下载的 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">占用：%1$s</string>
@@ -1298,7 +1308,7 @@
     <string name="onboarding_signin_subtitle">星标、个人资料，以及更高的请求限额。可选，跳过即可匿名浏览。</string>
     <string name="onboarding_signin_button">登录</string>
     <string name="onboarding_permissions_title">两个快速授权</string>
-    <string name="onboarding_permissions_subtitle">两者均为可选，你随时可以在“调整”中更改。</string>
+    <string name="onboarding_permissions_subtitle">两者均为可选，你随时可以在“设置”中更改。</string>
     <string name="onboarding_permission_notifications">通知</string>
     <string name="onboarding_permission_notifications_desc">更新提醒与安装进度</string>
     <string name="onboarding_permission_install">安装未知应用</string>
@@ -1452,6 +1462,8 @@
     <string name="repo_layout_title">仓库布局</string>
     <string name="repo_layout_list">列表</string>
     <string name="repo_layout_grid">网格</string>
+    <string name="details_seed_colors_title">跟随图标取色</string>
+    <string name="details_seed_colors_description">详情页从应用图标或作者头像提取强调色</string>
     <string name="apps_tag_updates_ignored">已忽略更新</string>
     <string name="apps_tag_skipped">已跳过 %1$s</string>
     <string name="apps_tag_asset_filter">资源筛选</string>

@@ -21,10 +21,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.toImmutableList
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.assetPlatformOf
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
@@ -136,7 +138,7 @@ fun LazyListScope.header(
                             state.selectedRelease
                                 ?.assets
                                 ?.filter {
-                                    assetPlatformOf(it.name) != null
+                                    assetPlatformOf(it.name) != null || (isDesktop() && isArchiveAsset(it.name))
                                 }.orEmpty()
                         }.toImmutableList()
 
