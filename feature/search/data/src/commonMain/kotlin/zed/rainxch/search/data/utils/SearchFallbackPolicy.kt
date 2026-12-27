@@ -1,69 +1,51 @@
 package zed.rainxch.search.data.utils
 
+import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 
-/**
- * The backend index only contains repos it has already seen, so a successful
- * backend search can still miss repos that exist on GitHub (and return only a
- * few, unrelated hits). When a backend page is not full, the index has no more
- * results for the query, so supplement it with a direct GitHub search instead
- * of treating the sparse backend page as the complete answer.
- */
-fun shouldSupplementBackendResults(
-    backendRepoCount: Int,
-    backendPageSize: Int,
-): Boolean = backendRepoCount < backendPageSize
+private val WORD_SEPARATORS = Regex("""[\s/_.\-"]+""")
 
-fun mergeSearchResults(
-    backend: PaginatedDiscoveryRepositories,
-    github: PaginatedDiscoveryRepositories,
-): PaginatedDiscoveryRepositories {
-    val seenIds = backend.repos.mapTo(mutableSetOf()) { it.id }
-    val seenNames = backend.repos.mapTo(mutableSetOf()) { it.fullName.lowercase() }
-    val extra =
-        github.repos.filter { repo ->
-            repo.id !in seenIds && repo.fullName.lowercase() !in seenNames
-        }
-    val repos = backend.repos + extra
-    return PaginatedDiscoveryRepositories(
-        repos = repos,
-        hasMore = backend.hasMore || github.hasMore,
-        nextPageIndex = maxOf(backend.nextPageIndex, github.nextPageIndex),
-        totalCount =
-            maxOf(
-                backend.totalCount ?: repos.size,
-                github.totalCount ?: repos.size,
-            ),
-        passthroughAttempted = backend.passthroughAttempted,
-    )
+internal fun PaginatedDiscoveryRepositories.needsGithubHits(
+    query: String,
+    fullPageSize: Int,
+): Boolean = !query.hasBlockedTerm() && (repos.size < fullPageSize || !repos.anyMentions(query))
+
+internal fun List<GithubRepoSummary>.anyMentions(query: String): Boolean {
+    val words = query.lowercase().split(WORD_SEPARATORS).filter { it.isNotEmpty() }
+    return any { repo ->
+        val searchable = listOf(repo.fullName, repo.description.orEmpty()) + repo.topics.orEmpty()
+        val text = searchable.joinToString(" ").lowercase()
+        words.all { it in text }
+    }
 }
 
-private val OWNER_REPO_REGEX = Regex("""[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+""")
+internal fun List<GithubRepoNetworkModel>.installerCandidates(
+    known: List<GithubRepoSummary>,
+    limit: Int,
+): List<GithubRepoNetworkModel> {
+    // The index can hold a stale id for a repo, so compare names as well.
+    val knownIds = known.mapTo(mutableSetOf()) { it.id }
+    val knownNames = known.mapTo(mutableSetOf()) { it.fullName.lowercase() }
+    return filterNot { repo ->
+        repo.private ||
+            repo.isBlocked() ||
+            repo.id in knownIds ||
+            repo.fullName.lowercase() in knownNames
+    }.take(limit)
+}
 
-fun buildGithubSearchQuery(
+internal fun PaginatedDiscoveryRepositories.withGithubHits(hits: List<GithubRepoSummary>): PaginatedDiscoveryRepositories =
+    copy(
+        repos = repos + hits,
+        totalCount = totalCount?.plus(hits.size),
+    )
+
+internal fun buildGithubSearchQuery(
     userQuery: String,
     languageQueryValue: String?,
 ): String {
-    val clean = userQuery.trim().replace("\"", "")
-    val languageFilter =
-        if (languageQueryValue != null) {
-            " language:$languageQueryValue"
-        } else {
-            ""
-        }
-
-    if (clean.isBlank()) {
-        return "stars:>100 in:name,description archived:false fork:true$languageFilter"
-    }
-
-    // An exact owner/repo query should find that repo even when neither part
-    // appears in its name or description as a phrase.
-    if (OWNER_REPO_REGEX.matches(clean)) {
-        return "repo:$clean archived:false fork:true$languageFilter"
-    }
-
-    // Quote only multi-word queries: quoting a single token (e.g. a CJK name)
-    // forces an exact-phrase match and hides repos GitHub itself would find.
-    val term = if (clean.any { it.isWhitespace() }) "\"$clean\"" else clean
+    val term = userQuery.replace("\"", "").trim().ifEmpty { "stars:>100" }
+    val languageFilter = languageQueryValue?.let { " language:$it" }.orEmpty()
     return "$term in:name,description archived:false fork:true$languageFilter"
 }
