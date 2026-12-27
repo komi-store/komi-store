@@ -10,8 +10,9 @@ internal fun matchesWindowsArchive(
     name: String,
     platform: DiscoveryPlatform,
 ): Boolean {
-    if (platform != DiscoveryPlatform.Windows && platform != DiscoveryPlatform.All) return false
-    if (!name.endsWith(".zip", ignoreCase = true) && !name.endsWith(".7z", ignoreCase = true)) return false
     val lower = name.lowercase()
-    return windowsMarker.containsMatchIn(lower) && !auxiliaryMarker.containsMatchIn(lower)
+    val includesWindows = platform == DiscoveryPlatform.Windows || platform == DiscoveryPlatform.All
+    val isArchive = lower.endsWith(".zip") || lower.endsWith(".7z")
+    val isApp = windowsMarker.containsMatchIn(lower) && !auxiliaryMarker.containsMatchIn(lower)
+    return includesWindows && isArchive && isApp
 }

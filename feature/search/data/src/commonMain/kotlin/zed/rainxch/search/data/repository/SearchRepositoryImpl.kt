@@ -29,6 +29,7 @@ import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
+import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.error.RateLimitException
@@ -502,7 +503,7 @@ class SearchRepositoryImpl(
         nameRaw: String,
         platform: DiscoveryPlatform,
     ): Boolean {
-        if (matchesWindowsArchive(nameRaw, platform)) return true
+        if (isDesktop() && matchesWindowsArchive(nameRaw, platform)) return true
         val name = nameRaw.lowercase()
         return when (platform) {
             DiscoveryPlatform.All -> {

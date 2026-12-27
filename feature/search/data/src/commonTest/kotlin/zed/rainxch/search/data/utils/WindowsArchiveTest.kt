@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class WindowsArchiveTest {
     @Test
-    fun portableDownloadsMatchWindowsAndAllWithoutBecomingInstallers() {
+    fun portable_downloads_match_windows_and_all_without_becoming_installers() {
         val archives = listOf("ropy-x86_64-pc-windows-msvc.zip", "App_Win64_Portable.7Z", "app-win-x64.ZIP", "win32.zip")
         for (archive in archives) {
             assertTrue(matchesWindowsArchive(archive, DiscoveryPlatform.Windows))
@@ -24,7 +24,7 @@ class WindowsArchiveTest {
     }
 
     @Test
-    fun ambiguousNamesAndSupportFilesDoNotAdvertiseWindows() {
+    fun ambiguous_names_and_support_files_do_not_advertise_windows() {
         val files =
             listOf(
                 "app-x64.zip",
