@@ -1,6 +1,5 @@
 package zed.rainxch.details.presentation.components.sections
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +85,7 @@ fun LazyListScope.about(
     }
 
     item(key = "about_markdown") {
-        val isDark = isSystemInDarkTheme()
+        val isDark = LocalPersonality.current.colors.isDark
         val raw = applyThemeAwareImages(readmeMarkdown, isDark = isDark)
 
         val probeClient = koinInject<io.ktor.client.HttpClient>(
