@@ -109,8 +109,11 @@ object UpdateVerdict {
                 false
             }
 
+        // A rolling marker such as "nightly" names no single build, a commit hash does.
         val deviceRunsMatchedRelease =
-            !timestampTracked && VersionMath.isExactSameVersion(installed.versionName, matched.tag)
+            !VersionMath.isOpaqueMarker(matched.tag) &&
+                VersionMath.isExactSameVersion(installed.versionName, matched.tag)
+        val deviceRunsMatchedCommit = timestampTracked && deviceRunsMatchedRelease
 
         val tagVerdict =
             when {
@@ -139,13 +142,8 @@ object UpdateVerdict {
         val tagNeedsSelfAttestation =
             timestampTracked || VersionMath.detectScheme(matched.tag) == VersionMath.Scheme.Unknown
         val hasBothDigests = selfAttestedDigest != null && matched.assetDigest != null
-        // The device may report the matched release by versionName while the stored installed
-        // tag is missing or stale (an externally installed app linked by hand, #1347): the
-        // exact name match is enough to let the installed bytes speak.
-        val nameMatchesMatchedTag =
-            VersionMath.isExactSameVersion(installed.versionName, matched.tag)
         val selfAttestedSameFile =
-            if (hasBothDigests && (sameTag || nameMatchesMatchedTag) && tagNeedsSelfAttestation) {
+            if (hasBothDigests && sameTag && tagNeedsSelfAttestation) {
                 selfAttestedDigest == matched.assetDigest
             } else {
                 null
@@ -192,12 +190,16 @@ object UpdateVerdict {
                     false
                 }
 
-                selfAttestedSameFile != null -> {
-                    !selfAttestedSameFile
-                }
-
                 sameTagRebuild -> {
                     true
+                }
+
+                deviceRunsMatchedCommit -> {
+                    false
+                }
+
+                selfAttestedSameFile != null -> {
+                    !selfAttestedSameFile
                 }
 
                 deviceRunsMatchedRelease -> {

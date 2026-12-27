@@ -257,11 +257,7 @@ class InstalledAppsRepositoryImpl(
                 VersionMath.isTimestampTrackedTag(matchedRelease.tagName) ||
                     VersionMath.detectScheme(matchedRelease.tagName) == VersionMath.Scheme.Unknown
             val tagRunsRelease =
-                VersionMath.isExactSameVersion(matchedRelease.tagName, app.installedVersion) ||
-                    VersionMath.isExactSameVersion(
-                        matchedRelease.tagName,
-                        app.installedVersionName,
-                    )
+                VersionMath.isExactSameVersion(matchedRelease.tagName, app.installedVersion)
             val selfAttestationApplies =
                 bound == null && primaryAsset.digest != null && tagRunsRelease && tagNeedsSelfAttestation
             val selfAttestedDigest =

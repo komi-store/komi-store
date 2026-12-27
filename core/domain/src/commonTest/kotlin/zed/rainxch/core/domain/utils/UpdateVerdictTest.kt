@@ -1171,43 +1171,50 @@ class UpdateVerdictTest {
         assertFalse(result.isUpdateAvailable)
     }
 
-    // #1347: installed outside the store and linked by hand, so there is no asset binding and
-    // the stored installed tag does not name the release — but the device reports the exact
-    // commit-hash versionName. The installed bytes then decide: same file, no update prompt.
+    // #1347: installed outside the store and linked by hand, so the stored installed tag never
+    // named the release and there is no install binding.
     @Test
-    fun attested_same_bytes_quiet_an_externally_installed_hash_tag() {
+    fun a_hash_tag_the_device_reports_by_name_is_not_an_update() {
         val result =
             decide(
-                installedTag = "26.12.3deadbee",
-                installedVersionCode = 1648L,
+                installedTag = "26.09",
                 installedVersionName = "26.12.4c51e23",
                 storedLatestTag = "26.12.4c51e23",
-                storedPublishedAt = "2026-12-16T00:00:00Z",
+                storedPublishedAt = "2026-12-14T00:00:00Z",
                 wasUpdateAvailable = true,
                 matchedTag = "26.12.4c51e23",
-                matchedPublishedAt = "2026-12-17T00:00:00Z",
-                matchedAssetDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                matchedPublishedAt = "2026-12-15T16:16:35Z",
+                matchedIsPrerelease = true,
+            )
+        assertFalse(result.isUpdateAvailable)
+        assertTrue(result.deviceRunsMatchedRelease)
+    }
+
+    // One release can carry several APKs, so the installed file may differ from the picked one.
+    @Test
+    fun another_apk_of_the_same_hash_tag_is_not_an_update() {
+        val result =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                matchedTag = "26.12.4c51e23",
+                matchedAssetDigest = "sha256:bbbb",
+                selfAttestedDigest = "sha256:aaaa",
             )
         assertFalse(result.isUpdateAvailable)
     }
 
-    // Same shape, but the offered asset is a different build under the reused hash tag: the
-    // exact versionName must not swallow a real rebuild.
     @Test
-    fun attested_different_bytes_still_report_an_externally_installed_hash_tag() {
+    fun a_newer_hash_tag_is_an_update_for_the_build_the_device_reports() {
         val result =
             decide(
-                installedTag = "26.12.3deadbee",
-                installedVersionCode = 1648L,
+                installedTag = "26.12.4c51e23",
                 installedVersionName = "26.12.4c51e23",
                 storedLatestTag = "26.12.4c51e23",
-                storedPublishedAt = "2026-12-16T00:00:00Z",
-                wasUpdateAvailable = true,
-                matchedTag = "26.12.4c51e23",
-                matchedPublishedAt = "2026-12-17T00:00:00Z",
-                matchedAssetDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                storedPublishedAt = "2026-12-15T16:16:35Z",
+                matchedTag = "26.12.9ab03de",
+                matchedPublishedAt = "2026-12-20T00:00:00Z",
+                matchedIsPrerelease = true,
             )
         assertTrue(result.isUpdateAvailable)
     }
