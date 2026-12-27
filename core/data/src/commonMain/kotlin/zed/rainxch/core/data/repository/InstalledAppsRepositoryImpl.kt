@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.UpdateHistoryDao
@@ -16,6 +17,7 @@ import zed.rainxch.core.data.local.db.dao.adoptMatchedTag
 import zed.rainxch.core.data.local.db.dao.recordUnmatchedRelease
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.local.db.entities.UpdateHistoryEntity
+import zed.rainxch.core.data.mappers.predatesStoredLatest
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.mappers.toReleaseWindow
@@ -40,6 +42,8 @@ import zed.rainxch.core.domain.utils.TrackedReleaseResolver
 import zed.rainxch.core.domain.utils.UpdateVerdict
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
 class InstalledAppsRepositoryImpl(
     private val database: AppDatabase,
@@ -66,6 +70,7 @@ class InstalledAppsRepositoryImpl(
 
     private companion object {
         const val RELEASE_WINDOW = 50
+        val HOST_READ_TIMEOUT = 15.seconds
     }
 
     override suspend fun <R> executeInTransaction(block: suspend () -> R): R =
@@ -173,42 +178,7 @@ class InstalledAppsRepositoryImpl(
 
     override suspend fun checkForUpdates(packageName: String): Boolean =
         checkEnabledApp(packageName, recordUnmatched = true) { app ->
-            val releases =
-                fetchReleaseWindow(
-                    owner = app.repoOwner,
-                    repo = app.repoName,
-                    includePreReleases = app.includePreReleases,
-                    sourceHost = app.sourceHost,
-                )
-            // A Forgejo window already comes from the host itself. A GitHub window comes
-            // from the backend first, and that copy can lag: when it no longer reaches the
-            // latest release already stored, ask the host before believing the older match.
-            // The host answer also settles the cases where latest really did move back (a
-            // yanked release, pre-releases switched off), so those still write through.
-            val backendMayLag =
-                app.sourceHost == null &&
-                    releases.isNotEmpty() &&
-                    VersionMath.isVersionNewer(
-                        candidate = app.latestVersion,
-                        current = releases.first().tagName,
-                    )
-            if (!backendMayLag) {
-                CheckWindow(releases = releases, hostConfirmed = app.sourceHost != null)
-            } else {
-                val hostReleases =
-                    fetchGithubReleaseWindow(
-                        httpClient,
-                        app.repoOwner,
-                        app.repoName,
-                        app.includePreReleases,
-                        RELEASE_WINDOW,
-                    )
-                if (hostReleases.isEmpty()) {
-                    CheckWindow(releases = releases, hostConfirmed = false)
-                } else {
-                    CheckWindow(releases = hostReleases, hostConfirmed = true)
-                }
-            }
+            currentWindow(app, fetchReleaseWindow(app.repoOwner, app.repoName, includePreReleases = true, app.sourceHost))
         }
 
     override suspend fun checkForUpdatesWithReleases(
@@ -216,30 +186,35 @@ class InstalledAppsRepositoryImpl(
         releases: List<GithubRelease>,
     ): Boolean =
         checkEnabledApp(packageName, recordUnmatched = false) { app ->
-            CheckWindow(
-                releases =
-                    releases.toUpdateCheckWindow(
-                        includePreReleases = app.includePreReleases,
-                        limit = RELEASE_WINDOW,
-                    ),
-                hostConfirmed = false,
-            )
+            currentWindow(app, releases)
         }
 
-    private data class CheckWindow(
-        val releases: List<GithubRelease>,
-        val hostConfirmed: Boolean,
-    )
+    private suspend fun currentWindow(
+        app: InstalledAppEntity,
+        copy: List<GithubRelease>,
+    ): List<GithubRelease> {
+        val releases =
+            if (copy.predatesStoredLatest(app, Clock.System.now())) {
+                Logger.d { "Release copy for ${app.appName} is older than its stored latest; reading GitHub" }
+                // No answer leaves the window empty, which keeps the stored update state.
+                withTimeoutOrNull(HOST_READ_TIMEOUT) {
+                    fetchGithubReleaseWindow(httpClient, app.repoOwner, app.repoName, includePreReleases = true, RELEASE_WINDOW)
+                }.orEmpty()
+            } else {
+                copy
+            }
+        return releases.toUpdateCheckWindow(includePreReleases = app.includePreReleases, limit = RELEASE_WINDOW)
+    }
 
     private suspend fun checkEnabledApp(
         packageName: String,
         recordUnmatched: Boolean,
-        window: suspend (InstalledAppEntity) -> CheckWindow,
+        window: suspend (InstalledAppEntity) -> List<GithubRelease>,
     ): Boolean {
         val stored = installedAppsDao.getAppByPackage(packageName) ?: return false
         if (!stored.updateCheckEnabled) return false
         val app = parkedInstallSettler.settleIfInstalled(stored)
-        val checkWindow =
+        val releases =
             try {
                 window(app)
             } catch (e: CancellationException) {
@@ -249,15 +224,14 @@ class InstalledAppsRepositoryImpl(
                 installedAppsDao.updateLastChecked(packageName, System.currentTimeMillis())
                 return false
             }
-        return checkAgainstWindow(app, checkWindow, recordUnmatched)
+        return checkAgainstWindow(app, releases, recordUnmatched)
     }
 
     private suspend fun checkAgainstWindow(
         app: InstalledAppEntity,
-        checkWindow: CheckWindow,
+        releases: List<GithubRelease>,
         recordUnmatched: Boolean,
     ): Boolean {
-        val releases = checkWindow.releases
         val packageName = app.packageName
 
         try {
@@ -346,18 +320,6 @@ class InstalledAppsRepositoryImpl(
                     bound = bound,
                     selfAttestedDigest = selfAttestedDigest,
                 )
-
-            // The matched release is older than the latest one already stored and nothing
-            // confirmed the move with the host, so this window is a lagging copy. Keep the
-            // stored update state and leave lastCheckedAt alone so the next check retries,
-            // the same as an empty window.
-            if (verdict.keepStoredLatest && !checkWindow.hostConfirmed) {
-                Logger.d {
-                    "Matched ${matchedRelease.tagName} is older than stored latest " +
-                        "${app.latestVersion} for ${app.appName}; keeping its stored update state"
-                }
-                return app.isUpdateAvailable
-            }
 
             if (verdict.skipBecameStale) {
                 installedAppsDao.setSkippedReleaseTag(packageName, null)
