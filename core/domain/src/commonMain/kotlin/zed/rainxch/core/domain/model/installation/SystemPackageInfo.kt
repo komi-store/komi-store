@@ -8,6 +8,7 @@ data class SystemPackageInfo(
     val signingFingerprint: String?,
     // Null on desktop, which has no installed APK to read.
     val apkPath: String? = null,
+    val installerPackageName: String? = null,
 ) {
     companion object {
         const val UNKNOWN_VERSION_NAME: String = "unknown"

@@ -12,5 +12,7 @@ interface PackageMonitor {
 
     suspend fun getAllInstalledApps(): List<DeviceApp>
 
+    suspend fun getInstalledSigningFingerprints(): Map<String, String> = emptyMap()
+
     fun canEnumerateInstalledPackages(): Boolean
 }

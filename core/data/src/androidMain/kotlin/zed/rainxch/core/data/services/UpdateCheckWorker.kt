@@ -39,6 +39,7 @@ class UpdateCheckWorker(
     private val externalImportRepository: ExternalImportRepository by inject()
     private val externalLinkDao: ExternalLinkDao by inject()
     private val packageMonitor: PackageMonitor by inject()
+    private val installedAppRecognizer: InstalledAppRecognizer by inject()
 
     override suspend fun doWork(): Result = withContext(BackgroundRequest()) { runCheck() }
 
@@ -54,6 +55,8 @@ class UpdateCheckWorker(
             }
 
             installedAppsRepository.checkAllForUpdates()
+            runCatching { installedAppRecognizer.recognizeInstalledApps() }
+                .onFailure { Logger.w(it) { "UpdateCheckWorker: installed app recognition failed" } }
 
             val appsWithUpdates = installedAppsRepository.getAppsWithUpdates().first()
 

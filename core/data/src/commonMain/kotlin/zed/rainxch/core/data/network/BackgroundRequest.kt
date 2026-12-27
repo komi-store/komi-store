@@ -22,5 +22,5 @@ internal val BackgroundRequestMarker =
         }
     }
 
-private const val BACKGROUND_HEADER = "X-Komi-Background"
+internal const val BACKGROUND_HEADER = "X-Komi-Background"
 private const val BACKGROUND_USER_AGENT = "KomiStore-Background"

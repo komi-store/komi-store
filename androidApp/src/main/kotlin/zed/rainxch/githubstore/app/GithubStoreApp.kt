@@ -19,6 +19,7 @@ import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.services.CrashLogs
 import zed.rainxch.core.data.services.DownloadNotificationObserver
+import zed.rainxch.core.data.services.InstalledAppRecognizer
 import zed.rainxch.core.data.services.PackageEventReceiver
 import zed.rainxch.core.data.services.UpdateScheduler
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -99,11 +100,16 @@ class GithubStoreApp : Application() {
     }
 
     private fun scheduleInitialExternalScan() {
-        appScope.launch {
+        appScope.launch(BackgroundRequest()) {
             runCatching {
                 get<ExternalImportRepository>().scheduleInitialScanIfNeeded()
             }.onFailure {
                 logger.warn("$it - Initial external scan scheduling failed")
+            }
+            runCatching {
+                get<InstalledAppRecognizer>().recognizeInstalledApps()
+            }.onFailure {
+                logger.warn("$it - Installed app recognition failed")
             }
         }
     }

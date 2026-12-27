@@ -563,6 +563,14 @@ class DesktopDownloader(
             target.absolutePath
         }
 
+    override suspend fun deleteDownloadedFile(fileName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val dir = File(files.userDownloadsDir())
+            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            if (safeName.isBlank() || safeName == "." || safeName == "..") return@withContext false
+            File(dir, safeName).delete()
+        }
+
     override suspend fun cancelDownload(fileName: String): Boolean =
         withContext(Dispatchers.IO) {
             val ids = idsByName.remove(fileName)?.toList().orEmpty()

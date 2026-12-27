@@ -986,6 +986,14 @@
     <string name="details_unlink_external_app_failure">Couldn't unlink — try again.</string>
     <string name="details_linked_repo_banner_title">Linked to %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">Manually linked — verified by you. Unlink to re-scan.</string>
+    <string name="details_external_install_banner_title">Installed from %1$s</string>
+    <string name="details_external_install_banner_body">Found %1$s on this device with a matching package name and signing key. Updating here installs over the existing app.</string>
+    <string name="installer_source_play_store">Google Play</string>
+    <string name="installer_source_browser">a web browser</string>
+    <string name="installer_source_obtainium">Obtainium</string>
+    <string name="installer_source_fdroid">F-Droid</string>
+    <string name="installer_source_sideload">a sideloaded APK</string>
+    <string name="installer_source_unknown">an unknown source</string>
 
     <!-- Details manual refresh -->
     <string name="details_refresh">Refresh</string>

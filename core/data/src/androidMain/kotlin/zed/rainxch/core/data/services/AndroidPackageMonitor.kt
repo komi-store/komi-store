@@ -60,6 +60,7 @@ class AndroidPackageMonitor(
                     isInstalled = true,
                     signingFingerprint = signingFingerprint,
                     apkPath = packageInfo.applicationInfo?.sourceDir,
+                    installerPackageName = resolveInstallerPackageName(packageName),
                 )
             }.getOrElse { e ->
                 // null means ONLY "positively not installed" (NameNotFoundException). Any other
@@ -111,7 +112,7 @@ class AndroidPackageMonitor(
                             pkg.versionCode.toLong()
                         }
 
-                    val installer = resolveInstallerPackageName(pkg.packageName)
+                    val (installer, origin) = resolveInstallSource(pkg.packageName)
                     val isUpdatedSystem =
                         (pkg.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
                     DeviceApp(
@@ -121,18 +122,49 @@ class AndroidPackageMonitor(
                         versionCode = versionCode,
                         signingFingerprint = null,
                         installerPackageName = installer,
+                        originatingPackageName = origin,
                         isUpdatedSystemApp = isUpdatedSystem,
                     )
                 }.sortedBy { it.appName.lowercase() }
         }
 
-    private fun resolveInstallerPackageName(pkg: String): String? =
+    override suspend fun getInstalledSigningFingerprints(): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val flags =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        GET_SIGNING_CERTIFICATES.toLong()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        PackageManager.GET_SIGNATURES.toLong()
+                    }
+                val packages =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        packageManager.getInstalledPackages(flags.toInt())
+                    }
+                packages
+                    .mapNotNull { pkg ->
+                        SigningFingerprint
+                            .fromPackageInfo(pkg)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { pkg.packageName to it }
+                    }.toMap()
+            }.getOrDefault(emptyMap())
+        }
+
+    private fun resolveInstallerPackageName(pkg: String): String? = resolveInstallSource(pkg).first
+
+    private fun resolveInstallSource(pkg: String): Pair<String?, String?> =
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                packageManager.getInstallSourceInfo(pkg).installingPackageName
+                val source = packageManager.getInstallSourceInfo(pkg)
+                source.installingPackageName to source.originatingPackageName
             } else {
                 @Suppress("DEPRECATION")
-                packageManager.getInstallerPackageName(pkg)
+                packageManager.getInstallerPackageName(pkg) to null
             }
-        }.getOrNull()
+        }.getOrDefault(null to null)
 }

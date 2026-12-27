@@ -34,6 +34,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.DetailsAction
 import zed.rainxch.details.presentation.DetailsState
 import zed.rainxch.details.presentation.components.AppHeader
+import zed.rainxch.details.presentation.components.ExternalInstallBanner
 import zed.rainxch.details.presentation.components.InspectApkButton
 import zed.rainxch.details.presentation.components.LinkedRepoBanner
 import zed.rainxch.details.presentation.components.ReleaseAssetsPicker
@@ -93,6 +94,20 @@ fun LazyListScope.header(
                 owner = repository.owner.login,
                 repo = repository.name,
                 onUnlink = { onAction(DetailsAction.OnUnlinkExternalApp) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    val installedFromLabel = state.installedFromLabel
+    if (installedApp?.installSource == InstallSource.EXTERNAL &&
+        installedFromLabel != null &&
+        repository != null
+    ) {
+        item {
+            ExternalInstallBanner(
+                appLabel = installedApp.appName,
+                sourceLabel = installedFromLabel,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -9,6 +9,7 @@ import zed.rainxch.apps.presentation.import.ExternalImportViewModel
 import zed.rainxch.apps.presentation.starred.StarredPickerViewModel
 import zed.rainxch.auth.presentation.AuthenticationViewModel
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.system.InstalledRepoMatcher
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
@@ -173,6 +174,7 @@ val viewModelsModule =
                 hiddenReposRepository = get(),
                 userSessionRepository = get(),
                 browseFilterStore = get(),
+                installedRepoMatcher = get<InstalledRepoMatcher>(),
                 initialPlatform = params.getOrNull<DiscoveryPlatform>(),
             )
         }

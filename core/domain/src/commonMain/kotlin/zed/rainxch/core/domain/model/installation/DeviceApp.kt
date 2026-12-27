@@ -7,5 +7,6 @@ data class DeviceApp(
     val versionCode: Long,
     val signingFingerprint: String?,
     val installerPackageName: String? = null,
+    val originatingPackageName: String? = null,
     val isUpdatedSystemApp: Boolean = false,
 )

@@ -561,6 +561,19 @@ class AndroidDownloader(
             }
         }
 
+    override suspend fun deleteDownloadedFile(fileName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val dir = File(files.appDownloadsDir())
+            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            if (safeName.isBlank() || safeName == "." || safeName == "..") return@withContext false
+            val lock = nameLocks[safeName]
+            if (lock == null) {
+                File(dir, safeName).delete()
+            } else {
+                lock.withLock { File(dir, safeName).delete() }
+            }
+        }
+
     override suspend fun cancelDownload(fileName: String): Boolean =
         withContext(Dispatchers.IO) {
             val ids = idsByName.remove(fileName)?.toList().orEmpty()

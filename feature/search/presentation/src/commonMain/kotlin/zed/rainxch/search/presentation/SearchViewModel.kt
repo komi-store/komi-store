@@ -36,6 +36,7 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.system.InstalledRepoMatcher
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.core.presentation.utils.toUi
@@ -56,6 +57,7 @@ import zed.rainxch.search.presentation.model.SortByUi
 import zed.rainxch.search.presentation.utils.isEntirelyGithubUrls
 import zed.rainxch.search.presentation.utils.parseGithubUrls
 
+@Suppress("LongParameterList")
 class SearchViewModel(
     private val searchRepository: SearchRepository,
     private val installedAppsRepository: InstalledAppsRepository,
@@ -72,6 +74,7 @@ class SearchViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val hiddenReposRepository: HiddenReposRepository,
     private val browseFilterStore: BrowseFilterStore,
+    private val installedRepoMatcher: InstalledRepoMatcher,
     private val initialPlatform: DiscoveryPlatform? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
@@ -455,6 +458,7 @@ class SearchViewModel(
                             source = _state.value.selectedSource.toDomain(),
                         ).collect { paginatedRepos ->
                             currentPage = paginatedRepos.nextPageIndex
+                            installedRepoMatcher.matchReposAsync(paginatedRepos.repos)
 
                             val seenIds = _state.value.seenRepoIds
                             val currentLogin = currentUserLogin
