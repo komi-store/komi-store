@@ -44,6 +44,8 @@ fun SettingsRow(
         strong = strong,
         enabled = enabled,
         showDivider = !last,
+        titleMaxLines = 2,
+        subtitleMaxLines = 4,
         onClick = onClick,
         trailing = trailing,
     )
