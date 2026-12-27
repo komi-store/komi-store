@@ -7,6 +7,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -45,6 +46,8 @@ import java.net.SocketAddress
 import java.net.URI
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -262,6 +265,27 @@ class LateProxyConfigTest {
 
                 withTimeout(5_000) { sending.join() }
             }
+        }
+
+    @Test
+    fun a_waiting_request_goes_out_while_its_callers_thread_is_busy() =
+        runBlocking {
+            val callerThread = Executors.newSingleThreadExecutor()
+            val provider = DiscoveryClientProvider(loading)
+            val sending = launch(callerThread.asCoroutineDispatcher()) { provider.client.get("http://images.test/") }
+
+            delay(300)
+            val busy = CountDownLatch(1)
+            callerThread.execute { busy.await() }
+            loading.value = savedProxy.config
+
+            try {
+                withTimeout(3_000) { while (savedProxy.requestLines.isEmpty()) delay(10) }
+            } finally {
+                busy.countDown()
+            }
+            sending.join()
+            callerThread.shutdown()
         }
 
     private fun assertHeldUntilLoaded(

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import kotlin.time.Duration.Companion.seconds
@@ -36,13 +37,16 @@ fun createPlatformHttpClient(proxyConfigFlow: StateFlow<ProxyConfig?>): HttpClie
 
 // Waits before the pipeline reaches HttpTimeout, so the wait does not count towards a request's own
 // limit. The hold keeps a client that is closed meanwhile open until its waiting requests are done.
+// The request continues off its caller's thread: the main thread is busy drawing the first screen.
 private fun waitForProxy(engine: ProxyLoadingEngine) =
     createClientPlugin("ProxyLoading") {
         on(SetupRequestContext) { _, proceed ->
             val hold = Job(client.coroutineContext.job)
             try {
-                engine.awaitLoaded()
-                proceed()
+                withContext(engine.dispatcher) {
+                    engine.awaitLoaded()
+                    proceed()
+                }
             } finally {
                 hold.complete()
             }
