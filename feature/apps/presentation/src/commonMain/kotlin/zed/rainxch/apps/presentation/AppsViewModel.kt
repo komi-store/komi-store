@@ -2110,6 +2110,7 @@ class AppsViewModel(
                     repoUrl = "",
                     repoValidationError = null,
                     fetchedRepoInfo = null,
+                    linkSelectedAsset = null,
                     linkSuggestions = persistentListOf(),
                     linkSearchError = null,
                     linkSearchLoading = false,
@@ -2396,6 +2397,7 @@ class AppsViewModel(
                 logger.error("Failed to link app: ${e.message}")
                 _state.update {
                     it.copy(
+                        linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
                         repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
