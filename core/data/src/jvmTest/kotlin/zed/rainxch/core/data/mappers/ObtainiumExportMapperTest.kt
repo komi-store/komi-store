@@ -8,7 +8,6 @@ import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ObtainiumExportMapperTest {
@@ -28,16 +27,17 @@ class ObtainiumExportMapperTest {
         assertEquals("^gallery-", "^\\Qgallery-\\E".toPortableRegex())
         assertEquals("^app\\.v1\\+x", "^\\Qapp.v1+x\\E".toPortableRegex())
         assertEquals("plain.*", "plain.*".toPortableRegex())
+        assertEquals("a\\(b\\)|c", "\\Qa(b)\\E|\\Qc".toPortableRegex())
     }
 
     @Test
-    fun non_github_hosts_do_not_get_the_github_source_override() {
+    fun forgejo_hosts_export_the_codeberg_source() {
         val forgejo =
             app(
                 repoUrl = "https://git.disroot.org/Purify/F-Droid_Apk",
                 sourceHost = "git.disroot.org",
             ).toObtainiumApp()
-        assertNull(forgejo.overrideSource)
+        assertEquals("Codeberg", forgejo.overrideSource)
 
         val codeberg =
             app(
