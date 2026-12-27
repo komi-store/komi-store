@@ -171,6 +171,8 @@ class DetailsViewModel(
 
     private val localDownloadJob = MutableStateFlow<Job?>(null)
 
+    private var starCheckJob: Job? = null
+
     private var currentDownloadJob: Job?
         get() = localDownloadJob.value
         set(value) {
@@ -1736,6 +1738,7 @@ class DetailsViewModel(
                 _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
                 return@launch
             }
+            starCheckJob?.cancel()
             val target = !_state.value.isStarred
             _state.update { it.copy(isStarred = target) }
             starredRepository
@@ -2851,12 +2854,13 @@ class DetailsViewModel(
 
                 // The local table only knows the last sync, so a star added elsewhere can be missing.
                 if (sourceHostParam == null && isStarred != true) {
-                    launch {
-                        val starredOnGitHub =
-                            userSessionRepository.isCurrentlyUserLoggedIn() &&
-                                starredRepository.verifyStarred(owner, name) == true
-                        if (starredOnGitHub) _state.update { it.copy(isStarred = true) }
-                    }
+                    starCheckJob =
+                        launch {
+                            val starredOnGitHub =
+                                userSessionRepository.isCurrentlyUserLoggedIn() &&
+                                    starredRepository.verifyStarred(owner, name) == true
+                            if (starredOnGitHub) _state.update { it.copy(isStarred = true) }
+                        }
                 }
 
                 val allReleasesDeferred =

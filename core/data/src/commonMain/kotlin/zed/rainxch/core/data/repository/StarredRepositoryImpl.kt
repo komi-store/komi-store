@@ -33,6 +33,7 @@ import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.gitHubJson
+import zed.rainxch.core.data.network.interceptor.QUIET_RATE_LIMIT
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
@@ -68,7 +69,11 @@ class StarredRepositoryImpl(
     ): Boolean? =
         withContext(Dispatchers.IO) {
             try {
-                starStateOf(httpClient.get("/user/starred/$owner/$repo").status)
+                val response =
+                    httpClient.get("/user/starred/$owner/$repo") {
+                        attributes.put(QUIET_RATE_LIMIT, true)
+                    }
+                starStateOf(response.status)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
