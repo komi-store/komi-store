@@ -50,9 +50,7 @@
     <string name="unlock_full_experience">افتح التجربة\nالكاملة</string>
 
     <string name="more_requests">المزيد من الطلبات</string>
-    <string name="more_requests_description">
-        سجّل الدخول للحصول على حدود أعلى لطلبات API وتجنب الانقطاعات.
-    </string>
+    <string name="more_requests_description">سجّل الدخول للحصول على حدود أعلى لطلبات API وتجنب الانقطاعات.</string>
 
     <string name="sign_in_with_github">تسجيل الدخول بـ GitHub</string>
 

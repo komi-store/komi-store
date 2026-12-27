@@ -50,8 +50,7 @@
     <string name="unlock_full_experience">Tam Deneyimi Keşfedin</string>
 
     <string name="more_requests">Daha Fazla İstek</string>
-    <string name="more_requests_description">
-        Daha yüksek API hız sınırları elde etmek ve kesintileri önlemek için oturum açın. </string>
+    <string name="more_requests_description">Daha yüksek API hız sınırları elde etmek ve kesintileri önlemek için oturum açın.</string>
 
     <string name="sign_in_with_github">Github ile giriş yap</string>
 

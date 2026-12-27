@@ -40,9 +40,7 @@
     <string name="unlock_full_experience">Открой полный\nдоступ</string>
 
     <string name="more_requests">Больше запросов</string>
-    <string name="more_requests_description">
-        Войди, чтобы получить более высокий лимит API и избежать прерываний.
-    </string>
+    <string name="more_requests_description">Войди, чтобы получить более высокий лимит API и избежать прерываний.</string>
 
     <string name="sign_in_with_github">Войти через GitHub</string>
 
