@@ -2,7 +2,6 @@ package zed.rainxch.core.presentation.components.markdown
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,7 +83,7 @@ fun ExpandableDetails(
                 )
             }
             AnimatedVisibility(visible = expanded) {
-                val isDark = isSystemInDarkTheme()
+                val isDark = LocalPersonality.current.colors.isDark
                 Column(
                     modifier =
                         Modifier
