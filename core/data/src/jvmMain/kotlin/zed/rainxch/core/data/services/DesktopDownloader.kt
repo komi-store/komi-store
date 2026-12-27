@@ -66,6 +66,7 @@ class DesktopDownloader(
     private val cancelRequested = ConcurrentHashMap.newKeySet<String>()
 
     private val nameLocks = ConcurrentHashMap<String, Mutex>()
+    private val archiveMoveLock = Mutex()
 
     private val clientLock = Any()
     private var cachedConfig: ProxyConfig? = null
@@ -556,12 +557,15 @@ class DesktopDownloader(
     ): String =
         withContext(Dispatchers.IO) {
             val dir = File(files.archivesDir(pickedArchivesDir()))
-            val target =
-                generateSequence(0) { it + 1 }
-                    .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
-                    .first { !it.exists() }
-            Files.move(File(filePath).toPath(), target.toPath())
-            target.absolutePath
+            // Different repo-scoped downloads can share a release name once saved.
+            archiveMoveLock.withLock {
+                val target =
+                    generateSequence(0) { it + 1 }
+                        .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
+                        .first { !it.exists() }
+                Files.move(File(filePath).toPath(), target.toPath())
+                target.absolutePath
+            }
         }
 
     override suspend fun cancelDownload(fileName: String): Boolean =
