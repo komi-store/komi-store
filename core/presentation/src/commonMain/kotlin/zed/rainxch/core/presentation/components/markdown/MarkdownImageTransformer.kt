@@ -203,9 +203,9 @@ class MarkdownImageTransformer(
                     val response: HttpResponse =
                         probeClient.head(url) {
                             timeout {
-                                requestTimeoutMillis = 5_000
-                                connectTimeoutMillis = 5_000
-                                socketTimeoutMillis = 5_000
+                                requestTimeoutMillis = PROBE_TIMEOUT_MS
+                                connectTimeoutMillis = PROBE_TIMEOUT_MS
+                                socketTimeoutMillis = PROBE_TIMEOUT_MS
                             }
                         }
                     val contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
@@ -240,6 +240,8 @@ class MarkdownImageTransformer(
         const val MAX_BITMAP_DIMENSION_PX = 2048
 
         const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
+
+        private const val PROBE_TIMEOUT_MS = 5_000L
 
         private const val BADGE_DEFAULT_WIDTH_SP = 120f
         private const val BADGE_DEFAULT_HEIGHT_SP = 32f

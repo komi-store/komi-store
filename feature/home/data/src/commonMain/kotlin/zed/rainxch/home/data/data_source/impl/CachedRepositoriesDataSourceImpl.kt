@@ -424,9 +424,9 @@ class CachedRepositoriesDataSourceImpl(
             val response: HttpResponse =
                 clientProvider.client.get(url) {
                     timeout {
-                        requestTimeoutMillis = 10_000
-                        connectTimeoutMillis = 5_000
-                        socketTimeoutMillis = 10_000
+                        requestTimeoutMillis = FALLBACK_REQUEST_TIMEOUT_MS
+                        connectTimeoutMillis = FALLBACK_CONNECT_TIMEOUT_MS
+                        socketTimeoutMillis = FALLBACK_REQUEST_TIMEOUT_MS
                     }
                 }
             if (response.status.isSuccess()) {
@@ -475,6 +475,8 @@ class CachedRepositoriesDataSourceImpl(
     }
 
     private companion object {
+        private const val FALLBACK_REQUEST_TIMEOUT_MS = 10_000L
+        private const val FALLBACK_CONNECT_TIMEOUT_MS = 5_000L
         private val CACHE_TTL = 1.hours
     }
 

@@ -101,9 +101,9 @@ class HostTokenRepositoryImpl(
             val response =
                 clientProvider.client.get(buildUserUrl(key)) {
                     timeout {
-                        requestTimeoutMillis = 5_000
-                        connectTimeoutMillis = 5_000
-                        socketTimeoutMillis = 5_000
+                        requestTimeoutMillis = VALIDATE_TIMEOUT_MS
+                        connectTimeoutMillis = VALIDATE_TIMEOUT_MS
+                        socketTimeoutMillis = VALIDATE_TIMEOUT_MS
                     }
                     accept(ContentType.Application.Json)
                     header(HttpHeaders.Authorization, "token $token")
@@ -185,5 +185,6 @@ class HostTokenRepositoryImpl(
 
     private companion object {
         const val KEY_TOKENS_JSON = "host_tokens_v1"
+        const val VALIDATE_TIMEOUT_MS = 5_000L
     }
 }
