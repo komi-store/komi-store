@@ -1925,6 +1925,7 @@ class DetailsViewModel(
                         releaseTag = warning.pendingReleaseTag,
                         isUpdate = warning.pendingIsUpdate,
                         installOutcome = installOutcome,
+                        parkedFilePath = warning.pendingFilePath,
                     )
                 }
 
