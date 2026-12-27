@@ -28,6 +28,19 @@ class AssetSelectorTest {
     ): String? = AssetSelector.choose(assets, arch, ext)?.name
 
     @Test
+    fun brave_prefers_the_correct_architecture_over_a_larger_apk_issue_1254() {
+        val assets =
+            listOf(
+                asset("BraveMonox64.apk", size = 3_000L),
+                asset("BraveMonoarm.apk", size = 2_000L),
+                asset("Bravearm64Universal.apk", size = 1_000L),
+            )
+        assertEquals("Bravearm64Universal.apk", pick(assets))
+        assertEquals("BraveMonox64.apk", pick(assets, arch = SystemArchitecture.X86_64))
+        assertEquals("BraveMonoarm.apk", pick(assets, arch = SystemArchitecture.ARM))
+    }
+
+    @Test
     fun exact_abi_beats_larger_universal_issue_808() {
         val assets =
             listOf(
