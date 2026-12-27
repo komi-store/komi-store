@@ -34,10 +34,12 @@ import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
+import zed.rainxch.core.domain.model.repository.RepositoryReference
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.domain.model.ExploreResult
 import zed.rainxch.domain.model.ProgrammingLanguage
+import zed.rainxch.domain.model.SearchSource
 import zed.rainxch.domain.model.SortBy
 import zed.rainxch.domain.model.SortOrder
 import zed.rainxch.domain.repository.SearchRepository
@@ -100,11 +102,13 @@ class SearchRepositoryImpl(
         sortBy: SortBy,
         sortOrder: SortOrder,
         page: Int,
-        source: zed.rainxch.domain.model.SearchSource,
+        source: SearchSource,
     ): Flow<PaginatedDiscoveryRepositories> =
         channelFlow {
-            if (source is zed.rainxch.domain.model.SearchSource.Forgejo) {
-                forgejoSearch(source.host, query, page)
+            val link = forgeSearchLink(query, source)
+            val forgeHost = link?.source?.host ?: (source as? SearchSource.Forgejo)?.host
+            if (forgeHost != null) {
+                forgejoSearch(forgeHost, query, page, link)
                 return@channelFlow
             }
 
@@ -210,10 +214,16 @@ class SearchRepositoryImpl(
         host: String,
         query: String,
         page: Int,
+        link: RepositoryReference?,
     ) {
         val client = forgejoClientRegistry.clientFor(host)
-        val result = client.searchRepositories(query = query, page = page, limit = PER_PAGE)
-        val repos = result.getOrNull()?.data.orEmpty()
+        val repos =
+            if (link != null) {
+                listOfNotNull(client.getRepository(link.owner, link.repo).getOrNull())
+            } else {
+                val result = client.searchRepositories(query = query, page = page, limit = PER_PAGE)
+                result.getOrNull()?.data.orEmpty()
+            }
         val summaries =
             repos.map { repo ->
                 GithubRepoSummary(
@@ -245,10 +255,10 @@ class SearchRepositoryImpl(
         send(
             PaginatedDiscoveryRepositories(
                 repos = summaries,
-                hasMore = repos.size >= PER_PAGE,
+                hasMore = link == null && repos.size >= PER_PAGE,
                 nextPageIndex = page + 1,
                 totalCount = null,
-                passthroughAttempted = false,
+                passthroughAttempted = link != null,
             ),
         )
     }
