@@ -9,6 +9,7 @@ val feedModule =
         single<FeedRepository> {
             FeedRepositoryImpl(
                 backendApiClient = get(),
+                clientProvider = get(),
                 cacheManager = get(),
                 logger = get(),
             )

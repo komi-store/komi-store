@@ -28,6 +28,7 @@ import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.model.ImageWidth
 import com.mikepenz.markdown.model.PlaceholderConfig
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.head
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
@@ -199,7 +200,14 @@ class MarkdownImageTransformer(
             probeCache[url]?.let { return it }
             val result =
                 runCatching {
-                    val response: HttpResponse = probeClient.head(url)
+                    val response: HttpResponse =
+                        probeClient.head(url) {
+                            timeout {
+                                requestTimeoutMillis = 5_000
+                                connectTimeoutMillis = 5_000
+                                socketTimeoutMillis = 5_000
+                            }
+                        }
                     val contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
                     when {
                         contentLength == null -> ProbeResult.Allowed
