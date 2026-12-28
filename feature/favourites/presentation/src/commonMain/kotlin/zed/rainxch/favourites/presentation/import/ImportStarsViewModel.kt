@@ -255,8 +255,14 @@ class ImportStarsViewModel(
                         lastSyncedAt = now,
                     )
 
-                runCatching { favouritesRepository.toggleFavorite(favourite) }
-                    .onSuccess { addedIds += candidate.repoId }
+                try {
+                    favouritesRepository.addFavorite(favourite)
+                    addedIds += candidate.repoId
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
             }
 
             _state.update { current ->
