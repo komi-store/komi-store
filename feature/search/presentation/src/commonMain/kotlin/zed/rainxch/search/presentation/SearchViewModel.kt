@@ -53,9 +53,9 @@ import zed.rainxch.search.presentation.mappers.toDomain
 import zed.rainxch.search.presentation.model.ProgrammingLanguageUi
 import zed.rainxch.search.presentation.model.SearchSourceUi
 import zed.rainxch.search.presentation.model.SortByUi
-import zed.rainxch.search.presentation.utils.isEntirelyGithubSearchInput
-import zed.rainxch.search.presentation.utils.parseGithubUrls
+import zed.rainxch.search.presentation.utils.isEntirelyGithubUrls
 import zed.rainxch.search.presentation.utils.parseGithubSearchInput
+import zed.rainxch.search.presentation.utils.parseGithubUrls
 
 class SearchViewModel(
     private val searchRepository: SearchRepository,
@@ -585,7 +585,12 @@ class SearchViewModel(
 
             is SearchAction.OnSourceSelected -> {
                 if (_state.value.selectedSource != action.source) {
-                    _state.update { it.copy(selectedSource = action.source) }
+                    _state.update {
+                        it.copy(
+                            selectedSource = action.source,
+                            detectedLinks = parseGithubSearchInput(it.query, action.source),
+                        )
+                    }
                     currentPage = 1
                     performSearch(isInitial = true)
                 }
@@ -603,7 +608,7 @@ class SearchViewModel(
             }
 
             is SearchAction.OnSearchChange -> {
-                val links = parseGithubSearchInput(action.query)
+                val links = parseGithubSearchInput(action.query, _state.value.selectedSource)
                 _state.update {
                     it.copy(
                         query = action.query,
@@ -611,7 +616,7 @@ class SearchViewModel(
                     )
                 }
 
-                if (action.query.isBlank() || isEntirelyGithubSearchInput(action.query)) {
+                if (action.query.isBlank() || isEntirelyGithubUrls(action.query)) {
                     cancelSearchAndClearResults()
                 }
             }
@@ -629,10 +634,7 @@ class SearchViewModel(
             }
 
             SearchAction.OnSearchImeClick -> {
-                if (
-                    _state.value.detectedLinks.isNotEmpty() &&
-                    isEntirelyGithubSearchInput(_state.value.query)
-                ) {
+                if (_state.value.detectedLinks.isNotEmpty() && isEntirelyGithubUrls(_state.value.query)) {
                     val link = _state.value.detectedLinks.first()
                     viewModelScope.launch {
                         _events.send(SearchEvent.NavigateToRepo(link.owner, link.repo))

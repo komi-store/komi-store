@@ -1,10 +1,11 @@
 package zed.rainxch.search.presentation.utils
 
+import zed.rainxch.search.presentation.model.ParsedGithubLink
+import zed.rainxch.search.presentation.model.SearchSourceUi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import zed.rainxch.search.presentation.model.ParsedGithubLink
 
 class GithubUrlParserTest {
     @Test
@@ -18,10 +19,27 @@ class GithubUrlParserTest {
                 ),
             )
 
-        assertEquals(expected, parseGithubSearchInput("aa/bb"))
-        assertEquals(expected, parseGithubSearchInput(" \t aa/bb.git \n"))
-        assertTrue(isEntirelyGithubSearchInput("aa/bb"))
-        assertTrue(isEntirelyGithubSearchInput(" \t aa/bb.git \n"))
+        assertEquals(expected, parseGithubSearchInput("aa/bb", SearchSourceUi.GitHub))
+        assertEquals(expected, parseGithubSearchInput(" \t aa/bb.git \n", SearchSourceUi.GitHub))
+        assertFalse(isEntirelyGithubUrls("aa/bb"))
+        assertFalse(isEntirelyGithubUrls(" \t aa/bb.git \n"))
+    }
+
+    @Test
+    fun doesNotRunBareDetectionForNonGithubSources() {
+        val expected =
+            listOf(
+                ParsedGithubLink(
+                    owner = "aa",
+                    repo = "bb",
+                    fullUrl = "https://github.com/aa/bb",
+                ),
+            )
+
+        assertTrue(parseGithubSearchInput("aa/bb", SearchSourceUi.Codeberg).isEmpty())
+        assertTrue(parseGithubSearchInput("aa/bb", SearchSourceUi.CustomForge("git.example.com")).isEmpty())
+        assertEquals(expected, parseGithubSearchInput("https://github.com/aa/bb.git", SearchSourceUi.GitHub))
+        assertEquals(expected, parseGithubSearchInput("https://github.com/aa/bb.git", SearchSourceUi.Codeberg))
     }
 
     @Test
@@ -29,10 +47,16 @@ class GithubUrlParserTest {
         val repositoryAtLimit = "r".repeat(100)
         val repositoryOverLimit = "r".repeat(101)
 
-        assertEquals(repositoryAtLimit, parseGithubSearchInput("aa/$repositoryAtLimit").single().repo)
-        assertEquals(repositoryAtLimit, parseGithubSearchInput("aa/$repositoryAtLimit.git").single().repo)
-        assertTrue(parseGithubSearchInput("aa/$repositoryOverLimit").isEmpty())
-        assertTrue(parseGithubSearchInput("aa/$repositoryOverLimit.git").isEmpty())
+        assertEquals(
+            repositoryAtLimit,
+            parseGithubSearchInput("aa/$repositoryAtLimit", SearchSourceUi.GitHub).single().repo,
+        )
+        assertEquals(
+            repositoryAtLimit,
+            parseGithubSearchInput("aa/$repositoryAtLimit.git", SearchSourceUi.GitHub).single().repo,
+        )
+        assertTrue(parseGithubSearchInput("aa/$repositoryOverLimit", SearchSourceUi.GitHub).isEmpty())
+        assertTrue(parseGithubSearchInput("aa/$repositoryOverLimit.git", SearchSourceUi.GitHub).isEmpty())
     }
 
     @Test
@@ -73,9 +97,9 @@ class GithubUrlParserTest {
                     fullUrl = "https://github.com/cc/dd",
                 ),
             ),
-            parseGithubSearchInput(input),
+            parseGithubSearchInput(input, SearchSourceUi.GitHub),
         )
-        assertTrue(isEntirelyGithubSearchInput(input))
+        assertTrue(isEntirelyGithubUrls(input))
     }
 
     @Test
@@ -95,11 +119,15 @@ class GithubUrlParserTest {
                 "aa.bb/repository",
                 "${"a".repeat(40)}/bb",
                 "aa/.git",
+                "aa/.",
+                "aa/..",
+                "aa/..git",
+                "aa/...git",
             )
 
         nonMatches.forEach { input ->
-            assertTrue(parseGithubSearchInput(input).isEmpty(), input)
-            assertFalse(isEntirelyGithubSearchInput(input), input)
+            assertTrue(parseGithubSearchInput(input, SearchSourceUi.GitHub).isEmpty(), input)
+            assertFalse(isEntirelyGithubUrls(input), input)
         }
     }
 }

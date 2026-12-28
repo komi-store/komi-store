@@ -3,6 +3,7 @@ package zed.rainxch.search.presentation.utils
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import zed.rainxch.search.presentation.model.ParsedGithubLink
+import zed.rainxch.search.presentation.model.SearchSourceUi
 
 private val GITHUB_URL_REGEX =
     Regex(
@@ -13,6 +14,8 @@ private val GITHUB_REPOSITORY_REFERENCE_REGEX =
     Regex(
         """([a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38})/([a-zA-Z0-9\-_.]+)""",
     )
+
+private const val MAX_REPOSITORY_NAME_LENGTH = 100
 
 fun parseGithubUrls(text: String): ImmutableList<ParsedGithubLink> =
     GITHUB_URL_REGEX
@@ -26,10 +29,15 @@ fun parseGithubUrls(text: String): ImmutableList<ParsedGithubLink> =
         }.distinctBy { "${it.owner}/${it.repo}" }
         .toImmutableList()
 
-fun parseGithubSearchInput(text: String): ImmutableList<ParsedGithubLink> =
-    parseBareGithubRepository(text)
-        ?.let { listOf(it).toImmutableList() }
-        ?: parseGithubUrls(text)
+fun parseGithubSearchInput(
+    text: String,
+    selectedSource: SearchSourceUi,
+): ImmutableList<ParsedGithubLink> {
+    if (selectedSource == SearchSourceUi.GitHub) {
+        parseBareGithubRepository(text)?.let { return listOf(it).toImmutableList() }
+    }
+    return parseGithubUrls(text)
+}
 
 fun isEntirelyGithubUrls(text: String): Boolean {
     val stripped =
@@ -39,18 +47,17 @@ fun isEntirelyGithubUrls(text: String): Boolean {
     return stripped.isEmpty() && parseGithubUrls(text).isNotEmpty()
 }
 
-fun isEntirelyGithubSearchInput(text: String): Boolean =
-    parseBareGithubRepository(text) != null || isEntirelyGithubUrls(text)
-
 private fun parseBareGithubRepository(text: String): ParsedGithubLink? {
     val match = GITHUB_REPOSITORY_REFERENCE_REGEX.matchEntire(text.trim()) ?: return null
     val owner = match.groupValues[1]
     val repo = match.groupValues[2].removeSuffix(".git")
-    if (repo.length !in 1..100) return null
-
-    return ParsedGithubLink(
-        owner = owner,
-        repo = repo,
-        fullUrl = "https://github.com/$owner/$repo",
-    )
+    return if (repo.length in 1..MAX_REPOSITORY_NAME_LENGTH && repo != "." && repo != "..") {
+        ParsedGithubLink(
+            owner = owner,
+            repo = repo,
+            fullUrl = "https://github.com/$owner/$repo",
+        )
+    } else {
+        null
+    }
 }
