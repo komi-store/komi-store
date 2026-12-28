@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -83,9 +84,12 @@ import zed.rainxch.githubstore.core.presentation.res.show_tabs
 @Stable
 class KomiTabCardState {
     internal var folded by mutableStateOf(false)
+    internal var foldThresholdPx: Float = DEFAULT_FOLD_THRESHOLD_PX
+    internal var unfoldThresholdPx: Float = DEFAULT_UNFOLD_THRESHOLD_PX
     internal var items by mutableStateOf<ImmutableList<KomiNavItem>>(persistentListOf())
     internal var onSelect: (String) -> Unit = {}
     internal var onSearch: () -> Unit = {}
+    private var pendingScrollDelta = 0f
     private val parts = HashMap<String, TabCardParts>()
 
     internal val foldConnection =
@@ -95,12 +99,39 @@ class KomiTabCardState {
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (consumed.y < 0f) {
-                    folded = true
-                } else if (consumed.y > 0f) {
-                    folded = false
+                val dy = consumed.y
+                if (dy == 0f) return Offset.Zero
+
+                if (!folded) {
+                    if (dy < 0f) {
+                        pendingScrollDelta += -dy
+                        if (pendingScrollDelta >= foldThresholdPx) {
+                            folded = true
+                            pendingScrollDelta = 0f
+                        }
+                    } else {
+                        pendingScrollDelta = 0f
+                    }
+                } else {
+                    if (dy > 0f) {
+                        pendingScrollDelta += dy
+                        if (pendingScrollDelta >= unfoldThresholdPx) {
+                            folded = false
+                            pendingScrollDelta = 0f
+                        }
+                    } else {
+                        pendingScrollDelta = 0f
+                    }
                 }
                 return Offset.Zero
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity {
+                pendingScrollDelta = 0f
+                return Velocity.Zero
             }
         }
 
@@ -189,6 +220,8 @@ internal fun KomiTabCard(
     // While the keyboard is up the card keeps only the field and the actions.
     val ime = WindowInsets.ime
     val density = LocalDensity.current
+    state.foldThresholdPx = with(density) { FoldScrollThreshold.toPx() }
+    state.unfoldThresholdPx = with(density) { UnfoldScrollThreshold.toPx() }
     val typing by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     Column(
         modifier =
@@ -341,3 +374,11 @@ private val CardElevation = 6.dp
 private val SearchRowHeight = 64.dp
 
 private val SearchPillHeight = 48.dp
+
+private val FoldScrollThreshold = 24.dp
+
+private val UnfoldScrollThreshold = 40.dp
+
+private const val DEFAULT_FOLD_THRESHOLD_PX = 72f
+
+private const val DEFAULT_UNFOLD_THRESHOLD_PX = 120f
