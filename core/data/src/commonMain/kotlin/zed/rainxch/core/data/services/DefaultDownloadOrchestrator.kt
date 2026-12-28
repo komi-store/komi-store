@@ -197,12 +197,7 @@ class DefaultDownloadOrchestrator(
             kotlinx.coroutines.delay(QUEUE_POLL_DELAY_MS)
         }
 
-        val scopedName =
-            AssetFileName.scoped(
-                owner = spec.repoOwner,
-                repo = spec.repoName,
-                originalName = spec.asset.name,
-            )
+        var scopedName = AssetFileName.scoped(spec.repoOwner, spec.repoName, spec.asset.name)
 
         updateEntry(spec.packageName) {
             it.copy(
@@ -271,10 +266,12 @@ class DefaultDownloadOrchestrator(
                     "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
                         "the repository now offers it at ${refetched.releaseTag}, retrying"
                 }
+                scopedName = AssetFileName.scoped(refetched.repoOwner, refetched.repoName, refetched.asset.name)
                 updateEntry(spec.packageName) {
                     it.copy(
                         bytesDownloaded = 0L,
                         progressPercent = 0,
+                        assetName = refetched.asset.name,
                         downloadUrl = refetched.asset.downloadUrl,
                         assetSize = refetched.asset.size,
                         assetId = refetched.asset.id,
