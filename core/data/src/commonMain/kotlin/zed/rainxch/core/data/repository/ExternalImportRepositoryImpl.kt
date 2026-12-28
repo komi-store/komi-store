@@ -158,7 +158,7 @@ class ExternalImportRepositoryImpl(
                 return@forEach
             }
 
-            if (!hasPositiveEvidence(rawCandidate)) {
+            if (isExcludedFromDeltaScan(rawCandidate.installerKind) || !hasPositiveEvidence(rawCandidate)) {
                 if (existing?.state == ExternalLinkState.PENDING_REVIEW.name) {
                     externalLinkDao.deleteByPackageName(pkg)
                 }
@@ -739,3 +739,15 @@ class ExternalImportRepositoryImpl(
             )
     }
 }
+
+private val EXCLUDED_DELTA_INSTALLERS =
+    setOf(
+        InstallerKind.SYSTEM,
+        InstallerKind.STORE_PLAY,
+        InstallerKind.STORE_AURORA,
+        InstallerKind.STORE_GALAXY,
+        InstallerKind.STORE_OEM_OTHER,
+        InstallerKind.GITHUB_STORE_SELF,
+    )
+
+internal fun isExcludedFromDeltaScan(installerKind: InstallerKind): Boolean = installerKind in EXCLUDED_DELTA_INSTALLERS

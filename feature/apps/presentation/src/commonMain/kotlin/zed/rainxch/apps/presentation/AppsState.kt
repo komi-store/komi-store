@@ -76,6 +76,7 @@ data class AppsState(
     val expandedImportBuckets: ImmutableSet<ImportSummaryBucket> = persistentSetOf(),
     val appPendingUninstall: InstalledAppUi? = null,
     val appPendingDiscard: InstalledAppUi? = null,
+    val appPendingUnlink: InstalledAppUi? = null,
     val pendingExternalImportCount: Int = 0,
     val showImportProposalBanner: Boolean = false,
     val isExternalImportInFlight: Boolean = false,

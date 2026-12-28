@@ -1279,6 +1279,12 @@
     <string name="apps_unskip_version_snackbar">Update prompt enabled again</string>
     <string name="apps_skip_version_error">Couldn't update skip preference</string>
     <string name="apps_unskip_version_error">Couldn't restore the update notification</string>
+    <string name="apps_unlink_menu">Unlink</string>
+    <string name="apps_unlink_confirm_title">Unlink this app?</string>
+    <string name="apps_unlink_confirm_message">Stop tracking %1$s in Komi Store? The app stays on your device, and only the link is removed.</string>
+    <string name="apps_unlink_confirm_action">Unlink</string>
+    <string name="apps_unlink_success">Unlinked %1$s</string>
+    <string name="apps_unlink_failed">Couldn't unlink %1$s</string>
     <string name="skipped_updates_entry_title">Skipped updates</string>
     <string name="skipped_updates_entry_description">Versions you've chosen to ignore</string>
     <string name="skipped_updates_title">Skipped updates</string>

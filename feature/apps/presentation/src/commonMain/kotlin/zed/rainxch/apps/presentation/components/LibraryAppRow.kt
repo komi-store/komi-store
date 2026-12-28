@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import zed.rainxch.githubstore.core.presentation.res.apps_skip_version_unskip
 import zed.rainxch.githubstore.core.presentation.res.apps_tag_asset_filter
 import zed.rainxch.githubstore.core.presentation.res.apps_tag_skipped
 import zed.rainxch.githubstore.core.presentation.res.apps_tag_updates_ignored
+import zed.rainxch.githubstore.core.presentation.res.apps_unlink_menu
 import zed.rainxch.githubstore.core.presentation.res.apps_variant_stale_pick
 import zed.rainxch.githubstore.core.presentation.res.checking
 import zed.rainxch.githubstore.core.presentation.res.delete_task
@@ -250,6 +252,7 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
     val skip = stringResource(Res.string.apps_skip_version)
     val unskip = stringResource(Res.string.apps_skip_version_unskip)
     val deleteTask = stringResource(Res.string.delete_task)
+    val unlink = stringResource(Res.string.apps_unlink_menu)
     val uninstall = stringResource(Res.string.uninstall)
     val preReleaseOn = stringResource(Res.string.apps_menu_item_active, preRelease)
     val ignoreUpdatesOn = stringResource(Res.string.apps_menu_item_active, ignoreUpdates)
@@ -265,6 +268,7 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
         if (app.isPendingInstall) {
             add(KomiMenuItem(id = MENU_DISCARD, label = deleteTask, icon = Icons.Rounded.Close, tone = KomiMenuTone.Danger))
         } else {
+            add(KomiMenuItem(id = MENU_UNLINK, label = unlink, icon = Icons.Rounded.LinkOff))
             add(KomiMenuItem(id = MENU_UNINSTALL, label = uninstall, icon = Icons.Rounded.DeleteOutline, tone = KomiMenuTone.Danger))
         }
     }.toImmutableList()
@@ -283,6 +287,7 @@ private fun menuAction(
         MENU_SKIP -> app.skipTag()?.let { AppsAction.OnSkipReleaseTag(app.packageName, it) }
         MENU_UNSKIP -> AppsAction.OnUnskipReleaseTag(app.packageName)
         MENU_DISCARD -> AppsAction.OnDiscardPendingInstall(app)
+        MENU_UNLINK -> AppsAction.OnUnlinkApp(app)
         MENU_UNINSTALL -> AppsAction.OnUninstallApp(app)
         else -> null
     }
@@ -297,4 +302,5 @@ private const val MENU_IGNORE = "toggle_update_check"
 private const val MENU_SKIP = "skip_version"
 private const val MENU_UNSKIP = "unskip_version"
 private const val MENU_DISCARD = "discard_pending"
+private const val MENU_UNLINK = "unlink"
 private const val MENU_UNINSTALL = "uninstall"

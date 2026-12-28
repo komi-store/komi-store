@@ -753,6 +753,19 @@ class AppsViewModel(
                 _state.update { it.copy(appPendingUninstall = null) }
             }
 
+            is AppsAction.OnUnlinkApp -> {
+                _state.update { it.copy(appPendingUnlink = action.app) }
+            }
+
+            is AppsAction.OnUnlinkConfirmed -> {
+                _state.update { it.copy(appPendingUnlink = null) }
+                unlinkApp(action.app)
+            }
+
+            AppsAction.OnDismissUnlinkDialog -> {
+                _state.update { it.copy(appPendingUnlink = null) }
+            }
+
             AppsAction.OnImportProposalReview -> {
                 val current = _state.value.pendingExternalImportCount
 
@@ -1175,6 +1188,51 @@ class AppsViewModel(
                     ),
                 )
             }
+        }
+    }
+
+    private fun unlinkApp(app: InstalledAppUi) {
+        viewModelScope.launch {
+            try {
+                activeUpdates.remove(app.packageName)?.cancel()
+                cleanupPendingArtifactsForUnlink(app)
+                installedAppsRepository.executeInTransaction {
+                    externalImportRepository.unlink(app.packageName)
+                    installedAppsRepository.deleteInstalledApp(app.packageName)
+                }
+                _events.send(
+                    AppsEvent.ShowSuccess(
+                        getString(Res.string.apps_unlink_success, app.appName),
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to unlink ${app.packageName}", e)
+                _events.send(
+                    AppsEvent.ShowError(
+                        getString(Res.string.apps_unlink_failed, app.appName),
+                    ),
+                )
+            }
+        }
+    }
+
+    private suspend fun cleanupPendingArtifactsForUnlink(app: InstalledAppUi) {
+        try {
+            downloadOrchestrator.discard(app.packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logger.warn("unlinkApp: orchestrator discard failed for ${app.packageName}: ${t.message}")
+        }
+        val parkedPath = app.pendingInstallFilePath ?: return
+        try {
+            installedAppsRepository.discardParkedInstall(app.packageName, parkedPath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("unlinkApp: parked file cleanup failed for ${app.packageName}: ${e.message}")
         }
     }
 

@@ -281,6 +281,15 @@ public fun zed.rainxch.apps.presentation.components.PendingUninstallSheet(app: z
     - onAction: STABLE (function type)
 
 @Composable
+public fun zed.rainxch.apps.presentation.components.PendingUnlinkSheet(app: zed.rainxch.apps.presentation.model.InstalledAppUi, onAction: kotlin.Function1<zed.rainxch.apps.presentation.AppsAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - app: STABLE (class with no mutable properties)
+    - onAction: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 private fun zed.rainxch.apps.presentation.components.PickAppStep(deviceApps: kotlinx.collections.immutable.ImmutableList<zed.rainxch.apps.presentation.model.DeviceAppUi>, searchQuery: kotlin.String, onSearchChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onAppSelected: kotlin.Function1<zed.rainxch.apps.presentation.model.DeviceAppUi, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
