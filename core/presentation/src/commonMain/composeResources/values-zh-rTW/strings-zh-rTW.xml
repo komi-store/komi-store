@@ -20,20 +20,18 @@
     <string name="cancel">取消</string>
 
     <string name="checking">正在檢查…</string>
-    <string name="updated_successfully">更新成功</string>
     <string name="error_with_message">錯誤：%1$s</string>
 
     <string name="updating_x_of_y">正在更新 %1$d / %2$d</string>
     <string name="currently_updating">當前：%1$s</string>
 
-    <string name="percent">%1$d%%</string>
+    <string name="percent">%1$d%</string>
 
     <string name="waiting_for_authorization">正在等待授權…</string>
     <string name="signed_in">登入成功！</string>
     <string name="redirecting_message">現在可以使用應用。正在跳轉…</string>
     <string name="try_again">重試</string>
 
-    <string name="auth_error_with_message">錯誤：%1$s</string>
 
     <string name="enter_code_on_github">請在 GitHub 上輸入此程式碼：</string>
     <string name="copy_code">複製程式碼</string>
@@ -42,9 +40,7 @@
     <string name="unlock_full_experience">解鎖完整\n體驗</string>
 
     <string name="more_requests">更多請求</string>
-    <string name="more_requests_description">
-        登入以獲得更高的 API 限額，避免中斷。
-    </string>
+    <string name="more_requests_description">登入以獲得更高的 API 限額，避免中斷。</string>
 
     <string name="sign_in_with_github">使用 GitHub 登入</string>
 
@@ -170,7 +166,6 @@
 
 
 
-    <string name="home_finding_repositories">正在查詢倉庫…</string>
     <string name="home_retry">重試</string>
     <string name="home_failed_to_load_repositories">載入倉庫失敗</string>
 
@@ -212,6 +207,14 @@
 
     <string name="sign_in_required">需要登入</string>
     <string name="no_starred_repos">沒有加星標的倉庫</string>
+    <plurals name="starred_hidden_not_installable">
+        <item quantity="other">另有 %1$d 個星標倉庫沒有可安裝的版本</item>
+    </plurals>
+    <plurals name="starred_including_not_installable">
+        <item quantity="other">包括 %1$d 個沒有可安裝版本的星標倉庫</item>
+    </plurals>
+    <string name="starred_show_all">顯示全部</string>
+    <string name="starred_installable_only">僅可安裝</string>
     <string name="sign_in_with_github_for_stars">使用 GitHub 登入以檢視加星標的倉庫</string>
     <string name="star_repos_hint">在 GitHub 上，給存在可安裝版本的倉庫加星標以在此檢視</string>
     <string name="last_synced">上次同步</string>
@@ -272,6 +275,7 @@
     <string name="released_yesterday">昨天釋出</string>
     <string name="released_days_ago">%1$d 天前釋出</string>
     <string name="released_on_date">釋出於 %1$s</string>
+    <string name="details_last_push">最後推送：%1$s</string>
 
     <string name="bottom_nav_explore_title">發現</string>
     <string name="bottom_nav_search_title">搜尋</string>
@@ -311,8 +315,9 @@
     <!-- Uninstall / Open -->
     <string name="uninstall">解除安裝</string>
     <string name="open_app">開啟</string>
-    <string name="downgrade_requires_uninstall">降級需要先解除安裝</string>
-    <string name="downgrade_warning_message">安裝版本 %1$s 需要先解除安裝當前版本（%2$s）。應用資料將丟失。</string>
+    <string name="downgrade_warning_title">所選版本較舊</string>
+    <string name="downgrade_warning_message">%1$s 低於已安裝的 %2$s。\nAndroid 可能會拒絕安裝較低的版本。\n若被拒絕，已安裝的 %2$s 不受影響。</string>
+    <string name="downgrade_warning_uninstall_note">解除安裝 %1$s 會刪除應用程式資料。</string>
     <string name="uninstall_first">先解除安裝</string>
     <string name="install_version">安裝 %1$s</string>
     <string name="failed_to_open_app">無法開啟 %1$s</string>
@@ -345,6 +350,9 @@
     <string name="proxy_test_error_auth_required">需要代理身份驗證。</string>
     <string name="proxy_test_error_status">意外響應：HTTP %1$d</string>
     <string name="proxy_test_error_unknown">連線測試失敗</string>
+    <string name="proxy_test_master_result">搜尋：%1$s，下載：%2$s，翻譯：%3$s</string>
+    <string name="proxy_test_probe_ok">%1$d ms</string>
+    <string name="proxy_test_probe_failed">失敗</string>
 
 
 
@@ -370,6 +378,12 @@
     <string name="auth_check_status">我已經授權</string>
     <string name="auth_polling_status">正在檢查…</string>
     <string name="auth_rate_limited">請求過於頻繁 — 將在 %1$d 秒後重試</string>
+    <string name="auth_error_unreachable">無法連線到 GitHub</string>
+    <string name="auth_error_rate_limited">登入嘗試次數過多</string>
+    <string name="auth_hint_wait">請等待幾分鐘後重試。</string>
+    <string name="auth_error_denied">授權被拒絕</string>
+    <string name="auth_error_browser">無法開啟瀏覽器</string>
+    <string name="auth_hint_other_method">請改用裝置程式碼或個人訪問令牌。</string>
 
     <!-- Read More / Show Less -->
     <string name="read_more">閱讀更多</string>
@@ -390,6 +404,8 @@
     <string name="no_github_link_in_clipboard">剪貼簿中未找到 GitHub 連結</string>
 
     <string name="clear">清除</string>
+    <string name="show_password">顯示密碼</string>
+    <string name="hide_password">隱藏密碼</string>
 
 
 
@@ -486,12 +502,15 @@
     <string name="hide_repository">隱藏倉庫</string>
 
     <string name="recently_viewed">最近檢視</string>
+    <string name="recently_viewed_remove_cd">從瀏覽記錄中移除</string>
     <string name="profile_recently_viewed_description">你訪問過的倉庫</string>
     <string name="delete_all">全部刪除</string>
     <string name="delete_downloads_confirmation_title">刪除所有下載？</string>
     <string name="delete_downloads_confirmation_message">這將永久刪除所有 APK 和安裝程式（%1$s）。你可以隨時重新下載。</string>
     <string name="downloads_cleared">所有已下載的包已被刪除。</string>
     <string name="unable_to_verify_attestation">無法驗證</string>
+    <string name="details_attestation_verified_explainer">此檔案的 SHA-256 與該倉庫在 GitHub 上釋出的構建證明相符，因此它來自該倉庫自己的構建。</string>
+    <string name="details_attestation_unverified_explainer">Komi Store 無法將此檔案與該倉庫的構建證明進行核對。僅憑這一點並不代表它不安全。</string>
 
     <string name="recent_searches">最近搜尋</string>
     <string name="clear_all_history">清除全部</string>
@@ -545,6 +564,12 @@
     <string name="variant_label_inline">變體：%1$s</string>
     <string name="variant_picker_unpin">取消固定</string>
     <string name="variant_picker_pinned_badge">已固定</string>
+    <string name="assets_section_available">可用</string>
+    <string name="assets_section_your_app">你的應用</string>
+    <string name="assets_section_archives">壓縮檔</string>
+    <string name="archive_save_action">儲存壓縮檔</string>
+    <string name="archive_saved">已儲存到 %1$s</string>
+    <string name="archive_save_failed">無法儲存 %1$s</string>
     <string name="variant_picker_open">選擇變體</string>
     <string name="variant_picker_open_filter">調整篩選器</string>
     <string name="variant_first_pin_toast">將來的更新將優先使用 %1$s 變體。可以隨時在應用設定中更改。</string>
@@ -760,7 +785,7 @@
     <string name="feedback_send_via_github">新增 GitHub Issue</string>
     <string name="feedback_send_success_email">感謝您 — 正在開啟電子郵件客戶端。</string>
     <string name="feedback_send_success_github">感謝您 — 正在開啟瀏覽器。</string>
-    <string name="feedback_send_error">無法開啟反饋渠道：%1$s</string>
+    <string name="feedback_send_failed">無法開啟反饋渠道</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          E5 — Mirror feature
@@ -777,6 +802,14 @@
     <string name="mirror_picker_description">用於下載釋出資源。GitHub API 呼叫始終直接進行。大多數使用者應保持"直連 GitHub"設定。</string>
     <string name="mirror_section_official">官方</string>
     <string name="mirror_section_community">社群</string>
+    <string name="mirror_pick_fastest">選擇最快</string>
+    <string name="mirror_pick_fastest_sub">測量每個鏡像，選擇最快的</string>
+    <string name="mirror_measuring">正在從此裝置測量…</string>
+    <string name="mirror_measure_latency">測量延遲</string>
+    <string name="mirror_latency_local">距你 %1$d ms</string>
+    <string name="mirror_fastest_badge">%1$s · 最快</string>
+    <string name="mirror_fastest_chosen">已切換到 %1$s（%2$d ms）。</string>
+    <string name="mirror_no_mirror_responded">沒有鏡像響應。請檢查網路連線後重試。</string>
     <string name="mirror_status_ok">%1$dms</string>
     <string name="mirror_status_degraded">%1$dms</string>
     <string name="mirror_status_down">(不可用)</string>
@@ -792,7 +825,7 @@
     <string name="mirror_test_http_error">鏡像返回 %1$d</string>
     <string name="mirror_test_timeout">5s 後超時</string>
     <string name="mirror_test_dns_fail">無法解析主機</string>
-    <string name="mirror_test_other">失敗：%1$s</string>
+    <string name="mirror_test_failed">連線失敗</string>
     <string name="mirror_deploy_your_own_hint">所有鏡像都不能用？可以用五分鐘來自行託管一個，點按檢視文件。</string>
     <string name="mirror_removed_toast">%1$s 已不再可用，已切換到直連 GitHub。</string>
 
@@ -848,13 +881,12 @@
     <string name="apk_inspect_title">APK 檢查</string>
     <string name="apk_inspect_version_code">版本</string>
     <string name="apps_compact_more_actions">%1$s 的更多操作</string>
-    <string name="apps_compact_status_filter_active">monorepo 過濾器已啟用</string>
-    <string name="apps_compact_status_pending_install">待安裝</string>
-    <string name="apps_compact_status_pre_release_on">預釋出已開啟</string>
-    <string name="apps_compact_status_ready_to_install">可以安裝</string>
-    <string name="apps_compact_status_updates_ignored">已忽略更新</string>
-    <string name="apps_compact_status_variant_pinned">變體已鎖定</string>
-    <string name="apps_compact_status_variant_stale">變體過期，需要處理</string>
+    <string name="apps_menu_item_active">%1$s  ✓</string>
+    <string name="apps_version_update">%1$s → %2$s</string>
+    <string name="apps_version_dated">%1$s (%2$s)</string>
+    <string name="apps_variant_subtitle">%1$s  ·  %2$s</string>
+    <string name="apps_section_header_cd">%1$s，%2$d，%3$s</string>
+    <string name="apps_section_header_static_cd">%1$s，%2$d</string>
     <string name="apps_ignore_updates">忽略更新</string>
     <string name="apps_section_collapse">摺疊分組</string>
     <string name="apps_section_count_suffix">· %1$d</string>
@@ -869,6 +901,12 @@
     <string name="dhizuku_start_hint">將 Dhizuku 啟用為 Device Owner，以啟用靜默安裝</string>
     <string name="installer_type_root">Root</string>
     <string name="installer_type_root_description">透過 Magisk / KernelSU / APatch root 靜默安裝</string>
+    <string name="installer_type_third_party">第三方安裝程式</string>
+    <string name="installer_type_third_party_description">將 APK 交給你選擇的安裝應用程式，而非系統預設安裝程式。</string>
+    <string name="external_installer_pick">安裝應用程式</string>
+    <string name="external_installer_none">未選擇</string>
+    <string name="external_installer_sheet_title">可安裝 APK 的應用程式</string>
+    <string name="external_installer_empty">此裝置上找不到安裝應用程式。</string>
     <string name="root_status_ready">已授權</string>
     <string name="root_status_permission_needed">允許 Root</string>
     <string name="root_status_unavailable">無 Root</string>
@@ -879,6 +917,10 @@
     <string name="dhizuku_status_permission_needed">需要許可權</string>
     <string name="dhizuku_status_ready">就緒</string>
     <string name="discard_pending_install">放棄</string>
+    <string name="delete_task">刪除任務</string>
+    <string name="pause">暫停</string>
+    <string name="resume">繼續</string>
+    <string name="paused">已暫停</string>
     <string name="error_state_go_back">返回</string>
     <string name="error_state_subtitle_generic">無法載入該倉庫。請使用下方的重試按鈕。</string>
     <string name="error_state_subtitle_not_found">倉庫可能為私有、已重新命名或已刪除。</string>
@@ -902,6 +944,8 @@
     <string name="import_summary_imported">%1$d 個已匯入</string>
     <string name="import_summary_non_github">%1$d 個非 GitHub</string>
     <string name="import_summary_non_github_caption">我們暫不追蹤 GitLab、F-Droid 或 HTML 來源。</string>
+    <string name="import_summary_not_installed">%1$d 個不在此手機上</string>
+    <string name="import_summary_not_installed_caption">只會匯入此手機上已有的應用程式。請先安裝其餘應用程式，再重新匯入此檔案。</string>
     <string name="import_summary_title">匯入結果 — %1$s</string>
     <string name="import_summary_unknown_caption">這看起來不是 Komi Store 或 Obtainium 的匯出檔案。檔案開頭如下：</string>
     <string name="import_summary_unknown_format">無法讀取該檔案</string>
@@ -936,6 +980,9 @@
     <string name="starred_picker_sort_recent">最近加星</string>
     <string name="starred_picker_sort_stars">星數最多</string>
     <string name="starred_picker_star_dedup_tooltip">在 GitHub 上取消星標不會取消應用追蹤。</string>
+    <string name="starred_picker_cd_ships_apk">提供 APK</string>
+    <string name="starred_picker_cd_already_tracked">已在追蹤</string>
+    <string name="starred_picker_cd_latest">最新版本 %1$s</string>
     <string name="import_stars_title">按使用者名稱匯入星標倉庫</string>
     <string name="import_stars_subtitle">輸入任意 GitHub 使用者名稱，瀏覽其公開星標的倉庫並新增到收藏。無需登入。</string>
     <string name="import_stars_hint">GitHub 使用者名稱</string>
@@ -998,31 +1045,18 @@
     <string name="platform_section_linux">Linux</string>
     <string name="section_chip_your_device">你的裝置</string>
     <string name="section_chip_for_transfer">用於轉移</string>
-    <string name="kao_banner_title">保持 Android 開放</string>
-    <string name="kao_banner_body">Google 的開發者驗證政策威脅 Android 的開放分發。Komi Store 與聯盟同行。</string>
-    <string name="kao_banner_cta">瞭解更多</string>
-    <string name="kao_banner_dismiss_cd">關閉橫幅</string>
 
     <!-- Appended: translations brought to 100% parity with English source -->
     <string name="adaptive_pick_repo_subtitle">點按左側任意卡片，在此檢視詳情。</string>
     <string name="adaptive_pick_repo_title">選擇一個倉庫</string>
     <string name="apps_section_pending_installs">可以安裝</string>
-    <string name="apps_two_pane_advanced_settings">高階設定</string>
-    <string name="apps_two_pane_detail_section_actions">快捷操作</string>
-    <string name="apps_two_pane_detail_section_settings">設定</string>
-    <string name="apps_two_pane_detail_section_status">狀態</string>
-    <string name="apps_two_pane_empty_subtitle">在左側選擇任意應用，即可檢視詳情和操作。</string>
-    <string name="apps_two_pane_empty_title">選擇一個應用</string>
-    <string name="apps_two_pane_installed_label">已安裝</string>
-    <string name="apps_two_pane_latest_label">最新</string>
-    <string name="apps_two_pane_open_repo">開啟倉庫</string>
-    <string name="apps_two_pane_pick_variant">選擇變體</string>
+    <string name="apps_section_in_progress">進行中</string>
+    <string name="download_failed">下載失敗</string>
     <string name="apps_updates_banner_hide">隱藏列表</string>
     <string name="apps_updates_banner_show">檢視列表</string>
     <string name="apps_updates_banner_subtitle">逐個審查或一鍵全部更新。</string>
     <string name="apps_updates_banner_title_one">1 個可用更新</string>
     <string name="apps_updates_banner_title_other">%1$d 個可用更新</string>
-    <string name="back_cd">返回</string>
     <string name="cd_back">返回</string>
     <string name="cd_image">圖片</string>
     <string name="common_see_all">檢視全部 ›</string>
@@ -1080,12 +1114,16 @@
     <string name="host_tokens_row_valid_short">有效 · %1$s</string>
     <string name="host_tokens_row_validate">檢查</string>
     <string name="host_tokens_saved">已儲存 %1$s 的令牌</string>
+    <string name="host_tokens_load_failed">無法載入已儲存的令牌</string>
+    <string name="host_tokens_save_failed">無法儲存 %1$s 的令牌</string>
+    <string name="host_tokens_delete_failed">無法刪除 %1$s 的令牌</string>
     <string name="host_tokens_title">認證令牌</string>
     <string name="host_tokens_undo_action">撤銷</string>
     <string name="host_tokens_undo_failed">無法恢復 %1$s 的令牌</string>
     <string name="host_tokens_undo_snackbar">已移除 %1$s 的令牌</string>
-    <string name="host_tokens_validation_failed">驗證失敗：%1$s</string>
     <string name="host_tokens_validation_failed_fallback">未知錯誤</string>
+    <string name="host_tokens_validation_http">HTTP %1$d</string>
+    <string name="host_tokens_validation_unreachable">無法連線到伺服器</string>
     <string name="host_tokens_validation_host_invalid">無效的主機</string>
     <string name="host_tokens_validation_host_required">必須填寫主機</string>
     <string name="host_tokens_validation_token_required">必須填寫令牌</string>
@@ -1234,6 +1272,12 @@
     <string name="tweaks_sources_mirror_default">預設 (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">我們會保留安裝包，以便更新可以快速繼續。</string>
     <string name="tweaks_storage_downloaded_apks_clear">清除</string>
+    <string name="tweaks_storage_download_dir_title">壓縮檔儲存資料夾</string>
+    <string name="tweaks_storage_download_dir_default">下載資料夾</string>
+    <string name="tweaks_storage_download_dir_pick">變更資料夾</string>
+    <string name="tweaks_storage_download_dir_pick_title">選擇壓縮檔儲存資料夾</string>
+    <string name="tweaks_storage_download_dir_reset">使用預設值</string>
+    <string name="tweaks_storage_download_dir_unavailable">無法儲存到 %1$s，壓縮檔會儲存到下載資料夾。</string>
     <string name="tweaks_storage_downloaded_apks_title">已下載的 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">佔用：%1$s</string>
@@ -1253,6 +1297,12 @@
     <string name="profile_section_account">賬戶</string>
     <string name="appearance_section_mode">模式</string>
     <string name="appearance_section_display">顯示</string>
+    <string name="tweaks_accent_crimson">緋紅</string>
+    <string name="tweaks_accent_cobalt">鈷藍</string>
+    <string name="tweaks_accent_sun">暖陽</string>
+    <string name="tweaks_accent_frost">霜白</string>
+    <string name="tweaks_accent_mono">單色</string>
+    <string name="tweaks_accent_wallpaper">桌布配色</string>
     <string name="theme_dynamic">動態</string>
     <string name="auth_more_signin_options">更多登入方式</string>
     <string name="auth_hide_signin_options">隱藏選項</string>
@@ -1330,8 +1380,8 @@
     <string name="repo_pages_severity_unknown">未知</string>
 
     <!-- Repo pages: details entry -->
-    <string name="repo_pages_details_issues_button">Issues</string>
     <string name="repo_pages_details_security_button">安全</string>
+    <string name="repo_pages_details_security_value">公告</string>
 
     <!-- Repo pages: details entry -->
     <string name="repo_pages_details_pulls_button">拉取請求</string>
@@ -1372,9 +1422,6 @@
     <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
-    <string name="home_chart_popular_jp">人気</string>
-    <string name="home_chart_releases_jp">新著</string>
-    <string name="home_chart_trending_jp">急上昇</string>
     <string name="sidebar_browse_jp">航行</string>
     <string name="sidebar_categories_jp">部門</string>
     <string name="sidebar_nav_charts_jp">ランキング</string>
@@ -1411,7 +1458,6 @@
     <string name="home_chart_releases">新發布</string>
     <string name="home_chart_trending">趨勢</string>
     <string name="home_masthead_title">排行榜</string>
-    <string name="home_platform_filter">篩選平臺</string>
     <string name="paper_day">白天</string>
     <string name="paper_night">夜晚</string>
     <string name="repo_card_details">詳情</string>
@@ -1419,4 +1465,147 @@
     <string name="sidebar_categories">分類</string>
     <string name="sidebar_platform">平臺</string>
     <string name="tweaks_privacy_usage_data_section">使用資料</string>
+    <string name="no_build_for_this_device">沒有適用於此裝置的版本</string>
+    <string name="newer_releases_no_build_for_device">較新的版本中沒有適用於此裝置的版本</string>
+    <string name="latest_for_platform">%1$s 最新版</string>
+    <string name="go_to_version">前往 %1$s</string>
+    <string name="get_it_on_platform">取得 %1$s 版</string>
+    <string name="share_link">分享連結</string>
+    <string name="display_mode_title">重新整理率</string>
+    <string name="display_mode_description">向螢幕要求指定的重新整理率。自動由系統決定。</string>
+    <string name="display_mode_auto">自動</string>
+    <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
+    <string name="show_tabs">顯示分頁</string>
+    <string name="repo_layout_title">儲存庫版面配置</string>
+    <string name="repo_layout_list">清單</string>
+    <string name="repo_layout_grid">網格</string>
+    <string name="details_seed_colors_title">跟隨圖示取色</string>
+    <string name="details_seed_colors_description">詳情頁從應用圖示或擁有者頭像取得強調色</string>
+    <string name="apps_tag_updates_ignored">已忽略更新</string>
+    <string name="apps_tag_skipped">已略過 %1$s</string>
+    <string name="apps_tag_asset_filter">資產篩選</string>
+    <string name="apps_variant_stale_pick">變體已變更，請重新選擇。</string>
+    <string name="apps_no_release_found">找不到可安裝的發行版本。</string>
+
+    <!-- Tweaks: developer diagnostics -->
+    <string name="tweaks_diagnostics_section_title">開發者與診斷</string>
+    <string name="tweaks_diagnostics_share_title">分享診斷記錄</string>
+    <string name="tweaks_diagnostics_share_body">將工作階段記錄、最近的當機報告和裝置資訊合併為一個文字檔。</string>
+    <string name="tweaks_diagnostics_share_action">分享</string>
+    <string name="tweaks_diagnostics_warning">記錄只保留在這部裝置上，可能包含應用程式資料。不會自動上傳任何內容。</string>
+    <string name="tweaks_diagnostics_share_error">無法準備診斷記錄</string>
+
+    <!-- Reviews -->
+    <string name="reviews_section_title">評分和評論</string>
+    <string name="reviews_screen_title">評論</string>
+    <string name="reviews_rated">評分 %1$s 分（滿分 5 分）</string>
+    <plurals name="reviews_stars">
+        <item quantity="other">%1$d 星</item>
+    </plurals>
+    <plurals name="reviews_count">
+        <item quantity="other">%1$s 則評論</item>
+    </plurals>
+    <plurals name="reviews_star_bar">
+        <item quantity="other">%1$d 星：%2$d 則評論</item>
+    </plurals>
+    <string name="reviews_edited">已編輯</string>
+    <string name="reviews_upvote">贊同</string>
+    <string name="reviews_downvote">反對</string>
+    <string name="reviews_score">得分 %1$d</string>
+    <string name="reviews_more_actions">更多操作</string>
+    <string name="reviews_reply_from">%1$s 的回覆</string>
+    <string name="reviews_show_more">展開</string>
+    <string name="reviews_show_less">收起</string>
+    <string name="reviews_action_edit">編輯</string>
+    <string name="reviews_action_reply">回覆</string>
+    <string name="reviews_action_delete_reply">刪除回覆</string>
+    <string name="reviews_action_report">檢舉</string>
+    <string name="reviews_action_delete">刪除</string>
+    <string name="reviews_empty">尚無評論。成為第一個為這個應用評分的人吧。</string>
+    <string name="reviews_empty_filtered">尚無此評分的評論。</string>
+    <string name="reviews_unavailable">目前無法使用評論。</string>
+    <string name="reviews_load_failed">無法載入評論。</string>
+    <string name="reviews_retry">重試</string>
+    <string name="reviews_write">撰寫評論</string>
+    <string name="reviews_edit_yours">編輯你的評論</string>
+    <string name="reviews_see_all">查看所有評論</string>
+    <string name="reviews_sign_in">使用 GitHub 登入即可評論</string>
+    <string name="reviews_cannot_account_too_new">你的 GitHub 賬戶必須建立滿 30 天才能發表評論。</string>
+    <string name="reviews_cannot_own_repo">你是這個倉庫的維護者，因此無法評分。</string>
+    <string name="reviews_cannot_banned">你無法發表評論。</string>
+    <string name="reviews_sort_top">熱門</string>
+    <string name="reviews_sort_newest">最新</string>
+    <string name="reviews_sort_highest">評分最高</string>
+    <string name="reviews_sort_lowest">評分最低</string>
+    <string name="reviews_filter_stars">%1$d★</string>
+    <string name="reviews_hidden_notice">管理員已隱藏這則評論。只有你看得到，且不會計入評分。</string>
+    <string name="reviews_composer_title_new">為這個應用評分</string>
+    <string name="reviews_composer_title_edit">編輯你的評論</string>
+    <string name="reviews_composer_hint">你喜歡或不喜歡哪些地方？（可選）</string>
+    <string name="reviews_composer_version">正在評論 %1$s</string>
+    <string name="reviews_composer_public">評論會公開，並顯示你的 GitHub 名稱和頭像。</string>
+    <string name="reviews_composer_pick_rating">輕觸星星即可評分</string>
+    <string name="reviews_rate_this_app">為此應用程式評分</string>
+    <string name="reviews_your_review">你的評論</string>
+    <string name="reviews_developer">開發者</string>
+    <string name="reviews_level_1">很差</string>
+    <string name="reviews_level_2">較差</string>
+    <string name="reviews_level_3">普通</string>
+    <string name="reviews_level_4">喜歡</string>
+    <string name="reviews_level_5">非常喜歡</string>
+    <string name="reviews_average">%1$d.%2$d</string>
+    <string name="reviews_compact_rating">%1$s (%2$s)</string>
+    <string name="reviews_composer_count">%1$d/%2$d</string>
+    <string name="reviews_composer_post">發布</string>
+    <string name="reviews_composer_save">儲存</string>
+    <string name="reviews_report_title">檢舉這則評論</string>
+    <string name="reviews_report_spam">垃圾訊息或廣告</string>
+    <string name="reviews_report_offensive">冒犯或辱罵內容</string>
+    <string name="reviews_report_off_topic">與這個應用無關</string>
+    <string name="reviews_report_other">其他原因</string>
+    <string name="reviews_report_note">詳細資訊（可選）</string>
+    <string name="reviews_report_send">送出檢舉</string>
+    <string name="reviews_report_sent">謝謝。管理員會盡快查看。</string>
+    <string name="reviews_reply_title">回覆這則評論</string>
+    <string name="reviews_reply_hint">你的回覆會公開顯示</string>
+    <string name="reviews_reply_send">回覆</string>
+    <string name="reviews_delete_title">要刪除你的評論嗎？</string>
+    <string name="reviews_delete_body">你的評分和文字將被移除。</string>
+    <string name="reviews_cancel">取消</string>
+    <string name="reviews_posted">評論已發布</string>
+    <string name="reviews_saved">評論已更新</string>
+    <string name="reviews_deleted">評論已刪除</string>
+    <string name="reviews_reply_posted">回覆已發布</string>
+    <string name="reviews_report_done">檢舉已送出</string>
+    <string name="reviews_error_generic">出錯了，請重試。</string>
+    <string name="reviews_error_rate_limited">短時間內變更次數過多，請一分鐘後再試。</string>
+    <string name="reviews_error_sign_in">請重新使用 GitHub 登入以繼續。</string>
+    <string name="reviews_error_network">沒有網路連線。請檢查網路後重試。</string>
+    <string name="reviews_error_too_long">內容太長了。</string>
+    <string name="reviews_error_own_review">你無法對自己的評論投票或檢舉。</string>
+    <string name="reviews_error_not_maintainer">只有這個倉庫的維護者才能回覆。</string>
+    <string name="reviews_error_not_moderator">只有管理員才能執行此操作。</string>
+    <string name="reviews_moderation_open">審核佇列</string>
+    <string name="reviews_moderation_title">審核</string>
+    <string name="reviews_moderation_reported">已檢舉</string>
+    <string name="reviews_moderation_hidden">已隱藏</string>
+    <string name="reviews_moderation_hide">隱藏</string>
+    <string name="reviews_moderation_unhide">取消隱藏</string>
+    <string name="reviews_moderation_dismiss">駁回檢舉</string>
+    <string name="reviews_moderation_ban">封鎖作者</string>
+    <plurals name="reviews_moderation_report_count">
+        <item quantity="other">%1$d 則檢舉</item>
+    </plurals>
+    <string name="reviews_moderation_hidden_reason">已隱藏：%1$s</string>
+    <string name="reviews_moderation_empty_reported">沒有需要審核的內容，佇列已清空。</string>
+    <string name="reviews_moderation_empty_hidden">沒有已隱藏的評論。</string>
+    <string name="reviews_moderation_delete_title">要永久刪除這則評論嗎？</string>
+    <string name="reviews_moderation_delete_body">刪除後無法復原，其投票、回覆和檢舉也會一併刪除。</string>
+    <string name="reviews_moderation_ban_title">要禁止 %1$s 參與評論嗎？</string>
+    <string name="reviews_moderation_ban_body">對方將無法發表評論、回覆、投票或檢舉。已發表的評論會保留，直到你將其隱藏。</string>
+    <string name="reviews_moderation_hidden_done">評論已隱藏</string>
+    <string name="reviews_moderation_unhidden_done">評論已還原</string>
+    <string name="reviews_moderation_dismissed_done">檢舉已駁回</string>
+    <string name="reviews_moderation_deleted_done">評論已刪除</string>
+    <string name="reviews_moderation_banned_done">已禁止該作者參與評論</string>
 </resources>

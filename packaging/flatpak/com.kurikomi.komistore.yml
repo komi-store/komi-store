@@ -135,8 +135,8 @@ modules:
         commit: f46e709c596e6579964e1b9ea5fcdc91f7497ec3
       # Gradle distribution (referenced by gradle-wrapper.properties after sed patch)
       - type: file
-        url: https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
-        sha256: bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
+        url: https://services.gradle.org/distributions/gradle-9.9.4-bin.zip
+        sha256: b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
         dest: gradle/wrapper
         dest-filename: gradle-bin.zip
       # Pre-downloaded Gradle/Maven dependencies for offline build.

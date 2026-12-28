@@ -26,7 +26,6 @@
 
     <!-- Apps feature - Update states -->
     <string name="checking">Controllo…</string>
-    <string name="updated_successfully">Aggiornata con successo</string>
     <string name="error_with_message">Errore: %1$s</string>
 
     <!-- Apps feature - Update all progress -->
@@ -41,7 +40,6 @@
     <string name="try_again">Riprova</string>
 
     <!-- Errors -->
-    <string name="auth_error_with_message">Errore: %1$s</string>
 
     <!-- Device flow -->
     <string name="enter_code_on_github">Inserisci questo codice su GitHub:</string>
@@ -52,9 +50,7 @@
     <string name="unlock_full_experience">Sblocca l'esperienza\ncompleta</string>
 
     <string name="more_requests">Più richieste</string>
-    <string name="more_requests_description">
-        Effettua l'accesso per ottenere limiti API più alti e evitare interruzioni.
-    </string>
+    <string name="more_requests_description">Effettua l'accesso per ottenere limiti API più alti e evitare interruzioni.</string>
 
     <string name="sign_in_with_github">Accedi con GitHub</string>
 
@@ -139,6 +135,9 @@
     <string name="open_repository">Apri repository</string>
     <string name="open_in_browser">Apri nel browser</string>
     <string name="cancel_download">Annulla download</string>
+    <string name="pause">Metti in pausa</string>
+    <string name="resume">Riprendi</string>
+    <string name="paused">In pausa</string>
     <string name="show_install_options">Mostra opzioni di installazione</string>
 
     <string name="retry">Riprova</string>
@@ -215,7 +214,6 @@
 
 
 
-    <string name="home_finding_repositories">Ricerca di repositories...</string>
     <string name="home_retry">Riprova</string>
     <string name="home_failed_to_load_repositories">Impossibile caricare repositories</string>
 
@@ -253,6 +251,16 @@
 
     <string name="sign_in_required">Accesso richiesto</string>
     <string name="no_starred_repos">Nessun repository preferito</string>
+    <plurals name="starred_hidden_not_installable">
+        <item quantity="one">%1$d altro repo con stella non ha release installabili</item>
+        <item quantity="other">%1$d altri repo con stella non hanno release installabili</item>
+    </plurals>
+    <plurals name="starred_including_not_installable">
+        <item quantity="one">Incluso %1$d repo con stella senza release installabili</item>
+        <item quantity="other">Inclusi %1$d repo con stella senza release installabili</item>
+    </plurals>
+    <string name="starred_show_all">Mostra tutti</string>
+    <string name="starred_installable_only">Solo installabili</string>
     <string name="sign_in_with_github_for_stars">Accedi con GitHub per vedere i repository con stella</string>
     <string name="star_repos_hint">Aggiungi repository con release installabili su GitHub per vederli qui</string>
     <string name="last_synced">Ultima sincronizzazione</string>
@@ -313,6 +321,7 @@
     <string name="released_yesterday">Pubblicato ieri</string>
     <string name="released_days_ago">Pubblicato %1$d giorno/i fa</string>
     <string name="released_on_date">Pubblicato il %1$s</string>
+    <string name="details_last_push">Ultimo push %1$s</string>
 
     <string name="bottom_nav_explore_title">Esplora</string>
     <string name="bottom_nav_search_title">Cerca</string>
@@ -335,8 +344,9 @@
     <!-- Uninstall / Open -->
     <string name="uninstall">Disinstalla</string>
     <string name="open_app">Apri</string>
-    <string name="downgrade_requires_uninstall">Il downgrade richiede la disinstallazione</string>
-    <string name="downgrade_warning_message">L'installazione della versione %1$s richiede la disinstallazione della versione corrente (%2$s). I dati dell'app verranno persi.</string>
+    <string name="downgrade_warning_title">Versione precedente selezionata</string>
+    <string name="downgrade_warning_message">%1$s è inferiore alla %2$s già installata.\nAndroid potrebbe rifiutarsi di installare una versione precedente.\nSe lo fa, la %2$s installata resta invariata.</string>
+    <string name="downgrade_warning_uninstall_note">Disinstallare %1$s cancella i dati dell'app.</string>
     <string name="uninstall_first">Disinstalla prima</string>
     <string name="install_version">Installa %1$s</string>
     <string name="failed_to_open_app">Impossibile aprire %1$s</string>
@@ -374,6 +384,9 @@
     <string name="proxy_test_error_auth_required">Autenticazione proxy richiesta.</string>
     <string name="proxy_test_error_status">Risposta inattesa: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">Verifica connessione non riuscita</string>
+    <string name="proxy_test_master_result">Ricerca: %1$s, Download: %2$s, Traduzione: %3$s</string>
+    <string name="proxy_test_probe_ok">%1$d ms</string>
+    <string name="proxy_test_probe_failed">non riuscito</string>
 
 
 
@@ -399,6 +412,12 @@
     <string name="auth_check_status">Ho già autorizzato</string>
     <string name="auth_polling_status">Verifica in corso…</string>
     <string name="auth_rate_limited">Limite raggiunto — nuovo tentativo tra %1$d s</string>
+    <string name="auth_error_unreachable">Impossibile connettersi a GitHub</string>
+    <string name="auth_error_rate_limited">Troppi tentativi di accesso</string>
+    <string name="auth_hint_wait">Attendi qualche minuto, poi riprova.</string>
+    <string name="auth_error_denied">Autorizzazione negata</string>
+    <string name="auth_error_browser">Impossibile aprire il browser</string>
+    <string name="auth_hint_other_method">Usa invece un codice dispositivo o un personal access token.</string>
 
     <!-- Read More / Show Less -->
     <string name="read_more">Leggi di più</string>
@@ -419,6 +438,8 @@
     <string name="no_github_link_in_clipboard">Nessun link GitHub trovato negli appunti</string>
 
     <string name="clear">Pulisci</string>
+    <string name="show_password">Mostra password</string>
+    <string name="hide_password">Nascondi password</string>
 
 
 
@@ -516,12 +537,15 @@
     <string name="hide_repository">Nascondi repository</string>
 
     <string name="recently_viewed">Visualizzati di recente</string>
+    <string name="recently_viewed_remove_cd">Rimuovi dalla cronologia</string>
     <string name="profile_recently_viewed_description">Repository che hai visitato</string>
     <string name="delete_all">Elimina tutto</string>
     <string name="delete_downloads_confirmation_title">Eliminare tutti i download?</string>
     <string name="delete_downloads_confirmation_message">Questo rimuoverà definitivamente tutti gli APK e installer (%1$s). Puoi riscaricarli in qualsiasi momento.</string>
     <string name="downloads_cleared">Tutti i pacchetti scaricati sono stati eliminati.</string>
     <string name="unable_to_verify_attestation">Impossibile verificare</string>
+    <string name="details_attestation_verified_explainer">Lo SHA-256 di questo file corrisponde a un'attestazione di build che il repository ha pubblicato su GitHub, quindi proviene dalla build del repository stesso.</string>
+    <string name="details_attestation_unverified_explainer">Komi Store non è riuscito a verificare questo file con le attestazioni di build del repository. Questo da solo non lo rende pericoloso.</string>
 
     <string name="recent_searches">Ricerche recenti</string>
     <string name="clear_all_history">Cancella tutto</string>
@@ -577,6 +601,12 @@
     <string name="variant_label_inline">Variante: %1$s</string>
     <string name="variant_picker_unpin">Sblocca</string>
     <string name="variant_picker_pinned_badge">Bloccata</string>
+    <string name="assets_section_available">Disponibili</string>
+    <string name="assets_section_your_app">La tua app</string>
+    <string name="assets_section_archives">Archivi</string>
+    <string name="archive_save_action">Salva archivio</string>
+    <string name="archive_saved">Salvato in %1$s</string>
+    <string name="archive_save_failed">Impossibile salvare %1$s</string>
     <string name="variant_picker_open">Scegli variante</string>
     <string name="variant_picker_open_filter">Modifica filtro</string>
     <string name="variant_first_pin_toast">I prossimi aggiornamenti preferiranno la variante %1$s. Puoi modificarlo in qualsiasi momento dalle impostazioni dell'app.</string>
@@ -797,7 +827,7 @@
     <string name="feedback_send_via_github">Apri come Issue GitHub</string>
     <string name="feedback_send_success_email">Grazie — apertura del client di posta.</string>
     <string name="feedback_send_success_github">Grazie — apertura del browser.</string>
-    <string name="feedback_send_error">Impossibile aprire il canale di feedback: %1$s</string>
+    <string name="feedback_send_failed">Impossibile aprire il canale di feedback</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          E5 — Mirror feature
@@ -814,6 +844,14 @@
     <string name="mirror_picker_description">Utilizzato per scaricare i file delle release. Le chiamate API di GitHub passano sempre in modo diretto. La maggior parte degli utenti dovrebbe lasciare questa impostazione su GitHub diretto.</string>
     <string name="mirror_section_official">Ufficiale</string>
     <string name="mirror_section_community">Comunità</string>
+    <string name="mirror_pick_fastest">Scegli il più veloce</string>
+    <string name="mirror_pick_fastest_sub">Misura ogni mirror e scegli il più veloce</string>
+    <string name="mirror_measuring">Misurazione da questo dispositivo…</string>
+    <string name="mirror_measure_latency">Misura latenza</string>
+    <string name="mirror_latency_local">%1$d ms dal tuo dispositivo</string>
+    <string name="mirror_fastest_badge">%1$s · il più veloce</string>
+    <string name="mirror_fastest_chosen">Passato a %1$s (%2$d ms).</string>
+    <string name="mirror_no_mirror_responded">Nessun mirror ha risposto. Controlla la connessione e riprova.</string>
     <string name="mirror_status_ok">%1$dms</string>
     <string name="mirror_status_degraded">%1$dms</string>
     <string name="mirror_status_down">(non disponibile)</string>
@@ -829,7 +867,7 @@
     <string name="mirror_test_http_error">Il mirror ha restituito %1$d</string>
     <string name="mirror_test_timeout">Timeout dopo 5s</string>
     <string name="mirror_test_dns_fail">Impossibile risolvere l'host</string>
-    <string name="mirror_test_other">Errore: %1$s</string>
+    <string name="mirror_test_failed">Connessione non riuscita</string>
     <string name="mirror_deploy_your_own_hint">Tutti i mirror non disponibili? Puoi ospitarne uno tuo in 5 minuti — consulta la documentazione.</string>
     <string name="mirror_removed_toast">%1$s non è più disponibile, passato a GitHub diretto.</string>
 
@@ -885,13 +923,12 @@
     <string name="apk_inspect_title">Ispezione APK</string>
     <string name="apk_inspect_version_code">Versione</string>
     <string name="apps_compact_more_actions">Altre azioni per %1$s</string>
-    <string name="apps_compact_status_filter_active">filtro monorepo attivo</string>
-    <string name="apps_compact_status_pending_install">installazione in attesa</string>
-    <string name="apps_compact_status_pre_release_on">pre-release attivo</string>
-    <string name="apps_compact_status_ready_to_install">pronto da installare</string>
-    <string name="apps_compact_status_updates_ignored">aggiornamenti ignorati</string>
-    <string name="apps_compact_status_variant_pinned">variante fissata</string>
-    <string name="apps_compact_status_variant_stale">variante obsoleta, azione richiesta</string>
+    <string name="apps_menu_item_active">%1$s  ✓</string>
+    <string name="apps_version_update">%1$s → %2$s</string>
+    <string name="apps_version_dated">%1$s (%2$s)</string>
+    <string name="apps_variant_subtitle">%1$s  ·  %2$s</string>
+    <string name="apps_section_header_cd">%1$s, %2$d, %3$s</string>
+    <string name="apps_section_header_static_cd">%1$s, %2$d</string>
     <string name="apps_ignore_updates">Ignora gli aggiornamenti</string>
     <string name="apps_section_collapse">Comprimi sezione</string>
     <string name="apps_section_count_suffix">· %1$d</string>
@@ -906,6 +943,12 @@
     <string name="dhizuku_start_hint">Attiva Dhizuku come Device Owner per abilitare le installazioni silenziose</string>
     <string name="installer_type_root">Root</string>
     <string name="installer_type_root_description">Installazione silenziosa tramite Magisk, KernelSU o APatch root</string>
+    <string name="installer_type_third_party">Installer di terze parti</string>
+    <string name="installer_type_third_party_description">Passa l'APK a un'app di installazione a tua scelta invece di quella di sistema.</string>
+    <string name="external_installer_pick">App di installazione</string>
+    <string name="external_installer_none">Non selezionata</string>
+    <string name="external_installer_sheet_title">App che possono installare APK</string>
+    <string name="external_installer_empty">Nessuna app di installazione trovata su questo dispositivo.</string>
     <string name="root_status_ready">Concesso</string>
     <string name="root_status_permission_needed">Consenti root</string>
     <string name="root_status_unavailable">Nessun root</string>
@@ -916,6 +959,7 @@
     <string name="dhizuku_status_permission_needed">Permesso richiesto</string>
     <string name="dhizuku_status_ready">Pronto</string>
     <string name="discard_pending_install">Scarta</string>
+    <string name="delete_task">Elimina attività</string>
     <string name="error_state_go_back">Indietro</string>
     <string name="error_state_subtitle_generic">Non siamo riusciti a caricare questo repo. Usa il pulsante Riprova qui sotto.</string>
     <string name="error_state_subtitle_not_found">Il repository potrebbe essere privato, rinominato o eliminato.</string>
@@ -939,6 +983,8 @@
     <string name="import_summary_imported">%1$d importati</string>
     <string name="import_summary_non_github">%1$d non GitHub</string>
     <string name="import_summary_non_github_caption">Non tracciamo ancora GitLab, F-Droid o sorgenti HTML.</string>
+    <string name="import_summary_not_installed">%1$d non presenti su questo telefono</string>
+    <string name="import_summary_not_installed_caption">Vengono importate solo le app già presenti su questo telefono. Installa le altre, poi importa di nuovo questo file.</string>
     <string name="import_summary_title">Risultati import — %1$s</string>
     <string name="import_summary_unknown_caption">Non sembra un'esportazione di Komi Store o Obtainium. Ecco l'inizio del file:</string>
     <string name="import_summary_unknown_format">Impossibile leggere questo file</string>
@@ -973,6 +1019,9 @@
     <string name="starred_picker_sort_recent">Recentemente preferiti</string>
     <string name="starred_picker_sort_stars">Più stelle</string>
     <string name="starred_picker_star_dedup_tooltip">Rimuovere la stella su GitHub non smetterà di tracciare l'app.</string>
+    <string name="starred_picker_cd_ships_apk">con APK</string>
+    <string name="starred_picker_cd_already_tracked">già tracciato</string>
+    <string name="starred_picker_cd_latest">ultima versione %1$s</string>
     <string name="import_stars_title">Importa repository con stella per nome utente</string>
     <string name="import_stars_subtitle">Inserisci un qualsiasi nome utente GitHub per sfogliare i suoi repository con stella pubblici e aggiungerli ai tuoi preferiti. Nessun accesso richiesto.</string>
     <string name="import_stars_hint">Nome utente GitHub</string>
@@ -1035,31 +1084,18 @@
     <string name="platform_section_linux">Linux</string>
     <string name="section_chip_your_device">Il tuo dispositivo</string>
     <string name="section_chip_for_transfer">Da trasferire</string>
-    <string name="kao_banner_title">Mantieni Android aperto</string>
-    <string name="kao_banner_body">La policy di verifica degli sviluppatori di Google minaccia la distribuzione aperta di Android. Komi Store sostiene la coalizione.</string>
-    <string name="kao_banner_cta">Scopri di più</string>
-    <string name="kao_banner_dismiss_cd">Chiudi banner</string>
 
     <!-- ───── Design system refresh backlog ───── -->
     <string name="adaptive_pick_repo_subtitle">Tocca una scheda a sinistra per vederne i dettagli qui.</string>
     <string name="adaptive_pick_repo_title">Scegli un repository</string>
     <string name="apps_section_pending_installs">Pronte da installare</string>
-    <string name="apps_two_pane_advanced_settings">Impostazioni avanzate</string>
-    <string name="apps_two_pane_detail_section_actions">Azioni rapide</string>
-    <string name="apps_two_pane_detail_section_settings">Impostazioni</string>
-    <string name="apps_two_pane_detail_section_status">Stato</string>
-    <string name="apps_two_pane_empty_subtitle">Seleziona un'app a sinistra per vedere dettagli e azioni.</string>
-    <string name="apps_two_pane_empty_title">Scegli un'app</string>
-    <string name="apps_two_pane_installed_label">Installata</string>
-    <string name="apps_two_pane_latest_label">Ultima</string>
-    <string name="apps_two_pane_open_repo">Apri repository</string>
-    <string name="apps_two_pane_pick_variant">Scegli variante</string>
+    <string name="apps_section_in_progress">In corso</string>
+    <string name="download_failed">Scaricamento non riuscito</string>
     <string name="apps_updates_banner_hide">Nascondi elenco</string>
     <string name="apps_updates_banner_show">Vedi elenco</string>
     <string name="apps_updates_banner_subtitle">Esamina o aggiorna tutto in una volta.</string>
     <string name="apps_updates_banner_title_one">1 aggiornamento disponibile</string>
     <string name="apps_updates_banner_title_other">%1$d aggiornamenti disponibili</string>
-    <string name="back_cd">Indietro</string>
     <string name="cd_back">Indietro</string>
     <string name="cd_image">Immagine</string>
     <string name="common_see_all">Vedi tutto ›</string>
@@ -1119,12 +1155,16 @@
     <string name="host_tokens_row_valid_short">Valido · %1$s</string>
     <string name="host_tokens_row_validate">Verifica</string>
     <string name="host_tokens_saved">Token salvato per %1$s</string>
+    <string name="host_tokens_load_failed">Impossibile caricare i token salvati</string>
+    <string name="host_tokens_save_failed">Impossibile salvare il token per %1$s</string>
+    <string name="host_tokens_delete_failed">Impossibile eliminare il token per %1$s</string>
     <string name="host_tokens_title">Token di autenticazione</string>
     <string name="host_tokens_undo_action">Annulla</string>
     <string name="host_tokens_undo_failed">Impossibile ripristinare il token per %1$s</string>
     <string name="host_tokens_undo_snackbar">Token per %1$s rimosso</string>
-    <string name="host_tokens_validation_failed">Validazione fallita: %1$s</string>
     <string name="host_tokens_validation_failed_fallback">errore sconosciuto</string>
+    <string name="host_tokens_validation_http">HTTP %1$d</string>
+    <string name="host_tokens_validation_unreachable">impossibile raggiungere il server</string>
     <string name="host_tokens_validation_host_invalid">Host non valido</string>
     <string name="host_tokens_validation_host_required">Host obbligatorio</string>
     <string name="host_tokens_validation_token_required">Token obbligatorio</string>
@@ -1274,6 +1314,12 @@
     <string name="tweaks_sources_mirror_default">Predefinito (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Conserviamo gli installer per riprendere gli aggiornamenti rapidamente.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Cancella</string>
+    <string name="tweaks_storage_download_dir_title">Cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_default">Cartella Download</string>
+    <string name="tweaks_storage_download_dir_pick">Cambia cartella</string>
+    <string name="tweaks_storage_download_dir_pick_title">Scegli una cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_reset">Usa predefinita</string>
+    <string name="tweaks_storage_download_dir_unavailable">Impossibile salvare in %1$s. Gli archivi vanno nella cartella Download.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK scaricati</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">In uso: %1$s</string>
@@ -1294,6 +1340,12 @@
     <string name="profile_section_account">Account</string>
     <string name="appearance_section_mode">Modalità</string>
     <string name="appearance_section_display">Visualizzazione</string>
+    <string name="tweaks_accent_crimson">Cremisi</string>
+    <string name="tweaks_accent_cobalt">Cobalto</string>
+    <string name="tweaks_accent_sun">Sole</string>
+    <string name="tweaks_accent_frost">Brina</string>
+    <string name="tweaks_accent_mono">Monocromo</string>
+    <string name="tweaks_accent_wallpaper">Colori dello sfondo</string>
     <string name="theme_dynamic">Dinamico</string>
     <string name="auth_more_signin_options">Altre opzioni di accesso</string>
     <string name="auth_hide_signin_options">Nascondi opzioni</string>
@@ -1371,8 +1423,8 @@
     <string name="repo_pages_severity_unknown">Sconosciuto</string>
 
     <!-- Repo pages: details entry -->
-    <string name="repo_pages_details_issues_button">Issue</string>
     <string name="repo_pages_details_security_button">Sicurezza</string>
+    <string name="repo_pages_details_security_value">Avvisi</string>
 
     <!-- Repo pages: details entry -->
     <string name="repo_pages_details_pulls_button">Pull request</string>
@@ -1414,9 +1466,6 @@
     <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
-    <string name="home_chart_popular_jp">人気</string>
-    <string name="home_chart_releases_jp">新着</string>
-    <string name="home_chart_trending_jp">急上昇</string>
     <string name="sidebar_browse_jp">航行</string>
     <string name="sidebar_categories_jp">部門</string>
     <string name="sidebar_nav_charts_jp">ランキング</string>
@@ -1453,7 +1502,6 @@
     <string name="home_chart_releases">Novità</string>
     <string name="home_chart_trending">Di tendenza</string>
     <string name="home_masthead_title">Classifiche</string>
-    <string name="home_platform_filter">Filtra piattaforme</string>
     <string name="paper_day">Giorno</string>
     <string name="paper_night">Notte</string>
     <string name="repo_card_details">Dettagli</string>
@@ -1461,4 +1509,151 @@
     <string name="sidebar_categories">Categorie</string>
     <string name="sidebar_platform">Piattaforma</string>
     <string name="tweaks_privacy_usage_data_section">Dati di utilizzo</string>
+    <string name="no_build_for_this_device">Nessuna build per questo dispositivo</string>
+    <string name="newer_releases_no_build_for_device">Le versioni più recenti non hanno una build per questo dispositivo</string>
+    <string name="latest_for_platform">Ultima per %1$s</string>
+    <string name="go_to_version">Vai a %1$s</string>
+    <string name="get_it_on_platform">Scaricalo per %1$s</string>
+    <string name="share_link">Condividi link</string>
+    <string name="display_mode_title">Frequenza di aggiornamento</string>
+    <string name="display_mode_description">Chiede al display una frequenza specifica. Automatico lascia decidere al sistema.</string>
+    <string name="display_mode_auto">Automatico</string>
+    <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
+    <string name="show_tabs">Mostra schede</string>
+    <string name="repo_layout_title">Layout del repository</string>
+    <string name="repo_layout_list">Elenco</string>
+    <string name="repo_layout_grid">Griglia</string>
+    <string name="details_seed_colors_title">Colori dall'icona dell'app</string>
+    <string name="details_seed_colors_description">La pagina dei dettagli prende il colore principale dall'icona dell'app o dall'avatar del proprietario</string>
+    <string name="apps_tag_updates_ignored">Aggiornamenti ignorati</string>
+    <string name="apps_tag_skipped">Saltato %1$s</string>
+    <string name="apps_tag_asset_filter">Filtro asset</string>
+    <string name="apps_variant_stale_pick">La variante è cambiata. Selezionala di nuovo.</string>
+    <string name="apps_no_release_found">Impossibile trovare una release da installare.</string>
+
+    <!-- Tweaks: developer diagnostics -->
+    <string name="tweaks_diagnostics_section_title">Sviluppatore e diagnostica</string>
+    <string name="tweaks_diagnostics_share_title">Condividi i log di diagnostica</string>
+    <string name="tweaks_diagnostics_share_body">Unisce il log della sessione, l’ultimo rapporto di crash e i dati del dispositivo in un unico file di testo.</string>
+    <string name="tweaks_diagnostics_share_action">Condividi</string>
+    <string name="tweaks_diagnostics_warning">I log restano su questo dispositivo e possono contenere dati dell’app. Nulla viene caricato automaticamente.</string>
+    <string name="tweaks_diagnostics_share_error">Impossibile preparare i log di diagnostica</string>
+
+    <!-- Reviews -->
+    <string name="reviews_section_title">Valutazioni e recensioni</string>
+    <string name="reviews_screen_title">Recensioni</string>
+    <string name="reviews_rated">Valutazione: %1$s su 5</string>
+    <plurals name="reviews_stars">
+        <item quantity="one">%1$d stella</item>
+        <item quantity="other">%1$d stelle</item>
+    </plurals>
+    <plurals name="reviews_count">
+        <item quantity="one">%1$s recensione</item>
+        <item quantity="other">%1$s recensioni</item>
+    </plurals>
+    <plurals name="reviews_star_bar">
+        <item quantity="one">%1$d su 5 stelle: %2$d recensione</item>
+        <item quantity="other">%1$d su 5 stelle: %2$d recensioni</item>
+    </plurals>
+    <string name="reviews_edited">Modificata</string>
+    <string name="reviews_upvote">Voto positivo</string>
+    <string name="reviews_downvote">Voto negativo</string>
+    <string name="reviews_score">Punteggio %1$d</string>
+    <string name="reviews_more_actions">Altre azioni</string>
+    <string name="reviews_reply_from">Risposta di %1$s</string>
+    <string name="reviews_show_more">Mostra altro</string>
+    <string name="reviews_show_less">Mostra meno</string>
+    <string name="reviews_action_edit">Modifica</string>
+    <string name="reviews_action_reply">Rispondi</string>
+    <string name="reviews_action_delete_reply">Elimina risposta</string>
+    <string name="reviews_action_report">Segnala</string>
+    <string name="reviews_action_delete">Elimina</string>
+    <string name="reviews_empty">Ancora nessuna recensione. Sii il primo a valutare questa app.</string>
+    <string name="reviews_empty_filtered">Ancora nessuna recensione con questa valutazione.</string>
+    <string name="reviews_unavailable">Le recensioni non sono disponibili al momento.</string>
+    <string name="reviews_load_failed">Impossibile caricare le recensioni.</string>
+    <string name="reviews_retry">Riprova</string>
+    <string name="reviews_write">Scrivi una recensione</string>
+    <string name="reviews_edit_yours">Modifica la tua recensione</string>
+    <string name="reviews_see_all">Vedi tutte le recensioni</string>
+    <string name="reviews_sign_in">Accedi con GitHub per lasciare una recensione</string>
+    <string name="reviews_cannot_account_too_new">Il tuo account GitHub deve avere almeno 30 giorni per pubblicare una recensione.</string>
+    <string name="reviews_cannot_own_repo">Gestisci questo repository, quindi non puoi valutarlo.</string>
+    <string name="reviews_cannot_banned">Non puoi pubblicare recensioni.</string>
+    <string name="reviews_sort_top">Migliori</string>
+    <string name="reviews_sort_newest">Più recenti</string>
+    <string name="reviews_sort_highest">Valutazione più alta</string>
+    <string name="reviews_sort_lowest">Valutazione più bassa</string>
+    <string name="reviews_filter_stars">%1$d★</string>
+    <string name="reviews_hidden_notice">Un moderatore ha nascosto questa recensione. Solo tu puoi vederla e non conta nella valutazione.</string>
+    <string name="reviews_composer_title_new">Valuta questa app</string>
+    <string name="reviews_composer_title_edit">Modifica la tua recensione</string>
+    <string name="reviews_composer_hint">Cosa ti piace o non ti piace? (facoltativo)</string>
+    <string name="reviews_composer_version">Recensione per %1$s</string>
+    <string name="reviews_composer_public">Le recensioni sono pubbliche e mostrano il tuo nome e l'avatar di GitHub.</string>
+    <string name="reviews_composer_pick_rating">Tocca una stella per valutare</string>
+    <string name="reviews_rate_this_app">Valuta questa app</string>
+    <string name="reviews_your_review">La tua recensione</string>
+    <string name="reviews_developer">Sviluppatore</string>
+    <string name="reviews_level_1">Lo odio</string>
+    <string name="reviews_level_2">Non mi piace</string>
+    <string name="reviews_level_3">Così così</string>
+    <string name="reviews_level_4">Mi piace</string>
+    <string name="reviews_level_5">Lo adoro</string>
+    <string name="reviews_average">%1$d,%2$d</string>
+    <string name="reviews_compact_rating">%1$s (%2$s)</string>
+    <string name="reviews_composer_count">%1$d/%2$d</string>
+    <string name="reviews_composer_post">Pubblica</string>
+    <string name="reviews_composer_save">Salva</string>
+    <string name="reviews_report_title">Segnala questa recensione</string>
+    <string name="reviews_report_spam">Spam o pubblicità</string>
+    <string name="reviews_report_offensive">Offensiva o ingiuriosa</string>
+    <string name="reviews_report_off_topic">Non riguarda questa app</string>
+    <string name="reviews_report_other">Altro</string>
+    <string name="reviews_report_note">Dettagli (facoltativo)</string>
+    <string name="reviews_report_send">Invia segnalazione</string>
+    <string name="reviews_report_sent">Grazie. Un moderatore la esaminerà.</string>
+    <string name="reviews_reply_title">Rispondi a questa recensione</string>
+    <string name="reviews_reply_hint">La tua risposta è pubblica</string>
+    <string name="reviews_reply_send">Rispondi</string>
+    <string name="reviews_delete_title">Eliminare la tua recensione?</string>
+    <string name="reviews_delete_body">La tua valutazione e il testo verranno rimossi.</string>
+    <string name="reviews_cancel">Annulla</string>
+    <string name="reviews_posted">Recensione pubblicata</string>
+    <string name="reviews_saved">Recensione aggiornata</string>
+    <string name="reviews_deleted">Recensione eliminata</string>
+    <string name="reviews_reply_posted">Risposta pubblicata</string>
+    <string name="reviews_report_done">Segnalazione inviata</string>
+    <string name="reviews_error_generic">Qualcosa è andato storto. Riprova.</string>
+    <string name="reviews_error_rate_limited">Troppe modifiche in poco tempo. Riprova tra un minuto.</string>
+    <string name="reviews_error_sign_in">Accedi di nuovo con GitHub per continuare.</string>
+    <string name="reviews_error_network">Nessuna connessione. Controlla la rete e riprova.</string>
+    <string name="reviews_error_too_long">È troppo lungo.</string>
+    <string name="reviews_error_own_review">Non puoi votare o segnalare la tua recensione.</string>
+    <string name="reviews_error_not_maintainer">Solo chi gestisce questo repository può rispondere.</string>
+    <string name="reviews_error_not_moderator">Solo i moderatori possono farlo.</string>
+    <string name="reviews_moderation_open">Coda di moderazione</string>
+    <string name="reviews_moderation_title">Moderazione</string>
+    <string name="reviews_moderation_reported">Segnalate</string>
+    <string name="reviews_moderation_hidden">Nascoste</string>
+    <string name="reviews_moderation_hide">Nascondi</string>
+    <string name="reviews_moderation_unhide">Mostra</string>
+    <string name="reviews_moderation_dismiss">Ignora segnalazioni</string>
+    <string name="reviews_moderation_ban">Banna autore</string>
+    <plurals name="reviews_moderation_report_count">
+        <item quantity="one">%1$d segnalazione</item>
+        <item quantity="other">%1$d segnalazioni</item>
+    </plurals>
+    <string name="reviews_moderation_hidden_reason">Nascosta: %1$s</string>
+    <string name="reviews_moderation_empty_reported">Niente da esaminare. La coda è vuota.</string>
+    <string name="reviews_moderation_empty_hidden">Nessuna recensione nascosta.</string>
+    <string name="reviews_moderation_delete_title">Eliminare definitivamente questa recensione?</string>
+    <string name="reviews_moderation_delete_body">Non può essere ripristinata. Voti, risposta e segnalazioni verranno eliminati insieme a lei.</string>
+    <string name="reviews_moderation_ban_title">Bannare %1$s dalle recensioni?</string>
+    <string name="reviews_moderation_ban_body">Non potrà più pubblicare recensioni, risposte, voti o segnalazioni. Le recensioni già scritte restano finché non le nascondi.</string>
+    <string name="reviews_moderation_hidden_done">Recensione nascosta</string>
+    <string name="reviews_moderation_unhidden_done">Recensione ripristinata</string>
+    <string name="reviews_moderation_dismissed_done">Segnalazioni ignorate</string>
+    <string name="reviews_moderation_deleted_done">Recensione eliminata</string>
+    <string name="reviews_moderation_banned_done">Autore bannato dalle recensioni</string>
 </resources>

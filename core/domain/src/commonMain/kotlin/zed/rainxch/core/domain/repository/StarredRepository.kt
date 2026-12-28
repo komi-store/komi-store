@@ -8,7 +8,16 @@ interface StarredRepository {
 
     suspend fun isStarred(repoId: Long): Boolean
 
-    suspend fun setStarred(owner: String, repo: String, starred: Boolean): Result<Unit>
+    suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean?
+
+    suspend fun setStarred(
+        owner: String,
+        repo: String,
+        starred: Boolean,
+    ): Result<Unit>
 
     suspend fun syncStarredRepos(forceRefresh: Boolean = false): Result<Unit>
 

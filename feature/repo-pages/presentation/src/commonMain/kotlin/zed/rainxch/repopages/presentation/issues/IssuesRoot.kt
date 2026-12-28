@@ -26,10 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -54,6 +52,7 @@ import zed.rainxch.repopages.presentation.components.RepoPagesEmpty
 import zed.rainxch.repopages.presentation.components.RepoPagesError
 import zed.rainxch.repopages.presentation.components.RepoPagesLoading
 import zed.rainxch.repopages.presentation.components.RepoPagesTopBar
+import zed.rainxch.repopages.presentation.components.issueByline
 
 @Composable
 fun IssuesRoot(
@@ -328,27 +327,16 @@ private fun IssueRow(
             ) {
                 KomiText(
                     text = issue.title,
-                    role = KomiTextRole.Title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    role = KomiTextRole.ItemTitle,
                     color = colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    uppercase = false,
                 )
 
                 KomiText(
-                    text = "#${issue.issueId} · " +
-                            stringResource(
-                                Res.string.repo_pages_issue_opened_by,
-                                issue.authorLogin
-                            ),
+                    text = issueByline(issue.authorLogin, issue.createdAt, issue.issueId),
                     role = KomiTextRole.Body,
-                    fontSize = 13.sp,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    uppercase = false,
                 )
 
                 if (issue.labels.isNotEmpty()) {

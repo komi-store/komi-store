@@ -11,4 +11,8 @@ data class AppItem(
     val canSkipVersion: Boolean = false,
     val versionLabel: String = "",
     val idleVersionLabel: String = "",
+    val versionTargetVersion: String? = null,
+    val isVersionDowngrade: Boolean = false,
+    val ratingAverage: Double? = null,
+    val ratingCount: Int = 0,
 )

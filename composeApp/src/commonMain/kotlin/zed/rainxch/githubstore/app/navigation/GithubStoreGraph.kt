@@ -25,6 +25,7 @@ sealed interface GithubStoreGraph {
         val repo: String = "",
         val isComingFromUpdate: Boolean = false,
         val sourceHost: String? = null,
+        val packageName: String? = null,
     ) : GithubStoreGraph
 
     @Serializable
@@ -107,6 +108,20 @@ sealed interface GithubStoreGraph {
         val repo: String = "",
         val sourceHost: String? = null,
     ) : GithubStoreGraph
+
+    @Serializable
+    data class ReviewsScreen(
+        val owner: String,
+        val repo: String,
+        val sourceHost: String? = null,
+        val openComposer: Boolean = false,
+        val composerRating: Int = 0,
+        val version: String? = null,
+        val appLabel: String? = null,
+    ) : GithubStoreGraph
+
+    @Serializable
+    data object ReviewModerationScreen : GithubStoreGraph
 
     @Serializable
     data class RepoIssuesScreen(

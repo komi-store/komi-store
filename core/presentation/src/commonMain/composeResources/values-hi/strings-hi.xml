@@ -26,7 +26,6 @@
 
     <!-- Apps feature - Update states -->
     <string name="checking">जाँच हो रही है...</string>
-    <string name="updated_successfully">सफलतापूर्वक अपडेट किया गया</string>
     <string name="error_with_message">गलती: %1$s</string>
 
     <!-- Apps feature - Update all progress -->
@@ -41,7 +40,6 @@
     <string name="try_again">पुनः प्रयास करें</string>
 
     <!-- Errors -->
-    <string name="auth_error_with_message">गलती: %1$s</string>
 
     <!-- Device flow -->
     <string name="enter_code_on_github">यह कोड GitHub पर डालें:</string>
@@ -52,9 +50,7 @@
     <string name="unlock_full_experience">पूरा अनुभव अनलॉक\nकरें</string>
 
     <string name="more_requests">और अनुरोध</string>
-    <string name="more_requests_description">
-        ज़्यादा API रेट लिमिट पाने और रुकावटों से बचने के लिए साइन इन करें।
-    </string>
+    <string name="more_requests_description">ज़्यादा API रेट लिमिट पाने और रुकावटों से बचने के लिए साइन इन करें।</string>
 
     <string name="sign_in_with_github">GitHub से साइन इन करें</string>
 
@@ -139,6 +135,9 @@
     <string name="open_repository">रिपॉजिटरी खोलें</string>
     <string name="open_in_browser">ब्राउज़र में खोलें</string>
     <string name="cancel_download">डाउनलोड रद्द करें</string>
+    <string name="pause">रोकें</string>
+    <string name="resume">फिर शुरू करें</string>
+    <string name="paused">रुका हुआ</string>
     <string name="show_install_options">इंस्टॉल विकल्प दिखाएँ</string>
 
     <string name="retry">पुन: प्रयास करें</string>
@@ -213,7 +212,6 @@
     <!-- Errors -->
     <string name="error_generic">गलती: %1$s</string>
 
-    <string name="home_finding_repositories">रिपॉजिटरी ढूंढी जा रही हैं...</string>
     <string name="home_retry">पुन: प्रयास करें</string>
     <string name="home_failed_to_load_repositories">रिपॉजिटरी लोड करने में विफल रहा</string>
 
@@ -256,6 +254,16 @@
     <string name="sign_in_required">साइन इन आवश्यक</string>
     <string name="sign_in_with_github_for_stars">अपने स्टार किए गए रिपॉजिटरी देखने के लिए GitHub से साइन इन करें</string>
     <string name="no_starred_repos">कोई तारांकित रिपॉजिटरी नहीं</string>
+    <plurals name="starred_hidden_not_installable">
+        <item quantity="one">%1$d और तारांकित रिपो में इंस्टॉल करने योग्य रिलीज़ नहीं है</item>
+        <item quantity="other">%1$d और तारांकित रिपो में इंस्टॉल करने योग्य रिलीज़ नहीं है</item>
+    </plurals>
+    <plurals name="starred_including_not_installable">
+        <item quantity="one">इंस्टॉल करने योग्य रिलीज़ के बिना %1$d तारांकित रिपो सहित</item>
+        <item quantity="other">इंस्टॉल करने योग्य रिलीज़ के बिना %1$d तारांकित रिपो सहित</item>
+    </plurals>
+    <string name="starred_show_all">सभी दिखाएँ</string>
+    <string name="starred_installable_only">केवल इंस्टॉल करने योग्य</string>
     <string name="star_repos_hint">उन्हें यहां देखने के लिए इंस्टॉलेबल रिलीज़ वाले GitHub पर रिपॉजिटरी को स्टार करें।</string>
     <string name="last_synced">अंतिम सिंक</string>
     <string name="just_now">अभी-अभी</string>
@@ -313,6 +321,7 @@
     <string name="released_yesterday">कल जारी किया गया</string>
     <string name="released_days_ago">%1$d दिन पहले जारी किया गया</string>
     <string name="released_on_date">%1$s को जारी किया गया</string>
+    <string name="details_last_push">अंतिम पुश %1$s</string>
 
     <string name="bottom_nav_explore_title">एक्सप्लोर</string>
     <string name="bottom_nav_search_title">खोज</string>
@@ -337,8 +346,9 @@
     <!-- Uninstall / Open -->
     <string name="uninstall">अनइंस्टॉल</string>
     <string name="open_app">खोलें</string>
-    <string name="downgrade_requires_uninstall">डाउनग्रेड के लिए अनइंस्टॉल आवश्यक</string>
-    <string name="downgrade_warning_message">संस्करण %1$s इंस्टॉल करने के लिए पहले वर्तमान संस्करण (%2$s) को अनइंस्टॉल करना होगा। ऐप डेटा खो जाएगा।</string>
+    <string name="downgrade_warning_title">पुराना संस्करण चुना गया</string>
+    <string name="downgrade_warning_message">%1$s पहले से इंस्टॉल %2$s से कम है।\nAndroid कम संस्करण इंस्टॉल करने से मना कर सकता है।\nऐसा होने पर, इंस्टॉल किया गया %2$s वैसा ही रहता है।</string>
+    <string name="downgrade_warning_uninstall_note">%1$s को अनइंस्टॉल करने पर ऐप का डेटा मिट जाएगा।</string>
     <string name="uninstall_first">पहले अनइंस्टॉल करें</string>
     <string name="install_version">%1$s इंस्टॉल करें</string>
     <string name="failed_to_open_app">%1$s खोलने में विफल</string>
@@ -371,6 +381,9 @@
     <string name="proxy_test_error_auth_required">प्रॉक्सी प्रमाणीकरण आवश्यक है।</string>
     <string name="proxy_test_error_status">अप्रत्याशित प्रतिक्रिया: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">कनेक्शन परीक्षण विफल</string>
+    <string name="proxy_test_master_result">खोज: %1$s, डाउनलोड: %2$s, अनुवाद: %3$s</string>
+    <string name="proxy_test_probe_ok">%1$d ms</string>
+    <string name="proxy_test_probe_failed">विफल</string>
 
 
 
@@ -396,6 +409,12 @@
     <string name="auth_check_status">मैं पहले ही अनुमति दे चुका हूँ</string>
     <string name="auth_polling_status">जाँच की जा रही है…</string>
     <string name="auth_rate_limited">दर सीमा पार — %1$d सेकंड में पुनः प्रयास</string>
+    <string name="auth_error_unreachable">GitHub से कनेक्ट नहीं हो सका</string>
+    <string name="auth_error_rate_limited">साइन-इन के बहुत अधिक प्रयास</string>
+    <string name="auth_hint_wait">कुछ मिनट रुकें, फिर पुनः प्रयास करें।</string>
+    <string name="auth_error_denied">प्राधिकरण अस्वीकार कर दिया गया</string>
+    <string name="auth_error_browser">ब्राउज़र नहीं खुल सका</string>
+    <string name="auth_hint_other_method">इसके बजाय डिवाइस कोड या पर्सनल एक्सेस टोकन का उपयोग करें।</string>
 
     <!-- Read More / Show Less -->
     <string name="read_more">और पढ़ें</string>
@@ -416,6 +435,8 @@
     <string name="no_github_link_in_clipboard">क्लिपबोर्ड में कोई GitHub लिंक नहीं मिला</string>
 
     <string name="clear">साफ़ करें</string>
+    <string name="show_password">पासवर्ड दिखाएँ</string>
+    <string name="hide_password">पासवर्ड छिपाएँ</string>
 
 
 
@@ -514,12 +535,15 @@
     <string name="hide_repository">रिपॉजिटरी छिपाएं</string>
 
     <string name="recently_viewed">हाल ही में देखा गया</string>
+    <string name="recently_viewed_remove_cd">इतिहास से हटाएँ</string>
     <string name="profile_recently_viewed_description">वे रिपॉजिटरी जिन्हें आपने देखा है</string>
     <string name="delete_all">सभी हटाएँ</string>
     <string name="delete_downloads_confirmation_title">सभी डाउनलोड हटाएँ?</string>
     <string name="delete_downloads_confirmation_message">यह सभी APK और इंस्टॉलर को स्थायी रूप से हटा देगा (%1$s)। आप उन्हें कभी भी फिर से डाउनलोड कर सकते हैं।</string>
     <string name="downloads_cleared">सभी डाउनलोड किए गए पैकेज हटा दिए गए हैं।</string>
     <string name="unable_to_verify_attestation">सत्यापित नहीं किया जा सका</string>
+    <string name="details_attestation_verified_explainer">इस फ़ाइल का SHA-256 उस बिल्ड अटेस्टेशन से मेल खाता है जिसे रिपॉजिटरी ने GitHub पर प्रकाशित किया है, इसलिए यह रिपॉजिटरी के अपने बिल्ड से आई है।</string>
+    <string name="details_attestation_unverified_explainer">Komi Store इस फ़ाइल को रिपॉजिटरी के बिल्ड अटेस्टेशन से नहीं जाँच सका। सिर्फ़ इससे यह असुरक्षित नहीं हो जाती।</string>
 
     <string name="recent_searches">हाल की खोजें</string>
     <string name="clear_all_history">सभी साफ करें</string>
@@ -575,6 +599,12 @@
     <string name="variant_label_inline">वेरिएंट: %1$s</string>
     <string name="variant_picker_unpin">अनपिन</string>
     <string name="variant_picker_pinned_badge">पिन किया गया</string>
+    <string name="assets_section_available">उपलब्ध</string>
+    <string name="assets_section_your_app">आपका ऐप</string>
+    <string name="assets_section_archives">आर्काइव</string>
+    <string name="archive_save_action">आर्काइव सहेजें</string>
+    <string name="archive_saved">%1$s में सहेजा गया</string>
+    <string name="archive_save_failed">%1$s को सहेजा नहीं जा सका</string>
     <string name="variant_picker_open">वेरिएंट चुनें</string>
     <string name="variant_picker_open_filter">फ़िल्टर समायोजित करें</string>
     <string name="variant_first_pin_toast">भविष्य के अपडेट %1$s वेरिएंट को प्राथमिकता देंगे। ऐप सेटिंग्स में किसी भी समय बदलें।</string>
@@ -795,7 +825,7 @@
     <string name="feedback_send_via_github">GitHub Issue के रूप में खोलें</string>
     <string name="feedback_send_success_email">धन्यवाद — आपका मेल क्लाइंट खुल रहा है।</string>
     <string name="feedback_send_success_github">धन्यवाद — आपका ब्राउज़र खुल रहा है।</string>
-    <string name="feedback_send_error">फ़ीडबैक चैनल नहीं खुल सका: %1$s</string>
+    <string name="feedback_send_failed">फ़ीडबैक चैनल नहीं खुल सका</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          E5 — Mirror feature
@@ -812,6 +842,14 @@
     <string name="mirror_picker_description">रिलीज़ फ़ाइलें डाउनलोड करने के लिए उपयोग किया जाता है। GitHub API कॉल हमेशा सीधे जाते हैं। अधिकांश उपयोगकर्ताओं को इसे Direct GitHub पर छोड़ देना चाहिए।</string>
     <string name="mirror_section_official">आधिकारिक</string>
     <string name="mirror_section_community">समुदाय</string>
+    <string name="mirror_pick_fastest">सबसे तेज़ चुनें</string>
+    <string name="mirror_pick_fastest_sub">हर मिरर की गति मापें, सबसे तेज़ चुनें</string>
+    <string name="mirror_measuring">इस डिवाइस से माप रहे हैं…</string>
+    <string name="mirror_measure_latency">लेटेंसी मापें</string>
+    <string name="mirror_latency_local">आपसे %1$d ms</string>
+    <string name="mirror_fastest_badge">%1$s · सबसे तेज़</string>
+    <string name="mirror_fastest_chosen">%1$s पर स्विच किया गया (%2$d ms)।</string>
+    <string name="mirror_no_mirror_responded">किसी भी मिरर ने जवाब नहीं दिया। अपना कनेक्शन जाँचें और पुनः प्रयास करें।</string>
     <string name="mirror_status_ok">%1$dms</string>
     <string name="mirror_status_degraded">%1$dms</string>
     <string name="mirror_status_down">(बंद)</string>
@@ -827,7 +865,7 @@
     <string name="mirror_test_http_error">मिरर ने %1$d लौटाया</string>
     <string name="mirror_test_timeout">5s बाद टाइमआउट</string>
     <string name="mirror_test_dns_fail">होस्ट हल नहीं हो सका</string>
-    <string name="mirror_test_other">विफल: %1$s</string>
+    <string name="mirror_test_failed">कनेक्शन विफल</string>
     <string name="mirror_deploy_your_own_hint">सभी मिरर बंद हैं? आप 5 मिनट में अपना खुद का होस्ट कर सकते हैं — दस्तावेज़ देखें।</string>
     <string name="mirror_removed_toast">%1$s अब उपलब्ध नहीं है, Direct GitHub पर स्विच किया गया।</string>
 
@@ -883,13 +921,12 @@
     <string name="apk_inspect_title">APK निरीक्षण</string>
     <string name="apk_inspect_version_code">संस्करण</string>
     <string name="apps_compact_more_actions">%1$s के लिए और कार्रवाइयाँ</string>
-    <string name="apps_compact_status_filter_active">मोनोरेपो फ़िल्टर सक्रिय</string>
-    <string name="apps_compact_status_pending_install">इंस्टॉल लंबित</string>
-    <string name="apps_compact_status_pre_release_on">प्री-रिलीज़ चालू</string>
-    <string name="apps_compact_status_ready_to_install">इंस्टॉल के लिए तैयार</string>
-    <string name="apps_compact_status_updates_ignored">अपडेट अनदेखे किए गए</string>
-    <string name="apps_compact_status_variant_pinned">वैरिएंट पिन किया गया</string>
-    <string name="apps_compact_status_variant_stale">वैरिएंट पुराना, कार्रवाई आवश्यक</string>
+    <string name="apps_menu_item_active">%1$s  ✓</string>
+    <string name="apps_version_update">%1$s → %2$s</string>
+    <string name="apps_version_dated">%1$s (%2$s)</string>
+    <string name="apps_variant_subtitle">%1$s  ·  %2$s</string>
+    <string name="apps_section_header_cd">%1$s, %2$d, %3$s</string>
+    <string name="apps_section_header_static_cd">%1$s, %2$d</string>
     <string name="apps_ignore_updates">अपडेट अनदेखा करें</string>
     <string name="apps_section_collapse">अनुभाग संक्षिप्त करें</string>
     <string name="apps_section_count_suffix">· %1$d</string>
@@ -904,6 +941,12 @@
     <string name="dhizuku_start_hint">साइलेंट इंस्टॉल सक्षम करने के लिए Dhizuku को Device Owner के रूप में सक्रिय करें</string>
     <string name="installer_type_root">Root</string>
     <string name="installer_type_root_description">Magisk, KernelSU या APatch root के साथ साइलेंट इंस्टॉल</string>
+    <string name="installer_type_third_party">थर्ड-पार्टी इंस्टॉलर</string>
+    <string name="installer_type_third_party_description">सिस्टम डिफ़ॉल्ट के बजाय APK को आपके चुने हुए इंस्टॉलर ऐप को सौंपें।</string>
+    <string name="external_installer_pick">इंस्टॉलर ऐप</string>
+    <string name="external_installer_none">चयनित नहीं</string>
+    <string name="external_installer_sheet_title">APK इंस्टॉल कर सकने वाले ऐप</string>
+    <string name="external_installer_empty">इस डिवाइस पर कोई इंस्टॉलर ऐप नहीं मिला।</string>
     <string name="root_status_ready">स्वीकृत</string>
     <string name="root_status_permission_needed">Root अनुमति दें</string>
     <string name="root_status_unavailable">Root नहीं</string>
@@ -914,6 +957,7 @@
     <string name="dhizuku_status_permission_needed">अनुमति आवश्यक</string>
     <string name="dhizuku_status_ready">तैयार</string>
     <string name="discard_pending_install">छोड़ें</string>
+    <string name="delete_task">कार्य हटाएँ</string>
     <string name="error_state_go_back">वापस जाएँ</string>
     <string name="error_state_subtitle_generic">हम यह रिपो लोड नहीं कर सके। नीचे दिए गए पुनः प्रयास बटन का उपयोग करें।</string>
     <string name="error_state_subtitle_not_found">रिपोजिटरी निजी, नाम बदला हुआ या हटाया गया हो सकता है।</string>
@@ -937,6 +981,8 @@
     <string name="import_summary_imported">%1$d आयात किए गए</string>
     <string name="import_summary_non_github">%1$d GitHub नहीं</string>
     <string name="import_summary_non_github_caption">हम अभी GitLab, F-Droid या HTML स्रोतों को ट्रैक नहीं करते।</string>
+    <string name="import_summary_not_installed">%1$d इस फ़ोन पर नहीं हैं</string>
+    <string name="import_summary_not_installed_caption">सिर्फ़ इस फ़ोन पर पहले से मौजूद ऐप इम्पोर्ट होते हैं। बाकी ऐप इंस्टॉल करें, फिर यह फ़ाइल दोबारा इम्पोर्ट करें।</string>
     <string name="import_summary_title">आयात परिणाम — %1$s</string>
     <string name="import_summary_unknown_caption">यह Komi Store या Obtainium निर्यात जैसा नहीं लगता। यहाँ फ़ाइल की शुरुआत है:</string>
     <string name="import_summary_unknown_format">यह फ़ाइल पढ़ी नहीं जा सकी</string>
@@ -971,6 +1017,9 @@
     <string name="starred_picker_sort_recent">हाल ही में तारांकित</string>
     <string name="starred_picker_sort_stars">सर्वाधिक तारे</string>
     <string name="starred_picker_star_dedup_tooltip">GitHub पर तारा हटाने से ऐप अनट्रैक नहीं होगा।</string>
+    <string name="starred_picker_cd_ships_apk">APK उपलब्ध है</string>
+    <string name="starred_picker_cd_already_tracked">पहले से ट्रैक किया गया</string>
+    <string name="starred_picker_cd_latest">नवीनतम %1$s</string>
     <string name="import_stars_title">उपयोगकर्ता नाम से तारांकित रिपो आयात करें</string>
     <string name="import_stars_subtitle">किसी भी GitHub उपयोगकर्ता नाम को दर्ज करें, उनके सार्वजनिक तारांकित रिपो ब्राउज़ करें और अपने पसंदीदा में जोड़ें। साइन-इन की ज़रूरत नहीं।</string>
     <string name="import_stars_hint">GitHub उपयोगकर्ता नाम</string>
@@ -1033,10 +1082,6 @@
     <string name="platform_section_linux">Linux</string>
     <string name="section_chip_your_device">आपका डिवाइस</string>
     <string name="section_chip_for_transfer">ट्रांसफ़र के लिए</string>
-    <string name="kao_banner_title">Android को खुला रखें</string>
-    <string name="kao_banner_body">Google की डेवलपर-सत्यापन नीति खुले Android वितरण को खतरे में डालती है। Komi Store गठबंधन के साथ है।</string>
-    <string name="kao_banner_cta">और जानें</string>
-    <string name="kao_banner_dismiss_cd">बैनर बंद करें</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
          Hindi (hi) — newly translated keys
@@ -1045,22 +1090,13 @@
     <string name="adaptive_pick_repo_subtitle">यहाँ इसके विवरण देखने के लिए बाईं ओर किसी कार्ड पर टैप करें।</string>
     <string name="adaptive_pick_repo_title">एक रिपॉजिटरी चुनें</string>
     <string name="apps_section_pending_installs">इंस्टॉल के लिए तैयार</string>
-    <string name="apps_two_pane_advanced_settings">उन्नत सेटिंग्स</string>
-    <string name="apps_two_pane_detail_section_actions">त्वरित क्रियाएँ</string>
-    <string name="apps_two_pane_detail_section_settings">सेटिंग्स</string>
-    <string name="apps_two_pane_detail_section_status">स्थिति</string>
-    <string name="apps_two_pane_empty_subtitle">इसके विवरण और क्रियाएँ देखने के लिए बाईं ओर किसी ऐप का चयन करें।</string>
-    <string name="apps_two_pane_empty_title">एक ऐप चुनें</string>
-    <string name="apps_two_pane_installed_label">स्थापित</string>
-    <string name="apps_two_pane_latest_label">नवीनतम</string>
-    <string name="apps_two_pane_open_repo">रिपॉजिटरी खोलें</string>
-    <string name="apps_two_pane_pick_variant">वेरिएंट चुनें</string>
+    <string name="apps_section_in_progress">जारी</string>
+    <string name="download_failed">डाउनलोड विफल रहा</string>
     <string name="apps_updates_banner_hide">सूची छिपाएँ</string>
     <string name="apps_updates_banner_show">सूची देखें</string>
     <string name="apps_updates_banner_subtitle">एक साथ सब कुछ देखें या अपडेट करें।</string>
     <string name="apps_updates_banner_title_one">1 अपडेट उपलब्ध</string>
     <string name="apps_updates_banner_title_other">%1$d अपडेट उपलब्ध</string>
-    <string name="back_cd">वापस</string>
     <string name="cd_back">वापस</string>
     <string name="cd_image">छवि</string>
     <string name="common_see_all">सभी देखें ›</string>
@@ -1112,12 +1148,16 @@
     <string name="host_tokens_row_valid_short">मान्य · %1$s</string>
     <string name="host_tokens_row_validate">जाँचें</string>
     <string name="host_tokens_saved">%1$s के लिए टोकन सहेजा गया</string>
+    <string name="host_tokens_load_failed">सहेजे गए टोकन लोड नहीं हो सके</string>
+    <string name="host_tokens_save_failed">%1$s के लिए टोकन सहेजा नहीं जा सका</string>
+    <string name="host_tokens_delete_failed">%1$s के लिए टोकन हटाया नहीं जा सका</string>
     <string name="host_tokens_title">प्रमाणीकरण टोकन</string>
     <string name="host_tokens_undo_action">पूर्ववत करें</string>
     <string name="host_tokens_undo_failed">%1$s के लिए टोकन पुनर्स्थापित नहीं हो सका</string>
     <string name="host_tokens_undo_snackbar">%1$s के लिए टोकन हटाया गया</string>
-    <string name="host_tokens_validation_failed">सत्यापन विफल: %1$s</string>
     <string name="host_tokens_validation_failed_fallback">अज्ञात त्रुटि</string>
+    <string name="host_tokens_validation_http">HTTP %1$d</string>
+    <string name="host_tokens_validation_unreachable">सर्वर तक नहीं पहुँचा जा सका</string>
     <string name="host_tokens_validation_host_invalid">अमान्य होस्ट</string>
     <string name="host_tokens_validation_host_required">होस्ट आवश्यक</string>
     <string name="host_tokens_validation_token_required">टोकन आवश्यक</string>
@@ -1263,6 +1303,12 @@
     <string name="tweaks_sources_mirror_default">डिफ़ॉल्ट (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">हम इंस्टॉलर रखते हैं ताकि अपडेट तेज़ी से फिर शुरू हो सकें।</string>
     <string name="tweaks_storage_downloaded_apks_clear">साफ़ करें</string>
+    <string name="tweaks_storage_download_dir_title">सहेजे गए आर्काइव का फ़ोल्डर</string>
+    <string name="tweaks_storage_download_dir_default">डाउनलोड फ़ोल्डर</string>
+    <string name="tweaks_storage_download_dir_pick">फ़ोल्डर बदलें</string>
+    <string name="tweaks_storage_download_dir_pick_title">सहेजे गए आर्काइव के लिए फ़ोल्डर चुनें</string>
+    <string name="tweaks_storage_download_dir_reset">डिफ़ॉल्ट इस्तेमाल करें</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s में सहेजा नहीं जा सकता। आर्काइव डाउनलोड फ़ोल्डर में जाते हैं।</string>
     <string name="tweaks_storage_downloaded_apks_title">डाउनलोड किए गए APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">उपयोग में: %1$s</string>
@@ -1296,6 +1342,12 @@
     <string name="profile_section_account">अकाउंट</string>
     <string name="appearance_section_mode">मोड</string>
     <string name="appearance_section_display">डिस्प्ले</string>
+    <string name="tweaks_accent_crimson">किरमिजी</string>
+    <string name="tweaks_accent_cobalt">कोबाल्ट</string>
+    <string name="tweaks_accent_sun">सूर्य</string>
+    <string name="tweaks_accent_frost">पाला</string>
+    <string name="tweaks_accent_mono">मोनो</string>
+    <string name="tweaks_accent_wallpaper">वॉलपेपर के रंग</string>
     <string name="theme_dynamic">डायनामिक</string>
     <string name="auth_more_signin_options">अधिक साइन-इन विकल्प</string>
     <string name="auth_hide_signin_options">विकल्प छिपाएँ</string>
@@ -1373,8 +1425,8 @@
     <string name="repo_pages_severity_unknown">अज्ञात</string>
 
     <!-- Repo pages: details entry -->
-    <string name="repo_pages_details_issues_button">इश्यूज़</string>
     <string name="repo_pages_details_security_button">सुरक्षा</string>
+    <string name="repo_pages_details_security_value">एडवाइज़री</string>
 
     <!-- Repo pages: details entry -->
     <string name="repo_pages_details_pulls_button">पुल रिक्वेस्ट</string>
@@ -1415,9 +1467,6 @@
     <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
-    <string name="home_chart_popular_jp">人気</string>
-    <string name="home_chart_releases_jp">新着</string>
-    <string name="home_chart_trending_jp">急上昇</string>
     <string name="sidebar_browse_jp">航行</string>
     <string name="sidebar_categories_jp">部門</string>
     <string name="sidebar_nav_charts_jp">ランキング</string>
@@ -1454,7 +1503,6 @@
     <string name="home_chart_releases">रिलीज़</string>
     <string name="home_chart_trending">ट्रेंडिंग</string>
     <string name="home_masthead_title">टॉप चार्ट</string>
-    <string name="home_platform_filter">प्लेटफ़ॉर्म फ़िल्टर करें</string>
     <string name="paper_day">दिन</string>
     <string name="paper_night">रात</string>
     <string name="repo_card_details">विवरण</string>
@@ -1462,4 +1510,151 @@
     <string name="sidebar_categories">श्रेणियाँ</string>
     <string name="sidebar_platform">प्लेटफ़ॉर्म</string>
     <string name="tweaks_privacy_usage_data_section">उपयोग डेटा</string>
+    <string name="no_build_for_this_device">इस डिवाइस के लिए कोई बिल्ड नहीं</string>
+    <string name="newer_releases_no_build_for_device">नए रिलीज़ में इस डिवाइस के लिए कोई बिल्ड नहीं है</string>
+    <string name="latest_for_platform">%1$s के लिए नवीनतम</string>
+    <string name="go_to_version">%1$s पर जाएँ</string>
+    <string name="get_it_on_platform">%1$s के लिए पाएँ</string>
+    <string name="share_link">लिंक साझा करें</string>
+    <string name="display_mode_title">रिफ़्रेश दर</string>
+    <string name="display_mode_description">डिस्प्ले से एक विशेष रिफ़्रेश दर माँगता है। स्वचालित में निर्णय सिस्टम का होता है।</string>
+    <string name="display_mode_auto">स्वचालित</string>
+    <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
+    <string name="show_tabs">टैब दिखाएँ</string>
+    <string name="repo_layout_title">रिपॉज़िटरी लेआउट</string>
+    <string name="repo_layout_list">सूची</string>
+    <string name="repo_layout_grid">ग्रिड</string>
+    <string name="details_seed_colors_title">ऐप आइकन के रंग</string>
+    <string name="details_seed_colors_description">विवरण पेज अपना एक्सेंट रंग ऐप आइकन या मालिक के अवतार से लेता है</string>
+    <string name="apps_tag_updates_ignored">अपडेट अनदेखे किए गए</string>
+    <string name="apps_tag_skipped">%1$s छोड़ा गया</string>
+    <string name="apps_tag_asset_filter">एसेट फ़िल्टर</string>
+    <string name="apps_variant_stale_pick">वेरिएंट बदल गया है। इसे फिर से चुनें।</string>
+    <string name="apps_no_release_found">इंस्टॉल करने के लिए कोई रिलीज़ नहीं मिली।</string>
+
+    <!-- Tweaks: developer diagnostics -->
+    <string name="tweaks_diagnostics_section_title">डेवलपर और निदान</string>
+    <string name="tweaks_diagnostics_share_title">डायग्नोस्टिक लॉग शेयर करें</string>
+    <string name="tweaks_diagnostics_share_body">सत्र लॉग, नवीनतम क्रैश रिपोर्ट और डिवाइस की जानकारी को एक टेक्स्ट फ़ाइल में जोड़ता है।</string>
+    <string name="tweaks_diagnostics_share_action">शेयर करें</string>
+    <string name="tweaks_diagnostics_warning">लॉग इसी डिवाइस पर रहते हैं और उनमें ऐप का डेटा हो सकता है। कुछ भी अपने आप अपलोड नहीं होता।</string>
+    <string name="tweaks_diagnostics_share_error">डायग्नोस्टिक लॉग तैयार नहीं हो सके</string>
+
+    <!-- Reviews -->
+    <string name="reviews_section_title">रेटिंग और समीक्षाएँ</string>
+    <string name="reviews_screen_title">समीक्षाएँ</string>
+    <string name="reviews_rated">5 में से %1$s रेटिंग</string>
+    <plurals name="reviews_stars">
+        <item quantity="one">%1$d स्टार</item>
+        <item quantity="other">%1$d स्टार</item>
+    </plurals>
+    <plurals name="reviews_count">
+        <item quantity="one">%1$s समीक्षा</item>
+        <item quantity="other">%1$s समीक्षाएँ</item>
+    </plurals>
+    <plurals name="reviews_star_bar">
+        <item quantity="one">%1$d स्टार: %2$d समीक्षा</item>
+        <item quantity="other">%1$d स्टार: %2$d समीक्षाएँ</item>
+    </plurals>
+    <string name="reviews_edited">संपादित</string>
+    <string name="reviews_upvote">अपवोट</string>
+    <string name="reviews_downvote">डाउनवोट</string>
+    <string name="reviews_score">स्कोर %1$d</string>
+    <string name="reviews_more_actions">और क्रियाएँ</string>
+    <string name="reviews_reply_from">%1$s का जवाब</string>
+    <string name="reviews_show_more">और दिखाएँ</string>
+    <string name="reviews_show_less">कम दिखाएँ</string>
+    <string name="reviews_action_edit">संपादित करें</string>
+    <string name="reviews_action_reply">जवाब दें</string>
+    <string name="reviews_action_delete_reply">जवाब हटाएँ</string>
+    <string name="reviews_action_report">रिपोर्ट करें</string>
+    <string name="reviews_action_delete">हटाएँ</string>
+    <string name="reviews_empty">अभी कोई समीक्षा नहीं है। इस ऐप को रेटिंग देने वाले पहले व्यक्ति बनें।</string>
+    <string name="reviews_empty_filtered">इस रेटिंग वाली कोई समीक्षा अभी नहीं है।</string>
+    <string name="reviews_unavailable">समीक्षाएँ अभी उपलब्ध नहीं हैं।</string>
+    <string name="reviews_load_failed">समीक्षाएँ लोड नहीं हो सकीं।</string>
+    <string name="reviews_retry">पुन: प्रयास करें</string>
+    <string name="reviews_write">समीक्षा लिखें</string>
+    <string name="reviews_edit_yours">अपनी समीक्षा संपादित करें</string>
+    <string name="reviews_see_all">सभी समीक्षाएँ देखें</string>
+    <string name="reviews_sign_in">समीक्षा लिखने के लिए GitHub से साइन इन करें</string>
+    <string name="reviews_cannot_account_too_new">समीक्षा पोस्ट करने के लिए आपका GitHub खाता कम से कम 30 दिन पुराना होना चाहिए।</string>
+    <string name="reviews_cannot_own_repo">आप इस रिपॉजिटरी के मेंटेनर हैं, इसलिए इसे रेटिंग नहीं दे सकते।</string>
+    <string name="reviews_cannot_banned">आप समीक्षाएँ पोस्ट नहीं कर सकते।</string>
+    <string name="reviews_sort_top">शीर्ष</string>
+    <string name="reviews_sort_newest">सबसे नई</string>
+    <string name="reviews_sort_highest">सबसे ज़्यादा रेटिंग</string>
+    <string name="reviews_sort_lowest">सबसे कम रेटिंग</string>
+    <string name="reviews_filter_stars">%1$d★</string>
+    <string name="reviews_hidden_notice">एक मॉडरेटर ने यह समीक्षा छिपा दी है। इसे सिर्फ़ आप देख सकते हैं, और यह रेटिंग में नहीं गिनी जाती।</string>
+    <string name="reviews_composer_title_new">इस ऐप को रेटिंग दें</string>
+    <string name="reviews_composer_title_edit">अपनी समीक्षा संपादित करें</string>
+    <string name="reviews_composer_hint">आपको क्या पसंद या नापसंद है? (वैकल्पिक)</string>
+    <string name="reviews_composer_version">%1$s की समीक्षा</string>
+    <string name="reviews_composer_public">समीक्षाएँ सार्वजनिक होती हैं और उनमें आपका GitHub नाम और अवतार दिखता है।</string>
+    <string name="reviews_composer_pick_rating">रेटिंग देने के लिए किसी स्टार पर टैप करें</string>
+    <string name="reviews_rate_this_app">इस ऐप को रेट करें</string>
+    <string name="reviews_your_review">आपकी समीक्षा</string>
+    <string name="reviews_developer">डेवलपर</string>
+    <string name="reviews_level_1">बिल्कुल पसंद नहीं</string>
+    <string name="reviews_level_2">पसंद नहीं</string>
+    <string name="reviews_level_3">ठीक है</string>
+    <string name="reviews_level_4">पसंद है</string>
+    <string name="reviews_level_5">बहुत पसंद है</string>
+    <string name="reviews_average">%1$d.%2$d</string>
+    <string name="reviews_compact_rating">%1$s (%2$s)</string>
+    <string name="reviews_composer_count">%1$d/%2$d</string>
+    <string name="reviews_composer_post">पोस्ट करें</string>
+    <string name="reviews_composer_save">सहेजें</string>
+    <string name="reviews_report_title">इस समीक्षा की रिपोर्ट करें</string>
+    <string name="reviews_report_spam">स्पैम या विज्ञापन</string>
+    <string name="reviews_report_offensive">आपत्तिजनक या अपमानजनक</string>
+    <string name="reviews_report_off_topic">इस ऐप के बारे में नहीं</string>
+    <string name="reviews_report_other">कुछ और</string>
+    <string name="reviews_report_note">विवरण (वैकल्पिक)</string>
+    <string name="reviews_report_send">रिपोर्ट भेजें</string>
+    <string name="reviews_report_sent">धन्यवाद। एक मॉडरेटर इसे देखेगा।</string>
+    <string name="reviews_reply_title">इस समीक्षा का जवाब दें</string>
+    <string name="reviews_reply_hint">आपका जवाब सार्वजनिक है</string>
+    <string name="reviews_reply_send">जवाब दें</string>
+    <string name="reviews_delete_title">अपनी समीक्षा हटाएँ?</string>
+    <string name="reviews_delete_body">आपकी रेटिंग और टेक्स्ट हटा दिए जाएँगे।</string>
+    <string name="reviews_cancel">रद्द करें</string>
+    <string name="reviews_posted">समीक्षा पोस्ट हो गई</string>
+    <string name="reviews_saved">समीक्षा अपडेट हो गई</string>
+    <string name="reviews_deleted">समीक्षा हटा दी गई</string>
+    <string name="reviews_reply_posted">जवाब पोस्ट हो गया</string>
+    <string name="reviews_report_done">रिपोर्ट भेज दी गई</string>
+    <string name="reviews_error_generic">कुछ गलत हो गया। पुनः प्रयास करें।</string>
+    <string name="reviews_error_rate_limited">एक साथ बहुत ज़्यादा बदलाव। एक मिनट बाद पुनः प्रयास करें।</string>
+    <string name="reviews_error_sign_in">जारी रखने के लिए GitHub से फिर से साइन इन करें।</string>
+    <string name="reviews_error_network">कनेक्शन नहीं है। अपना नेटवर्क जाँचें और पुनः प्रयास करें।</string>
+    <string name="reviews_error_too_long">यह बहुत लंबा है।</string>
+    <string name="reviews_error_own_review">आप अपनी समीक्षा पर वोट या उसकी रिपोर्ट नहीं कर सकते।</string>
+    <string name="reviews_error_not_maintainer">केवल इस रिपॉजिटरी के मेंटेनर ही जवाब दे सकते हैं।</string>
+    <string name="reviews_error_not_moderator">यह सिर्फ़ मॉडरेटर कर सकते हैं।</string>
+    <string name="reviews_moderation_open">मॉडरेशन कतार</string>
+    <string name="reviews_moderation_title">मॉडरेशन</string>
+    <string name="reviews_moderation_reported">रिपोर्ट की गईं</string>
+    <string name="reviews_moderation_hidden">छिपाई गईं</string>
+    <string name="reviews_moderation_hide">छिपाएँ</string>
+    <string name="reviews_moderation_unhide">फिर से दिखाएँ</string>
+    <string name="reviews_moderation_dismiss">रिपोर्ट खारिज करें</string>
+    <string name="reviews_moderation_ban">लेखक को बैन करें</string>
+    <plurals name="reviews_moderation_report_count">
+        <item quantity="one">%1$d रिपोर्ट</item>
+        <item quantity="other">%1$d रिपोर्ट</item>
+    </plurals>
+    <string name="reviews_moderation_hidden_reason">छिपाई गई: %1$s</string>
+    <string name="reviews_moderation_empty_reported">देखने के लिए कुछ नहीं है। कतार खाली है।</string>
+    <string name="reviews_moderation_empty_hidden">कोई छिपी हुई समीक्षा नहीं है।</string>
+    <string name="reviews_moderation_delete_title">यह समीक्षा हमेशा के लिए हटाएँ?</string>
+    <string name="reviews_moderation_delete_body">इसे वापस नहीं लाया जा सकता। इसके वोट, जवाब और रिपोर्ट भी हट जाएँगे।</string>
+    <string name="reviews_moderation_ban_title">%1$s को समीक्षाओं से बैन करें?</string>
+    <string name="reviews_moderation_ban_body">वे समीक्षाएँ, जवाब, वोट या रिपोर्ट पोस्ट नहीं कर पाएँगे। उनकी लिखी समीक्षाएँ तब तक रहेंगी जब तक आप उन्हें छिपा नहीं देते।</string>
+    <string name="reviews_moderation_hidden_done">समीक्षा छिपा दी गई</string>
+    <string name="reviews_moderation_unhidden_done">समीक्षा वापस लाई गई</string>
+    <string name="reviews_moderation_dismissed_done">रिपोर्ट खारिज की गईं</string>
+    <string name="reviews_moderation_deleted_done">समीक्षा हटा दी गई</string>
+    <string name="reviews_moderation_banned_done">लेखक को समीक्षाओं से बैन किया गया</string>
 </resources>

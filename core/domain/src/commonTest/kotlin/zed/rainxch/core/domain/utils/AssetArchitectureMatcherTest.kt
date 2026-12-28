@@ -9,8 +9,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AssetArchitectureMatcherTest {
-
     private fun match(name: String) = AssetArchitectureMatcher.matchArchitecture(name)
+
+    @Test
+    fun brave_apks_do_not_cross_abi_families() {
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("BraveMonox64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86), match("BraveMonox86.apk"))
+        assertEquals(Match.Known(SystemArchitecture.ARM), match("BraveMonoarm.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("BraveMonoarm64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("Bravearm64Universal.apk"))
+        assertFalse(AssetArchitectureMatcher.isCompatible("bravemonox64.apk", SystemArchitecture.AARCH64))
+        assertFalse(AssetArchitectureMatcher.isCompatible("Bravearm64Universal.apk", SystemArchitecture.X86_64))
+        assertEquals(Match.Universal, match("app-arm64-universal.apk"))
+    }
 
     @Test
     fun recognizes_widened_arm_vocabulary() {

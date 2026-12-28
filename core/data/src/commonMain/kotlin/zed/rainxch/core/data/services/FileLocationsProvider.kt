@@ -5,6 +5,8 @@ interface FileLocationsProvider {
 
     fun userDownloadsDir(): String
 
+    fun archivesDir(picked: String?): String = userDownloadsDir()
+
     fun setExecutableIfNeeded(path: String)
 
     fun getCacheSizeBytes(): Long

@@ -4,25 +4,24 @@ package zed.rainxch.starred.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
-import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.starred.presentation.mappers.toStarredRepositoryUi
 import zed.rainxch.starred.presentation.model.StarredRepositoryUi
@@ -36,50 +35,34 @@ class StarredReposViewModel(
     private val favouritesRepository: FavouritesRepository,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
-    private var hasLoadedInitialData = false
-
     private val _state = MutableStateFlow(StarredReposState())
-    val state =
-        _state
-            .map { it.copy(filteredRepositories = filterStarred(it.starredRepositories, it.searchQuery)) }
-            .flowOn(Dispatchers.Default)
-            .onStart {
-                if (!hasLoadedInitialData) {
-                    checkAuthAndLoad()
-                    hasLoadedInitialData = true
+    val state = _state.asStateFlow()
+
+    init {
+        checkAuthAndLoad()
+        viewModelScope.launch {
+            _state
+                .map { it.filterInputs() }
+                .distinctUntilChanged()
+                .map { it.filterRows() }
+                .flowOn(Dispatchers.Default)
+                .collect { filtered ->
+                    _state.update { filtered.applyTo(it) }
                 }
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = StarredReposState(),
-            )
-
-    private fun filterStarred(
-        repositories: ImmutableList<StarredRepositoryUi>,
-        query: String,
-    ): ImmutableList<StarredRepositoryUi> {
-        val normalized = query.trim().lowercase()
-        if (normalized.isBlank()) return repositories
-
-        return repositories
-            .filter { repository ->
-                repository.repoName.lowercase().contains(normalized) ||
-                    repository.repoOwner.lowercase().contains(normalized) ||
-                    repository.repoDescription?.lowercase()?.contains(normalized) == true ||
-                    repository.primaryLanguage?.lowercase()?.contains(normalized) == true
-            }.toImmutableList()
+        }
     }
 
     private suspend fun lastSyncSubtitle(lastSyncTime: Long?): String? {
         if (lastSyncTime == null) return null
 
         val diff = Clock.System.now().toEpochMilliseconds() - lastSyncTime
-        val relative = when {
-            diff < 60_000 -> getString(Res.string.just_now)
-            diff < 3_600_000 -> getString(Res.string.minutes_ago, diff / 60_000)
-            diff < 86_400_000 -> getString(Res.string.hours_ago, diff / 3_600_000)
-            else -> getString(Res.string.days_ago, diff / 86_400_000)
-        }
+        val relative =
+            when {
+                diff < 60_000 -> getString(Res.string.just_now)
+                diff < 3_600_000 -> getString(Res.string.minutes_ago, diff / 60_000)
+                diff < 86_400_000 -> getString(Res.string.hours_ago, diff / 3_600_000)
+                else -> getString(Res.string.days_ago, diff / 86_400_000)
+            }
 
         return "${getString(Res.string.last_synced)}: $relative"
     }
@@ -109,14 +92,15 @@ class StarredReposViewModel(
                 val favoriteIds = favorites.map { it.repoId }.toSet()
                 val currentLogin = user?.username
 
-                val items = starred.map {
-                    it.toStarredRepositoryUi(
-                        isFavorite = favoriteIds.contains(it.repoId),
-                        isCurrentUserOwner =
-                            currentLogin != null &&
-                                it.repoOwner.equals(currentLogin, ignoreCase = true),
-                    )
-                }
+                val items =
+                    starred.map {
+                        it.toStarredRepositoryUi(
+                            isFavorite = favoriteIds.contains(it.repoId),
+                            isCurrentUserOwner =
+                                currentLogin != null &&
+                                    it.repoOwner.equals(currentLogin, ignoreCase = true),
+                        )
+                    }
 
                 items.sortedWith(starredComparator(sortRule)) to sortRule
             }.flowOn(Dispatchers.Default)
@@ -134,17 +118,20 @@ class StarredReposViewModel(
 
     private fun starredComparator(sortRule: StarredSortRule): Comparator<StarredRepositoryUi> =
         when (sortRule) {
-            StarredSortRule.RecentlyStarred ->
+            StarredSortRule.RecentlyStarred -> {
                 compareByDescending<StarredRepositoryUi> { it.starredAt ?: Long.MIN_VALUE }
                     .thenBy { it.repoName.lowercase() }
+            }
 
-            StarredSortRule.NameAsc ->
+            StarredSortRule.NameAsc -> {
                 compareBy<StarredRepositoryUi> { it.repoName.lowercase() }
                     .thenBy { it.repoOwner.lowercase() }
+            }
 
-            StarredSortRule.StarsDesc ->
+            StarredSortRule.StarsDesc -> {
                 compareByDescending<StarredRepositoryUi> { it.stargazersCount }
                     .thenBy { it.repoName.lowercase() }
+            }
         }
 
     private fun syncIfNeeded() {
@@ -183,7 +170,7 @@ class StarredReposViewModel(
                         it.copy(
                             isSyncing = false,
                             lastSyncSubtitle = subtitle,
-                            errorMessage = error.message ?: getString(Res.string.sync_starred_failed),
+                            errorMessage = error.toUserMessage(Res.string.sync_starred_failed),
                         )
                     }
                 }
@@ -192,13 +179,11 @@ class StarredReposViewModel(
 
     fun onAction(action: StarredReposAction) {
         when (action) {
-            StarredReposAction.OnNavigateBackClick -> Unit
-
-            is StarredReposAction.OnRepositoryClick -> Unit
-
-            is StarredReposAction.OnDeveloperProfileClick -> Unit
-
-            StarredReposAction.OnSignInClick -> Unit
+            StarredReposAction.OnNavigateBackClick,
+            is StarredReposAction.OnRepositoryClick,
+            is StarredReposAction.OnDeveloperProfileClick,
+            StarredReposAction.OnSignInClick,
+            -> {}
 
             StarredReposAction.OnRefresh -> {
                 _state.update { it.copy(searchQuery = "") }
@@ -211,6 +196,10 @@ class StarredReposViewModel(
 
             StarredReposAction.OnDismissError -> {
                 _state.update { it.copy(errorMessage = null) }
+            }
+
+            StarredReposAction.OnToggleShowAllStarred -> {
+                _state.update { it.copy(showAllStarred = !it.showAllStarred) }
             }
 
             is StarredReposAction.OnSearchChange -> {

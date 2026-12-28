@@ -25,8 +25,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
+import com.mikepenz.markdown.model.ImageWidth
 import com.mikepenz.markdown.model.PlaceholderConfig
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.head
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
@@ -145,15 +147,18 @@ class MarkdownImageTransformer(
     override fun intrinsicSize(painter: Painter): Size = painter.intrinsicSize
 
     override fun placeholderConfig(
+        link: String,
         density: Density,
         containerSize: Size,
-        intrinsicImageSize: Size,
+        imageWidth: ImageWidth,
+        imageSize: Size,
+        imageSizeChanged: ((link: String, Size) -> Unit)?,
     ): PlaceholderConfig {
         val (widthSp, heightSp) =
             when {
-                intrinsicImageSize.isUnspecified ||
-                    intrinsicImageSize.width <= 0f ||
-                    intrinsicImageSize.height <= 0f -> {
+                imageSize.isUnspecified ||
+                    imageSize.width <= 0f ||
+                    imageSize.height <= 0f -> {
                     BADGE_DEFAULT_WIDTH_SP to BADGE_DEFAULT_HEIGHT_SP
                 }
 
@@ -161,14 +166,14 @@ class MarkdownImageTransformer(
                     with(density) {
                         val containerWidthPx =
                             when {
-                                containerSize.isUnspecified -> intrinsicImageSize.width
-                                containerSize.width <= 0f -> intrinsicImageSize.width
+                                containerSize.isUnspecified -> imageSize.width
+                                containerSize.width <= 0f -> imageSize.width
                                 else -> containerSize.width
                             }
-                        val initialWidth = minOf(intrinsicImageSize.width, containerWidthPx)
+                        val initialWidth = minOf(imageSize.width, containerWidthPx)
                         val ratio =
-                            intrinsicImageSize.height /
-                                intrinsicImageSize.width.coerceAtLeast(1f)
+                            imageSize.height /
+                                imageSize.width.coerceAtLeast(1f)
                         val rawHeight = initialWidth * ratio
 
                         val maxHeightPx = RASTER_MAX_HEIGHT_DP.dp.toPx()
@@ -195,7 +200,14 @@ class MarkdownImageTransformer(
             probeCache[url]?.let { return it }
             val result =
                 runCatching {
-                    val response: HttpResponse = probeClient.head(url)
+                    val response: HttpResponse =
+                        probeClient.head(url) {
+                            timeout {
+                                requestTimeoutMillis = PROBE_TIMEOUT_MS
+                                connectTimeoutMillis = PROBE_TIMEOUT_MS
+                                socketTimeoutMillis = PROBE_TIMEOUT_MS
+                            }
+                        }
                     val contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
                     when {
                         contentLength == null -> ProbeResult.Allowed
@@ -228,6 +240,8 @@ class MarkdownImageTransformer(
         const val MAX_BITMAP_DIMENSION_PX = 2048
 
         const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
+
+        private const val PROBE_TIMEOUT_MS = 5_000L
 
         private const val BADGE_DEFAULT_WIDTH_SP = 120f
         private const val BADGE_DEFAULT_HEIGHT_SP = 32f

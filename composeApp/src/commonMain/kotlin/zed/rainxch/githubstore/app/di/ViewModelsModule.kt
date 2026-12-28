@@ -26,6 +26,8 @@ import zed.rainxch.repopages.presentation.issuedetail.IssueDetailViewModel
 import zed.rainxch.repopages.presentation.issues.IssuesViewModel
 import zed.rainxch.repopages.presentation.pulls.PullsViewModel
 import zed.rainxch.repopages.presentation.security.SecurityViewModel
+import zed.rainxch.reviews.presentation.ReviewsViewModel
+import zed.rainxch.reviews.presentation.moderation.ModerationViewModel
 import zed.rainxch.search.presentation.SearchViewModel
 import zed.rainxch.starred.presentation.StarredReposViewModel
 import zed.rainxch.tweaks.presentation.TweaksViewModel
@@ -49,6 +51,7 @@ val viewModelsModule =
                 repoParam = params[2],
                 isComingFromUpdate = params[3],
                 sourceHostParam = if (params.size() > 4) params[4] else null,
+                packageNameParam = if (params.size() > 5) params[5] else null,
                 detailsRepository = get(),
                 downloader = get(),
                 installer = get(),
@@ -70,7 +73,9 @@ val viewModelsModule =
                 externalImportRepository = get(),
                 apkInspector = get(),
                 userSessionRepository = get(),
+                reviewsRepository = get(),
                 systemInstallSerializer = get(),
+                appScope = get(),
             )
         }
         viewModel { params ->
@@ -101,6 +106,20 @@ val viewModelsModule =
             )
         }
         viewModelOf(::DeveloperProfileViewModel)
+        viewModelOf(::ModerationViewModel)
+        viewModel { params ->
+            ReviewsViewModel(
+                owner = params[0],
+                repo = params[1],
+                sourceHost = params[2],
+                openComposer = params[3],
+                composerRating = params[4],
+                version = params[5],
+                appLabel = params[6],
+                repository = get(),
+                userSessionRepository = get(),
+            )
+        }
         viewModel { params ->
             IssuesViewModel(
                 owner = params[0],
@@ -173,12 +192,14 @@ val viewModelsModule =
             CategoryListViewModel(
                 category = params.get(),
                 homeRepository = get(),
+                tweaksRepository = get(),
             )
         }
         viewModel {
             MirrorPickerViewModel(
                 mirrorRepository = get(),
                 testHttpClient = get(qualifier = named("test")),
+                logger = get(),
             )
         }
     }

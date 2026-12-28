@@ -11,6 +11,7 @@ import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.Installer
+import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.details.domain.model.ApkValidationResult
 import zed.rainxch.details.domain.model.FingerprintCheckResult
@@ -25,6 +26,7 @@ class InstallationManagerImpl(
     private val installedAppsRepository: InstalledAppsRepository,
     private val favouritesRepository: FavouritesRepository,
     private val tweaksRepository: TweaksRepository,
+    private val packageMonitor: PackageMonitor,
     private val logger: KomiStoreLogger,
 ) : InstallationManager {
     override suspend fun validateApk(
@@ -32,8 +34,9 @@ class InstallationManagerImpl(
         isUpdate: Boolean,
         trackedPackageName: String?,
     ): ApkValidationResult {
-        val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
-            ?: return ApkValidationResult.ExtractionFailed
+        val apkInfo =
+            installer.getApkInfoExtractor().extractPackageInfo(filePath)
+                ?: return ApkValidationResult.ExtractionFailed
 
         if (isUpdate && trackedPackageName != null && apkInfo.packageName != trackedPackageName) {
             return ApkValidationResult.PackageMismatch(
@@ -50,7 +53,12 @@ class InstallationManagerImpl(
             installedAppsRepository.getAppByPackage(apkInfo.packageName)
                 ?: return FingerprintCheckResult.Ok
 
-        val expectedFp = existingApp.signingFingerprint ?: return FingerprintCheckResult.Ok
+        // DB may predate fingerprint recording. Fall back to the package actually installed
+        // on this device; both sides are still local signatures. Unknown stays silent.
+        val expectedFp =
+            existingApp.signingFingerprint
+                ?: packageMonitor.getInstalledPackageInfo(apkInfo.packageName)?.signingFingerprint
+                ?: return FingerprintCheckResult.Ok
         val actualFp = apkInfo.signingFingerprint ?: return FingerprintCheckResult.Ok
 
         return if (expectedFp == actualFp) {
@@ -73,6 +81,7 @@ class InstallationManagerImpl(
                 AssetVariant.fingerprintFromPickedAsset(
                     pickedAssetName = params.assetName,
                     siblingAssetCount = params.siblingAssetCount,
+                    releaseTag = params.releaseTag,
                 )
             val serializedTokens = fingerprint?.tokens?.let(AssetVariant::serializeTokens)
             val pickedIndex = params.pickedAssetIndex?.takeIf { it >= 0 }
@@ -95,7 +104,10 @@ class InstallationManagerImpl(
                     installedVersion = params.releaseTag,
                     installedAssetName = params.assetName,
                     installedAssetUrl = params.assetUrl,
-
+                    installedReleaseId = params.releaseId,
+                    installedAssetId = params.assetId,
+                    installedAssetDigest = params.assetDigest,
+                    installedReleasePublishedAt = params.releasePublishedAt,
                     latestVersion = null,
                     latestAssetName = null,
                     latestAssetUrl = null,
@@ -115,7 +127,10 @@ class InstallationManagerImpl(
                     installedVersionCode = apkInfo.versionCode,
                     latestVersionName = null,
                     latestVersionCode = null,
-                    signingFingerprint = apkInfo.signingFingerprint,
+                    // Details also installs a tracked app this way, and the insert replaces its row.
+                    signingFingerprint =
+                        apkInfo.signingFingerprint
+                            ?: installedAppsRepository.getAppByPackage(apkInfo.packageName)?.signingFingerprint,
                     preferredAssetVariant = fingerprint?.variant,
                     preferredAssetTokens = serializedTokens,
                     assetGlobPattern = fingerprint?.glob,
@@ -156,6 +171,10 @@ class InstallationManagerImpl(
         installedAppsRepository.updateAppVersion(
             packageName = params.apkInfo.packageName,
             newTag = params.releaseTag,
+            newReleaseId = params.releaseId,
+            newAssetId = params.assetId,
+            newAssetDigest = params.assetDigest,
+            newReleasePublishedAt = params.releasePublishedAt,
             newAssetName = params.assetName,
             newAssetUrl = params.assetUrl,
             newVersionName = params.apkInfo.versionName,

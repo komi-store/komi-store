@@ -1,11 +1,18 @@
 package zed.rainxch.details.presentation
 
-import zed.rainxch.core.domain.model.apk.ApkInspection
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUserProfile
+import zed.rainxch.core.domain.model.apk.ApkInspection
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.model.reviews.RatingSummary
+import zed.rainxch.core.domain.model.reviews.Review
 import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.RepoStats
@@ -49,7 +56,6 @@ internal data class RawDetailsState(
     val systemArchitecture: SystemArchitecture = SystemArchitecture.UNKNOWN,
     val isObtainiumAvailable: Boolean = false,
     val isObtainiumEnabled: Boolean = false,
-    val isInstallDropdownExpanded: Boolean = false,
     val isAppManagerAvailable: Boolean = false,
     val isAppManagerEnabled: Boolean = false,
     val installedApp: InstalledApp? = null,
@@ -84,4 +90,12 @@ internal data class RawDetailsState(
     val isApkInspectCoachmarkPending: Boolean = false,
     val isChannelChipCoachmarkPending: Boolean = false,
     val showAllPlatforms: Boolean = false,
+    val devicePlatform: DiscoveryPlatform = DiscoveryPlatform.Android,
+    val releasePlatforms: ImmutableMap<Long, Set<DiscoveryPlatform>> = persistentMapOf(),
+    val deviceBuildReleaseIds: ImmutableSet<Long> = persistentSetOf(),
+    val releaseLines: ImmutableMap<Long, String> = persistentMapOf(),
+    val handoffPlatform: DiscoveryPlatform? = null,
+    val reviewSummary: RatingSummary? = null,
+    val topReviews: List<Review> = emptyList(),
+    val seedColorsEnabled: Boolean = true,
 )

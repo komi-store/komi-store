@@ -26,7 +26,6 @@
 
     <!-- Apps feature - Update states -->
     <string name="checking">جارٍ التحقق…</string>
-    <string name="updated_successfully">تم التحديث بنجاح</string>
     <string name="error_with_message">خطأ: %1$s</string>
 
     <!-- Apps feature - Update all progress -->
@@ -41,7 +40,6 @@
     <string name="try_again">حاول مرة أخرى</string>
 
     <!-- Errors -->
-    <string name="auth_error_with_message">خطأ: %1$s</string>
 
     <!-- Device flow -->
     <string name="enter_code_on_github">أدخل هذا الرمز على GitHub:</string>
@@ -52,9 +50,7 @@
     <string name="unlock_full_experience">افتح التجربة\nالكاملة</string>
 
     <string name="more_requests">المزيد من الطلبات</string>
-    <string name="more_requests_description">
-        سجّل الدخول للحصول على حدود أعلى لطلبات API وتجنب الانقطاعات.
-    </string>
+    <string name="more_requests_description">سجّل الدخول للحصول على حدود أعلى لطلبات API وتجنب الانقطاعات.</string>
 
     <string name="sign_in_with_github">تسجيل الدخول بـ GitHub</string>
 
@@ -139,6 +135,9 @@
     <string name="proxy_test_error_auth_required">يلزم التحقق من الوكيل.</string>
     <string name="proxy_test_error_status">استجابة غير متوقعة: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">فشل اختبار الاتصال</string>
+    <string name="proxy_test_master_result">البحث: %1$s، التنزيلات: %2$s، الترجمة: %3$s</string>
+    <string name="proxy_test_probe_ok">%1$d مللي ثانية</string>
+    <string name="proxy_test_probe_failed">فشل</string>
 
     <!-- Snackbar -->
     <string name="logout_success">تم تسجيل الخروج بنجاح</string>
@@ -157,6 +156,9 @@
     <string name="open_repository">فتح المستودع</string>
     <string name="open_in_browser">فتح في المتصفح</string>
     <string name="cancel_download">إلغاء التنزيل</string>
+    <string name="pause">إيقاف مؤقت</string>
+    <string name="resume">استئناف</string>
+    <string name="paused">متوقف مؤقتًا</string>
     <string name="show_install_options">عرض خيارات التثبيت</string>
 
     <string name="retry">إعادة المحاولة</string>
@@ -185,8 +187,9 @@
     <!-- Uninstall / Open -->
     <string name="uninstall">إزالة التثبيت</string>
     <string name="open_app">فتح</string>
-    <string name="downgrade_requires_uninstall">الرجوع لإصدار أقدم يتطلب إزالة التثبيت</string>
-    <string name="downgrade_warning_message">تثبيت الإصدار %1$s يتطلب إزالة الإصدار الحالي (%2$s) أولاً. سيتم فقدان بيانات التطبيق.</string>
+    <string name="downgrade_warning_title">تم تحديد إصدار أقدم</string>
+    <string name="downgrade_warning_message">%1$s أقل من %2$s المثبّت بالفعل.\nقد يرفض Android تثبيت إصدار أقل.\nإذا رفض ذلك، يبقى %2$s المثبّت كما هو.</string>
+    <string name="downgrade_warning_uninstall_note">إزالة %1$s ستحذف بيانات التطبيق.</string>
     <string name="uninstall_first">إزالة التثبيت أولاً</string>
     <string name="install_version">تثبيت %1$s</string>
     <string name="failed_to_open_app">فشل فتح %1$s</string>
@@ -246,7 +249,6 @@
 
 
 
-    <string name="home_finding_repositories">جارٍ البحث عن مستودعات...</string>
     <string name="home_retry">إعادة المحاولة</string>
     <string name="home_failed_to_load_repositories">فشل تحميل المستودعات</string>
 
@@ -289,6 +291,22 @@
     <string name="sign_in_required">تسجيل الدخول مطلوب</string>
     <string name="sign_in_with_github_for_stars">سجّل الدخول بـ GitHub لرؤية مستودعاتك المميزة بنجمة</string>
     <string name="no_starred_repos">لا توجد مستودعات مميزة بنجمة</string>
+    <plurals name="starred_hidden_not_installable">
+        <item quantity="one">مستودع آخر مميز بنجمة ليس له إصدار قابل للتثبيت</item>
+        <item quantity="two">مستودعان آخران مميزان بنجمة ليس لهما إصدار قابل للتثبيت</item>
+        <item quantity="few">%1$d مستودعات أخرى مميزة بنجمة ليس لها إصدار قابل للتثبيت</item>
+        <item quantity="many">%1$d مستودعًا آخر مميزًا بنجمة ليس له إصدار قابل للتثبيت</item>
+        <item quantity="other">%1$d مستودع آخر مميز بنجمة ليس له إصدار قابل للتثبيت</item>
+    </plurals>
+    <plurals name="starred_including_not_installable">
+        <item quantity="one">بما في ذلك مستودع واحد مميز بنجمة بلا إصدار قابل للتثبيت</item>
+        <item quantity="two">بما في ذلك مستودعان مميزان بنجمة بلا إصدار قابل للتثبيت</item>
+        <item quantity="few">بما في ذلك %1$d مستودعات مميزة بنجمة بلا إصدار قابل للتثبيت</item>
+        <item quantity="many">بما في ذلك %1$d مستودعًا مميزًا بنجمة بلا إصدار قابل للتثبيت</item>
+        <item quantity="other">بما في ذلك %1$d مستودع مميز بنجمة بلا إصدار قابل للتثبيت</item>
+    </plurals>
+    <string name="starred_show_all">عرض الكل</string>
+    <string name="starred_installable_only">القابلة للتثبيت فقط</string>
     <string name="star_repos_hint">ميّز المستودعات بنجمة على GitHub التي تحتوي على إصدارات قابلة للتثبيت لتظهر هنا</string>
     <string name="last_synced">آخر مزامنة</string>
     <string name="just_now">الآن</string>
@@ -346,6 +364,7 @@
     <string name="released_yesterday">صدر أمس</string>
     <string name="released_days_ago">صدر منذ %1$d يوم</string>
     <string name="released_on_date">صدر في %1$s</string>
+    <string name="details_last_push">آخر دفع %1$s</string>
 
     <string name="bottom_nav_explore_title">استكشاف</string>
     <string name="bottom_nav_search_title">البحث</string>
@@ -397,6 +416,12 @@
     <string name="auth_check_status">لقد قمت بالتفويض بالفعل</string>
     <string name="auth_polling_status">جارٍ التحقق…</string>
     <string name="auth_rate_limited">تم تقييد المعدل — إعادة المحاولة خلال %1$d ثانية</string>
+    <string name="auth_error_unreachable">تعذّر الاتصال بـ GitHub</string>
+    <string name="auth_error_rate_limited">محاولات تسجيل دخول كثيرة جدًا</string>
+    <string name="auth_hint_wait">انتظر بضع دقائق، ثم حاول مرة أخرى.</string>
+    <string name="auth_error_denied">تم رفض التفويض</string>
+    <string name="auth_error_browser">تعذّر فتح المتصفح</string>
+    <string name="auth_hint_other_method">استخدم رمز الجهاز أو رمز الوصول الشخصي بدلاً من ذلك.</string>
 
     <!-- Read More / Show Less -->
     <string name="read_more">اقرأ المزيد</string>
@@ -418,6 +443,8 @@
     <string name="no_github_link_in_clipboard">لم يتم العثور على رابط GitHub في الحافظة</string>
 
     <string name="clear">مسح</string>
+    <string name="show_password">إظهار كلمة المرور</string>
+    <string name="hide_password">إخفاء كلمة المرور</string>
 
 
 
@@ -516,12 +543,15 @@
     <string name="hide_repository">إخفاء المستودع</string>
 
     <string name="recently_viewed">تمت مشاهدته مؤخرًا</string>
+    <string name="recently_viewed_remove_cd">إزالة من السجل</string>
     <string name="profile_recently_viewed_description">المستودعات التي قمت بزيارتها</string>
     <string name="delete_all">حذف الكل</string>
     <string name="delete_downloads_confirmation_title">حذف جميع التنزيلات؟</string>
     <string name="delete_downloads_confirmation_message">سيؤدي هذا إلى حذف جميع ملفات APK والمثبتات نهائيًا (%1$s). يمكنك إعادة تنزيلها في أي وقت.</string>
     <string name="downloads_cleared">تم حذف جميع الحزم التي تم تنزيلها.</string>
     <string name="unable_to_verify_attestation">تعذر التحقق</string>
+    <string name="details_attestation_verified_explainer">يطابق SHA-256 لهذا الملف شهادة بناء نشرها المستودع على GitHub، لذا فهو صادر من بناء المستودع نفسه.</string>
+    <string name="details_attestation_unverified_explainer">تعذّر على Komi Store مطابقة هذا الملف مع شهادات البناء الخاصة بالمستودع. هذا وحده لا يجعله غير آمن.</string>
 
     <string name="recent_searches">عمليات البحث الأخيرة</string>
     <string name="clear_all_history">مسح الكل</string>
@@ -577,6 +607,12 @@
     <string name="variant_label_inline">النوع: %1$s</string>
     <string name="variant_picker_unpin">إلغاء التثبيت</string>
     <string name="variant_picker_pinned_badge">مثبت</string>
+    <string name="assets_section_available">المتاحة</string>
+    <string name="assets_section_your_app">تطبيقك</string>
+    <string name="assets_section_archives">الأرشيفات</string>
+    <string name="archive_save_action">حفظ الأرشيف</string>
+    <string name="archive_saved">تم الحفظ في %1$s</string>
+    <string name="archive_save_failed">تعذّر حفظ %1$s</string>
     <string name="variant_picker_open">اختيار النوع</string>
     <string name="variant_picker_open_filter">تعديل التصفية</string>
     <string name="variant_first_pin_toast">سوف تفضل التحديثات المستقبلية النوع %1$s. غيّر هذا في أي وقت من إعدادات التطبيق.</string>
@@ -809,7 +845,7 @@
     <string name="feedback_send_via_github">فتح كمشكلة GitHub</string>
     <string name="feedback_send_success_email">شكراً — جارٍ فتح عميل البريد.</string>
     <string name="feedback_send_success_github">شكراً — جارٍ فتح المتصفح.</string>
-    <string name="feedback_send_error">تعذّر فتح قناة الملاحظات: %1$s</string>
+    <string name="feedback_send_failed">تعذّر فتح قناة الملاحظات</string>
 
     <!-- Tweaks - Custom forges -->
     <string name="custom_forges_entry_label">منصّات مخصّصة</string>
@@ -823,6 +859,14 @@
     <string name="mirror_picker_description">تُستخدم لتنزيل أصول الإصدار. تتجه مكالمات GitHub API دائماً مباشرة. يجب على معظم المستخدمين إبقاء هذا على GitHub المباشر.</string>
     <string name="mirror_section_official">رسمي</string>
     <string name="mirror_section_community">مجتمع</string>
+    <string name="mirror_pick_fastest">اختيار الأسرع</string>
+    <string name="mirror_pick_fastest_sub">قياس كل المرايا واختيار الأسرع</string>
+    <string name="mirror_measuring">جارٍ القياس من هذا الجهاز…</string>
+    <string name="mirror_measure_latency">قياس زمن الاستجابة</string>
+    <string name="mirror_latency_local">%1$d مللي ثانية من جهازك</string>
+    <string name="mirror_fastest_badge">%1$s · الأسرع</string>
+    <string name="mirror_fastest_chosen">تم التبديل إلى %1$s (%2$d مللي ثانية).</string>
+    <string name="mirror_no_mirror_responded">لم تستجب أي مرآة. تحقق من اتصالك وحاول مرة أخرى.</string>
     <string name="mirror_status_ok">%1$dms</string>
     <string name="mirror_status_degraded">%1$dms</string>
     <string name="mirror_status_down">(متوقف)</string>
@@ -838,7 +882,7 @@
     <string name="mirror_test_http_error">أرجعت المرآة %1$d</string>
     <string name="mirror_test_timeout">انتهت المهلة بعد 5 ثوانٍ</string>
     <string name="mirror_test_dns_fail">تعذّر حل اسم المضيف</string>
-    <string name="mirror_test_other">فشل: %1$s</string>
+    <string name="mirror_test_failed">فشل الاتصال</string>
     <string name="mirror_deploy_your_own_hint">كل المرايا معطّلة؟ يمكنك استضافة مرآتك الخاصة في 5 دقائق — راجع الوثائق.</string>
     <string name="mirror_removed_toast">%1$s لم يعد متاحاً، تم التبديل إلى GitHub المباشر.</string>
 
@@ -894,13 +938,12 @@
     <string name="apk_inspect_title">فحص APK</string>
     <string name="apk_inspect_version_code">الإصدار</string>
     <string name="apps_compact_more_actions">المزيد من الإجراءات لـ %1$s</string>
-    <string name="apps_compact_status_filter_active">عامل تصفية المستودع الموحَّد مفعّل</string>
-    <string name="apps_compact_status_pending_install">في انتظار التثبيت</string>
-    <string name="apps_compact_status_pre_release_on">إصدار مسبق مفعّل</string>
-    <string name="apps_compact_status_ready_to_install">جاهز للتثبيت</string>
-    <string name="apps_compact_status_updates_ignored">تم تجاهل التحديثات</string>
-    <string name="apps_compact_status_variant_pinned">المتغيّر مثبَّت</string>
-    <string name="apps_compact_status_variant_stale">المتغيّر قديم، يلزم اتخاذ إجراء</string>
+    <string name="apps_menu_item_active">%1$s  ✓</string>
+    <string name="apps_version_update">%1$s → %2$s</string>
+    <string name="apps_version_dated">%1$s (%2$s)</string>
+    <string name="apps_variant_subtitle">%1$s  ·  %2$s</string>
+    <string name="apps_section_header_cd">%1$s، %2$d، %3$s</string>
+    <string name="apps_section_header_static_cd">%1$s، %2$d</string>
     <string name="apps_ignore_updates">تجاهل التحديثات</string>
     <string name="apps_section_collapse">طي القسم</string>
     <string name="apps_section_count_suffix">· %1$d</string>
@@ -915,6 +958,12 @@
     <string name="dhizuku_start_hint">فعّل Dhizuku كمالك للجهاز لتمكين التثبيت الصامت</string>
     <string name="installer_type_root">روت</string>
     <string name="installer_type_root_description">تثبيت صامت عبر Magisk أو KernelSU أو APatch</string>
+    <string name="installer_type_third_party">مثبّت تابع لجهة خارجية</string>
+    <string name="installer_type_third_party_description">سلّم ملف APK إلى تطبيق تثبيت تختاره بدلاً من المثبّت الافتراضي للنظام.</string>
+    <string name="external_installer_pick">تطبيق التثبيت</string>
+    <string name="external_installer_none">لم يتم الاختيار</string>
+    <string name="external_installer_sheet_title">التطبيقات التي يمكنها تثبيت ملفات APK</string>
+    <string name="external_installer_empty">لم يتم العثور على تطبيقات تثبيت على هذا الجهاز.</string>
     <string name="root_status_ready">ممنوح</string>
     <string name="root_status_permission_needed">السماح بالروت</string>
     <string name="root_status_unavailable">لا يوجد روت</string>
@@ -925,6 +974,7 @@
     <string name="dhizuku_status_permission_needed">الإذن مطلوب</string>
     <string name="dhizuku_status_ready">جاهز</string>
     <string name="discard_pending_install">إسقاط</string>
+    <string name="delete_task">حذف المهمة</string>
     <string name="error_state_go_back">رجوع</string>
     <string name="error_state_subtitle_generic">تعذّر تحميل هذا المستودع. استخدم زر إعادة المحاولة بالأسفل.</string>
     <string name="error_state_subtitle_not_found">ربما يكون المستودع خاصاً أو أُعيدت تسميته أو حُذف.</string>
@@ -948,6 +998,8 @@
     <string name="import_summary_imported">%1$d تم استيراده</string>
     <string name="import_summary_non_github">%1$d ليست GitHub</string>
     <string name="import_summary_non_github_caption">لا نتتبّع GitLab أو F-Droid أو مصادر HTML بعد.</string>
+    <string name="import_summary_not_installed">%1$d غير موجودة على هذا الهاتف</string>
+    <string name="import_summary_not_installed_caption">تُستورد التطبيقات الموجودة على هذا الهاتف فقط. ثبّت البقية، ثم استورد هذا الملف مرة أخرى.</string>
     <string name="import_summary_title">نتائج الاستيراد — %1$s</string>
     <string name="import_summary_unknown_caption">لا يبدو أنه ملف تصدير من Komi Store أو Obtainium. هذه بداية الملف:</string>
     <string name="import_summary_unknown_format">تعذّر قراءة هذا الملف</string>
@@ -982,6 +1034,9 @@
     <string name="starred_picker_sort_recent">المميّزة مؤخراً</string>
     <string name="starred_picker_sort_stars">الأكثر نجوماً</string>
     <string name="starred_picker_star_dedup_tooltip">إزالة النجمة من GitHub لن تُلغي تتبّع التطبيق.</string>
+    <string name="starred_picker_cd_ships_apk">يوفّر ملف APK</string>
+    <string name="starred_picker_cd_already_tracked">متتبَّع مسبقاً</string>
+    <string name="starred_picker_cd_latest">أحدث إصدار %1$s</string>
     <string name="import_stars_title">استيراد المستودعات المميّزة بنجمة باسم المستخدم</string>
     <string name="import_stars_subtitle">أدخل أي اسم مستخدم على GitHub لتصفّح مستودعاته العامة المميّزة بنجمة وإضافتها إلى المفضلة. لا حاجة لتسجيل الدخول.</string>
     <string name="import_stars_hint">اسم المستخدم على GitHub</string>
@@ -1044,31 +1099,18 @@
     <string name="platform_section_linux">Linux</string>
     <string name="section_chip_your_device">جهازك</string>
     <string name="section_chip_for_transfer">للنقل</string>
-    <string name="kao_banner_title">أبقِ أندرويد مفتوحًا</string>
-    <string name="kao_banner_body">سياسة التحقق من المطورين من Google تهدد التوزيع المفتوح لأندرويد. Komi Store يدعم التحالف.</string>
-    <string name="kao_banner_cta">اعرف المزيد</string>
-    <string name="kao_banner_dismiss_cd">إغلاق البانر</string>
 
     <!-- Design refresh additions -->
     <string name="adaptive_pick_repo_subtitle">انقر على أي بطاقة على اليسار لعرض تفاصيلها هنا.</string>
     <string name="adaptive_pick_repo_title">اختر مستودعاً</string>
     <string name="apps_section_pending_installs">جاهز للتثبيت</string>
-    <string name="apps_two_pane_advanced_settings">إعدادات متقدمة</string>
-    <string name="apps_two_pane_detail_section_actions">إجراءات سريعة</string>
-    <string name="apps_two_pane_detail_section_settings">الإعدادات</string>
-    <string name="apps_two_pane_detail_section_status">الحالة</string>
-    <string name="apps_two_pane_empty_subtitle">اختر أي تطبيق على اليسار لرؤية تفاصيله وإجراءاته.</string>
-    <string name="apps_two_pane_empty_title">اختر تطبيقاً</string>
-    <string name="apps_two_pane_installed_label">المثبَّت</string>
-    <string name="apps_two_pane_latest_label">الأحدث</string>
-    <string name="apps_two_pane_open_repo">فتح المستودع</string>
-    <string name="apps_two_pane_pick_variant">اختيار النوع</string>
+    <string name="apps_section_in_progress">قيد التنفيذ</string>
+    <string name="download_failed">فشل التنزيل</string>
     <string name="apps_updates_banner_hide">إخفاء القائمة</string>
     <string name="apps_updates_banner_show">عرض القائمة</string>
     <string name="apps_updates_banner_subtitle">راجع أو حدّث كل شيء دفعة واحدة.</string>
     <string name="apps_updates_banner_title_one">تحديث واحد متاح</string>
     <string name="apps_updates_banner_title_other">%1$d تحديثات متاحة</string>
-    <string name="back_cd">رجوع</string>
     <string name="cd_back">رجوع</string>
     <string name="cd_image">صورة</string>
     <string name="common_see_all">عرض الكل ›</string>
@@ -1136,12 +1178,16 @@
     <string name="host_tokens_row_valid_short">صالح · %1$s</string>
     <string name="host_tokens_row_validate">تحقّق</string>
     <string name="host_tokens_saved">تم حفظ الرمز لـ %1$s</string>
+    <string name="host_tokens_load_failed">تعذّر تحميل الرموز المحفوظة</string>
+    <string name="host_tokens_save_failed">تعذّر حفظ الرمز لـ %1$s</string>
+    <string name="host_tokens_delete_failed">تعذّر حذف الرمز لـ %1$s</string>
     <string name="host_tokens_title">رموز المصادقة</string>
     <string name="host_tokens_undo_action">تراجع</string>
     <string name="host_tokens_undo_failed">تعذّر استعادة الرمز لـ %1$s</string>
     <string name="host_tokens_undo_snackbar">تمت إزالة الرمز لـ %1$s</string>
-    <string name="host_tokens_validation_failed">فشل التحقق: %1$s</string>
     <string name="host_tokens_validation_failed_fallback">خطأ غير معروف</string>
+    <string name="host_tokens_validation_http">HTTP %1$d</string>
+    <string name="host_tokens_validation_unreachable">تعذّر الوصول إلى الخادم</string>
     <string name="host_tokens_validation_host_invalid">المضيف غير صالح</string>
     <string name="host_tokens_validation_host_required">المضيف مطلوب</string>
     <string name="host_tokens_validation_token_required">الرمز مطلوب</string>
@@ -1295,6 +1341,12 @@
     <string name="tweaks_sources_mirror_default">الافتراضي (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">نحتفظ بالمثبّتات لتُستأنف التحديثات بسرعة.</string>
     <string name="tweaks_storage_downloaded_apks_clear">مسح</string>
+    <string name="tweaks_storage_download_dir_title">مجلد الأرشيفات المحفوظة</string>
+    <string name="tweaks_storage_download_dir_default">مجلد التنزيلات</string>
+    <string name="tweaks_storage_download_dir_pick">تغيير المجلد</string>
+    <string name="tweaks_storage_download_dir_pick_title">اختر مجلدًا للأرشيفات المحفوظة</string>
+    <string name="tweaks_storage_download_dir_reset">استخدام الافتراضي</string>
+    <string name="tweaks_storage_download_dir_unavailable">تعذّر الحفظ في %1$s. تُحفظ الأرشيفات في مجلد التنزيلات.</string>
     <string name="tweaks_storage_downloaded_apks_title">ملفات APK المنزَّلة</string>
     <string name="tweaks_storage_empty_size">0 ب</string>
     <string name="tweaks_storage_using_label">يستخدم: %1$s</string>
@@ -1319,6 +1371,12 @@
     <string name="profile_section_account">الحساب</string>
     <string name="appearance_section_mode">الوضع</string>
     <string name="appearance_section_display">العرض</string>
+    <string name="tweaks_accent_crimson">قرمزي</string>
+    <string name="tweaks_accent_cobalt">كوبالت</string>
+    <string name="tweaks_accent_sun">شمس</string>
+    <string name="tweaks_accent_frost">صقيع</string>
+    <string name="tweaks_accent_mono">أحادي اللون</string>
+    <string name="tweaks_accent_wallpaper">ألوان الخلفية</string>
     <string name="theme_dynamic">ديناميكي</string>
     <string name="auth_more_signin_options">خيارات تسجيل دخول إضافية</string>
     <string name="auth_hide_signin_options">إخفاء الخيارات</string>
@@ -1396,8 +1454,8 @@
     <string name="repo_pages_severity_unknown">غير معروف</string>
 
     <!-- Repo pages: details entry -->
-    <string name="repo_pages_details_issues_button">المشكلات</string>
     <string name="repo_pages_details_security_button">الأمان</string>
+    <string name="repo_pages_details_security_value">التنبيهات</string>
 
     <!-- Repo pages: details entry -->
     <string name="repo_pages_details_pulls_button">طلبات السحب</string>
@@ -1439,9 +1497,6 @@
     <string name="feed_masthead_subtitle">発見 · DISCOVER APPS</string>
     <string name="home_masthead_subtitle">ランキング · CHARTS &amp; PICKS</string>
     <string name="feed_platform_picker_title_jp">対応</string>
-    <string name="home_chart_popular_jp">人気</string>
-    <string name="home_chart_releases_jp">新着</string>
-    <string name="home_chart_trending_jp">急上昇</string>
     <string name="sidebar_browse_jp">航行</string>
     <string name="sidebar_categories_jp">部門</string>
     <string name="sidebar_nav_charts_jp">ランキング</string>
@@ -1478,7 +1533,6 @@
     <string name="home_chart_releases">الإصدارات</string>
     <string name="home_chart_trending">الأكثر تداولاً</string>
     <string name="home_masthead_title">الأكثر رواجًا</string>
-    <string name="home_platform_filter">تصفية المنصات</string>
     <string name="paper_day">نهار</string>
     <string name="paper_night">ليل</string>
     <string name="repo_card_details">التفاصيل</string>
@@ -1486,4 +1540,167 @@
     <string name="sidebar_categories">الفئات</string>
     <string name="sidebar_platform">المنصة</string>
     <string name="tweaks_privacy_usage_data_section">بيانات الاستخدام</string>
+    <string name="no_build_for_this_device">لا يوجد إصدار لهذا الجهاز</string>
+    <string name="newer_releases_no_build_for_device">الإصدارات الأحدث لا تتضمن نسخة لهذا الجهاز</string>
+    <string name="latest_for_platform">الأحدث لـ %1$s</string>
+    <string name="go_to_version">الانتقال إلى %1$s</string>
+    <string name="get_it_on_platform">احصل عليه لـ %1$s</string>
+    <string name="share_link">مشاركة الرابط</string>
+    <string name="display_mode_title">معدل التحديث</string>
+    <string name="display_mode_description">يطلب من الشاشة معدل تحديث محددًا. خيار «تلقائي» يترك القرار للنظام.</string>
+    <string name="display_mode_auto">تلقائي</string>
+    <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
+    <string name="show_tabs">إظهار علامات التبويب</string>
+    <string name="repo_layout_title">تخطيط المستودع</string>
+    <string name="repo_layout_list">قائمة</string>
+    <string name="repo_layout_grid">شبكة</string>
+    <string name="details_seed_colors_title">ألوان من أيقونة التطبيق</string>
+    <string name="details_seed_colors_description">تأخذ صفحة التفاصيل لونها المميز من أيقونة التطبيق أو الصورة الرمزية للمالك</string>
+    <string name="apps_tag_updates_ignored">تم تجاهل التحديثات</string>
+    <string name="apps_tag_skipped">تم تخطي %1$s</string>
+    <string name="apps_tag_asset_filter">عامل تصفية الأصول</string>
+    <string name="apps_variant_stale_pick">تغيّر المتغير. اختره مرة أخرى.</string>
+    <string name="apps_no_release_found">تعذّر العثور على إصدار للتثبيت.</string>
+
+    <!-- Tweaks: developer diagnostics -->
+    <string name="tweaks_diagnostics_section_title">المطوّر والتشخيص</string>
+    <string name="tweaks_diagnostics_share_title">مشاركة سجلات التشخيص</string>
+    <string name="tweaks_diagnostics_share_body">يجمع سجل الجلسة وآخر تقرير تعطل ومعلومات الجهاز في ملف نصي واحد.</string>
+    <string name="tweaks_diagnostics_share_action">مشاركة</string>
+    <string name="tweaks_diagnostics_warning">تبقى السجلات على هذا الجهاز وقد تحتوي على بيانات التطبيق. لا يُرفع أي شيء تلقائيًا.</string>
+    <string name="tweaks_diagnostics_share_error">تعذّر تجهيز سجلات التشخيص</string>
+
+    <!-- Reviews -->
+    <string name="reviews_section_title">التقييمات والمراجعات</string>
+    <string name="reviews_screen_title">المراجعات</string>
+    <string name="reviews_rated">التقييم %1$s من 5</string>
+    <plurals name="reviews_stars">
+        <item quantity="zero">%1$d نجمة</item>
+        <item quantity="one">%1$d نجمة</item>
+        <item quantity="two">%1$d نجمتان</item>
+        <item quantity="few">%1$d نجوم</item>
+        <item quantity="many">%1$d نجمة</item>
+        <item quantity="other">%1$d نجمة</item>
+    </plurals>
+    <plurals name="reviews_count">
+        <item quantity="zero">%1$s مراجعة</item>
+        <item quantity="one">%1$s مراجعة</item>
+        <item quantity="two">%1$s مراجعتان</item>
+        <item quantity="few">%1$s مراجعات</item>
+        <item quantity="many">%1$s مراجعة</item>
+        <item quantity="other">%1$s مراجعة</item>
+    </plurals>
+    <plurals name="reviews_star_bar">
+        <item quantity="zero">تقييم %1$d من 5: %2$d مراجعة</item>
+        <item quantity="one">تقييم %1$d من 5: %2$d مراجعة</item>
+        <item quantity="two">تقييم %1$d من 5: %2$d مراجعتان</item>
+        <item quantity="few">تقييم %1$d من 5: %2$d مراجعات</item>
+        <item quantity="many">تقييم %1$d من 5: %2$d مراجعة</item>
+        <item quantity="other">تقييم %1$d من 5: %2$d مراجعة</item>
+    </plurals>
+    <string name="reviews_edited">تم التعديل</string>
+    <string name="reviews_upvote">تصويت مؤيد</string>
+    <string name="reviews_downvote">تصويت معارض</string>
+    <string name="reviews_score">النتيجة %1$d</string>
+    <string name="reviews_more_actions">المزيد من الإجراءات</string>
+    <string name="reviews_reply_from">رد من %1$s</string>
+    <string name="reviews_show_more">عرض المزيد</string>
+    <string name="reviews_show_less">عرض أقل</string>
+    <string name="reviews_action_edit">تعديل</string>
+    <string name="reviews_action_reply">رد</string>
+    <string name="reviews_action_delete_reply">حذف الرد</string>
+    <string name="reviews_action_report">إبلاغ</string>
+    <string name="reviews_action_delete">حذف</string>
+    <string name="reviews_empty">لا توجد مراجعات بعد. كن أول من يقيّم هذا التطبيق.</string>
+    <string name="reviews_empty_filtered">لا توجد مراجعات بهذا التقييم بعد.</string>
+    <string name="reviews_unavailable">المراجعات غير متاحة حاليًا.</string>
+    <string name="reviews_load_failed">تعذّر تحميل المراجعات.</string>
+    <string name="reviews_retry">إعادة المحاولة</string>
+    <string name="reviews_write">كتابة مراجعة</string>
+    <string name="reviews_edit_yours">تعديل مراجعتك</string>
+    <string name="reviews_see_all">عرض كل المراجعات</string>
+    <string name="reviews_sign_in">سجّل الدخول بـ GitHub لكتابة مراجعة</string>
+    <string name="reviews_cannot_account_too_new">يجب أن يكون قد مضى على إنشاء حسابك في GitHub 30 يومًا على الأقل لنشر مراجعة.</string>
+    <string name="reviews_cannot_own_repo">أنت من القائمين على هذا المستودع، لذا لا يمكنك تقييمه.</string>
+    <string name="reviews_cannot_banned">لا يمكنك نشر مراجعات.</string>
+    <string name="reviews_sort_top">الأفضل</string>
+    <string name="reviews_sort_newest">الأحدث</string>
+    <string name="reviews_sort_highest">الأعلى تقييمًا</string>
+    <string name="reviews_sort_lowest">الأقل تقييمًا</string>
+    <string name="reviews_filter_stars">%1$d★</string>
+    <string name="reviews_hidden_notice">أخفى أحد المشرفين هذه المراجعة. لا يراها أحد غيرك، ولا تُحتسب في التقييم.</string>
+    <string name="reviews_composer_title_new">قيّم هذا التطبيق</string>
+    <string name="reviews_composer_title_edit">تعديل مراجعتك</string>
+    <string name="reviews_composer_hint">ما الذي يعجبك أو لا يعجبك؟ (اختياري)</string>
+    <string name="reviews_composer_version">مراجعة %1$s</string>
+    <string name="reviews_composer_public">المراجعات علنية وتعرض اسمك وصورتك الرمزية على GitHub.</string>
+    <string name="reviews_composer_pick_rating">انقر على نجمة للتقييم</string>
+    <string name="reviews_rate_this_app">قيّم هذا التطبيق</string>
+    <string name="reviews_your_review">مراجعتك</string>
+    <string name="reviews_developer">المطوّر</string>
+    <string name="reviews_level_1">أكرهه</string>
+    <string name="reviews_level_2">لم يعجبني</string>
+    <string name="reviews_level_3">مقبول</string>
+    <string name="reviews_level_4">أعجبني</string>
+    <string name="reviews_level_5">أحببته</string>
+    <string name="reviews_average">%1$d.%2$d</string>
+    <string name="reviews_compact_rating">%1$s (%2$s)</string>
+    <string name="reviews_composer_count">%1$d/%2$d</string>
+    <string name="reviews_composer_post">نشر</string>
+    <string name="reviews_composer_save">حفظ</string>
+    <string name="reviews_report_title">الإبلاغ عن هذه المراجعة</string>
+    <string name="reviews_report_spam">محتوى غير مرغوب فيه أو إعلان</string>
+    <string name="reviews_report_offensive">مسيئة أو مهينة</string>
+    <string name="reviews_report_off_topic">لا تتعلق بهذا التطبيق</string>
+    <string name="reviews_report_other">سبب آخر</string>
+    <string name="reviews_report_note">التفاصيل (اختياري)</string>
+    <string name="reviews_report_send">إرسال البلاغ</string>
+    <string name="reviews_report_sent">شكرًا. سيراجعها أحد المشرفين.</string>
+    <string name="reviews_reply_title">الرد على هذه المراجعة</string>
+    <string name="reviews_reply_hint">ردك سيكون علنيًا</string>
+    <string name="reviews_reply_send">رد</string>
+    <string name="reviews_delete_title">هل تريد حذف مراجعتك؟</string>
+    <string name="reviews_delete_body">ستتم إزالة تقييمك ونصك.</string>
+    <string name="reviews_cancel">إلغاء</string>
+    <string name="reviews_posted">تم نشر المراجعة</string>
+    <string name="reviews_saved">تم تحديث المراجعة</string>
+    <string name="reviews_deleted">تم حذف المراجعة</string>
+    <string name="reviews_reply_posted">تم نشر الرد</string>
+    <string name="reviews_report_done">تم إرسال البلاغ</string>
+    <string name="reviews_error_generic">حدث خطأ ما. حاول مرة أخرى.</string>
+    <string name="reviews_error_rate_limited">تغييرات كثيرة جدًا في وقت واحد. حاول مرة أخرى بعد دقيقة.</string>
+    <string name="reviews_error_sign_in">سجّل الدخول بـ GitHub مرة أخرى للمتابعة.</string>
+    <string name="reviews_error_network">لا يوجد اتصال. تحقّق من الشبكة وحاول مرة أخرى.</string>
+    <string name="reviews_error_too_long">النص طويل جدًا.</string>
+    <string name="reviews_error_own_review">لا يمكنك التصويت على مراجعتك أو الإبلاغ عنها.</string>
+    <string name="reviews_error_not_maintainer">يمكن للقائمين على هذا المستودع فقط الرد.</string>
+    <string name="reviews_error_not_moderator">يمكن للمشرفين فقط القيام بذلك.</string>
+    <string name="reviews_moderation_open">قائمة الإشراف</string>
+    <string name="reviews_moderation_title">الإشراف</string>
+    <string name="reviews_moderation_reported">مُبلَّغ عنها</string>
+    <string name="reviews_moderation_hidden">مخفية</string>
+    <string name="reviews_moderation_hide">إخفاء</string>
+    <string name="reviews_moderation_unhide">إظهار</string>
+    <string name="reviews_moderation_dismiss">رفض البلاغات</string>
+    <string name="reviews_moderation_ban">حظر الكاتب</string>
+    <plurals name="reviews_moderation_report_count">
+        <item quantity="zero">%1$d بلاغ</item>
+        <item quantity="one">%1$d بلاغ</item>
+        <item quantity="two">%1$d بلاغان</item>
+        <item quantity="few">%1$d بلاغات</item>
+        <item quantity="many">%1$d بلاغًا</item>
+        <item quantity="other">%1$d بلاغ</item>
+    </plurals>
+    <string name="reviews_moderation_hidden_reason">مخفية: %1$s</string>
+    <string name="reviews_moderation_empty_reported">لا يوجد ما تجب مراجعته. القائمة فارغة.</string>
+    <string name="reviews_moderation_empty_hidden">لا توجد مراجعات مخفية.</string>
+    <string name="reviews_moderation_delete_title">هل تريد حذف هذه المراجعة نهائيًا؟</string>
+    <string name="reviews_moderation_delete_body">لا يمكن استعادتها. ستُحذف معها أصواتها وردها وبلاغاتها.</string>
+    <string name="reviews_moderation_ban_title">هل تريد حظر %1$s من المراجعات؟</string>
+    <string name="reviews_moderation_ban_body">لن يتمكن من نشر مراجعات أو ردود أو أصوات أو بلاغات. تبقى المراجعات التي كتبها حتى تخفيها.</string>
+    <string name="reviews_moderation_hidden_done">تم إخفاء المراجعة</string>
+    <string name="reviews_moderation_unhidden_done">تمت استعادة المراجعة</string>
+    <string name="reviews_moderation_dismissed_done">تم رفض البلاغات</string>
+    <string name="reviews_moderation_deleted_done">تم حذف المراجعة</string>
+    <string name="reviews_moderation_banned_done">تم حظر الكاتب من المراجعات</string>
 </resources>

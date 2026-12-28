@@ -18,11 +18,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,10 +41,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -57,6 +62,7 @@ import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.category_all
+import zed.rainxch.githubstore.core.presentation.res.favourites
 import zed.rainxch.githubstore.core.presentation.res.feed_category_ai
 import zed.rainxch.githubstore.core.presentation.res.feed_category_media
 import zed.rainxch.githubstore.core.presentation.res.feed_category_networking
@@ -84,6 +90,17 @@ private val SidebarPlatforms =
         DiscoveryPlatform.Linux,
     )
 
+private val SidebarFavourites =
+    BottomNavigationItem(
+        titleRes = Res.string.favourites,
+        iconOutlined = Icons.Outlined.FavoriteBorder,
+        iconFilled = Icons.Filled.Favorite,
+        screen = GithubStoreGraph.FavouritesScreen,
+    )
+
+// Material's collapsed wide rail, wide enough for a label under each icon.
+private val ClassicRailWidth = 96.dp
+
 @Composable
 fun DesktopSidebar(
     currentScreen: GithubStoreGraph?,
@@ -99,7 +116,10 @@ fun DesktopSidebar(
     val category by store.category.collectAsStateWithLifecycle()
 
     val browseItems =
-        BottomNavigationUtils.items().filterNot { it.screen == GithubStoreGraph.AppsScreen }
+        BottomNavigationUtils
+            .items()
+            .filterNot { it.screen == GithubStoreGraph.AppsScreen }
+            .flatMap { if (it.screen is GithubStoreGraph.SearchScreen) listOf(it, SidebarFavourites) else listOf(it) }
     val isBrowseScreen =
         currentScreen != null &&
             (
@@ -113,8 +133,13 @@ fun DesktopSidebar(
     Column(
         modifier =
             modifier
-                .width(if (rail) 62.dp else 216.dp)
-                .fillMaxHeight()
+                .width(
+                    when {
+                        !rail -> 216.dp
+                        isManga -> 62.dp
+                        else -> ClassicRailWidth
+                    },
+                ).fillMaxHeight()
                 .background(colors.surface)
                 .drawBehind {
                     val w = (if (isManga) 3.dp else 1.dp).toPx()
@@ -222,19 +247,15 @@ private fun SidebarSideHeading(
         ) {
             KomiText(
                 text = title,
-                role = KomiTextRole.Label,
+                role = KomiTextRole.Overline,
                 color = colors.onSurfaceVariant,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.W800,
                 maxLines = 1,
             )
             if (LocalPersonality.current.usesDecor) {
                 KomiText(
                     text = jp,
-                    role = KomiTextRole.Label,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.7f),
-                    fontSize = 9.5.sp,
-                    uppercase = false,
+                    role = KomiTextRole.Caption,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
@@ -254,6 +275,10 @@ private fun SidebarNavRow(
 ) {
     val colors = LocalPersonality.current.colors
     val isManga = LocalPersonality.current is MangaPersonality
+    if (!isManga) {
+        ClassicNavRow(label = label, icon = icon, selected = selected, rail = rail, badgeCount = badgeCount, onClick = onClick)
+        return
+    }
     val shape = RoundedCornerShape(LocalPersonality.current.shape.cornerSmall)
     val fg = if (selected) colors.onPrimary else colors.onSurface
 
@@ -296,22 +321,80 @@ private fun SidebarNavRow(
                 text = label,
                 role = KomiTextRole.Label,
                 color = fg,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.W800,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
             kicker?.takeIf { LocalPersonality.current.usesDecor }?.let {
                 KomiText(
                     text = it,
-                    role = KomiTextRole.Label,
+                    role = KomiTextRole.Caption,
                     color = fg.copy(alpha = 0.8f),
-                    fontSize = 9.5.sp,
-                    uppercase = false,
                     maxLines = 1,
                 )
             }
         }
+    }
+}
+
+// Material 3 Expressive's wide rail item: a pill behind the selected icon, the label under the
+// icon when the rail is collapsed and beside it when expanded.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ClassicNavRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    rail: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+) {
+    val colors = LocalPersonality.current.colors
+    if (rail) {
+        WideNavigationRailItem(
+            selected = selected,
+            onClick = onClick,
+            icon = { NavIcon(icon, LocalContentColor.current, badgeCount) },
+            label = {
+                KomiText(
+                    text = label,
+                    role = KomiTextRole.LabelSmall,
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                )
+            },
+            railExpanded = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    // Expanded rail: a plain row so the icon lines up with the platform rows below, which the
+    // stock wide rail centres instead.
+    val fg = if (selected) colors.onPrimaryContainer else colors.onSurface
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall))
+                .then(
+                    if (selected) {
+                        Modifier.background(colors.primaryContainer)
+                    } else {
+                        Modifier.hoverWash(colors.onSurface)
+                    },
+                ).selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NavIcon(icon, fg, badgeCount)
+        KomiText(
+            text = label,
+            role = KomiTextRole.Label,
+            color = fg,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -391,10 +474,8 @@ private fun SidebarPlatformRow(
             } else {
                 KomiText(
                     text = label,
-                    role = KomiTextRole.Label,
+                    role = KomiTextRole.Overline,
                     color = colors.onSurface,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.W800,
                     maxLines = 1,
                 )
             }
@@ -426,9 +507,6 @@ private fun SidebarPlatformRow(
                 text = label,
                 role = KomiTextRole.Label,
                 color = colors.onSurface,
-                fontSize = 12.5.sp,
-                fontWeight = if (selected) FontWeight.W900 else FontWeight.W700,
-                uppercase = false,
                 maxLines = 1,
             )
         }
@@ -488,9 +566,6 @@ private fun SidebarCategoryRow(
                 text = stringResource(category.sidebarLabelRes()),
                 role = KomiTextRole.Label,
                 color = if (selected) colors.onSurface else colors.onSurfaceVariant,
-                fontSize = 12.5.sp,
-                fontWeight = if (selected) FontWeight.W900 else FontWeight.W700,
-                uppercase = false,
                 maxLines = 1,
             )
         }

@@ -17,20 +17,63 @@ fun isAndroidApk(assetName: String): Boolean {
     return !alpineApkSignature.containsMatchIn(lower)
 }
 
+val windowsInstallerExtensions = listOf(".msi", ".exe", ".msixbundle", ".msix")
+
+fun isWindowsInstaller(assetName: String): Boolean = windowsInstallerExtensions.any { assetName.endsWith(it, ignoreCase = true) }
+
 fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
     val lower = assetName.lowercase()
     return when {
-        lower.endsWith(".apk") ->
+        lower.endsWith(".apk") -> {
             if (isAndroidApk(assetName)) DiscoveryPlatform.Android else DiscoveryPlatform.Linux
-        lower.endsWith(".ipa") -> DiscoveryPlatform.Ios
-        lower.endsWith(".exe") || lower.endsWith(".msi") -> DiscoveryPlatform.Windows
-        lower.endsWith(".dmg") || lower.endsWith(".pkg") -> DiscoveryPlatform.Macos
+        }
+
+        lower.endsWith(".ipa") -> {
+            DiscoveryPlatform.Ios
+        }
+
+        isWindowsInstaller(lower) -> {
+            DiscoveryPlatform.Windows
+        }
+
+        lower.endsWith(".dmg") || lower.endsWith(".pkg") -> {
+            DiscoveryPlatform.Macos
+        }
+
         lower.endsWith(".deb") ||
             lower.endsWith(".rpm") ||
             lower.endsWith(".appimage") ||
             lower.endsWith(".pkg.tar.zst") ||
             lower.endsWith(".snap") ||
-            lower.endsWith(".flatpakref") -> DiscoveryPlatform.Linux
-        else -> null
+            lower.endsWith(".flatpakref") -> {
+            DiscoveryPlatform.Linux
+        }
+
+        else -> {
+            null
+        }
     }
+}
+
+private val archiveExtensions =
+    listOf(
+        ".zip",
+        ".zipx",
+        ".7z",
+        ".rar",
+        ".tar",
+        ".tgz",
+        ".txz",
+        ".tbz",
+        ".tbz2",
+        ".tzst",
+        ".gz",
+        ".xz",
+        ".bz2",
+        ".zst",
+    )
+
+fun isArchiveAsset(assetName: String): Boolean {
+    val lower = assetName.lowercase()
+    return assetPlatformOf(assetName) == null && archiveExtensions.any { lower.endsWith(it) }
 }

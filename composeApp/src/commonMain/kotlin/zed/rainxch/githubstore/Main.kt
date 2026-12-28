@@ -1,24 +1,38 @@
 package zed.rainxch.githubstore
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
-import coil3.svg.SvgDecoder
+import coil3.request.ImageRequest
+import kotlinx.coroutines.channels.Channel
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.core.data.network.DiscoveryClientProvider
+import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
+import zed.rainxch.core.presentation.ProfileAvatarSpec
+import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.mangaPersonality
 import zed.rainxch.core.presentation.personality.toMangaAccent
 import zed.rainxch.core.presentation.personality.toMangaPaper
 import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
+import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+import zed.rainxch.githubstore.app.images.appImageLoader
 import zed.rainxch.githubstore.app.navigation.AppNavigation
 import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
@@ -32,19 +46,46 @@ fun App(
     deepLinkUri: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     onResolvedDarkTheme: (Boolean) -> Unit = {},
+    onContentPainted: () -> Unit = {},
 ) {
     val mainViewModel: MainViewModel = koinViewModel()
     val whatsNewViewModel: WhatsNewViewModel = koinViewModel()
 
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
 
+    ObserveTimeZoneChanges()
+
     val navController = rememberNavController()
 
-    setSingletonImageLoaderFactory { context ->
-        ImageLoader
-            .Builder(context)
-            .components { add(SvgDecoder.Factory()) }
-            .build()
+    val pendingDeepLinks = remember { Channel<String>(Channel.UNLIMITED) }
+    LaunchedEffect(deepLinkUri) {
+        deepLinkUri?.let { pendingDeepLinks.trySend(it) }
+    }
+
+    val imageClientProvider = koinInject<DiscoveryClientProvider>()
+    setSingletonImageLoaderFactory { context -> appImageLoader(context) { imageClientProvider.client } }
+
+    if (!mainState.isAppearanceLoaded) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
+
+    LaunchedEffect(Unit) { onContentPainted() }
+
+    val imageContext = LocalPlatformContext.current
+    val avatarSizePx = with(LocalDensity.current) { ProfileAvatarSpec.Size.roundToPx() }
+    LaunchedEffect(mainState.signedInAvatarUrl, avatarSizePx) {
+        mainState.signedInAvatarUrl?.let { url ->
+            runCatching {
+                SingletonImageLoader.get(imageContext).enqueue(
+                    ImageRequest
+                        .Builder(imageContext)
+                        .data(url)
+                        .size(avatarSizePx)
+                        .build(),
+                )
+            }
+        }
     }
 
     val currentScreen = navController.currentBackStackEntryAsState().value.getCurrentScreen()
@@ -52,7 +93,7 @@ fun App(
     HandleKeyboardEvents(navController)
 
     HandleDesktopToolbarDeeplinks(
-        deepLinkUri = deepLinkUri,
+        deepLinkUris = pendingDeepLinks,
         onDeepLinkConsumed = onDeepLinkConsumed,
         navController = navController,
     )
@@ -65,7 +106,6 @@ fun App(
     }
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
-    LaunchedEffect(resolvedDarkTheme) { onResolvedDarkTheme(resolvedDarkTheme) }
 
     val personality =
         when (mainState.personality) {
@@ -77,13 +117,19 @@ fun App(
             }
 
             AppPersonality.CLASSIC -> {
-                classicPersonality(
-                    dark = resolvedDarkTheme,
-                    amoled = mainState.isAmoledTheme,
-                    accent = mainState.accent,
-                )
+                val wallpaper = if (mainState.accent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
+                remember(resolvedDarkTheme, mainState.isAmoledTheme, mainState.accent, wallpaper) {
+                    classicPersonality(
+                        dark = resolvedDarkTheme,
+                        amoled = mainState.isAmoledTheme,
+                        accent = mainState.accent,
+                        wallpaper = wallpaper,
+                    )
+                }
             }
         }
+
+    LaunchedEffect(personality.colors.isDark) { onResolvedDarkTheme(personality.colors.isDark) }
 
     PersonalityTheme(personality, languageTag = mainState.appLanguageTag) {
         AppNavigation(
