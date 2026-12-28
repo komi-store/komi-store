@@ -175,6 +175,23 @@ class AssetSelectorTest {
     }
 
     @Test
+    fun unmarked_phone_apk_beats_larger_tv_build_of_the_same_abi() {
+        val phone = asset("ani-6.2.0-arm64-v8a.apk")
+        val tv = asset("ani-tv-6.2.0-arm64-v8a.apk", size = 2_000L)
+        assertEquals(phone.name, pick(listOf(tv, phone)))
+        assertEquals(tv.name, pick(listOf(tv)))
+    }
+
+    @Test
+    fun tv_markers_require_complete_apk_tokens() {
+        assertEquals(0, AssetSelector.deviceVariantRank("shadowsocks-tv-universal-5.3.3.apk"))
+        assertEquals(0, AssetSelector.deviceVariantRank("app_AndroidTV_arm64.apk"))
+        assertEquals(1, AssetSelector.deviceVariantRank("SmartTubeTV-universal.apk"))
+        assertEquals(1, AssetSelector.deviceVariantRank("tvbrowser-arm64.apk"))
+        assertEquals(1, AssetSelector.deviceVariantRank("app-tv.AppImage"))
+    }
+
+    @Test
     fun native_abi_outranks_the_mobile_preference() {
         val assets =
             listOf(
