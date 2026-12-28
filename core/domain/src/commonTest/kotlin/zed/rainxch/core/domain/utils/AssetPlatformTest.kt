@@ -4,6 +4,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AssetPlatformTest {
@@ -59,6 +60,16 @@ class AssetPlatformTest {
         assertFalse(isWindowsInstaller("app.msix.sha256"))
         assertFalse(isWindowsInstaller("app.msixbundle.sig"))
         assertFalse(isWindowsInstaller("app.msixupload"))
+    }
+
+    @Test
+    fun source_rpms_are_not_linux_installers() {
+        for (name in listOf("app-1.2-1.src.rpm", "app-1.2-1.NOSRC.RPM", "app.x86_64.rpm.asc")) {
+            assertNull(assetPlatformOf(name), name)
+        }
+        for (name in listOf("app-1.2-1.noarch.rpm", "app-1.2-1.X86_64.RPM", "app.src-1.2.rpm")) {
+            assertEquals(DiscoveryPlatform.Linux, assetPlatformOf(name), name)
+        }
     }
 
     @Test

@@ -36,6 +36,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.repository.RepositoryReference
 import zed.rainxch.core.domain.repository.RateLimitRepository
+import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.domain.model.ExploreResult
 import zed.rainxch.domain.model.ProgrammingLanguage
@@ -468,8 +469,7 @@ class SearchRepositoryImpl(
                 name.endsWith(".apk") ||
                     isWindowsInstaller(name) ||
                     name.endsWith(".dmg") || name.endsWith(".pkg") ||
-                    name.endsWith(".appimage") || name.endsWith(".deb") ||
-                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst") ||
+                    isLinuxInstaller(name) ||
                     name.endsWith(".ipa")
             }
 
@@ -486,8 +486,7 @@ class SearchRepositoryImpl(
             }
 
             DiscoveryPlatform.Linux -> {
-                name.endsWith(".appimage") || name.endsWith(".deb") ||
-                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                isLinuxInstaller(name)
             }
 
             DiscoveryPlatform.Ios -> {
