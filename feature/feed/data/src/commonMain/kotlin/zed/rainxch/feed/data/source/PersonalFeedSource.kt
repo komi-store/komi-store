@@ -1,5 +1,6 @@
-package zed.rainxch.feed.data.data_source
+package zed.rainxch.feed.data.source
 
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -12,7 +13,6 @@ import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.feed.data.dto.FeedHandDto
-import zed.rainxch.feed.data.mappers.toApiSlug
 import zed.rainxch.feed.data.mappers.toDomain
 import zed.rainxch.feed.domain.model.FeedCandidate
 import zed.rainxch.feed.domain.model.FeedPage
@@ -21,6 +21,7 @@ import zed.rainxch.feed.domain.model.ShownRepo
 import zed.rainxch.feed.domain.util.FeedDealer
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 
 // Downloads the day's apps, the same list for everyone, and ranks them on the device.
 class PersonalFeedSource(
@@ -44,7 +45,7 @@ class PersonalFeedSource(
             mutex.withLock {
                 val key = "feed:hand:${platform.name}"
                 val kept = cacheManager.get<FeedHandDto>(key)
-                val isDealDue = page == 1 && (forceRefresh || kept?.day != today())
+                val isDealDue = page == 1 && (forceRefresh || (kept?.day != today() && !isConnectionSlow()))
                 val dealt = if (isDealDue) deal(platform) else null
                 dealt?.let { cacheManager.put(key, it, HAND_TTL) }
                 (dealt ?: kept)?.toPage(page, fromCache = dealt == null)
@@ -85,7 +86,10 @@ class PersonalFeedSource(
             cacheManager.get<BackendFeedCandidatesResponse>(key)
                 ?: fetchCandidates(platform)
                     .onSuccess { cacheManager.put(key, it, CacheManager.FEED) }
-                    .onFailure { logger.error("Feed candidates failed to load", it) }
+                    .onFailure {
+                        logger.error("Feed candidates failed to load", it)
+                        if (it is HttpRequestTimeoutException) cacheManager.put(SLOW_KEY, true, SLOW_TTL)
+                    }
                     .getOrNull()
         return response?.items.orEmpty().map { it.toDomain(platform) }
     }
@@ -99,6 +103,9 @@ class PersonalFeedSource(
                     .getOrNull()
         return response?.topics.orEmpty()
     }
+
+    // Otherwise every start would wait for the timeout before the shared feed loads.
+    private suspend fun isConnectionSlow(): Boolean = cacheManager.get<Boolean>(SLOW_KEY) == true
 
     private suspend fun shown(): Map<Long, ShownRepo> = cacheManager.get<Map<Long, ShownRepo>>(SHOWN_KEY).orEmpty()
 
@@ -119,9 +126,11 @@ class PersonalFeedSource(
         const val PAGE_SIZE = 20
         const val SHOWN_KEY = "feed:shown"
         const val TOPICS_KEY = "feed:topics"
+        const val SLOW_KEY = "feed:slow"
 
         // Longer than a day, so a hand is still there when the next one can't be dealt.
         val HAND_TTL = 2.days.inWholeMilliseconds
+        val SLOW_TTL = 1.hours.inWholeMilliseconds
         val TOPICS_TTL = 7.days.inWholeMilliseconds
         val SHOWN_TTL = FeedDealer.LONG_REST_DAYS.days.inWholeMilliseconds
     }

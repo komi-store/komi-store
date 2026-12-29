@@ -1,5 +1,6 @@
-package zed.rainxch.feed.data.data_source
+package zed.rainxch.feed.data.source
 
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.dto.BackendFeedCandidate
@@ -25,16 +26,21 @@ import kotlin.time.Instant
 class PersonalFeedSourceTest {
     private var now = Clock.System.now()
     private var isServerUp = true
+    private var isTooSlow = false
     private var candidateIds = 1L..900L
     private var topics = emptyMap<Long, List<String>>()
     private var taste = FeedTaste(interests = emptyList(), knownIds = emptySet())
     private var topicRequests = 0
+    private var candidateRequests = 0
 
     private val cache = CacheManager(FakeCacheDao())
 
     private fun source() =
         PersonalFeedSource(
-            fetchCandidates = { answer { BackendFeedCandidatesResponse(candidateIds.map(::candidate)) } },
+            fetchCandidates = {
+                candidateRequests++
+                answer { BackendFeedCandidatesResponse(candidateIds.map(::candidate)) }
+            },
             fetchTopics = {
                 topicRequests++
                 answer { BackendFeedTopicsResponse(topics) }
@@ -49,7 +55,11 @@ class PersonalFeedSourceTest {
         )
 
     private fun <T> answer(response: () -> T): Result<T> =
-        if (isServerUp) Result.success(response()) else Result.failure(IOException("offline"))
+        when {
+            isTooSlow -> Result.failure(HttpRequestTimeoutException("feed", 10_000))
+            isServerUp -> Result.success(response())
+            else -> Result.failure(IOException("offline"))
+        }
 
     private fun candidate(id: Long) =
         BackendFeedCandidate(
@@ -137,6 +147,28 @@ class PersonalFeedSourceTest {
 
             isServerUp = false
             assertNull(source().load())
+        }
+
+    @Test
+    fun a_slow_connection_waits_for_the_download_only_once() =
+        runBlocking {
+            isTooSlow = true
+            repeat(3) { assertNull(source().load()) }
+            assertEquals(1, candidateRequests)
+
+            isTooSlow = false
+            assertNotNull(source().load(forceRefresh = true))
+            assertEquals(2, candidateRequests)
+        }
+
+    @Test
+    fun an_offline_start_tries_again_on_the_next_load() =
+        runBlocking {
+            isServerUp = false
+            assertNull(source().load())
+
+            isServerUp = true
+            assertNotNull(source().load())
         }
 
     @Test

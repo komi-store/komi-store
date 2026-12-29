@@ -3,10 +3,10 @@ package zed.rainxch.feed.data.di
 import org.koin.dsl.module
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.domain.getPlatform
-import zed.rainxch.feed.data.data_source.FeedTasteSource
-import zed.rainxch.feed.data.data_source.PersonalFeedSource
 import zed.rainxch.feed.data.mappers.toApiSlug
 import zed.rainxch.feed.data.repository.FeedRepositoryImpl
+import zed.rainxch.feed.data.source.FeedTasteSource
+import zed.rainxch.feed.data.source.PersonalFeedSource
 import zed.rainxch.feed.domain.repository.FeedRepository
 
 val feedModule =

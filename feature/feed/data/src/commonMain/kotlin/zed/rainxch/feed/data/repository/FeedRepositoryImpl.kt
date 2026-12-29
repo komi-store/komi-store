@@ -20,8 +20,8 @@ import zed.rainxch.core.data.network.DiscoveryClientProvider
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
-import zed.rainxch.feed.data.data_source.PersonalFeedSource
 import zed.rainxch.feed.data.mappers.toApiSlug
+import zed.rainxch.feed.data.source.PersonalFeedSource
 import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import kotlin.coroutines.cancellation.CancellationException

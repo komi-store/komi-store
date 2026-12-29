@@ -180,7 +180,7 @@ class BackendApiClient(
 
     suspend fun getFeedTopics(platform: String?): Result<BackendFeedTopicsResponse> = getFeedFile("feed/topics", platform)
 
-    // A few hundred kilobytes, so slower than other calls on a weak connection.
+    // A few hundred kilobytes, too much for the usual 5 seconds on a weak connection.
     private suspend inline fun <reified T> getFeedFile(
         path: String,
         platform: String?,
@@ -549,6 +549,6 @@ class BackendApiClient(
         private const val BASE_URL = BACKEND_BASE_URL
         private const val X_GITHUB_TOKEN_HEADER = "X-GitHub-Token"
         private const val DEFAULT_REFRESH_COOLDOWN_SECONDS = 30L
-        private const val FEED_FILE_TIMEOUT_MILLIS = 20_000L
+        private const val FEED_FILE_TIMEOUT_MILLIS = 10_000L
     }
 }

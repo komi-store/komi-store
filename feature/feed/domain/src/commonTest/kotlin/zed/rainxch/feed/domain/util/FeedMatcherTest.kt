@@ -45,13 +45,23 @@ class FeedMatcherTest {
     fun an_opened_app_counts_less_than_an_installed_one() {
         val candidates =
             filler(count = 100) +
-                candidate(id = 11, topics = listOf("podcast")) +
-                candidate(id = 12, topics = listOf("password-manager"))
+                candidate(id = 11, topics = listOf("podcast"))
+        val opened = podcastPlayer.copy(repoId = 3, weight = 0.5)
 
-        val matches = FeedMatcher.match(candidates, listOf(podcastPlayer, passwords.copy(topics = listOf("podcast"), weight = 0.5)))
+        val matches = FeedMatcher.match(candidates, listOf(opened, podcastPlayer))
 
         assertEquals(podcastPlayer.repoId, matches.getValue(11).interestId)
-        assertTrue(matches.values.all { it.score in 0.0..1.0 })
+    }
+
+    @Test
+    fun one_shared_word_is_far_from_a_real_match() {
+        val lookAlikes = (11L..13L).map { candidate(id = it, description = "Listen to a podcast", topics = listOf("podcast", "audio")) }
+        val byChance = (101L..140L).map { candidate(id = it, description = "File manager number$it") }
+
+        val matches = FeedMatcher.match(filler(count = 600) + lookAlikes + byChance, listOf(podcastPlayer))
+
+        assertTrue(lookAlikes.all { matches.getValue(it.repo.id).score > 0.9 })
+        assertTrue(byChance.all { matches.getValue(it.repo.id).score < 0.2 })
     }
 
     @Test

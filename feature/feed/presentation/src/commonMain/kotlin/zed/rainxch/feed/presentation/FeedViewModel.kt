@@ -34,7 +34,6 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
-import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -174,6 +173,10 @@ class FeedViewModel(
                 }
             }
 
+            is FeedAction.OnReposVisible -> {
+                viewModelScope.launch { feedRepository.markShown(action.repoIds) }
+            }
+
             is FeedAction.OnMarkAsSeen -> {
                 viewModelScope.launch {
                     val repo = action.repo
@@ -267,7 +270,6 @@ class FeedViewModel(
                     )
                 }
                 rebuild()
-                markShown(feedPage)
             },
             onFailure = { error ->
                 if (error is CancellationException) throw error
@@ -287,12 +289,6 @@ class FeedViewModel(
                 }
             },
         )
-    }
-
-    // Only what the filters let through, so a category doesn't use up the apps outside it.
-    private suspend fun markShown(page: FeedPage) {
-        val visibleIds = _state.value.repos.mapTo(HashSet()) { it.repository.id }
-        feedRepository.markShown(page.items.map { it.id }.filter { it in visibleIds })
     }
 
     private fun rebuild() {

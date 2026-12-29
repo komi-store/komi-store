@@ -1,4 +1,4 @@
-package zed.rainxch.feed.data.data_source
+package zed.rainxch.feed.data.source
 
 import zed.rainxch.core.data.local.db.dao.CacheDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity

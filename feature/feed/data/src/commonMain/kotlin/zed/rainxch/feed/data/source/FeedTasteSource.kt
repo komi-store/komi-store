@@ -1,4 +1,4 @@
-package zed.rainxch.feed.data.data_source
+package zed.rainxch.feed.data.source
 
 import kotlinx.coroutines.flow.first
 import zed.rainxch.core.domain.repository.FavouritesRepository

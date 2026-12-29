@@ -27,6 +27,7 @@ object FeedMatcher {
         if (matches.isEmpty()) return emptyMap()
 
         // Raw scores depend on how well the apps are described, so the best few set the scale.
+        // Only a few: one own app rarely has more real look-alikes, and chance matches must stay low.
         val scores = matches.values.map { it.score }.sortedDescending()
         val fullScore = scores[min(FULL_SCORE_RANK, scores.size) - 1]
         return matches.mapValues { (_, match) -> match.copy(score = min(1.0, match.score / fullScore)) }
@@ -109,7 +110,7 @@ object FeedMatcher {
     private const val NAME_WEIGHT = 0.6
     private const val MAX_TERM_WEIGHT = 2.5
     private const val MAX_SHARE = 0.08
-    private const val FULL_SCORE_RANK = 30
+    private const val FULL_SCORE_RANK = 3
     private const val COMPARED_INTERESTS = 3
     private const val OTHER_INTERESTS_WEIGHT = 0.3
 

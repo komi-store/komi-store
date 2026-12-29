@@ -11,7 +11,7 @@ feature/feed/
 │   ├── repository/  FeedRepository
 │   └── util/        FeedTasteReader, FeedMatcher, FeedDealer (pure, unit tested)
 ├── data/
-│   ├── data_source/ PersonalFeedSource (hand, shown repos), FeedTasteSource (own apps)
+│   ├── source/      PersonalFeedSource (hand, shown repos), FeedTasteSource (own apps)
 │   └── repository/  FeedRepositoryImpl + di (feedModule)
 └── presentation/
     ├── FeedViewModel / State / Action / Event / Root
@@ -25,13 +25,13 @@ feature/feed/
 
 ## How the feed is picked
 
-What a person has, stars, opens or hides never leaves the device. Two backend files, the same for everyone, bring the raw material: `/v1/feed/candidates` (up to 1,500 good apps a day, each with `quality`, `rising` and `fresh`) and `/v1/feed/topics` (repo id to topics for every good app, because own apps are stored without topics). Never add a parameter that says something about the person, a list of repo ids included.
+The feed sends nothing about what a person has, stars, opens or hides. Two backend files, the same for everyone, bring the raw material: `/v1/feed/candidates` (up to 1,500 good apps a day, each with `quality`, `rising` and `fresh`) and `/v1/feed/topics` (repo id to topics for every good app, because own apps are stored without topics). Never add a parameter that says something about the person, a list of repo ids included.
 
-1. `FeedTasteReader`: installed, favourite and starred apps are interests, opened ones at half weight. These, hidden repos and Komi Store are never offered.
+1. `FeedTasteReader`: installed, favourite and starred apps are interests, opened ones at half weight. These, hidden repos and Komi Store are never offered; opened ones not even when hide-seen is off, because a feed of new finds has no use for them.
 2. `FeedMatcher`: how well a candidate fits, by shared topics and words. A word counts more the fewer candidates use it, so the word lists come from the day's file.
 3. `FeedDealer`: deals 400 repos from lanes, 4 of 10 places by fit and the rest rising, fresh, little-known and unexpected apps. An own app can't pull in more than a few look-alikes, and owners are spaced out. Without interests, well-known apps take the places of fitting ones.
-4. The hand is kept per platform (`feed:hand:<platform>`) and dealt again on the first load of a UTC day and on pull to refresh.
-5. `FeedViewModel` reports the repos that passed the filters with `markShown`. A shown repo rests for 7 days, or 30 after the third day it was shown (`feed:shown`).
+4. The hand is kept per platform (`feed:hand:<platform>`) and dealt again on the first load of a UTC day and on pull to refresh. When the download takes longer than 10 seconds, the next hour uses the last hand or the shared feed without trying again (`feed:slow`), except on pull to refresh.
+5. `FeedRoot` reports the cards on the screen twice a second at most (`FeedAction.OnReposVisible`); that is why the grid keys are bare repo ids. A shown repo rests for 7 days, or 30 after the third day it was shown (`feed:shown`).
 
 Clearing the cache forgets the hand and the shown repos.
 
