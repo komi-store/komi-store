@@ -163,7 +163,7 @@ class PersonalFeedSourceTest {
 
     @Test
     fun an_offline_start_tries_again_on_the_next_load() =
-        runBlocking {
+        runBlocking<Unit> {
             isServerUp = false
             assertNull(source().load())
 
