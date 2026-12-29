@@ -23,6 +23,11 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
+import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.repository.HiddenReposRepository
+import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.SeenReposRepository
+import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.feed.data.di.feedModule
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.githubstore.app.images.appImageLoader
@@ -49,6 +54,11 @@ class ProxyCoverageTest {
                 module {
                     single<KomiStoreLogger> { stub() }
                     single { CacheManager(cacheDao = stub()) }
+                    single<InstalledAppsRepository> { stub() }
+                    single<FavouritesRepository> { stub() }
+                    single<StarredRepository> { stub() }
+                    single<SeenReposRepository> { stub() }
+                    single<HiddenReposRepository> { stub() }
                     // Nothing listens on port 1, so the feeds fall back to the raw GitHub mirror.
                     single { BackendApiClient(MutableStateFlow(ProxyConfig.Http("127.0.0.1", 1)), tokenStore = stub()) }
                 },

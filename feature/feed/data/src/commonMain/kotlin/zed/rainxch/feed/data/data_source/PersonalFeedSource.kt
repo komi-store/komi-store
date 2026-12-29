@@ -1,0 +1,128 @@
+package zed.rainxch.feed.data.data_source
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import zed.rainxch.core.data.cache.CacheManager
+import zed.rainxch.core.data.dto.BackendFeedCandidatesResponse
+import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
+import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.feed.data.dto.FeedHandDto
+import zed.rainxch.feed.data.mappers.toApiSlug
+import zed.rainxch.feed.data.mappers.toDomain
+import zed.rainxch.feed.domain.model.FeedCandidate
+import zed.rainxch.feed.domain.model.FeedPage
+import zed.rainxch.feed.domain.model.FeedTaste
+import zed.rainxch.feed.domain.model.ShownRepo
+import zed.rainxch.feed.domain.util.FeedDealer
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+
+// Downloads the day's apps, the same list for everyone, and ranks them on the device.
+class PersonalFeedSource(
+    private val fetchCandidates: suspend (DiscoveryPlatform) -> Result<BackendFeedCandidatesResponse>,
+    private val fetchTopics: suspend () -> Result<BackendFeedTopicsResponse>,
+    private val loadTaste: suspend () -> FeedTaste,
+    private val cacheManager: CacheManager,
+    private val logger: KomiStoreLogger,
+    private val clock: Clock = Clock.System,
+) {
+    private val mutex = Mutex()
+
+    // Page 1 deals a hand once a day or on a refresh, and the other pages read on in it.
+    // Null when there is no hand and none can be dealt.
+    suspend fun page(
+        platform: DiscoveryPlatform,
+        page: Int,
+        forceRefresh: Boolean,
+    ): FeedPage? =
+        withContext(Dispatchers.Default) {
+            mutex.withLock {
+                val key = "feed:hand:${platform.name}"
+                val kept = cacheManager.get<FeedHandDto>(key)
+                val isDealDue = page == 1 && (forceRefresh || kept?.day != today())
+                val dealt = if (isDealDue) deal(platform) else null
+                dealt?.let { cacheManager.put(key, it, HAND_TTL) }
+                (dealt ?: kept)?.toPage(page, fromCache = dealt == null)
+            }
+        }
+
+    suspend fun markShown(repoIds: List<Long>) =
+        withContext(Dispatchers.Default) {
+            mutex.withLock {
+                val today = today()
+                val earlier = shown().filterValues { today - it.lastDay < FeedDealer.LONG_REST_DAYS }
+                val new =
+                    repoIds
+                        .filter { earlier[it]?.lastDay != today }
+                        .associateWith { ShownRepo(times = (earlier[it]?.times ?: 0) + 1, lastDay = today) }
+                if (new.isNotEmpty()) cacheManager.put(SHOWN_KEY, earlier + new, SHOWN_TTL)
+            }
+        }
+
+    private suspend fun deal(platform: DiscoveryPlatform): FeedHandDto? =
+        coroutineScope {
+            val taste = loadTaste()
+            val topics = async { if (taste.interests.isEmpty()) emptyMap() else topics() }
+            val hand =
+                FeedDealer.deal(
+                    candidates = candidates(platform).filter { it.repo.id !in taste.knownIds },
+                    interests = taste.interests.map { it.copy(topics = topics.await()[it.repoId].orEmpty()) },
+                    shown = shown(),
+                    today = today(),
+                )
+            // Cards don't show topics, and without them the hand fits a cache row.
+            hand.takeIf { it.isNotEmpty() }?.let { dealt -> FeedHandDto(today(), dealt.map { it.repo.copy(topics = null) }) }
+        }
+
+    private suspend fun candidates(platform: DiscoveryPlatform): List<FeedCandidate> {
+        val key = "feed:candidates:${platform.name}"
+        val response =
+            cacheManager.get<BackendFeedCandidatesResponse>(key)
+                ?: fetchCandidates(platform)
+                    .onSuccess { cacheManager.put(key, it, CacheManager.FEED) }
+                    .onFailure { logger.error("Feed candidates failed to load", it) }
+                    .getOrNull()
+        return response?.items.orEmpty().map { it.toDomain(platform) }
+    }
+
+    private suspend fun topics(): Map<Long, List<String>> {
+        val response =
+            cacheManager.get<BackendFeedTopicsResponse>(TOPICS_KEY)
+                ?: fetchTopics()
+                    .onSuccess { cacheManager.put(TOPICS_KEY, it, TOPICS_TTL) }
+                    .onFailure { logger.error("Feed topics failed to load", it) }
+                    .getOrNull()
+        return response?.topics.orEmpty()
+    }
+
+    private suspend fun shown(): Map<Long, ShownRepo> = cacheManager.get<Map<Long, ShownRepo>>(SHOWN_KEY).orEmpty()
+
+    private fun FeedHandDto.toPage(
+        page: Int,
+        fromCache: Boolean,
+    ) = FeedPage(
+        items = repos.drop((page - 1) * PAGE_SIZE).take(PAGE_SIZE),
+        page = page,
+        hasMore = page * PAGE_SIZE < repos.size,
+        rotation = day.toString(),
+        fromCache = fromCache,
+    )
+
+    private fun today(): Long = clock.now().toEpochMilliseconds() / 1.days.inWholeMilliseconds
+
+    private companion object {
+        const val PAGE_SIZE = 20
+        const val SHOWN_KEY = "feed:shown"
+        const val TOPICS_KEY = "feed:topics"
+
+        // Longer than a day, so a hand is still there when the next one can't be dealt.
+        val HAND_TTL = 2.days.inWholeMilliseconds
+        val TOPICS_TTL = 7.days.inWholeMilliseconds
+        val SHOWN_TTL = FeedDealer.LONG_REST_DAYS.days.inWholeMilliseconds
+    }
+}

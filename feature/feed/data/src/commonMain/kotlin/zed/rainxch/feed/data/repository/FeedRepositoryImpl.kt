@@ -20,6 +20,8 @@ import zed.rainxch.core.data.network.DiscoveryClientProvider
 import zed.rainxch.core.data.network.OFFLINE_MIRROR_BASE
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.feed.data.data_source.PersonalFeedSource
+import zed.rainxch.feed.data.mappers.toApiSlug
 import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import kotlin.coroutines.cancellation.CancellationException
@@ -29,6 +31,7 @@ import kotlin.time.ExperimentalTime
 @OptIn(ExperimentalTime::class)
 class FeedRepositoryImpl(
     private val backendApiClient: BackendApiClient,
+    private val personalFeedSource: PersonalFeedSource,
     private val clientProvider: DiscoveryClientProvider,
     private val cacheManager: CacheManager,
     private val logger: KomiStoreLogger,
@@ -45,6 +48,8 @@ class FeedRepositoryImpl(
         forceRefresh: Boolean,
     ): Result<FeedPage> =
         withContext(Dispatchers.IO) {
+            orNull { personalFeedSource.page(platform, page, forceRefresh) }?.let { return@withContext Result.success(it) }
+
             val slug = platform.toApiSlug()
             val token = slug ?: ALL_TOKEN
             val today = todayUtc()
@@ -73,6 +78,21 @@ class FeedRepositoryImpl(
                     Result.failure(error)
                 },
             )
+        }
+
+    override suspend fun markShown(repoIds: List<Long>) {
+        orNull { personalFeedSource.markShown(repoIds) }
+    }
+
+    // Without the personal feed there is still the shared one.
+    private suspend fun <T> orNull(block: suspend () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Personal feed failed", e)
+            null
         }
 
     private suspend fun fetchOffline(platform: DiscoveryPlatform): FeedPage? {
@@ -148,16 +168,6 @@ class FeedRepositoryImpl(
             .toLocalDateTime(TimeZone.UTC)
             .date
             .toString()
-
-    private fun DiscoveryPlatform.toApiSlug(): String? =
-        when (this) {
-            DiscoveryPlatform.Android -> "android"
-            DiscoveryPlatform.Windows -> "windows"
-            DiscoveryPlatform.Macos -> "macos"
-            DiscoveryPlatform.Linux -> "linux"
-            DiscoveryPlatform.Ios -> "ios"
-            DiscoveryPlatform.All -> null
-        }
 
     companion object {
         private const val ALL_TOKEN = "all"
