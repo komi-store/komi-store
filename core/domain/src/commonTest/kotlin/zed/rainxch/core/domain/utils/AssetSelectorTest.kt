@@ -243,6 +243,18 @@ class AssetSelectorTest {
     }
 
     @Test
+    fun real_localsend_apk_set_picks_arm64v8_over_larger_google_play_build() {
+        val assets =
+            listOf(
+                asset("LocalSend-1.19.1-android-arm32v7.apk", size = 40_000_000L),
+                asset("LocalSend-1.19.1-android-arm64v8.apk", size = 47_000_000L),
+                asset("LocalSend-1.19.1-android-google-play.apk", size = 129_000_000L),
+                asset("LocalSend-1.19.1-android-x64.apk", size = 49_000_000L),
+            )
+        assertEquals("LocalSend-1.19.1-android-arm64v8.apk", pick(assets))
+    }
+
+    @Test
     fun exotic_arch_never_beats_host_build_even_when_larger() {
         val assets =
             listOf(
