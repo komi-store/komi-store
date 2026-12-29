@@ -26,7 +26,7 @@ object AssetArchitectureMatcher {
     private val universalRegex = boundary("universal", "noarch", "all-arch", "fat")
     private val x86_64Regex = boundary("x86[_-]64", "amd64", "win64", "x64")
     private val arm64Regex =
-        boundary("aarch64", "arm64", "arm64-v8a", "armv8a", "armv8l", "armv8", "arm-v8", "v8a")
+        boundary("aarch64", "arm64", "arm64-v8a", "arm64v8a", "arm64v8", "armv8a", "armv8l", "armv8", "arm-v8", "v8a")
     private val x86Regex = boundary("i386", "i586", "i686", "ia32", "win32", "x86", "386")
     private val armRegex =
         boundary(
@@ -40,6 +40,7 @@ object AssetArchitectureMatcher {
             "armhf",
             "armel",
             "arm-v7",
+            "arm32v7",
             "arm32",
             "v7a",
             "arm",
