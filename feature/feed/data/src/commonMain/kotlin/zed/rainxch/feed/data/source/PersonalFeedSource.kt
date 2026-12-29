@@ -89,8 +89,7 @@ class PersonalFeedSource(
                     .onFailure {
                         logger.error("Feed candidates failed to load", it)
                         if (it is HttpRequestTimeoutException) cacheManager.put(SLOW_KEY, true, SLOW_TTL)
-                    }
-                    .getOrNull()
+                    }.getOrNull()
         return response?.items.orEmpty().map { it.toDomain(platform) }
     }
 
