@@ -40,6 +40,16 @@ class FeedDealerTest {
     }
 
     @Test
+    fun loose_matches_of_one_app_do_not_fill_the_feed() {
+        val chessApps = (1L..3L).map { candidate(id = it, topics = listOf("chess")) }
+        val looseMusicApps = (101L..120L).map { candidate(id = it, description = "Music one$it two$it three$it four$it") }
+
+        val firstPage = deal(filler(count = 900) + chessApps + looseMusicApps, listOf(chess, music)).take(20)
+
+        assertTrue(firstPage.count { it in 101L..120L } in 1..3, "$firstPage")
+    }
+
+    @Test
     fun rising_and_fresh_apps_show_up_for_everyone() {
         val rising = (1L..5L).map { candidate(id = it, rising = 0.9, fresh = 0.0, quality = 0.1) }
         val fresh = (11L..15L).map { candidate(id = it, fresh = 0.9, quality = 0.1) }

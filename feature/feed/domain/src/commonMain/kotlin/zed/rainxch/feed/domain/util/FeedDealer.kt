@@ -123,7 +123,10 @@ object FeedDealer {
     private const val MIN_LUCK = 0.75
     private const val MAX_LUCK = 1.25
     private const val BASE = 0.4
-    private const val CLOSE_MATCH = 0.35
+
+    // Above it a match counts towards what one own app may pull in. Look-alikes often score
+    // only a third of the best match, so a higher bar lets one app fill the feed.
+    private const val CLOSE_MATCH = 0.2
     private const val GEM_MAX_STARS = 2_000
     private const val CLASSIC_MIN_STARS = 5_000
     private const val OWNER_GAP = 8
