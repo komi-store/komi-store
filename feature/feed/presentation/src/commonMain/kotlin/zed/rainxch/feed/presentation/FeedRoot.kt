@@ -71,7 +71,13 @@ fun FeedRoot(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is FeedEvent.OnMessage -> toastState.show(event.message)
-            FeedEvent.OnScrollToTop -> coroutineScope.launch { listState.scrollToItem(0) }
+            FeedEvent.OnScrollToTop -> {
+                coroutineScope.launch {
+                    listState.scrollToItem(0)
+                    // The grid follows its first card into the new list; only a request from the very top makes it forget that card.
+                    listState.requestScrollToItem(0)
+                }
+            }
         }
     }
 
