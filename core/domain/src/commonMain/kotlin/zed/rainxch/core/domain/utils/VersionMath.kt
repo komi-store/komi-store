@@ -371,7 +371,7 @@ object VersionMath {
                     aNum != null && bNum != null -> aNum.compareTo(bNum)
                     aNum != null -> -1
                     bNum != null -> 1
-                    else -> ap.compareTo(bp)
+                    else -> ap.compareTo(bp, ignoreCase = true)
                 }
             // The same commit is the same build, whatever follows it.
             if (cmp != 0 || GIT_COMMIT_PART.matches(ap)) return cmp

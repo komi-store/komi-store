@@ -311,14 +311,47 @@ fun InstalledApp.tagForObservedBuild(
     versionName: String?,
     versionCode: Long,
 ): String {
-    val snapshotTag = latestVersion?.takeIf { it.isNotBlank() } ?: return installedVersion
+    // A row saved from Details has no snapshot until its first check.
+    val snapshotTag = latestVersion?.takeIf { it.isNotBlank() } ?: installedVersion
     val codeProvesSnapshot =
         latestVersionCode != null && latestVersionCode > 0L && versionCode == latestVersionCode
-    val nameProvesSnapshot =
-        versionName != null &&
-            VersionMath.versionsReconcilable(versionName, snapshotTag) &&
-            VersionMath.isSameVersion(versionName, snapshotTag)
-    return if (codeProvesSnapshot || nameProvesSnapshot) snapshotTag else installedVersion
+    val comparable = VersionMath.versionsReconcilable(versionName, snapshotTag)
+    val nameProvesSnapshot = comparable && namesSameVersion(versionName, snapshotTag)
+    // Some repos tag v5.0.1 and ship 19.16.39: a name counts only if the last build was named like its tag.
+    val namesFollowTags =
+        comparable &&
+            VersionMath.detectScheme(installedVersion) != VersionMath.Scheme.CommitHash &&
+            namesSameVersion(installedVersionName, installedVersion)
+    return when {
+        codeProvesSnapshot || nameProvesSnapshot -> snapshotTag
+        versionName != null && namesFollowTags && !namesSameVersion(versionName, installedVersion) -> tagOrName(versionName, versionCode)
+        else -> installedVersion
+    }
+}
+
+// A higher version code is a newer build even when its name sorts lower: 2.0.0-dev after 2.0.0.
+private fun InstalledApp.tagOrName(
+    versionName: String,
+    versionCode: Long,
+): String {
+    val snapshotCode = latestVersionCode ?: 0L
+    val reachedTag =
+        when {
+            snapshotCode > 0L && versionCode > snapshotCode -> latestVersion
+            versionCode > installedVersionCode -> installedVersion
+            else -> null
+        }
+    return if (reachedTag != null && VersionMath.isVersionNewer(reachedTag, versionName)) reachedTag else versionName
+}
+
+// A suffix such as -foss or -1001-gbb40a7307 sorts below the plain version, but is not an older build.
+private fun namesSameVersion(
+    versionName: String?,
+    tag: String,
+): Boolean {
+    if (VersionMath.isSameVersion(versionName, tag)) return true
+    return !VersionMath.isPreReleaseTag(versionName) &&
+        VersionMath.isSameVersion(versionName?.substringBefore('-'), tag)
 }
 
 fun InstalledApp.deviceChangeAgainst(local: SystemPackageInfo): DeviceChange {
