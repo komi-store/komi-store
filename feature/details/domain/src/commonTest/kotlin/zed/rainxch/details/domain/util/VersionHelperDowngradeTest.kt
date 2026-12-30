@@ -124,11 +124,27 @@ class VersionHelperDowngradeTest {
                 allReleases = releasesNewestFirst,
             ),
         )
+    }
+
+    @Test
+    fun going_back_to_an_older_nightly_in_the_list_is_a_downgrade() {
+        val nightliesNewestFirst =
+            listOf(
+                release("nightly-0.1.3-1001-gbb40a7307-20261216-142454", "2026-12-16T14:24:54Z"),
+                release("nightly-0.1.3-983-g22f241b71-20261212-064108", "2026-12-12T06:41:08Z"),
+            )
         assertTrue(
             VersionHelper.isDowngradeVersion(
-                candidate = "0.1.3-983-g22f241b71",
+                candidate = "nightly-0.1.3-983-g22f241b71-20261212-064108",
                 current = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
-                allReleases = releasesNewestFirst,
+                allReleases = nightliesNewestFirst,
+            ),
+        )
+        assertFalse(
+            VersionHelper.isDowngradeVersion(
+                candidate = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
+                current = "nightly-0.1.3-983-g22f241b71-20261212-064108",
+                allReleases = nightliesNewestFirst,
             ),
         )
     }

@@ -314,13 +314,26 @@ object VersionMath {
         b: String,
     ): Int {
         if (a == b) return 0
-        val parsedA = parseSemanticVersion(a)
-        val parsedB = parseSemanticVersion(b)
+        val parsedA = parseSemanticVersion(withoutNightly(a, other = b))
+        val parsedB = parseSemanticVersion(withoutNightly(b, other = a))
         if (parsedA != null && parsedB != null) {
             return compareSemver(parsedA, parsedB)
         }
 
         return a.compareTo(b)
+    }
+
+    // Only for ordering: update checks for nightly tags go by publish time. Against 0.1.3 or its
+    // betas the word stays, because nightly-0.1.3-1001-g... is built after them, not before.
+    private fun withoutNightly(
+        version: String,
+        other: String,
+    ): String {
+        val bare = version.replaceFirst(NIGHTLY_BEFORE_VERSION, "")
+        val release = bare.substringBefore('-')
+        val otherIsRelease =
+            release == other.substringBefore('-') || release == other.replaceFirst(NIGHTLY_BEFORE_VERSION, "")
+        return if (otherIsRelease && !GIT_COMMIT_PART.containsMatchIn(other)) version else bare
     }
 
     private fun compareSemver(
@@ -360,7 +373,8 @@ object VersionMath {
                     bNum != null -> 1
                     else -> ap.compareTo(bp)
                 }
-            if (cmp != 0) return cmp
+            // The same commit is the same build, whatever follows it.
+            if (cmp != 0 || GIT_COMMIT_PART.matches(ap)) return cmp
         }
         return aParts.size.compareTo(bParts.size)
     }
@@ -400,9 +414,14 @@ object VersionMath {
 
     private val VERSION_WORD_PREFIX =
         Regex(
-            """^(?:(?:version|release|app|build|ver)\s*[-_/.]\s*|nightly\s*[-_/.]\s*(?=v?\d))""",
+            """^(version|release|app|build|ver)\s*[-_/.]\s*""",
             RegexOption.IGNORE_CASE,
         )
+
+    private val NIGHTLY_BEFORE_VERSION =
+        Regex("""^nightly[-.]v?(?=\d{1,3}\.\d)""", RegexOption.IGNORE_CASE)
+
+    private val GIT_COMMIT_PART = Regex("""g[0-9a-f]{7,40}""")
 
     private val CALVER_HYPHEN_PATTERN =
         Regex("""^((?:19|20|21)\d{2})-(\d{1,2})-(\d{1,2})(?:[-.](.+))?$""")

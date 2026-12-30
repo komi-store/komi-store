@@ -138,30 +138,62 @@ class VersionMathTest {
     fun beta_release_comparison_detects_newer_build() {
         assertTrue(VersionMath.isVersionNewer("3.26.16-beta.20", "3.26.16-beta.19"))
         assertFalse(VersionMath.isVersionNewer("3.26.16-beta.19", "3.26.16-beta.20"))
+        assertTrue(VersionMath.isVersionNewer("1.2.3-beta-10", "1.2.3-beta-9"))
+        assertFalse(VersionMath.isVersionNewer("1.2.3-beta-9", "1.2.3-beta-10"))
     }
 
     @Test
-    fun nightly_prefix_before_numeric_version_compares_semver() {
-        assertEquals(
-            "0.1.3-1001-gbb40a7307-20261216-142454",
-            VersionMath.normalizeVersion("nightly-0.1.3-1001-gbb40a7307-20261216-142454"),
-        )
-        assertTrue(
-            VersionMath.isVersionNewer(
-                candidate = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
-                current = "0.1.3-983-g22f241b71",
-            ),
-        )
-        assertFalse(
-            VersionMath.isVersionNewer(
-                candidate = "0.1.3-983-g22f241b71",
-                current = "nightly-0.1.3-1001-gbb40a7307-20261216-142454",
-            ),
-        )
-        assertEquals(
-            VersionMath.Scheme.SemVer,
-            VersionMath.detectScheme("nightly-0.1.3-1001-gbb40a7307-20261216-142454"),
-        )
+    fun nightly_tags_with_a_version_are_ordered_by_number() {
+        val older = "nightly-0.1.3-983-g22f241b71-20261212-064108"
+        val newer = "nightly-0.1.3-1001-gbb40a7307-20261216-142454"
+
+        assertTrue(VersionMath.isVersionNewer(newer, older))
+        assertFalse(VersionMath.isVersionNewer(older, newer))
+        assertTrue(VersionMath.isVersionNewer(newer, "0.1.3-983-g22f241b71"))
+        assertFalse(VersionMath.isVersionNewer("0.1.3-983-g22f241b71", newer))
+        assertTrue(VersionMath.isVersionNewer("0.1.4", newer))
+        assertFalse(VersionMath.isVersionNewer(newer, "0.1.4"))
+    }
+
+    @Test
+    fun nightly_tag_and_apk_name_of_the_same_commit_are_the_same_build() {
+        val tag = "nightly-0.1.3-1001-gbb40a7307-20261216-142454"
+
+        assertFalse(VersionMath.isVersionNewer(tag, "0.1.3-1001-gbb40a7307"))
+        assertFalse(VersionMath.isVersionNewer("0.1.3-1001-gbb40a7307", tag))
+        assertTrue(VersionMath.isSameVersion(tag, "0.1.3-1001-gbb40a7307"))
+    }
+
+    @Test
+    fun nightly_ranks_after_the_release_it_is_named_after() {
+        val tag = "nightly-0.1.3-1001-gbb40a7307-20261216-142454"
+
+        assertTrue(VersionMath.isVersionNewer(tag, "0.1.3"))
+        assertFalse(VersionMath.isVersionNewer("0.1.3", tag))
+        assertTrue(VersionMath.isVersionNewer(tag, "0.1.3-beta.1"))
+        assertTrue(VersionMath.isVersionNewer("nightly-v0.1.4-3-gabcdef1", "nightly-v0.1.4"))
+        assertFalse(VersionMath.isVersionNewer("nightly-v0.1.4", "nightly-v0.1.4-3-gabcdef1"))
+    }
+
+    @Test
+    fun nightly_tags_with_a_version_stay_on_publish_time() {
+        val tag = "nightly-0.1.3-1001-gbb40a7307-20261216-142454"
+
+        assertTrue(VersionMath.isTimestampTrackedTag(tag))
+        assertFalse(VersionMath.versionsReconcilable("0.1.3-1001-gbb40a7307", tag))
+        assertFalse(VersionMath.isExactSameVersion("0.1.3-1001-gbb40a7307", tag))
+    }
+
+    @Test
+    fun nightly_date_and_commit_tags_are_not_read_as_versions() {
+        assertTrue(VersionMath.isTimestampTrackedTag("nightly-2026-12-01"))
+        assertTrue(VersionMath.isTimestampTrackedTag("nightly-12e4567"))
+        assertEquals(VersionMath.Scheme.Unknown, VersionMath.detectScheme("nightly-2026-12-01"))
+        assertEquals(VersionMath.Scheme.Unknown, VersionMath.detectScheme("nightly-20261201"))
+        assertEquals(VersionMath.Scheme.Unknown, VersionMath.detectScheme("nightly-12e4567"))
+        assertTrue(VersionMath.isVersionNewer("nightly-2026-12-02", "nightly-2026-12-01"))
+        assertTrue(VersionMath.isVersionNewer("nightly-20261202", "nightly-20261201"))
+        assertTrue(VersionMath.isVersionNewer("nightly-12e4567", "2.7.1"))
     }
 
     @Test
