@@ -2,16 +2,29 @@ package zed.rainxch.githubstore
 
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.NativeClipboard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import java.awt.datatransfer.ClipboardOwner
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.Clipboard as AwtClipboard
 
 internal class WindowsClipboard(
     private val clipboard: Clipboard,
     private val logger: KomiStoreLogger,
 ) : Clipboard by clipboard {
     private val writeMutex = Mutex()
+
+    // The right-click menu of a text field asks the AWT clipboard directly instead of calling getClipEntry.
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override val nativeClipboard: NativeClipboard
+        get() {
+            val native = clipboard.nativeClipboard
+            return if (native is AwtClipboard) BusyTolerantAwtClipboard(native) else native
+        }
 
     override suspend fun getClipEntry(): ClipEntry? = retryWhileBusy { clipboard.getClipEntry() }
 
@@ -42,4 +55,27 @@ internal class WindowsClipboard(
         const val MAX_ATTEMPTS = 3
         const val RETRY_DELAY_MS = 25L
     }
+}
+
+private class BusyTolerantAwtClipboard(
+    private val delegate: AwtClipboard,
+) : AwtClipboard(delegate.name) {
+    // A busy clipboard counts as having text, so Paste stays offered and getClipEntry retries the read.
+    override fun isDataFlavorAvailable(flavor: DataFlavor): Boolean =
+        try {
+            delegate.isDataFlavorAvailable(flavor)
+        } catch (_: IllegalStateException) {
+            true
+        }
+
+    override fun getAvailableDataFlavors(): Array<DataFlavor> = delegate.availableDataFlavors
+
+    override fun getData(flavor: DataFlavor): Any = delegate.getData(flavor)
+
+    override fun getContents(requestor: Any?): Transferable? = delegate.getContents(requestor)
+
+    override fun setContents(
+        contents: Transferable?,
+        owner: ClipboardOwner?,
+    ) = delegate.setContents(contents, owner)
 }
