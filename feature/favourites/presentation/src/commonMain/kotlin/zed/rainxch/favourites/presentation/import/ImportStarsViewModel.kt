@@ -211,8 +211,18 @@ class ImportStarsViewModel(
                     lastSyncedAt = now,
                 )
 
-            val toggled = runCatching { favouritesRepository.toggleFavorite(favourite) }.isSuccess
-            if (!toggled) return@launch
+            try {
+                // It may have been changed in Details since the list was loaded.
+                if (!candidate.isAlreadyFavourited) {
+                    favouritesRepository.addFavorite(favourite)
+                } else if (favouritesRepository.isFavoriteSync(candidate.repoId)) {
+                    favouritesRepository.toggleFavorite(favourite)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
 
             _state.update { current ->
                 val updated =
