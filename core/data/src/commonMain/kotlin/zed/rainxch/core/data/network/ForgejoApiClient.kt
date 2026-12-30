@@ -12,8 +12,10 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.url
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.network.UnresolvedAddressException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.dto.ForgejoRepoNetworkModel
 import zed.rainxch.core.data.dto.ForgejoSearchResponse
@@ -26,13 +28,13 @@ import java.io.IOException
 
 class ForgejoApiClient(
     host: String,
-    proxyConfig: ProxyConfig = ProxyConfig.System,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
     hostTokenRepository: HostTokenRepository,
 ) {
     private val baseUrl: String = "https://$host/api/v1"
 
     private val client: HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) {
                 json(JSON)
             }
@@ -74,13 +76,7 @@ class ForgejoApiClient(
         repo: String,
         perPage: Int = 50,
         page: Int = 1,
-    ): Result<List<ReleaseNetwork>> =
-        client.executeRequest {
-            get("$baseUrl/repos/$owner/$repo/releases") {
-                parameter("limit", perPage)
-                parameter("page", page)
-            }
-        }
+    ): Result<List<ReleaseNetwork>> = client.getForgejoReleases("$baseUrl/repos/$owner/$repo/releases", perPage, page)
 
     suspend fun getLatestRelease(
         owner: String,
@@ -137,4 +133,21 @@ class ForgejoApiClient(
                 isLenient = true
             }
     }
+}
+
+// Forgejo answers 404 when a repo has its releases turned off, and also when the repo is gone or private.
+internal suspend fun HttpClient.getForgejoReleases(
+    url: String,
+    perPage: Int,
+    page: Int,
+): Result<List<ReleaseNetwork>> {
+    var isMissing = false
+    val releases =
+        executeRequest<List<ReleaseNetwork>> {
+            get(url) {
+                parameter("limit", perPage)
+                parameter("page", page)
+            }.also { isMissing = it.status == HttpStatusCode.NotFound }
+        }
+    return if (isMissing) Result.success(emptyList()) else releases
 }

@@ -12,57 +12,48 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.failed_to_load_repositories
+import zed.rainxch.githubstore.core.presentation.res.import_stars_user_not_found
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 class ImportStarsViewModel(
     private val starredRepository: StarredRepository,
     private val favouritesRepository: FavouritesRepository,
+    private val logger: KomiStoreLogger,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ImportStarsState())
-    val state =
-        _state
-            .map { it.withDerived() }
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = ImportStarsState(),
-            )
+    val state = _state.asStateFlow()
 
     private val _events = Channel<ImportStarsEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
     private var importJob: Job? = null
 
-    private fun ImportStarsState.withDerived(): ImportStarsState {
-        val query = searchQuery.trim().lowercase()
-        val filtered =
-            if (query.isBlank()) {
-                candidates
-            } else {
-                candidates
-                    .filter { candidate ->
-                        candidate.name.lowercase().contains(query) ||
-                            candidate.owner.lowercase().contains(query) ||
-                            (candidate.description?.lowercase()?.contains(query) == true)
-                    }.toImmutableList()
-            }
-        return copy(
-            filteredCandidates = filtered,
-            pendingCount = candidates.count { !it.isAlreadyFavourited },
-        )
+    init {
+        viewModelScope.launch {
+            _state
+                .distinctUntilChanged(ImportStarsState::hasSameFilterInputs)
+                .map { it.withFilteredCandidates() }
+                .flowOn(Dispatchers.Default)
+                .collect { result -> _state.update { it.applyFilterResult(result) } }
+        }
     }
 
     fun onAction(action: ImportStarsAction) {
@@ -172,20 +163,27 @@ class ImportStarsViewModel(
                                 )
                             }
                         _state.update {
-                            it.copy(
-                                isImporting = false,
-                                importedUsername = username,
-                                candidates = candidates.toImmutableList(),
-                                phase = ImportStarsState.Phase.Results,
-                            )
+                            it
+                                .copy(
+                                    isImporting = false,
+                                    importedUsername = username,
+                                    candidates = candidates.toImmutableList(),
+                                    phase = ImportStarsState.Phase.Results,
+                                ).withFilteredCandidates()
                         }
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
+                        logger.error("Stars import failed", error)
                         _state.update {
                             it.copy(
                                 isImporting = false,
-                                errorMessage = error.message ?: "Failed to import stars",
+                                errorMessage =
+                                    if (error is UserNotFoundException) {
+                                        getString(Res.string.import_stars_user_not_found)
+                                    } else {
+                                        error.toLoadErrorMessage(Res.string.failed_to_load_repositories)
+                                    },
                             )
                         }
                     },
@@ -211,8 +209,18 @@ class ImportStarsViewModel(
                     lastSyncedAt = now,
                 )
 
-            val toggled = runCatching { favouritesRepository.toggleFavorite(favourite) }.isSuccess
-            if (!toggled) return@launch
+            try {
+                // It may have been changed in Details since the list was loaded.
+                if (!candidate.isAlreadyFavourited) {
+                    favouritesRepository.addFavorite(favourite)
+                } else if (favouritesRepository.isFavoriteSync(candidate.repoId)) {
+                    favouritesRepository.toggleFavorite(favourite)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
 
             _state.update { current ->
                 val updated =
@@ -255,8 +263,14 @@ class ImportStarsViewModel(
                         lastSyncedAt = now,
                     )
 
-                runCatching { favouritesRepository.toggleFavorite(favourite) }
-                    .onSuccess { addedIds += candidate.repoId }
+                try {
+                    favouritesRepository.addFavorite(favourite)
+                    addedIds += candidate.repoId
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
             }
 
             _state.update { current ->

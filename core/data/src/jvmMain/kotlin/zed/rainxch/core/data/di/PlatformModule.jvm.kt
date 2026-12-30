@@ -2,12 +2,14 @@ package zed.rainxch.core.data.di
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import kotlinx.coroutines.flow.first
 import org.koin.dsl.module
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.initDatabase
 import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.services.DesktopApkInspector
 import zed.rainxch.core.data.services.DesktopDownloadProgressNotifier
 import zed.rainxch.core.data.services.DesktopDownloader
@@ -33,9 +35,11 @@ import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
+import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 import zed.rainxch.core.domain.system.ExternalAppScanner
@@ -49,10 +53,13 @@ actual val corePlatformModule =
     module {
 
         single<Downloader> {
+            val tweaksRepository = get<TweaksRepository>()
             DesktopDownloader(
                 files = get(),
                 tokenStore = get(),
                 digestVerifier = get(),
+                proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DOWNLOAD),
+                pickedArchivesDir = { tweaksRepository.getDownloadDirectory().first() },
             )
         }
 

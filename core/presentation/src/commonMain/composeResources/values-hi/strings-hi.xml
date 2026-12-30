@@ -50,9 +50,7 @@
     <string name="unlock_full_experience">पूरा अनुभव अनलॉक\nकरें</string>
 
     <string name="more_requests">और अनुरोध</string>
-    <string name="more_requests_description">
-        ज़्यादा API रेट लिमिट पाने और रुकावटों से बचने के लिए साइन इन करें।
-    </string>
+    <string name="more_requests_description">ज़्यादा API रेट लिमिट पाने और रुकावटों से बचने के लिए साइन इन करें।</string>
 
     <string name="sign_in_with_github">GitHub से साइन इन करें</string>
 
@@ -603,6 +601,10 @@
     <string name="variant_picker_pinned_badge">पिन किया गया</string>
     <string name="assets_section_available">उपलब्ध</string>
     <string name="assets_section_your_app">आपका ऐप</string>
+    <string name="assets_section_archives">आर्काइव</string>
+    <string name="archive_save_action">आर्काइव सहेजें</string>
+    <string name="archive_saved">%1$s में सहेजा गया</string>
+    <string name="archive_save_failed">%1$s को सहेजा नहीं जा सका</string>
     <string name="variant_picker_open">वेरिएंट चुनें</string>
     <string name="variant_picker_open_filter">फ़िल्टर समायोजित करें</string>
     <string name="variant_first_pin_toast">भविष्य के अपडेट %1$s वेरिएंट को प्राथमिकता देंगे। ऐप सेटिंग्स में किसी भी समय बदलें।</string>
@@ -1021,6 +1023,7 @@
     <string name="import_stars_title">उपयोगकर्ता नाम से तारांकित रिपो आयात करें</string>
     <string name="import_stars_subtitle">किसी भी GitHub उपयोगकर्ता नाम को दर्ज करें, उनके सार्वजनिक तारांकित रिपो ब्राउज़ करें और अपने पसंदीदा में जोड़ें। साइन-इन की ज़रूरत नहीं।</string>
     <string name="import_stars_hint">GitHub उपयोगकर्ता नाम</string>
+    <string name="import_stars_user_not_found">इस नाम का कोई GitHub उपयोगकर्ता नहीं है।</string>
     <string name="import_stars_button">तारांकित रिपो देखें</string>
     <string name="import_stars_header_count">@%1$s · %2$d तारांकित रिपो</string>
     <string name="import_stars_search_hint">मालिक / रिपो / विवरण खोजें</string>
@@ -1097,6 +1100,8 @@
     <string name="apps_updates_banner_title_other">%1$d अपडेट उपलब्ध</string>
     <string name="cd_back">वापस</string>
     <string name="cd_image">छवि</string>
+    <string name="cd_markdown_quote">उद्धरण</string>
+    <string name="cd_markdown_code_block">कोड ब्लॉक</string>
     <string name="common_see_all">सभी देखें ›</string>
     <string name="custom_forges_dialog_builtin_note">Codeberg, gitea.com और git.disroot.org पहले से डिफ़ॉल्ट रूप से खोजे जाते हैं — आपको उन्हें यहाँ जोड़ने की ज़रूरत नहीं है। इस सूची का उपयोग केवल अपने सेल्फ-होस्टेड Forgejo या Gitea के लिए करें।</string>
     <string name="details_about_screen_title">परिचय</string>
@@ -1301,6 +1306,12 @@
     <string name="tweaks_sources_mirror_default">डिफ़ॉल्ट (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">हम इंस्टॉलर रखते हैं ताकि अपडेट तेज़ी से फिर शुरू हो सकें।</string>
     <string name="tweaks_storage_downloaded_apks_clear">साफ़ करें</string>
+    <string name="tweaks_storage_download_dir_title">सहेजे गए आर्काइव का फ़ोल्डर</string>
+    <string name="tweaks_storage_download_dir_default">डाउनलोड फ़ोल्डर</string>
+    <string name="tweaks_storage_download_dir_pick">फ़ोल्डर बदलें</string>
+    <string name="tweaks_storage_download_dir_pick_title">सहेजे गए आर्काइव के लिए फ़ोल्डर चुनें</string>
+    <string name="tweaks_storage_download_dir_reset">डिफ़ॉल्ट इस्तेमाल करें</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s में सहेजा नहीं जा सकता। आर्काइव डाउनलोड फ़ोल्डर में जाते हैं।</string>
     <string name="tweaks_storage_downloaded_apks_title">डाउनलोड किए गए APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">उपयोग में: %1$s</string>
@@ -1516,6 +1527,8 @@
     <string name="repo_layout_title">रिपॉज़िटरी लेआउट</string>
     <string name="repo_layout_list">सूची</string>
     <string name="repo_layout_grid">ग्रिड</string>
+    <string name="details_seed_colors_title">ऐप आइकन के रंग</string>
+    <string name="details_seed_colors_description">विवरण पेज अपना एक्सेंट रंग ऐप आइकन या मालिक के अवतार से लेता है</string>
     <string name="apps_tag_updates_ignored">अपडेट अनदेखे किए गए</string>
     <string name="apps_tag_skipped">%1$s छोड़ा गया</string>
     <string name="apps_tag_asset_filter">एसेट फ़िल्टर</string>

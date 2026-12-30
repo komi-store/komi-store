@@ -7,7 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
@@ -15,22 +15,25 @@ import kotlinx.coroutines.sync.withLock
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 
 class TranslationClientProvider(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
 
+    private val startupProxyConfig = proxyConfigFlow.value
+
     @Volatile
-    private var currentClient: HttpClient = createPlatformHttpClient(proxyConfigFlow.value)
+    private var currentClient: HttpClient = createPlatformHttpClient(proxyConfigFlow)
 
     init {
         proxyConfigFlow
-            .drop(1)
+            // Not drop(1): the saved proxy can load before this collector starts.
+            .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { config ->
+            .onEach { _ ->
                 mutex.withLock {
 
-                    val replacement = createPlatformHttpClient(config)
+                    val replacement = createPlatformHttpClient(proxyConfigFlow)
                     val previous = currentClient
                     currentClient = replacement
                     previous.close()

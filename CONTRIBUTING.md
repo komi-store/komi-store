@@ -236,7 +236,7 @@ AI coding tools are welcome. These keep such PRs easy to review:
 
 ## Translations
 
-Komi Store ships in 14 languages. String resources live in:
+Komi Store ships in 15 languages. String resources live in:
 
 ```text
 core/presentation/src/commonMain/composeResources/
@@ -250,6 +250,7 @@ core/presentation/src/commonMain/composeResources/
   values-ja/strings-ja.xml       # Japanese
   values-ko/strings-ko.xml       # Korean
   values-pl/strings-pl.xml       # Polish
+  values-pt-rBR/strings-pt-rBR.xml  # Portuguese (Brazil)
   values-ru/strings-ru.xml       # Russian
   values-tr/strings-tr.xml       # Turkish
   values-zh-rCN/strings-zh-rCN.xml  # Chinese (Simplified)

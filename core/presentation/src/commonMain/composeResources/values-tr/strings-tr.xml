@@ -50,8 +50,7 @@
     <string name="unlock_full_experience">Tam Deneyimi Keşfedin</string>
 
     <string name="more_requests">Daha Fazla İstek</string>
-    <string name="more_requests_description">
-        Daha yüksek API hız sınırları elde etmek ve kesintileri önlemek için oturum açın. </string>
+    <string name="more_requests_description">Daha yüksek API hız sınırları elde etmek ve kesintileri önlemek için oturum açın.</string>
 
     <string name="sign_in_with_github">Github ile giriş yap</string>
 
@@ -603,6 +602,10 @@
     <string name="variant_picker_pinned_badge">Sabitlendi</string>
     <string name="assets_section_available">Mevcut</string>
     <string name="assets_section_your_app">Uygulamanız</string>
+    <string name="assets_section_archives">Arşivler</string>
+    <string name="archive_save_action">Arşivi kaydet</string>
+    <string name="archive_saved">Kaydedildi: %1$s</string>
+    <string name="archive_save_failed">%1$s kaydedilemedi</string>
     <string name="variant_picker_open">Varyant seç</string>
     <string name="variant_picker_open_filter">Filtreyi düzenle</string>
     <string name="variant_first_pin_toast">Sonraki güncellemeler %1$s varyantını tercih edecek. Bunu uygulama ayarlarından istediğiniz zaman değiştirebilirsiniz.</string>
@@ -1020,6 +1023,7 @@
     <string name="import_stars_title">Kullanıcı adıyla yıldızlı depoları içe aktar</string>
     <string name="import_stars_subtitle">Herhangi bir GitHub kullanıcı adı gir, herkese açık yıldızlı repolarına göz at ve favorilerine ekle. Giriş yapmana gerek yok.</string>
     <string name="import_stars_hint">GitHub kullanıcı adı</string>
+    <string name="import_stars_user_not_found">Bu ada sahip bir GitHub kullanıcısı yok.</string>
     <string name="import_stars_button">Yıldızlı depoları göster</string>
     <string name="import_stars_header_count">@%1$s · %2$d yıldızlı depo</string>
     <string name="import_stars_search_hint">Sahip / repo / açıklama ara</string>
@@ -1109,6 +1113,8 @@
     <string name="apps_updates_banner_title_other">%1$d güncelleme mevcut</string>
     <string name="cd_back">Geri</string>
     <string name="cd_image">Resim</string>
+    <string name="cd_markdown_quote">Alıntı</string>
+    <string name="cd_markdown_code_block">Kod bloğu</string>
     <string name="common_see_all">Tümünü gör ›</string>
     <string name="custom_forges_dialog_builtin_note">Codeberg, gitea.com ve git.disroot.org zaten varsayılan olarak aranır — bunları buraya eklemenize gerek yok. Bu listeyi yalnızca kendi self-hosted Forgejo veya Gitea örneğiniz için kullanın.</string>
     <string name="details_about_screen_title">Hakkında</string>
@@ -1313,6 +1319,12 @@
     <string name="tweaks_sources_mirror_default">Varsayılan (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Güncellemelerin hızlı devam etmesi için yükleyicileri saklarız.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Temizle</string>
+    <string name="tweaks_storage_download_dir_title">Kaydedilen arşivlerin klasörü</string>
+    <string name="tweaks_storage_download_dir_default">İndirilenler klasörü</string>
+    <string name="tweaks_storage_download_dir_pick">Klasörü değiştir</string>
+    <string name="tweaks_storage_download_dir_pick_title">Kaydedilen arşivler için bir klasör seçin</string>
+    <string name="tweaks_storage_download_dir_reset">Varsayılanı kullan</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s konumuna kaydedilemiyor. Arşivler İndirilenler klasörüne gider.</string>
     <string name="tweaks_storage_downloaded_apks_title">İndirilen APK'lar</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">Kullanılıyor: %1$s</string>
@@ -1512,6 +1524,8 @@
     <string name="repo_layout_title">Depo düzeni</string>
     <string name="repo_layout_list">Liste</string>
     <string name="repo_layout_grid">Izgara</string>
+    <string name="details_seed_colors_title">Uygulama simgesinden renkler</string>
+    <string name="details_seed_colors_description">Detay sayfası vurgu rengini uygulama simgesinden veya sahibinin avatarından alır</string>
     <string name="apps_tag_updates_ignored">Güncellemeler yok sayıldı</string>
     <string name="apps_tag_skipped">%1$s atlandı</string>
     <string name="apps_tag_asset_filter">Varlık filtresi</string>

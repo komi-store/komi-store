@@ -38,9 +38,7 @@
     <string name="unlock_full_experience">Desbloquea la experiencia\ncompleta</string>
 
     <string name="more_requests">Más solicitudes</string>
-    <string name="more_requests_description">
-        Inicia sesión para obtener límites de API más altos y evitar interrupciones.
-    </string>
+    <string name="more_requests_description">Inicia sesión para obtener límites de API más altos y evitar interrupciones.</string>
 
     <string name="sign_in_with_github">Iniciar sesión con GitHub</string>
 
@@ -572,6 +570,10 @@
     <string name="variant_picker_pinned_badge">Fijada</string>
     <string name="assets_section_available">Disponibles</string>
     <string name="assets_section_your_app">Tu app</string>
+    <string name="assets_section_archives">Archivos comprimidos</string>
+    <string name="archive_save_action">Guardar comprimido</string>
+    <string name="archive_saved">Guardado en %1$s</string>
+    <string name="archive_save_failed">No se pudo guardar %1$s</string>
     <string name="variant_picker_open">Elegir variante</string>
     <string name="variant_picker_open_filter">Ajustar filtro</string>
     <string name="variant_first_pin_toast">Las próximas actualizaciones preferirán la variante %1$s. Cámbialo cuando quieras desde los ajustes de la app.</string>
@@ -989,6 +991,7 @@
     <string name="import_stars_title">Importar repos destacados por nombre de usuario</string>
     <string name="import_stars_subtitle">Introduce cualquier nombre de usuario de GitHub para explorar sus repositorios destacados públicos y añadirlos a tus favoritos. Sin inicio de sesión.</string>
     <string name="import_stars_hint">Nombre de usuario de GitHub</string>
+    <string name="import_stars_user_not_found">No hay ningún usuario de GitHub con ese nombre.</string>
     <string name="import_stars_button">Ver repos destacados</string>
     <string name="import_stars_header_count">@%1$s · %2$d repos destacados</string>
     <string name="import_stars_search_hint">Buscar propietario / repo / descripción</string>
@@ -1062,6 +1065,8 @@
     <string name="apps_updates_banner_title_other">%1$d actualizaciones disponibles</string>
     <string name="cd_back">Atrás</string>
     <string name="cd_image">Imagen</string>
+    <string name="cd_markdown_quote">Cita</string>
+    <string name="cd_markdown_code_block">Bloque de código</string>
     <string name="common_see_all">Ver todo ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d host</item>
@@ -1278,6 +1283,12 @@
     <string name="tweaks_sources_mirror_default">Predeterminado (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Conservamos los instaladores para que las actualizaciones se reanuden rápido.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Borrar</string>
+    <string name="tweaks_storage_download_dir_title">Carpeta para archivos comprimidos</string>
+    <string name="tweaks_storage_download_dir_default">Carpeta Descargas</string>
+    <string name="tweaks_storage_download_dir_pick">Cambiar carpeta</string>
+    <string name="tweaks_storage_download_dir_pick_title">Elige una carpeta para los archivos comprimidos</string>
+    <string name="tweaks_storage_download_dir_reset">Usar la predeterminada</string>
+    <string name="tweaks_storage_download_dir_unavailable">No se puede guardar en %1$s. Los archivos comprimidos van a la carpeta Descargas.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK descargados</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">En uso: %1$s</string>
@@ -1480,6 +1491,8 @@
     <string name="repo_layout_title">Diseño del repositorio</string>
     <string name="repo_layout_list">Lista</string>
     <string name="repo_layout_grid">Cuadrícula</string>
+    <string name="details_seed_colors_title">Colores del icono de la app</string>
+    <string name="details_seed_colors_description">La página de detalles toma su color de acento del icono de la app o del avatar del propietario</string>
     <string name="apps_tag_updates_ignored">Actualizaciones ignoradas</string>
     <string name="apps_tag_skipped">Omitido %1$s</string>
     <string name="apps_tag_asset_filter">Filtro de recursos</string>

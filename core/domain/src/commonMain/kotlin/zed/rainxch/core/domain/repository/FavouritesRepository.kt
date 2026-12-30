@@ -10,6 +10,8 @@ interface FavouritesRepository {
 
     suspend fun isFavoriteSync(repoId: Long): Boolean
 
+    suspend fun addFavorite(repo: FavoriteRepo)
+
     suspend fun toggleFavorite(repo: FavoriteRepo)
 
     suspend fun updateFavoriteInstallStatus(

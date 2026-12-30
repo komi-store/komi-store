@@ -63,6 +63,7 @@ class InstalledAppUpdatesTest {
 
     private fun app(
         installedVersion: String = "1.0.0",
+        installedVersionName: String? = "1.0.0",
         installedVersionCode: Long = 100L,
         latestVersion: String? = "2.0.0",
         latestVersionCode: Long? = 200L,
@@ -74,7 +75,7 @@ class InstalledAppUpdatesTest {
     ): InstalledApp =
         testInstalledApp(
             installedVersion = installedVersion,
-            installedVersionName = "1.0.0",
+            installedVersionName = installedVersionName,
             installedVersionCode = installedVersionCode,
             latestVersion = latestVersion,
             latestVersionName = latestVersionName,
@@ -252,6 +253,24 @@ class InstalledAppUpdatesTest {
             )
         assertTrue(result.isUpdateAvailable)
         assertEquals(500L, result.latestVersionCode)
+    }
+
+    @Test
+    fun a_stable_installed_over_a_nightly_snapshot_does_not_lend_it_its_version_code() {
+        val result =
+            app(
+                latestVersion = "nightly-0.1.3-1060-gabcdef1-20261228-120000",
+                latestVersionCode = null,
+            ).confirmInstall(
+                tag = "v0.1.4",
+                assetName = "a",
+                assetUrl = "u",
+                versionName = "0.1.4",
+                versionCode = 5L,
+                signingFingerprint = null,
+                at = 1L,
+            )
+        assertEquals(null, result.latestVersionCode)
     }
 
     @Test
@@ -503,13 +522,13 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun observeExternalInstallKeepsInstalledTagBelowTheSnapshot() {
+    fun an_external_build_below_the_snapshot_records_the_device_version() {
         val result =
             app().observeExternalInstall(
                 versionName = "1.2.0",
                 versionCode = 120L,
             )
-        assertEquals("1.0.0", result.installedVersion)
+        assertEquals("1.2.0", result.installedVersion)
         assertEquals("1.2.0", result.installedVersionName)
         assertEquals(120L, result.installedVersionCode)
         assertTrue(result.isUpdateAvailable)
@@ -539,13 +558,240 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
-    fun observeExternalInstallKeepsTagForABuildTheSnapshotDoesNotName() {
+    fun an_external_build_the_snapshot_does_not_name_records_the_device_version() {
         val result =
             app(latestVersionCode = null).observeExternalInstall(
                 versionName = "2.1.0-dev",
                 versionCode = 210L,
             )
-        assertEquals("1.0.0", result.installedVersion)
+        assertEquals("2.1.0-dev", result.installedVersion)
+    }
+
+    private fun updatedPastTheNewestRelease(): InstalledApp =
+        app(
+            installedVersion = "v1.0.0",
+            latestVersion = "v1.1.0",
+            latestVersionCode = null,
+        ).observeExternalInstall(
+            versionName = "1.2.0",
+            versionCode = 120L,
+        )
+
+    private fun isOffered(
+        app: InstalledApp,
+        releaseTag: String,
+    ): Boolean {
+        val verdict =
+            UpdateVerdict.decide(
+                installed =
+                    UpdateVerdict.Installed(
+                        tag = app.installedVersion,
+                        versionCode = app.installedVersionCode,
+                        versionName = app.installedVersionName,
+                    ),
+                stored =
+                    UpdateVerdict.Stored(
+                        latestTag = app.latestVersion,
+                        latestVersionCode = app.latestVersionCode,
+                        publishedAt = "2026-09-01T00:00:00Z",
+                        wasUpdateAvailable = app.isUpdateAvailable,
+                    ),
+                matched = UpdateVerdict.Matched(tag = releaseTag, publishedAt = "2026-09-01T00:00:00Z", isPrerelease = false),
+                skippedTag = null,
+            )
+        return verdict.isUpdateAvailable
+    }
+
+    @Test
+    fun an_external_update_past_the_newest_release_is_not_offered_that_release() {
+        val observed = updatedPastTheNewestRelease()
+
+        assertEquals("1.2.0", observed.installedVersion)
+        assertFalse(observed.isUpdateAvailable)
+        assertFalse(isOffered(observed, "v1.1.0"))
+        assertFalse(isOffered(observed, "v1.2.0"))
+    }
+
+    @Test
+    fun a_newer_release_is_offered_after_an_external_update() {
+        assertTrue(isOffered(updatedPastTheNewestRelease(), "v1.3.0"))
+    }
+
+    @Test
+    fun going_back_outside_the_app_offers_the_newest_release_again() {
+        val observed =
+            updatedPastTheNewestRelease().observeExternalInstall(
+                versionName = "1.0.5",
+                versionCode = 105L,
+            )
+
+        assertEquals("1.0.5", observed.installedVersion)
+        assertTrue(observed.isUpdateAvailable)
+        assertTrue(isOffered(observed, "v1.1.0"))
+    }
+
+    @Test
+    fun a_row_without_a_snapshot_follows_the_device_back() {
+        val observed =
+            app(
+                installedVersion = "v2.0.0",
+                installedVersionName = "2.0.0",
+                installedVersionCode = 200L,
+                latestVersion = null,
+                latestVersionCode = null,
+            ).observeExternalInstall(
+                versionName = "1.0.0",
+                versionCode = 100L,
+            )
+
+        assertEquals("1.0.0", observed.installedVersion)
+        assertTrue(isOffered(observed, "v2.0.0"))
+    }
+
+    @Test
+    fun a_repository_that_names_builds_unlike_its_tags_keeps_the_installed_tag() {
+        val observed =
+            app(
+                installedVersion = "v5.0.1",
+                installedVersionName = "19.16.39",
+                latestVersion = "v5.0.2",
+                latestVersionCode = null,
+            ).observeExternalInstall(
+                versionName = "19.16.40",
+                versionCode = 191_640L,
+            )
+
+        assertEquals("v5.0.1", observed.installedVersion)
+        assertTrue(isOffered(observed, "v5.0.2"))
+    }
+
+    @Test
+    fun a_rolling_tag_keeps_the_installed_tag() {
+        listOf("nightly", "latest").forEach { rollingTag ->
+            val observed =
+                app(
+                    installedVersion = rollingTag,
+                    latestVersion = rollingTag,
+                    latestVersionCode = null,
+                ).observeExternalInstall(
+                    versionName = "1.2.0",
+                    versionCode = 120L,
+                )
+
+            assertEquals(rollingTag, observed.installedVersion)
+        }
+    }
+
+    // The digit in the hash reads as version 1, which would otherwise match the name 1.0.0.
+    @Test
+    fun a_commit_hash_tag_keeps_the_installed_tag() {
+        val observed =
+            app(
+                installedVersion = "a1b2c3d",
+                latestVersion = "a9f3e21",
+                latestVersionCode = null,
+            ).observeExternalInstall(
+                versionName = "1.1.0",
+                versionCode = 110L,
+            )
+
+        assertEquals("a1b2c3d", observed.installedVersion)
+    }
+
+    @Test
+    fun an_unreadable_version_name_keeps_the_installed_tag() {
+        listOf(SystemPackageInfo.UNKNOWN_VERSION_NAME, "", " ", null).forEach { versionName ->
+            val observed =
+                app(
+                    installedVersion = "v1.0.0",
+                    latestVersion = "v1.1.0",
+                    latestVersionCode = null,
+                ).observeExternalInstall(
+                    versionName = versionName,
+                    versionCode = 120L,
+                )
+
+            assertEquals("v1.0.0", observed.installedVersion)
+        }
+    }
+
+    @Test
+    fun the_installed_version_written_another_way_keeps_its_tag() {
+        listOf("2.0.0-beta", "v2.0.0-beta", "2.0.0-BETA").forEach { versionName ->
+            listOf("v1.9.0", "v2.0.0-beta").forEach { latestTag ->
+                val observed =
+                    app(
+                        installedVersion = "v2.0.0-beta",
+                        installedVersionName = "2.0.0-beta",
+                        latestVersion = latestTag,
+                        latestVersionCode = null,
+                    ).observeExternalInstall(
+                        versionName = versionName,
+                        versionCode = 201L,
+                    )
+
+                assertEquals("v2.0.0-beta", observed.installedVersion)
+                assertFalse(isOffered(observed, "v2.0.0-beta"))
+            }
+        }
+    }
+
+    @Test
+    fun an_external_build_that_only_adds_a_suffix_keeps_the_installed_tag() {
+        listOf("1.1.0-foss", "1.1.0-1001-gbb40a7307").forEach { versionName ->
+            val observed =
+                app(
+                    installedVersion = "v1.1.0",
+                    installedVersionName = "1.1.0",
+                    latestVersion = "v1.1.0",
+                    latestVersionCode = null,
+                ).observeExternalInstall(
+                    versionName = versionName,
+                    versionCode = 125L,
+                )
+
+            assertEquals("v1.1.0", observed.installedVersion)
+            assertFalse(isOffered(observed, "v1.1.0"))
+        }
+    }
+
+    @Test
+    fun a_newer_code_with_a_lower_name_keeps_the_tag() {
+        listOf(200L, null).forEach { latestVersionCode ->
+            val observed =
+                app(
+                    installedVersion = "v2.0.0",
+                    installedVersionName = "2.0.0",
+                    installedVersionCode = 200L,
+                    latestVersion = "v2.0.0",
+                    latestVersionCode = latestVersionCode,
+                ).observeExternalInstall(
+                    versionName = "2.0.0-dev",
+                    versionCode = 205L,
+                )
+
+            assertEquals("v2.0.0", observed.installedVersion)
+            assertFalse(isOffered(observed, "v2.0.0"))
+            assertTrue(isOffered(observed, "v2.1.0"))
+        }
+    }
+
+    @Test
+    fun a_version_name_in_another_case_is_ordered_like_its_tag() {
+        val observed =
+            app(
+                installedVersion = "v1.1.0-beta.1",
+                installedVersionName = "1.1.0-BETA.1",
+                latestVersion = "v1.1.0-beta.1",
+                latestVersionCode = null,
+            ).observeExternalInstall(
+                versionName = "1.1.0-BETA.2",
+                versionCode = 120L,
+            )
+
+        assertFalse(isOffered(observed, "v1.1.0-beta.1"))
+        assertFalse(isOffered(observed, "v1.1.0-beta.2"))
+        assertTrue(isOffered(observed, "v1.1.0-beta.3"))
     }
 
     @Test
