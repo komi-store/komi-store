@@ -174,6 +174,10 @@ class FeedViewModel(
                 }
             }
 
+            is FeedAction.OnReposVisible -> {
+                viewModelScope.launch { feedRepository.markShown(action.repoIds) }
+            }
+
             is FeedAction.OnMarkAsSeen -> {
                 viewModelScope.launch {
                     val repo = action.repo
@@ -325,6 +329,10 @@ class FeedViewModel(
         viewModelScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
+                    // hasMore too, or a failed load would make the empty list ask for more without end.
+                    feedRepos = emptyList()
+                    hasMore = false
+                    rebuild()
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
                     scrollToTopOnReload = true
