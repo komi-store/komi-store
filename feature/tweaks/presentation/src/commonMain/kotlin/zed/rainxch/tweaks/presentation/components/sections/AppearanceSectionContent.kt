@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.isDesktop
+import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
@@ -113,6 +114,20 @@ fun appearanceSectionContent(
                             KomiSwitch(
                                 checked = state.isAmoledThemeEnabled,
                                 onCheckedChange = { onAction(TweaksAction.OnAmoledThemeToggled(it)) },
+                            )
+                        },
+                    )
+                }
+
+                // Mono keeps its own colors on every page, so the switch would do nothing there.
+                if (state.selectedAccent != AccentId.MONO) {
+                    SettingsRow(
+                        title = stringResource(Res.string.details_seed_colors_title),
+                        subtitle = stringResource(Res.string.details_seed_colors_description),
+                        trailing = {
+                            KomiSwitch(
+                                checked = state.detailsSeedColorsEnabled,
+                                onCheckedChange = { onAction(TweaksAction.OnDetailsSeedColorsToggled(it)) },
                             )
                         },
                     )

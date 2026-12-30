@@ -1,9 +1,9 @@
 package zed.rainxch.details.presentation.components.sections
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,58 +37,43 @@ import org.intellij.markdown.parser.MarkdownParser
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import zed.rainxch.core.domain.utils.applyThemeAwareImages
-import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
-import zed.rainxch.core.presentation.components.text.KomiText
-import zed.rainxch.core.presentation.components.text.KomiTextRole
-import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.components.buttons.KomiButton
+import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
+import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownColors
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownTypography
+import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
+import zed.rainxch.core.presentation.components.text.KomiText
+import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.utils.ProvideLanguageLinkInterceptor
 import zed.rainxch.details.presentation.utils.splitMarkdownIntoChunks
-import zed.rainxch.githubstore.core.presentation.res.*
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.about_this_app
+import zed.rainxch.githubstore.core.presentation.res.translation_card_title
 import kotlin.math.abs
 
 fun LazyListScope.about(
     readmeMarkdown: String,
     readmeLanguage: String?,
+    targetLanguageCode: String = "en",
     onTranslateLanguage: ((String) -> Unit)? = null,
     onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     item {
-        val colors = LocalPersonality.current.colors
         Spacer(Modifier.height(20.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                KomiText(
-                    text = stringResource(Res.string.about_this_app),
-                    role = KomiTextRole.SectionTitle,
-                    color = colors.onBackground,
-                )
-                readmeLanguage?.let {
-                    KomiText(
-                        text = it,
-                        role = KomiTextRole.Caption,
-                        color = colors.outline,
-                    )
-                }
-            }
-        }
+        AboutHeader(
+            readmeLanguage = readmeLanguage,
+            showTranslateButton = onTranslateLanguage != null && readmeMarkdown.isNotBlank(),
+            onTranslateClick = { onTranslateLanguage?.invoke(targetLanguageCode) },
+        )
         Spacer(Modifier.height(8.dp))
     }
 
     item(key = "about_markdown") {
-        val isDark = isSystemInDarkTheme()
+        val isDark = LocalPersonality.current.colors.isDark
         val raw = applyThemeAwareImages(readmeMarkdown, isDark = isDark)
 
         val probeClient = koinInject<io.ktor.client.HttpClient>(
@@ -114,6 +101,53 @@ fun LazyListScope.about(
                 isDark = isDark,
                 imageTransformer = imageTransformer,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutHeader(
+    readmeLanguage: String?,
+    showTranslateButton: Boolean,
+    onTranslateClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalPersonality.current.colors
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            KomiText(
+                text = stringResource(Res.string.about_this_app),
+                role = KomiTextRole.SectionTitle,
+                color = colors.onBackground,
+            )
+            readmeLanguage?.let {
+                KomiText(
+                    text = it,
+                    role = KomiTextRole.Caption,
+                    color = colors.outline,
+                )
+            }
+        }
+        if (showTranslateButton) {
+            KomiButton(
+                onClick = onTranslateClick,
+                label = stringResource(Res.string.translation_card_title),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+                leadingIcon = Icons.Outlined.Translate,
             )
         }
     }

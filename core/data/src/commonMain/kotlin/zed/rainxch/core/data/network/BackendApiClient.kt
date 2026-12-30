@@ -24,7 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +34,9 @@ import kotlinx.serialization.json.contentOrNull
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.AnnouncementsResponseDto
 import zed.rainxch.core.data.dto.BackendExploreResponse
+import zed.rainxch.core.data.dto.BackendFeedCandidatesResponse
 import zed.rainxch.core.data.dto.BackendFeedResponse
+import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
 import zed.rainxch.core.data.dto.BackendRepoResponse
 import zed.rainxch.core.data.dto.BackendSearchResponse
 import zed.rainxch.core.data.dto.ExternalMatchRequest
@@ -49,29 +51,32 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import kotlin.coroutines.cancellation.CancellationException
 
 class BackendApiClient(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     private val tokenStore: TokenStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
 
+    private val startupProxyConfig = proxyConfigFlow.value
+
     @Volatile
-    private var httpClient: HttpClient = buildClient(proxyConfigFlow.value)
+    private var httpClient: HttpClient = buildClient()
 
     init {
         proxyConfigFlow
-            .drop(1)
+            // Not drop(1): the saved proxy can load before this collector starts.
+            .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { config ->
+            .onEach { _ ->
                 mutex.withLock {
                     httpClient.close()
-                    httpClient = buildClient(config)
+                    httpClient = buildClient()
                 }
             }.launchIn(scope)
     }
 
-    private fun buildClient(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildClient(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) {
                 json(Json { ignoreUnknownKeys = true })
             }
@@ -166,6 +171,31 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
+                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
+                else -> Result.failure(BackendException(response.status.value))
+            }
+        }
+
+    suspend fun getFeedCandidates(platform: String?): Result<BackendFeedCandidatesResponse> = getFeedFile("feed/candidates", platform)
+
+    suspend fun getFeedTopics(platform: String?): Result<BackendFeedTopicsResponse> = getFeedFile("feed/topics", platform)
+
+    // A few hundred kilobytes, too much for the usual 5 seconds on a weak connection.
+    private suspend inline fun <reified T> getFeedFile(
+        path: String,
+        platform: String?,
+    ): Result<T> =
+        safeCall {
+            val response =
+                httpClient.get(path) {
+                    if (platform != null) parameter("platform", platform)
+                    timeout {
+                        requestTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
+                        socketTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
+                    }
+                }
+            when {
+                response.status.isSuccess() -> Result.success(response.body<T>())
                 response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
                 else -> Result.failure(BackendException(response.status.value))
             }
@@ -519,5 +549,6 @@ class BackendApiClient(
         private const val BASE_URL = BACKEND_BASE_URL
         private const val X_GITHUB_TOKEN_HEADER = "X-GitHub-Token"
         private const val DEFAULT_REFRESH_COOLDOWN_SECONDS = 30L
+        private const val FEED_FILE_TIMEOUT_MILLIS = 10_000L
     }
 }

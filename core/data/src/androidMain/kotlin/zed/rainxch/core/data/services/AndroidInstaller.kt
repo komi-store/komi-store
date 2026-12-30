@@ -17,55 +17,21 @@ import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
-import zed.rainxch.core.domain.utils.AssetArchitectureMatcher
-import zed.rainxch.core.domain.utils.AssetSelector
-import zed.rainxch.core.domain.utils.isAndroidApk
 import java.io.File
 
 class AndroidInstaller(
     private val context: Context,
     private val installerInfoExtractor: InstallerInfoExtractor,
 ) : Installer {
+    private val apkSelector = AndroidApkSelector(Build.SUPPORTED_ABIS.toList())
+
     override fun getApkInfoExtractor(): InstallerInfoExtractor = installerInfoExtractor
 
-    override fun detectSystemArchitecture(): SystemArchitecture {
-        val arch = Build.SUPPORTED_ABIS.firstOrNull() ?: return SystemArchitecture.UNKNOWN
-        return when {
-            arch.contains("arm64") || arch.contains("aarch64") -> SystemArchitecture.AARCH64
-            arch.contains("armeabi") -> SystemArchitecture.ARM
-            arch.contains("x86_64") -> SystemArchitecture.X86_64
-            arch.contains("x86") -> SystemArchitecture.X86
-            else -> SystemArchitecture.UNKNOWN
-        }
-    }
+    override fun detectSystemArchitecture(): SystemArchitecture = apkSelector.preferredArchitecture
 
-    override fun isAssetInstallable(assetName: String): Boolean {
-        if (!isAndroidApk(assetName)) return false
-        val systemArch = detectSystemArchitecture()
-        return isArchitectureCompatible(assetName.lowercase(), systemArch)
-    }
+    override fun isAssetInstallable(assetName: String): Boolean = apkSelector.isInstallable(assetName)
 
-    private fun isArchitectureCompatible(
-        assetName: String,
-        systemArch: SystemArchitecture,
-    ): Boolean = AssetArchitectureMatcher.isCompatible(assetName, systemArch)
-
-    override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? {
-        if (assets.isEmpty()) return null
-        val systemArch = detectSystemArchitecture()
-        val androidApks = assets.filter { asset -> isAndroidApk(asset.name) }
-        if (androidApks.isEmpty()) return null
-        val compatibleAssets =
-            androidApks.filter { asset ->
-                isArchitectureCompatible(asset.name.lowercase(), systemArch)
-            }
-        val assetsToConsider = compatibleAssets.ifEmpty { androidApks }
-        return AssetSelector.choose(
-            assets = assetsToConsider,
-            deviceArch = systemArch,
-            extensionPriority = listOf(".apk"),
-        )
-    }
+    override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? = apkSelector.choose(assets)
 
     override suspend fun isSupported(extOrMime: String): Boolean {
         val ext = extOrMime.lowercase().removePrefix(".")

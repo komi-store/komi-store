@@ -38,9 +38,7 @@
     <string name="unlock_full_experience">Débloquez l'expérience\ncomplète</string>
 
     <string name="more_requests">Plus de requêtes</string>
-    <string name="more_requests_description">
-        Connectez-vous pour obtenir des limites API plus élevées et éviter les interruptions.
-    </string>
+    <string name="more_requests_description">Connectez-vous pour obtenir des limites API plus élevées et éviter les interruptions.</string>
 
     <string name="sign_in_with_github">Se connecter avec GitHub</string>
 
@@ -573,6 +571,10 @@
     <string name="variant_picker_pinned_badge">Épinglée</string>
     <string name="assets_section_available">Disponibles</string>
     <string name="assets_section_your_app">Votre application</string>
+    <string name="assets_section_archives">Archives</string>
+    <string name="archive_save_action">Enregistrer l'archive</string>
+    <string name="archive_saved">Enregistré dans %1$s</string>
+    <string name="archive_save_failed">Impossible d'enregistrer %1$s</string>
     <string name="variant_picker_open">Choisir la variante</string>
     <string name="variant_picker_open_filter">Ajuster le filtre</string>
     <string name="variant_first_pin_toast">Les futures mises à jour préféreront la variante %1$s. Modifiable à tout moment dans les paramètres de l'application.</string>
@@ -990,6 +992,7 @@
     <string name="import_stars_title">Importer les dépôts étoilés par nom d'utilisateur</string>
     <string name="import_stars_subtitle">Saisissez n'importe quel nom d'utilisateur GitHub pour parcourir ses dépôts étoilés publics et les ajouter à vos favoris. Aucune connexion requise.</string>
     <string name="import_stars_hint">Nom d'utilisateur GitHub</string>
+    <string name="import_stars_user_not_found">Aucun utilisateur GitHub ne porte ce nom.</string>
     <string name="import_stars_button">Voir les dépôts étoilés</string>
     <string name="import_stars_header_count">@%1$s · %2$d dépôts étoilés</string>
     <string name="import_stars_search_hint">Rechercher propriétaire / dépôt / description</string>
@@ -1062,6 +1065,8 @@
     <string name="apps_updates_banner_title_other">%1$d mises à jour disponibles</string>
     <string name="cd_back">Retour</string>
     <string name="cd_image">Image</string>
+    <string name="cd_markdown_quote">Citation</string>
+    <string name="cd_markdown_code_block">Bloc de code</string>
     <string name="common_see_all">Tout voir ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d hôte</item>
@@ -1280,6 +1285,12 @@
     <string name="tweaks_sources_mirror_default">Par défaut (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Nous conservons les installateurs pour que les mises à jour reprennent rapidement.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Effacer</string>
+    <string name="tweaks_storage_download_dir_title">Dossier des archives enregistrées</string>
+    <string name="tweaks_storage_download_dir_default">Dossier Téléchargements</string>
+    <string name="tweaks_storage_download_dir_pick">Changer de dossier</string>
+    <string name="tweaks_storage_download_dir_pick_title">Choisir un dossier pour les archives enregistrées</string>
+    <string name="tweaks_storage_download_dir_reset">Utiliser le dossier par défaut</string>
+    <string name="tweaks_storage_download_dir_unavailable">Impossible d'enregistrer dans %1$s. Les archives vont dans le dossier Téléchargements.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK téléchargés</string>
     <string name="tweaks_storage_empty_size">0 o</string>
     <string name="tweaks_storage_using_label">Utilisation : %1$s</string>
@@ -1438,7 +1449,7 @@
     <string name="paper_nord">Nord</string>
     <string name="appearance_section_paper">Papier</string>
     <string name="bottom_nav_top_charts_title">Classements</string>
-    <string name="cd_more_actions">Plus d\'actions</string>
+    <string name="cd_more_actions">Plus d'actions</string>
     <string name="feed_category_ai">IA</string>
     <string name="feed_category_media">Médias</string>
     <string name="feed_category_networking">Réseau</string>
@@ -1454,7 +1465,7 @@
     <string name="feed_failed_to_load">Impossible de charger le fil</string>
     <string name="feed_browsing">Parcourir</string>
     <string name="feed_loading">Chargement des dernières nouveautés…</string>
-    <string name="feed_offline">Hors ligne — affichage d\'un fil enregistré</string>
+    <string name="feed_offline">Hors ligne — affichage d'un fil enregistré</string>
     <string name="feed_platform_all">Toutes les plateformes</string>
     <string name="feed_platform_picker_title">Choisissez votre OS</string>
     <string name="home_chart_popular">Populaire</string>
@@ -1474,13 +1485,15 @@
     <string name="get_it_on_platform">Obtenir pour %1$s</string>
     <string name="share_link">Partager le lien</string>
     <string name="display_mode_title">Fréquence de rafraîchissement</string>
-    <string name="display_mode_description">Demande une fréquence d\'affichage précise. Automatique laisse le système décider.</string>
+    <string name="display_mode_description">Demande une fréquence d'affichage précise. Automatique laisse le système décider.</string>
     <string name="display_mode_auto">Automatique</string>
     <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
     <string name="show_tabs">Afficher les onglets</string>
     <string name="repo_layout_title">Disposition du dépôt</string>
     <string name="repo_layout_list">Liste</string>
     <string name="repo_layout_grid">Grille</string>
+    <string name="details_seed_colors_title">Couleurs de l'icône de l'application</string>
+    <string name="details_seed_colors_description">La page de détails tire sa couleur d'accent de l'icône de l'application ou de l'avatar du propriétaire</string>
     <string name="apps_tag_updates_ignored">Mises à jour ignorées</string>
     <string name="apps_tag_skipped">%1$s ignoré</string>
     <string name="apps_tag_asset_filter">Filtre de ressources</string>

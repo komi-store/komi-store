@@ -25,7 +25,7 @@
     <string name="updating_x_of_y">Обновление %1$d из %2$d</string>
     <string name="currently_updating">Сейчас: %1$s</string>
 
-    <string name="percent">%1$d%%</string>
+    <string name="percent">%1$d%</string>
 
     <string name="waiting_for_authorization">Ожидание авторизации…</string>
     <string name="signed_in">Вход выполнен!</string>
@@ -40,9 +40,7 @@
     <string name="unlock_full_experience">Открой полный\nдоступ</string>
 
     <string name="more_requests">Больше запросов</string>
-    <string name="more_requests_description">
-        Войди, чтобы получить более высокий лимит API и избежать прерываний.
-    </string>
+    <string name="more_requests_description">Войди, чтобы получить более высокий лимит API и избежать прерываний.</string>
 
     <string name="sign_in_with_github">Войти через GitHub</string>
 
@@ -583,6 +581,10 @@
     <string name="variant_picker_pinned_badge">Закреплено</string>
     <string name="assets_section_available">Доступные</string>
     <string name="assets_section_your_app">Твоё приложение</string>
+    <string name="assets_section_archives">Архивы</string>
+    <string name="archive_save_action">Сохранить архив</string>
+    <string name="archive_saved">Сохранено в %1$s</string>
+    <string name="archive_save_failed">Не удалось сохранить %1$s</string>
     <string name="variant_picker_open">Выбрать вариант</string>
     <string name="variant_picker_open_filter">Настроить фильтр</string>
     <string name="variant_first_pin_toast">Будущие обновления будут предпочитать вариант %1$s. Изменить это можно в любое время в настройках приложения.</string>
@@ -1014,6 +1016,7 @@
     <string name="import_stars_title">Импорт репозиториев со звездой по имени пользователя</string>
     <string name="import_stars_subtitle">Введи любое имя пользователя GitHub, чтобы посмотреть его публичные репозитории со звездой и добавить их в избранное. Вход не требуется.</string>
     <string name="import_stars_hint">Имя пользователя GitHub</string>
+    <string name="import_stars_user_not_found">Нет пользователя GitHub с таким именем.</string>
     <string name="import_stars_button">Показать репозитории со звездой</string>
     <string name="import_stars_header_count">@%1$s · %2$d репозиториев со звездой</string>
     <string name="import_stars_search_hint">Поиск по владельцу / репо / описанию</string>
@@ -1087,6 +1090,8 @@
     <string name="apps_updates_banner_title_other">Доступно обновлений: %1$d</string>
     <string name="cd_back">Назад</string>
     <string name="cd_image">Изображение</string>
+    <string name="cd_markdown_quote">Цитата</string>
+    <string name="cd_markdown_code_block">Блок кода</string>
     <string name="common_see_all">Все ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d хост</item>
@@ -1309,6 +1314,12 @@
     <string name="tweaks_sources_mirror_default">По умолчанию (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Установщики остаются на диске, чтобы обновления возобновлялись быстро.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Очистить</string>
+    <string name="tweaks_storage_download_dir_title">Папка для сохранённых архивов</string>
+    <string name="tweaks_storage_download_dir_default">Папка «Загрузки»</string>
+    <string name="tweaks_storage_download_dir_pick">Сменить папку</string>
+    <string name="tweaks_storage_download_dir_pick_title">Выбери папку для сохранённых архивов</string>
+    <string name="tweaks_storage_download_dir_reset">По умолчанию</string>
+    <string name="tweaks_storage_download_dir_unavailable">Не удаётся сохранить в %1$s. Архивы попадают в папку «Загрузки».</string>
     <string name="tweaks_storage_downloaded_apks_title">Загруженные APK</string>
     <string name="tweaks_storage_empty_size">0 Б</string>
     <string name="tweaks_storage_using_label">Занято: %1$s</string>
@@ -1514,6 +1525,8 @@
     <string name="repo_layout_title">Макет репозитория</string>
     <string name="repo_layout_list">Список</string>
     <string name="repo_layout_grid">Сетка</string>
+    <string name="details_seed_colors_title">Цвета из иконки приложения</string>
+    <string name="details_seed_colors_description">Страница подробностей берёт акцентный цвет из иконки приложения или аватара владельца</string>
     <string name="apps_tag_updates_ignored">Обновления проигнорированы</string>
     <string name="apps_tag_skipped">Пропущено %1$s</string>
     <string name="apps_tag_asset_filter">Фильтр ресурсов</string>

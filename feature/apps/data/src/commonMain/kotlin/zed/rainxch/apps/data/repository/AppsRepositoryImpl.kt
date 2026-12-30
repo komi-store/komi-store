@@ -35,6 +35,7 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.model.transfer.ExportedApp
 import zed.rainxch.core.domain.model.transfer.ExportedAppList
 import zed.rainxch.core.domain.model.transfer.ObtainiumExport
@@ -42,6 +43,7 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.domain.utils.RepositoryUrlParser
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -478,6 +480,7 @@ class AppsRepositoryImpl(
             }
 
         val trackedPackages = getTrackedPackageNames()
+        val customHosts = tweaksRepository.getCustomForgeHosts().first()
         val imported = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val notInstalled = mutableListOf<String>()
@@ -497,7 +500,13 @@ class AppsRepositoryImpl(
                     continue
                 }
 
-                val repoInfo = fetchRepoInfo(exportedApp.repoOwner, exportedApp.repoName)
+                val source = RepositoryUrlParser.sourceForNativeImport(exportedApp, customHosts)
+                if (source == null) {
+                    failed += label
+                    continue
+                }
+                val sourceHost = (source as? RepositorySource.Forgejo)?.host
+                val repoInfo = fetchRepoInfo(exportedApp.repoOwner, exportedApp.repoName, sourceHost)
                 if (repoInfo == null) {
                     failed += label
                     continue
@@ -521,6 +530,7 @@ class AppsRepositoryImpl(
                     preferredAssetTokens = exportedApp.preferredAssetTokens,
                     assetGlobPattern = exportedApp.assetGlobPattern,
                     pickedAssetIndex = exportedApp.pickedAssetIndex,
+                    sourceHost = sourceHost,
                 )
                 imported += label
             } catch (e: Exception) {

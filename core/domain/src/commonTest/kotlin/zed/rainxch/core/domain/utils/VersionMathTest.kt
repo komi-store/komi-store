@@ -7,6 +7,20 @@ import kotlin.test.assertTrue
 
 class VersionMathTest {
     @Test
+    fun underscore_delimited_preview_tags_stay_out_of_stable_updates() {
+        assertTrue(VersionMath.isPreReleaseTag("v4.5.0_beta05"))
+        assertTrue(VersionMath.isPreReleaseTag("nightly_20261227"))
+        assertEquals("RC", VersionMath.preReleaseMarkerLabel("app_1.2_RC2_android"))
+    }
+
+    @Test
+    fun marker_fragments_inside_words_are_not_previews() {
+        assertFalse(VersionMath.isPreReleaseTag("alphabet_2.0"))
+        assertFalse(VersionMath.isPreReleaseTag("v1.0_previewable"))
+        assertEquals(null, VersionMath.preReleaseMarkerLabel("device_v1.0"))
+    }
+
+    @Test
     fun a_stored_timestamp_only_counts_while_it_parses() {
         assertEquals("2026-10-01T00:00:00Z", VersionMath.publishedAtOrNull("2026-10-01T00:00:00Z"))
         assertEquals(null, VersionMath.publishedAtOrNull("not-a-date"))

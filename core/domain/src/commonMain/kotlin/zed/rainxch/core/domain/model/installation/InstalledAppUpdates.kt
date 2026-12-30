@@ -1,5 +1,6 @@
 package zed.rainxch.core.domain.model.installation
 
+import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.VersionVerdict
 import zed.rainxch.core.domain.utils.resolveExternalInstallVerdict
@@ -279,7 +280,7 @@ fun InstalledApp.tagForObservedBuild(
 }
 
 fun InstalledApp.deviceChangeAgainst(local: SystemPackageInfo): DeviceChange {
-    val signerDrifted = signerDiffersFrom(local)
+    val signerDrifted = signerDiffersFrom(local.signingFingerprint)
     val versionMatches =
         local.versionCode == installedVersionCode && local.versionName == installedVersionName
     return when {
@@ -309,19 +310,24 @@ fun InstalledApp.bindingStatusAgainst(local: SystemPackageInfo): BindingStatus {
         return BindingStatus.Broken(BindingStatus.BreakReason.VERSION_NAME)
     }
 
-    if (signerDiffersFrom(local)) {
+    if (signerDiffersFrom(local.signingFingerprint)) {
         return BindingStatus.Broken(BindingStatus.BreakReason.SIGNING_FINGERPRINT)
     }
 
     return BindingStatus.Intact
 }
 
-private fun InstalledApp.signerDiffersFrom(local: SystemPackageInfo): Boolean {
-    val localSign = local.signingFingerprint
-    return !localSign.isNullOrBlank() &&
+fun InstalledApp.mismatchWith(apk: ApkPackageInfo): UpdateMismatch? =
+    when {
+        apk.packageName != packageName -> UpdateMismatch.PackageName(apk.packageName)
+        signerDiffersFrom(apk.signingFingerprint) -> UpdateMismatch.SigningKey
+        else -> null
+    }
+
+private fun InstalledApp.signerDiffersFrom(fingerprint: String?): Boolean =
+    !fingerprint.isNullOrBlank() &&
         !signingFingerprint.isNullOrBlank() &&
-        !localSign.equals(signingFingerprint, ignoreCase = true)
-}
+        !fingerprint.equals(signingFingerprint, ignoreCase = true)
 
 fun InstalledApp.observeExternalInstall(
     versionName: String?,
