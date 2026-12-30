@@ -538,6 +538,7 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
+                            hasMorePages = false,
                             errorMessage = message,
                         )
                     }
