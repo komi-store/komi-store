@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
@@ -201,6 +202,7 @@ fun DetailsRoot(
                     }
                 }
             },
+            onOpenInternalMarkdown = onNavigateToMarkdownViewer,
             onTranslateLanguage = state.repository?.let { repo ->
                 { code ->
                     onNavigateToAbout(
@@ -558,6 +560,7 @@ fun DetailsScreen(
     onOpenIssues: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
+    onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -639,10 +642,7 @@ fun DetailsScreen(
                         .fillMaxWidth()
                         .arrowKeyScroll(listState, autoFocus = true)
                         .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.isMetaPressed || event.isCtrlPressed) &&
-                                event.key == Key.R
-                            ) {
+                            if (event.isRefreshShortcut()) {
                                 onAction(DetailsAction.Refresh)
                                 true
                             } else {
@@ -708,6 +708,7 @@ fun DetailsScreen(
                                 readmeMarkdown = state.readmeMarkdown,
                                 readmeLanguage = state.readmeLanguage,
                                 onTranslateLanguage = onTranslateLanguage,
+                                onOpenInternalMarkdown = onOpenInternalMarkdown,
                             )
                         }
 
@@ -721,6 +722,9 @@ fun DetailsScreen(
         }
     }
 }
+
+private fun KeyEvent.isRefreshShortcut(): Boolean =
+    type == KeyEventType.KeyDown && (isMetaPressed || isCtrlPressed) && key == Key.R
 
 @Composable
 private fun PullToRefreshHost(
