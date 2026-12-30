@@ -58,7 +58,11 @@ fun InstalledApp.confirmInstall(
                 else -> false
             },
         latestVersionCode =
-            if (timestampTrackedTag || isUpdateStillAvailable) previousSnapshotCode else versionCode,
+            if (timestampTrackedTag || isUpdateStillAvailable || VersionMath.isOpaqueMarker(latestVersion)) {
+                previousSnapshotCode
+            } else {
+                versionCode
+            },
         isPendingInstall = isPending,
         lastUpdatedAt = at,
         lastCheckedAt = at,

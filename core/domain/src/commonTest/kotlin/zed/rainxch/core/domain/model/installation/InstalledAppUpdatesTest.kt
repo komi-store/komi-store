@@ -255,6 +255,24 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun a_stable_installed_over_a_nightly_snapshot_does_not_lend_it_its_version_code() {
+        val result =
+            app(
+                latestVersion = "nightly-0.1.3-1060-gabcdef1-20261228-120000",
+                latestVersionCode = null,
+            ).confirmInstall(
+                tag = "v0.1.4",
+                assetName = "a",
+                assetUrl = "u",
+                versionName = "0.1.4",
+                versionCode = 5L,
+                signingFingerprint = null,
+                at = 1L,
+            )
+        assertEquals(null, result.latestVersionCode)
+    }
+
+    @Test
     fun installedNightlyIsNotOfferedBackOnTheNextScan() {
         val offeredWithNightlyAvailable =
             app(
