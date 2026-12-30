@@ -19,8 +19,7 @@ class DesktopInstallerTest {
         val foreign =
             when (installer.detectSystemArchitecture()) {
                 SystemArchitecture.X86_64, SystemArchitecture.X86 -> "arm64"
-                SystemArchitecture.AARCH64, SystemArchitecture.ARM -> "x64"
-                SystemArchitecture.UNKNOWN -> return
+                SystemArchitecture.AARCH64, SystemArchitecture.ARM, SystemArchitecture.UNKNOWN -> return
             }
         val wrong = asset("App-darwin-$foreign.dmg")
         val portable = asset("App-universal.pkg")
@@ -29,6 +28,16 @@ class DesktopInstallerTest {
         assertFalse(installer.isAssetInstallable("UniversalMediaServer-darwin-$foreign.dmg"))
         assertEquals(portable, installer.choosePrimaryAsset(listOf(wrong, portable)))
         assertNull(installer.choosePrimaryAsset(listOf(wrong)))
+    }
+
+    @Test
+    fun an_apple_silicon_mac_takes_an_intel_build_only_without_a_native_one() {
+        if (installer.detectSystemArchitecture() != SystemArchitecture.AARCH64) return
+        val intel = asset("App-darwin-x64.dmg")
+        val native = asset("App-darwin-arm64.pkg")
+        assertTrue(installer.isAssetInstallable(intel.name))
+        assertEquals(native, installer.choosePrimaryAsset(listOf(intel, native)))
+        assertEquals(intel, installer.choosePrimaryAsset(listOf(intel)))
     }
 
     @Test

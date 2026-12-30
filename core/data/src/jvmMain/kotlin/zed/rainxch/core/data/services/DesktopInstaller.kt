@@ -94,8 +94,14 @@ class DesktopInstaller(
 
         if (!hasValidExtension) return false
 
-        return AssetArchitectureMatcher.isCompatible(name, systemArchitecture)
+        return AssetArchitectureMatcher.isCompatible(name, systemArchitecture) || runsUnderRosetta(name)
     }
+
+    // Until macOS 28, an Apple Silicon Mac also runs Intel apps.
+    private fun runsUnderRosetta(assetName: String): Boolean =
+        platform == Platform.MACOS &&
+            systemArchitecture == SystemArchitecture.AARCH64 &&
+            AssetArchitectureMatcher.detectArchitecture(assetName) == SystemArchitecture.X86_64
 
     override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? {
         if (assets.isEmpty()) return null
@@ -139,7 +145,7 @@ class DesktopInstaller(
             }
 
         return AssetSelector.choose(
-            assets = compatibleAssets,
+            assets = compatibleAssets.ifEmpty { assets.filter { isAssetInstallable(it.name) } },
             deviceArch = systemArchitecture,
             extensionPriority = priority,
         )
