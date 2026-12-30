@@ -31,6 +31,9 @@ class CacheManager(
     @PublishedApi
     internal val memoryCacheMutex = Mutex()
 
+    @PublishedApi
+    internal var invalidationEpoch = 0L
+
     init {
         appScope?.launch {
             while (true) {
@@ -45,7 +48,12 @@ class CacheManager(
     suspend inline fun <reified T> get(key: String): T? {
         val currentTime = now()
 
-        val cached = memoryCacheMutex.withLock { memoryCache[key] }
+        val readEpoch: Long
+        val cached =
+            memoryCacheMutex.withLock {
+                readEpoch = invalidationEpoch
+                memoryCache[key]
+            }
         if (cached != null) {
             val (expiresAt, jsonData) = cached
             if (expiresAt > currentTime) {
@@ -69,7 +77,10 @@ class CacheManager(
         val entry = readRow(key) { cacheDao.getValid(key, currentTime) } ?: return null
         val snapshot = entry.expiresAt to entry.jsonData
         memoryCacheMutex.withLock {
-            memoryCache[key] = snapshot
+            // A refresh, invalidation or sign-out can finish while the DAO read is suspended.
+            if (readEpoch == invalidationEpoch && key !in memoryCache) {
+                memoryCache[key] = snapshot
+            }
         }
 
         return try {
@@ -143,13 +154,19 @@ class CacheManager(
         }
 
     suspend fun invalidate(key: String) {
-        memoryCacheMutex.withLock { memoryCache.remove(key) }
-        cacheDao.delete(key)
+        memoryCacheMutex.withLock {
+            invalidationEpoch++
+            memoryCache.remove(key)
+            cacheDao.delete(key)
+        }
     }
 
     suspend fun clearAll() {
-        memoryCacheMutex.withLock { memoryCache.clear() }
-        cacheDao.deleteAll()
+        memoryCacheMutex.withLock {
+            invalidationEpoch++
+            memoryCache.clear()
+            cacheDao.deleteAll()
+        }
     }
 
     suspend fun cleanupExpired() {
