@@ -7,7 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
@@ -23,10 +23,12 @@ class GitHubClientProvider(
     private val rateLimitRepository: RateLimitRepository,
     private val userSessionRepository: UserSessionRepository,
     private val hostTokenRepository: HostTokenRepository,
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
+
+    private val startupProxyConfig = proxyConfigFlow.value
 
     @Volatile
     private var currentClient: HttpClient =
@@ -35,14 +37,15 @@ class GitHubClientProvider(
             rateLimitRepository = rateLimitRepository,
             userSessionRepository = userSessionRepository,
             hostTokenRepository = hostTokenRepository,
-            proxyConfig = proxyConfigFlow.value,
+            proxyConfigFlow = proxyConfigFlow,
         )
 
     init {
         proxyConfigFlow
-            .drop(1)
+            // Not drop(1): the saved proxy can load before this collector starts.
+            .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { proxyConfig ->
+            .onEach { _ ->
                 mutex.withLock {
                     val replacement =
                         createGitHubHttpClient(
@@ -50,7 +53,7 @@ class GitHubClientProvider(
                             rateLimitRepository = rateLimitRepository,
                             userSessionRepository = userSessionRepository,
                             hostTokenRepository = hostTokenRepository,
-                            proxyConfig = proxyConfig,
+                            proxyConfigFlow = proxyConfigFlow,
                         )
                     val previous = currentClient
                     currentClient = replacement

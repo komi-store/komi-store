@@ -1171,6 +1171,112 @@ class UpdateVerdictTest {
         assertFalse(result.isUpdateAvailable)
     }
 
+    // #1347: installed outside the store and linked by hand, so the stored installed tag never
+    // named the release and there is no install binding.
+    @Test
+    fun a_hash_tag_the_device_reports_by_name_is_not_an_update() {
+        val result =
+            decide(
+                installedTag = "26.09",
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "26.12.4c51e23",
+                storedPublishedAt = "2026-12-14T00:00:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "26.12.4c51e23",
+                matchedPublishedAt = "2026-12-15T16:16:35Z",
+                matchedIsPrerelease = true,
+            )
+        assertFalse(result.isUpdateAvailable)
+        assertTrue(result.deviceRunsMatchedRelease)
+    }
+
+    // One release can carry several APKs, so the installed file may differ from the picked one.
+    @Test
+    fun another_apk_of_the_same_hash_tag_is_not_an_update() {
+        val result =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                matchedTag = "26.12.4c51e23",
+                matchedAssetDigest = "sha256:bbbb",
+                selfAttestedDigest = "sha256:aaaa",
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_newer_hash_tag_is_an_update_for_the_build_the_device_reports() {
+        val result =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "26.12.4c51e23",
+                storedPublishedAt = "2026-12-15T16:16:35Z",
+                matchedTag = "26.12.9ab03de",
+                matchedPublishedAt = "2026-12-20T00:00:00Z",
+                matchedIsPrerelease = true,
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_later_stable_release_is_an_update_for_an_installed_hash_build() {
+        val firstCheck =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "26.12.4c51e23",
+                storedPublishedAt = "2026-12-15T16:16:35Z",
+                matchedTag = "27.01",
+                matchedPublishedAt = "2027-01-20T00:00:00Z",
+            )
+        val laterCheck =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "27.01",
+                storedPublishedAt = "2027-01-20T00:00:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "27.01",
+                matchedPublishedAt = "2027-01-20T00:00:00Z",
+            )
+        assertTrue(firstCheck.isUpdateAvailable)
+        assertTrue(laterCheck.isUpdateAvailable)
+    }
+
+    @Test
+    fun an_earlier_stable_release_is_not_an_update_for_an_installed_hash_build() {
+        val result =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                storedLatestTag = "26.12.4c51e23",
+                storedPublishedAt = "2026-12-15T16:16:35Z",
+                matchedTag = "26.09",
+                matchedPublishedAt = "2026-09-30T05:04:25Z",
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_hash_build_released_again_with_other_bytes_is_an_update_for_a_bound_install() {
+        val result =
+            decide(
+                installedTag = "26.12.4c51e23",
+                installedVersionName = "26.12.4c51e23",
+                matchedTag = "26.12.4c51e23",
+                matchedPublishedAt = "2026-12-20T00:00:00Z",
+                matchedAssetId = 900L,
+                bound =
+                    UpdateVerdict.Bound(
+                        assetId = 899L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-12-15T16:16:35Z",
+                    ),
+            )
+        assertTrue(result.isUpdateAvailable)
+    }
+
     @Test
     fun a_skip_survives_an_in_place_replacement_of_identical_bytes() {
         val result =

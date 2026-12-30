@@ -50,9 +50,7 @@
     <string name="unlock_full_experience">Sblocca l'esperienza\ncompleta</string>
 
     <string name="more_requests">Più richieste</string>
-    <string name="more_requests_description">
-        Effettua l'accesso per ottenere limiti API più alti e evitare interruzioni.
-    </string>
+    <string name="more_requests_description">Effettua l'accesso per ottenere limiti API più alti e evitare interruzioni.</string>
 
     <string name="sign_in_with_github">Accedi con GitHub</string>
 
@@ -605,6 +603,10 @@
     <string name="variant_picker_pinned_badge">Bloccata</string>
     <string name="assets_section_available">Disponibili</string>
     <string name="assets_section_your_app">La tua app</string>
+    <string name="assets_section_archives">Archivi</string>
+    <string name="archive_save_action">Salva archivio</string>
+    <string name="archive_saved">Salvato in %1$s</string>
+    <string name="archive_save_failed">Impossibile salvare %1$s</string>
     <string name="variant_picker_open">Scegli variante</string>
     <string name="variant_picker_open_filter">Modifica filtro</string>
     <string name="variant_first_pin_toast">I prossimi aggiornamenti preferiranno la variante %1$s. Puoi modificarlo in qualsiasi momento dalle impostazioni dell'app.</string>
@@ -1023,6 +1025,7 @@
     <string name="import_stars_title">Importa repository con stella per nome utente</string>
     <string name="import_stars_subtitle">Inserisci un qualsiasi nome utente GitHub per sfogliare i suoi repository con stella pubblici e aggiungerli ai tuoi preferiti. Nessun accesso richiesto.</string>
     <string name="import_stars_hint">Nome utente GitHub</string>
+    <string name="import_stars_user_not_found">Nessun utente GitHub con questo nome.</string>
     <string name="import_stars_button">Visualizza repository con stella</string>
     <string name="import_stars_header_count">@%1$s · %2$d repository con stella</string>
     <string name="import_stars_search_hint">Cerca proprietario / repo / descrizione</string>
@@ -1096,6 +1099,8 @@
     <string name="apps_updates_banner_title_other">%1$d aggiornamenti disponibili</string>
     <string name="cd_back">Indietro</string>
     <string name="cd_image">Immagine</string>
+    <string name="cd_markdown_quote">Citazione</string>
+    <string name="cd_markdown_code_block">Blocco di codice</string>
     <string name="common_see_all">Vedi tutto ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d host</item>
@@ -1312,6 +1317,12 @@
     <string name="tweaks_sources_mirror_default">Predefinito (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Conserviamo gli installer per riprendere gli aggiornamenti rapidamente.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Cancella</string>
+    <string name="tweaks_storage_download_dir_title">Cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_default">Cartella Download</string>
+    <string name="tweaks_storage_download_dir_pick">Cambia cartella</string>
+    <string name="tweaks_storage_download_dir_pick_title">Scegli una cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_reset">Usa predefinita</string>
+    <string name="tweaks_storage_download_dir_unavailable">Impossibile salvare in %1$s. Gli archivi vanno nella cartella Download.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK scaricati</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">In uso: %1$s</string>
@@ -1515,6 +1526,8 @@
     <string name="repo_layout_title">Layout del repository</string>
     <string name="repo_layout_list">Elenco</string>
     <string name="repo_layout_grid">Griglia</string>
+    <string name="details_seed_colors_title">Colori dall'icona dell'app</string>
+    <string name="details_seed_colors_description">La pagina dei dettagli prende il colore principale dall'icona dell'app o dall'avatar del proprietario</string>
     <string name="apps_tag_updates_ignored">Aggiornamenti ignorati</string>
     <string name="apps_tag_skipped">Saltato %1$s</string>
     <string name="apps_tag_asset_filter">Filtro asset</string>

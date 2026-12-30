@@ -46,9 +46,12 @@ import zed.rainxch.apps.presentation.model.VariantPickerError
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
+import zed.rainxch.core.domain.model.installation.UpdateMismatch
+import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.network.Downloader
@@ -1404,6 +1407,7 @@ class AppsViewModel(
                     val filePath = downloaded.filePath
                     val apkInfo =
                         installer.getApkInfoExtractor().extractPackageInfo(filePath)
+                    if (blockIfMismatched(app, filePath, apkInfo)) return@launch
 
                     val currentApp = installedAppsRepository.getAppByPackage(app.packageName)
                     if (currentApp != null) {
@@ -1870,11 +1874,40 @@ class AppsViewModel(
 
     private suspend fun installParked(app: InstalledAppUi) {
         updateAppState(app.packageName, UpdateState.Installing)
+        val filePath =
+            downloadOrchestrator.downloads.value[app.packageName]?.filePath
+                ?: app.pendingInstallFilePath
+        if (filePath != null) {
+            val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
+            if (blockIfMismatched(app, filePath, apkInfo)) return
+        }
         val outcome = downloadOrchestrator.installPending(app.packageName)
         updateAppState(
             app.packageName,
             if (outcome == null) UpdateState.Error("Install failed") else UpdateState.Idle,
         )
+    }
+
+    private suspend fun blockIfMismatched(
+        app: InstalledAppUi,
+        filePath: String,
+        apkInfo: ApkPackageInfo?,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(app.packageName) ?: app.toDomain()
+        val mismatch = apkInfo?.let { tracked.mismatchWith(it) } ?: return false
+        val message =
+            when (mismatch) {
+                is UpdateMismatch.PackageName -> getString(Res.string.update_package_mismatch, mismatch.found, app.packageName)
+                UpdateMismatch.SigningKey -> getString(Res.string.update_signing_key_mismatch)
+            }
+        logger.warn("Update blocked for ${app.packageName}: $mismatch")
+        downloadOrchestrator.discard(app.packageName)
+        installedAppsRepository.discardParkedInstall(app.packageName, filePath)
+        installedAppsRepository.updatePendingStatus(app.packageName, false)
+        // Last, because dropping the orchestrator entry resets the row to Idle.
+        updateAppState(app.packageName, UpdateState.Error(message))
+        _events.send(AppsEvent.ShowError(message))
+        return true
     }
 
     private fun redownloadPendingApp(app: InstalledAppUi) {
@@ -2077,6 +2110,7 @@ class AppsViewModel(
                     repoUrl = "",
                     repoValidationError = null,
                     fetchedRepoInfo = null,
+                    linkSelectedAsset = null,
                     linkSuggestions = persistentListOf(),
                     linkSearchError = null,
                     linkSearchLoading = false,
@@ -2188,7 +2222,7 @@ class AppsViewModel(
                 zed.rainxch.core.domain.utils.RepositoryUrlParser
                     .parse(url, customHosts)
             if (parsedRef == null) {
-                _state.update { it.copy(repoValidationError = getString(Res.string.invalid_github_url)) }
+                _state.update { it.linkValidationFailed(getString(Res.string.invalid_github_url)) }
                 return@launch
             }
 
@@ -2212,13 +2246,7 @@ class AppsViewModel(
 
                 val repoInfo = appsRepository.fetchRepoInfo(owner, repo, sourceHost)
                 if (repoInfo == null) {
-                    _state.update {
-                        it.copy(
-                            isValidatingRepo = false,
-                            linkValidationStatus = null,
-                            repoValidationError = getString(Res.string.repo_not_found, owner, repo),
-                        )
-                    }
+                    _state.update { it.linkValidationFailed(getString(Res.string.repo_not_found, owner, repo)) }
                     return@launch
                 }
 
@@ -2230,17 +2258,7 @@ class AppsViewModel(
                     )
                 }
 
-                val latestRelease =
-                    try {
-                        appsRepository.getLatestRelease(owner, repo, sourceHost = sourceHost)
-                    } catch (e: RateLimitException) {
-                        throw e
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        logger.debug("Could not fetch release for validation: ${e.message}")
-                        return@launch
-                    }
+                val latestRelease = appsRepository.getLatestRelease(owner, repo, sourceHost = sourceHost)
 
                 if (latestRelease == null) {
                     appsRepository.linkAppToRepo(selectedApp.toDomain(), repoInfo, sourceHost = sourceHost)
@@ -2312,24 +2330,13 @@ class AppsViewModel(
                     )
                 }
             } catch (_: RateLimitException) {
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.rate_limit_try_again),
-                    )
-                }
+                _state.update { it.linkValidationFailed(getString(Res.string.rate_limit_try_again)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger.error("Failed to link app: ${e.message}")
-                _state.update {
-                    it.copy(
-                        isValidatingRepo = false,
-                        linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
-                    )
-                }
+                logger.error("Failed to link app", e)
+                val message = getString(Res.string.external_import_error_link_failed)
+                _state.update { it.linkValidationFailed(message) }
             }
         }
     }
@@ -2390,6 +2397,7 @@ class AppsViewModel(
                 logger.error("Failed to link app: ${e.message}")
                 _state.update {
                     it.copy(
+                        linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
                         repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
@@ -2428,7 +2436,7 @@ class AppsViewModel(
             _state.update { it.copy(isExporting = true) }
             try {
                 val json = appsRepository.exportApps()
-                val fileName = "github-store-apps-${System.currentTimeMillis()}.json"
+                val fileName = "komi-store-apps-${System.currentTimeMillis()}.json"
                 shareManager.shareFile(fileName, json)
             } catch (e: CancellationException) {
                 throw e
@@ -2478,7 +2486,7 @@ class AppsViewModel(
             _state.update { it.copy(isExporting = true) }
             try {
                 val json = appsRepository.exportObtainium()
-                val fileName = "github-store-obtainium-${System.currentTimeMillis()}.json"
+                val fileName = "komi-store-obtainium-${System.currentTimeMillis()}.json"
                 shareManager.shareFile(fileName, json)
             } catch (e: CancellationException) {
                 throw e

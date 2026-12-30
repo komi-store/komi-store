@@ -1,6 +1,6 @@
 # Recently Viewed Feature
 
-Local "recently viewed" history. **Presentation-only**, backed by `SeenReposRepository`, the same table that drives the "Hide seen" filter on Home / Search / Feed.
+Local "recently viewed" history. **Presentation-only**, backed by `SeenReposRepository`, the same table that drives the "Hide seen" filter on Home / Search / Feed. Explore also reads it to pick apps, see `feature/feed/CLAUDE.md`.
 
 ## Structure
 
