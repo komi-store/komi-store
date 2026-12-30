@@ -12,12 +12,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
@@ -31,38 +31,21 @@ class ImportStarsViewModel(
     private val favouritesRepository: FavouritesRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ImportStarsState())
-    val state =
-        _state
-            .map { it.withDerived() }
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = ImportStarsState(),
-            )
+    val state = _state.asStateFlow()
 
     private val _events = Channel<ImportStarsEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
     private var importJob: Job? = null
 
-    private fun ImportStarsState.withDerived(): ImportStarsState {
-        val query = searchQuery.trim().lowercase()
-        val filtered =
-            if (query.isBlank()) {
-                candidates
-            } else {
-                candidates
-                    .filter { candidate ->
-                        candidate.name.lowercase().contains(query) ||
-                            candidate.owner.lowercase().contains(query) ||
-                            (candidate.description?.lowercase()?.contains(query) == true)
-                    }.toImmutableList()
-            }
-        return copy(
-            filteredCandidates = filtered,
-            pendingCount = candidates.count { !it.isAlreadyFavourited },
-        )
+    init {
+        viewModelScope.launch {
+            _state
+                .distinctUntilChanged(ImportStarsState::hasSameFilterInputs)
+                .map { it.withFilteredCandidates() }
+                .flowOn(Dispatchers.Default)
+                .collect { result -> _state.update { it.applyFilterResult(result) } }
+        }
     }
 
     fun onAction(action: ImportStarsAction) {
@@ -172,12 +155,13 @@ class ImportStarsViewModel(
                                 )
                             }
                         _state.update {
-                            it.copy(
-                                isImporting = false,
-                                importedUsername = username,
-                                candidates = candidates.toImmutableList(),
-                                phase = ImportStarsState.Phase.Results,
-                            )
+                            it
+                                .copy(
+                                    isImporting = false,
+                                    importedUsername = username,
+                                    candidates = candidates.toImmutableList(),
+                                    phase = ImportStarsState.Phase.Results,
+                                ).withFilteredCandidates()
                         }
                     },
                     onFailure = { error ->
