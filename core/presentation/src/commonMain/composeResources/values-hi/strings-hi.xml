@@ -1023,6 +1023,7 @@
     <string name="import_stars_title">उपयोगकर्ता नाम से तारांकित रिपो आयात करें</string>
     <string name="import_stars_subtitle">किसी भी GitHub उपयोगकर्ता नाम को दर्ज करें, उनके सार्वजनिक तारांकित रिपो ब्राउज़ करें और अपने पसंदीदा में जोड़ें। साइन-इन की ज़रूरत नहीं।</string>
     <string name="import_stars_hint">GitHub उपयोगकर्ता नाम</string>
+    <string name="import_stars_user_not_found">इस नाम का कोई GitHub उपयोगकर्ता नहीं है।</string>
     <string name="import_stars_button">तारांकित रिपो देखें</string>
     <string name="import_stars_header_count">@%1$s · %2$d तारांकित रिपो</string>
     <string name="import_stars_search_hint">मालिक / रिपो / विवरण खोजें</string>

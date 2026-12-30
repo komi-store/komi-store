@@ -992,6 +992,7 @@
     <string name="import_stars_title">Importer les dépôts étoilés par nom d'utilisateur</string>
     <string name="import_stars_subtitle">Saisissez n'importe quel nom d'utilisateur GitHub pour parcourir ses dépôts étoilés publics et les ajouter à vos favoris. Aucune connexion requise.</string>
     <string name="import_stars_hint">Nom d'utilisateur GitHub</string>
+    <string name="import_stars_user_not_found">Aucun utilisateur GitHub ne porte ce nom.</string>
     <string name="import_stars_button">Voir les dépôts étoilés</string>
     <string name="import_stars_header_count">@%1$s · %2$d dépôts étoilés</string>
     <string name="import_stars_search_hint">Rechercher propriétaire / dépôt / description</string>

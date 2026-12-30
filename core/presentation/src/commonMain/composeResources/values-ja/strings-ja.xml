@@ -984,6 +984,7 @@
     <string name="import_stars_title">ユーザー名でスター付きリポジトリをインポート</string>
     <string name="import_stars_subtitle">任意のGitHubユーザー名を入力して、公開スター付きリポジトリを見てお気に入りに追加できます。サインイン不要。</string>
     <string name="import_stars_hint">GitHubユーザー名</string>
+    <string name="import_stars_user_not_found">この名前のGitHubユーザーは見つかりません。</string>
     <string name="import_stars_button">スター付きリポジトリを見る</string>
     <string name="import_stars_header_count">@%1$s · スター付きリポジトリ %2$d 件</string>
     <string name="import_stars_search_hint">オーナー / リポ / 説明を検索</string>

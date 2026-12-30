@@ -588,7 +588,7 @@ fun DetailsScreen(
         }
 
         if (state.errorMessage != null) {
-            ErrorState(state.errorMessage, onAction)
+            ErrorState(state.errorKind, state.errorMessage, onAction)
 
             return@KomiScaffold
         }
