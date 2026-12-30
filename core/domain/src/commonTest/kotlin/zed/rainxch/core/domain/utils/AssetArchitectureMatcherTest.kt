@@ -32,6 +32,15 @@ class AssetArchitectureMatcherTest {
     }
 
     @Test
+    fun recognizes_arm_names_with_an_undashed_version() {
+        assertEquals(Match.Known(SystemArchitecture.ARM), match("LocalSend-1.19.1-android-arm32v7.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("LocalSend-1.19.1-android-arm64v8.apk"))
+        assertEquals(Match.Universal, match("LocalSend-1.19.1-android-google-play.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("LocalSend-1.19.1-android-x64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("QR_Jukebox_v1.1.0_arm64v8a.apk"))
+    }
+
+    @Test
     fun recognizes_widened_x86_vocabulary() {
         assertEquals(Match.Known(SystemArchitecture.X86), match("draw.io-ia32-30.2.4-windows-32bit-installer.exe"))
         assertEquals(Match.Known(SystemArchitecture.X86), match("OpenSSH-Win32-v10.0.0.0.msi"))
