@@ -1012,6 +1012,7 @@
     <string name="import_stars_title">ইউজারনেম দিয়ে স্টার করা রিপো ইম্পোর্ট করুন</string>
     <string name="import_stars_subtitle">যেকোনো GitHub ইউজারনেম লিখুন, তাদের পাবলিক স্টার করা রিপো ব্রাউজ করুন এবং প্রিয় তালিকায় যোগ করুন। সাইন-ইন লাগবে না।</string>
     <string name="import_stars_hint">GitHub ইউজারনেম</string>
+    <string name="import_stars_user_not_found">এই নামে কোনো GitHub ইউজার নেই।</string>
     <string name="import_stars_button">স্টার করা রিপো দেখুন</string>
     <string name="import_stars_header_count">@%1$s · %2$d স্টার করা রিপো</string>
     <string name="import_stars_search_hint">মালিক / রিপো / বিবরণ অনুসন্ধান করুন</string>
@@ -1101,6 +1102,8 @@
     <string name="apps_updates_banner_title_other">%1$dটি আপডেট উপলব্ধ</string>
     <string name="cd_back">পেছনে</string>
     <string name="cd_image">ছবি</string>
+    <string name="cd_markdown_quote">উদ্ধৃতি</string>
+    <string name="cd_markdown_code_block">কোড ব্লক</string>
     <string name="common_see_all">সব দেখুন ›</string>
     <string name="custom_forges_dialog_builtin_note">Codeberg, gitea.com এবং git.disroot.org ইতিমধ্যেই ডিফল্টভাবে অনুসন্ধান করা হয় — সেগুলো এখানে যোগ করার দরকার নেই। শুধু আপনার নিজস্ব সেলফ-হোস্টেড Forgejo বা Gitea-এর জন্য এই তালিকা ব্যবহার করুন।</string>
     <string name="details_about_screen_title">বৃত্তান্ত</string>

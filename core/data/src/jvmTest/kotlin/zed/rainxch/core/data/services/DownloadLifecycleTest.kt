@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.services
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -27,6 +28,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
@@ -84,6 +86,64 @@ class DownloadLifecycleTest {
         }
 
     @Test
+    fun a_chunked_response_can_show_progress_from_the_release_size() =
+        runBlocking {
+            val entry = snapshot(4L, DownloadProgress(1L, null, null))
+            assertEquals(25, entry.progressPercent)
+            assertEquals(4L, entry.totalBytes)
+            assertEquals(1L, entry.bytesDownloaded)
+        }
+
+    @Test
+    fun an_estimate_cannot_signal_completion_or_override_the_server() =
+        runBlocking {
+            val atEstimate = snapshot(4L, DownloadProgress(4L, null, null))
+            assertEquals(99, atEstimate.progressPercent)
+            assertEquals(DownloadStage.Downloading, atEstimate.stage)
+            val known = snapshot(8L, DownloadProgress(1L, 4L, 25))
+            assertEquals(25, known.progressPercent)
+            assertEquals(4L, known.totalBytes)
+        }
+
+    @Test
+    fun missing_or_outgrown_release_sizes_keep_progress_indeterminate() =
+        runBlocking {
+            for (size in listOf(-1L, 0L, 1L)) {
+                val entry = snapshot(size, DownloadProgress(2L, null, null))
+                assertNull(entry.progressPercent)
+                assertNull(entry.totalBytes)
+                assertEquals(2L, entry.bytesDownloaded)
+            }
+        }
+
+    private suspend fun CoroutineScope.snapshot(
+        assetSize: Long,
+        progress: DownloadProgress,
+    ): OrchestratedDownload {
+        val gate = CompletableDeferred<Unit>()
+        val source = FileWritingSource(dir, progress).also { it.gate = gate }
+        val orchestrator = orchestrator(source)
+        val request = spec()
+        orchestrator.enqueue(request.copy(asset = request.asset.copy(size = assetSize)))
+        val entry =
+            try {
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PACKAGE]?.bytesDownloaded == progress.bytesDownloaded }.getValue(PACKAGE)
+                }
+            } finally {
+                gate.complete(Unit)
+            }
+        awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+        assertEquals(
+            100,
+            orchestrator.downloads.value
+                .getValue(PACKAGE)
+                .progressPercent,
+        )
+        return entry
+    }
+
+    @Test
     fun cancelling_a_finished_download_removes_it_instead_of_pausing_it() =
         runBlocking {
             val orchestrator = orchestrator(FileWritingSource(dir))
@@ -127,7 +187,7 @@ class DownloadLifecycleTest {
             assertEquals(2, source.calls)
         }
 
-    private fun kotlinx.coroutines.CoroutineScope.orchestrator(source: FileWritingSource) =
+    private fun CoroutineScope.orchestrator(source: FileWritingSource) =
         DefaultDownloadOrchestrator(
             downloader = DirDownloader(dir),
             multiSourceDownloader = source,
@@ -172,6 +232,7 @@ class DownloadLifecycleTest {
 
     private class FileWritingSource(
         private val dir: File,
+        private val progress: DownloadProgress = DownloadProgress(bytesDownloaded = 1L, totalBytes = 4L, percent = 25),
     ) : MultiSourceDownloader {
         var calls = 0
         var gate: CompletableDeferred<Unit>? = null
@@ -189,7 +250,7 @@ class DownloadLifecycleTest {
                     throw java.io.IOException("network dropped")
                 }
                 gate?.let { held ->
-                    emit(DownloadProgress(bytesDownloaded = 1L, totalBytes = 4L, percent = 25))
+                    emit(progress)
                     held.await()
                 }
                 File(dir, suggestedFileName!!).writeBytes(byteArrayOf(1, 2, 3, 4))

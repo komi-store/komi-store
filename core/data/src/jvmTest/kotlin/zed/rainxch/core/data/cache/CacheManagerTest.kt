@@ -1,10 +1,16 @@
 package zed.rainxch.core.data.cache
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.dao.CacheDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -44,6 +50,98 @@ class CacheManagerTest {
             cache.put("details:releases:small", listOf("notes"), CacheManager.RELEASES)
 
             assertEquals(setOf("details:releases:small"), dao.rows.keys)
+        }
+
+    @Test
+    fun a_late_disk_read_cannot_undo_a_refresh() =
+        runBlocking {
+            val cache = raceDiskRead { it.put("repo", "fresh", CacheManager.REPO_DETAILS) }
+            assertEquals("fresh", cache.get<String>("repo"))
+        }
+
+    @Test
+    fun a_late_disk_read_cannot_restore_an_invalidated_entry() =
+        runBlocking {
+            val cache = raceDiskRead { it.invalidate("repo") }
+            assertNull(cache.get<String>("repo"))
+        }
+
+    @Test
+    fun a_late_disk_read_cannot_repopulate_a_cleared_cache() =
+        runBlocking {
+            val cache = raceDiskRead { it.clearAll() }
+            assertNull(cache.get<String>("repo"))
+        }
+
+    @Test
+    fun a_failed_delete_and_cancelled_clear_still_evict_memory_entries() {
+        runBlocking {
+            val dao =
+                object : CacheDao by FakeCacheDao() {
+                    override suspend fun put(entry: CacheEntryEntity) = Unit
+
+                    override suspend fun delete(key: String): Unit = error("disk unavailable")
+
+                    override suspend fun deleteAll(): Unit = throw CancellationException()
+                }
+            val cache = CacheManager(dao)
+            cache.put("repo", "old", CacheManager.REPO_DETAILS)
+            assertFailsWith<IllegalStateException> { cache.invalidate("repo") }
+            assertNull(cache.get<String>("repo"))
+            cache.put("other", "old", CacheManager.REPO_DETAILS)
+            assertFailsWith<CancellationException> { cache.clearAll() }
+            assertNull(cache.get<String>("other"))
+        }
+    }
+
+    @Test
+    fun a_refresh_started_during_deletion_survives_in_memory_and_on_disk() =
+        runBlocking {
+            val resume = CompletableDeferred<Unit>()
+            val backing = FakeCacheDao()
+            val dao =
+                object : CacheDao by backing {
+                    override suspend fun delete(key: String) {
+                        resume.await()
+                        backing.delete(key)
+                    }
+                }
+            val cache = CacheManager(dao)
+            cache.put("repo", "old", CacheManager.REPO_DETAILS)
+            val invalidation = async(start = CoroutineStart.UNDISPATCHED) { cache.invalidate("repo") }
+            val refresh = async(start = CoroutineStart.UNDISPATCHED) { cache.put("repo", "new", CacheManager.REPO_DETAILS) }
+            resume.complete(Unit)
+            invalidation.await()
+            refresh.await()
+            assertEquals("new", cache.get<String>("repo"))
+            assertEquals("new", CacheManager(dao).get<String>("repo"))
+        }
+
+    private suspend fun raceDiskRead(change: suspend (CacheManager) -> Unit): CacheManager =
+        coroutineScope {
+            val dao = FakeCacheDao()
+            CacheManager(dao).put("repo", "old", CacheManager.REPO_DETAILS)
+            val started = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val pausedDao =
+                object : CacheDao by dao {
+                    override suspend fun getValid(
+                        key: String,
+                        now: Long,
+                    ): CacheEntryEntity? {
+                        val row = dao.getValid(key, now)
+                        started.complete(Unit)
+                        resume.await()
+                        return row
+                    }
+                }
+            val cache = CacheManager(pausedDao)
+            val loading = async { cache.get<String>("repo") }
+            started.await()
+            change(cache)
+            resume.complete(Unit)
+            loading.await()
+            cache
         }
 
     private class FakeCacheDao(

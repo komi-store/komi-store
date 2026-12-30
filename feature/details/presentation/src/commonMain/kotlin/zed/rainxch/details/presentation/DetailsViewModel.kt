@@ -91,6 +91,8 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.domain.system.VerificationResult
 import zed.rainxch.details.domain.util.VersionHelper
+import zed.rainxch.details.presentation.components.states.ErrorKind
+import zed.rainxch.details.presentation.components.states.toErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -101,6 +103,7 @@ import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
@@ -1745,7 +1748,7 @@ class DetailsViewModel(
 
     private fun toggleStar() {
         viewModelScope.launch {
-            val repo = _state.value.repository ?: return@launch
+            val repo = _state.value.repository?.takeIf { it.supportsGitHubStars } ?: return@launch
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
                 return@launch
@@ -2900,8 +2903,10 @@ class DetailsViewModel(
                             false
                         }
                     }
+                val supportsStars = sourceHostParam == null && repo.supportsGitHubStars
                 val isStarredDeferred =
                     async {
+                        if (!supportsStars) return@async false
                         try {
                             starredRepository.isStarred(repo.id)
                         } catch (_: RateLimitException) {
@@ -2928,7 +2933,7 @@ class DetailsViewModel(
                     )
 
                 // The local table only knows the last sync, so a star added elsewhere can be missing.
-                if (sourceHostParam == null && isStarred != true) {
+                if (supportsStars && isStarred != true) {
                     starCheckJob =
                         launch {
                             val starredOnGitHub =
@@ -3156,7 +3161,7 @@ class DetailsViewModel(
                         isAppManagerAvailable = isAppManagerAvailable,
                         isAppManagerEnabled = isAppManagerEnabled,
                         installedApp = installedApp,
-                        deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
+                        deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode()),
                         isComingFromUpdate = isComingFromUpdate,
                         stalledStableSinceDays = insights.stalledStableSinceDays,
                         mergedChangelog = insights.mergedChangelog,
@@ -3196,6 +3201,7 @@ class DetailsViewModel(
                     _state.value.copy(
                         isLoading = false,
                         errorMessage = message,
+                        errorKind = ErrorKind.RATE_LIMIT,
                     )
             } catch (e: CancellationException) {
                 throw e
@@ -3204,7 +3210,8 @@ class DetailsViewModel(
                 _state.value =
                     _state.value.copy(
                         isLoading = false,
-                        errorMessage = t.message ?: getString(Res.string.failed_to_load_details),
+                        errorMessage = getString(Res.string.failed_to_load_details),
+                        errorKind = t.toErrorKind(),
                     )
             }
         }
@@ -3523,7 +3530,7 @@ class DetailsViewModel(
                 aboutTranslationJob =
                     translateContent(
                         text = readme,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
                         getCurrentState = { _state.value.aboutTranslation },
                         notifyFailure = false,
@@ -3545,7 +3552,7 @@ class DetailsViewModel(
                 whatsNewTranslationJob =
                     translateContent(
                         text = releaseNotes,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
                         getCurrentState = { _state.value.whatsNewTranslation },
                         notifyFailure = false,

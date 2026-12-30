@@ -12,10 +12,11 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
 import zed.rainxch.devprofile.domain.repository.DeveloperProfileRepository
@@ -28,6 +29,7 @@ class DeveloperProfileViewModel(
     private val username: String,
     private val repository: DeveloperProfileRepository,
     private val favouritesRepository: FavouritesRepository,
+    private val logger: KomiStoreLogger,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
 
@@ -71,12 +73,11 @@ class DeveloperProfileViewModel(
                             loadContributions()
                         }
                     }.onFailure { error ->
+                        logger.error("Developer profile load failed", error)
                         _state.update {
                             it.copy(
                                 isLoading = false,
-                                errorMessage =
-                                    error.message
-                                        ?: getString(Res.string.failed_to_load_profile),
+                                errorMessage = error.toLoadErrorMessage(Res.string.failed_to_load_profile),
                             )
                         }
                         return@launch
@@ -95,13 +96,12 @@ class DeveloperProfileViewModel(
                         }
                         applyFiltersAndSort()
                     }.onFailure { error ->
+                        logger.error("Developer repositories load failed", error)
                         _state.update {
                             it.copy(
                                 isLoading = false,
                                 isLoadingRepos = false,
-                                errorMessage =
-                                    error.message
-                                        ?: getString(Res.string.failed_to_load_repositories),
+                                errorMessage = error.toLoadErrorMessage(Res.string.failed_to_load_repositories),
                             )
                         }
                     }
@@ -112,11 +112,12 @@ class DeveloperProfileViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                logger.error("Developer profile load failed", e)
                 _state.update {
                     it.copy(
                         isLoading = false,
                         isLoadingRepos = false,
-                        errorMessage = e.message,
+                        errorMessage = e.toLoadErrorMessage(Res.string.failed_to_load_profile),
                     )
                 }
             }
