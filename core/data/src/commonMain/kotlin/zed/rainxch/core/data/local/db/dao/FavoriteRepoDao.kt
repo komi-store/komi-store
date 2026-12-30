@@ -22,7 +22,7 @@ interface FavoriteRepoDao {
     @Query("SELECT EXISTS(SELECT 1 FROM favorite_repos WHERE repoId = :repoId)")
     suspend fun isFavoriteSync(repoId: Long): Boolean
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFavorite(repo: FavoriteRepoEntity)
 
     @Delete
