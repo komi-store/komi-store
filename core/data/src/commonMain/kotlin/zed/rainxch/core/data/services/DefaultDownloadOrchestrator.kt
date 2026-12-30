@@ -209,13 +209,7 @@ class DefaultDownloadOrchestrator(
 
         suspend fun streamProgress(flow: Flow<DownloadProgress>) {
             flow.collect { progress ->
-                updateEntry(spec.packageName) {
-                    it.copy(
-                        progressPercent = progress.percent,
-                        bytesDownloaded = progress.bytesDownloaded,
-                        totalBytes = progress.totalBytes ?: it.totalBytes,
-                    )
-                }
+                updateEntry(spec.packageName) { it.withProgress(progress) }
             }
         }
 
@@ -1010,6 +1004,19 @@ class DefaultDownloadOrchestrator(
     }
 
     private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
+}
+
+private const val COMPLETE_PERCENT = 100
+
+private fun OrchestratedDownload.withProgress(progress: DownloadProgress): OrchestratedDownload {
+    val bytes = progress.bytesDownloaded
+    val total = progress.totalBytes?.takeIf { it > 0L } ?: assetSize.takeIf { it > 0L && bytes <= it }
+    // A mirror can stream without a length. The release size is only an estimate until the downloader finishes.
+    val percent =
+        progress.percent ?: total?.let {
+            (bytes.toDouble() * COMPLETE_PERCENT / it).toInt().coerceAtMost(COMPLETE_PERCENT - 1)
+        }
+    return copy(bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
 }
 
 private val OrchestratedDownload.isSavedArchive: Boolean
