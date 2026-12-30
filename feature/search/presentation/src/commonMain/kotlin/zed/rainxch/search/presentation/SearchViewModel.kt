@@ -780,7 +780,7 @@ class SearchViewModel(
                 _state.update {
                     it.copy(
                         query = action.query,
-                        detectedLinks = persistentListOf(),
+                        detectedLinks = parseGithubSearchInput(action.query, it.selectedSource),
                     )
                 }
 
