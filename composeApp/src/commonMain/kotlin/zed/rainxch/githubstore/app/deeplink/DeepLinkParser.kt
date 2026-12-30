@@ -74,7 +74,7 @@ object DeepLinkParser {
                 val parts = decoded.split("/").filter { it.isNotEmpty() }
                 if (parts.size >= 2) {
                     val owner = parts[0]
-                    val repo = parts[1]
+                    val repo = parts[1].removeSuffix(".git")
                     if (isStrictlyValidOwnerRepo(owner, repo)) {
                         return DeepLinkDestination.Repository(owner, repo)
                     }
@@ -163,7 +163,7 @@ object DeepLinkParser {
         val parts = path.split("/").filter { it.isNotEmpty() }
         return if (parts.size >= 2) {
             val owner = parts[0]
-            val repo = parts[1]
+            val repo = parts[1].removeSuffix(".git")
             if (isStrictlyValidOwnerRepo(owner, repo)) {
                 DeepLinkDestination.Repository(owner, repo)
             } else {
@@ -262,9 +262,14 @@ object DeepLinkParser {
 
     fun extractSupportedUrl(text: String): String? {
         val regex =
-            """https?://(?:www\.)?(?:github\.com|github-store\.org)(?=[/\s?#]|$)[^\s<>"')\],;.!]*""".toRegex(
+            """https?://(?:www\.)?(?:github\.com|github-store\.org)(?=[/\s?#]|$)[^\s<>"')\],;!]*""".toRegex(
                 RegexOption.IGNORE_CASE,
             )
-        return regex.find(text)?.value
+        // Not in the regex: ignoring case, Android would also match k and s against a non-ASCII range.
+        return regex
+            .find(text)
+            ?.value
+            ?.takeWhile { it < '\u0080' }
+            ?.trimEnd('.')
     }
 }

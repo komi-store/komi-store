@@ -9,7 +9,7 @@ private const val STARRED_EXACT_CONFIDENCE = 0.78
 private const val STARRED_CONTAINS_CONFIDENCE = 0.6
 private const val MIN_MATCH_TOKEN_LEN = 4
 
-private val GENERIC_MATCH_TOKENS =
+internal val GENERIC_MATCH_TOKENS =
     setOf(
         "android",
         "application",
@@ -66,4 +66,4 @@ internal fun starredMatches(
     }
 }
 
-private fun normalizeMatchToken(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
+internal fun normalizeMatchToken(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }

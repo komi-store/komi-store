@@ -12,14 +12,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.ImageRequest
-import coil3.svg.SvgDecoder
 import kotlinx.coroutines.channels.Channel
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import zed.rainxch.core.data.network.DiscoveryClientProvider
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.presentation.ProfileAvatarSpec
@@ -32,6 +32,7 @@ import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+import zed.rainxch.githubstore.app.images.appImageLoader
 import zed.rainxch.githubstore.app.navigation.AppNavigation
 import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
@@ -61,12 +62,8 @@ fun App(
         deepLinkUri?.let { pendingDeepLinks.trySend(it) }
     }
 
-    setSingletonImageLoaderFactory { context ->
-        ImageLoader
-            .Builder(context)
-            .components { add(SvgDecoder.Factory()) }
-            .build()
-    }
+    val imageClientProvider = koinInject<DiscoveryClientProvider>()
+    setSingletonImageLoaderFactory { context -> appImageLoader(context) { imageClientProvider.client } }
 
     if (!mainState.isAppearanceLoaded) {
         Box(modifier = Modifier.fillMaxSize())
@@ -109,7 +106,6 @@ fun App(
     }
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
-    LaunchedEffect(resolvedDarkTheme) { onResolvedDarkTheme(resolvedDarkTheme) }
 
     val personality =
         when (mainState.personality) {
@@ -132,6 +128,8 @@ fun App(
                 }
             }
         }
+
+    LaunchedEffect(personality.colors.isDark) { onResolvedDarkTheme(personality.colors.isDark) }
 
     PersonalityTheme(personality, languageTag = mainState.appLanguageTag) {
         AppNavigation(

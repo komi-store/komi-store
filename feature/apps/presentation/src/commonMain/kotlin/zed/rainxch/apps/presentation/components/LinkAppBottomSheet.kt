@@ -98,6 +98,7 @@ fun LinkAppBottomSheet(
                     suggestions = state.linkSuggestions,
                     error = state.linkSearchError,
                     isValidating = state.isValidatingRepo,
+                    validationError = state.repoValidationError,
                     validationStatus = state.linkValidationStatus,
                     onSuggestionSelected = { owner, repo, sourceHost ->
                         onAction(AppsAction.OnLinkSuggestionSelected(owner, repo, sourceHost))
@@ -314,6 +315,7 @@ private fun SmartMatchStep(
     suggestions: ImmutableList<RepoMatchSuggestion>,
     error: String?,
     isValidating: Boolean,
+    validationError: String?,
     validationStatus: String?,
     onSuggestionSelected: (owner: String, repo: String, sourceHost: String?) -> Unit,
     onEnterUrlManually: () -> Unit,
@@ -371,6 +373,17 @@ private fun SmartMatchStep(
         }
 
         Spacer(Modifier.height(16.dp))
+
+        if (validationError != null) {
+            KomiText(
+                text = validationError,
+                role = KomiTextRole.Body,
+                color = colors.error,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(8.dp))
+        }
 
         when {
             loading -> {

@@ -32,8 +32,8 @@ interface InstalledAppsRepository {
 
     suspend fun checkForUpdates(packageName: String): Boolean
 
-    // checkForUpdates on a release list the caller already read. A list without this app's
-    // release changes nothing.
+    // checkForUpdates on a release list the caller already read. A list older than the stored
+    // latest is read again from GitHub, and one without this app's release changes nothing.
     suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,

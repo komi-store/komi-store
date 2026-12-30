@@ -5,17 +5,18 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import zed.rainxch.details.domain.model.SupportedLanguage
 import zed.rainxch.details.presentation.model.SupportedLanguages
-import zed.rainxch.details.presentation.model.TranslationState
+import zed.rainxch.details.presentation.model.WhatsNewError
 import zed.rainxch.details.presentation.model.WhatsNewReleaseUi
 
 data class DetailsWhatsNewState(
     val isLoading: Boolean = true,
     val repoName: String = "",
     val releases: ImmutableList<WhatsNewReleaseUi> = persistentListOf(),
-    val errorMessage: String? = null,
+    val loadError: WhatsNewError.LoadFailed? = null,
     val deviceLanguageCode: String = "en",
-    val translation: TranslationState = TranslationState(),
+    val selectedTargetLanguageCode: String? = null,
     val isLanguagePickerVisible: Boolean = false,
+    val languagePickerReleaseId: Long? = null,
     val languagePickerQuery: String = "",
     val filteredLanguages: ImmutableList<SupportedLanguage> = SupportedLanguages.all.toImmutableList(),
 )

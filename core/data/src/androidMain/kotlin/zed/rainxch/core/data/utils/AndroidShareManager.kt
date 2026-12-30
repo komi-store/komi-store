@@ -17,6 +17,8 @@ class AndroidShareManager(
     private var filePickerCallback: ((String?) -> Unit)? = null
     private var filePickerLauncher: ActivityResultLauncher<Intent>? = null
 
+    override val canPickDirectory: Boolean = false
+
     fun registerActivityResultLauncher(activity: ComponentActivity) {
         filePickerLauncher =
             activity.registerForActivityResult(
@@ -129,5 +131,12 @@ class AndroidShareManager(
                 onResult(null)
             }
         }
+    }
+
+    override fun pickDirectory(
+        title: String,
+        onResult: (String?) -> Unit,
+    ) {
+        onResult(null)
     }
 }

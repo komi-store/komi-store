@@ -55,6 +55,7 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_fail
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_storage_download_dir_pick_title
 import zed.rainxch.tweaks.presentation.connection.parseProxyUrl
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
@@ -106,6 +107,8 @@ class TweaksViewModel(
                 if (!hasLoadedInitialData) {
                     loadCurrentTheme()
                     loadRepoLayout()
+                    loadDownloadDirectory()
+                    loadDetailsSeedColors()
                     loadVersionName()
                     loadProxyConfig()
                     loadInstallerPreference()
@@ -188,6 +191,33 @@ class TweaksViewModel(
         viewModelScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isRepoGridLayout = grid) }
+            }
+        }
+    }
+
+    private fun loadDownloadDirectory() {
+        _state.update { it.copy(canPickDownloadDirectory = shareManager.canPickDirectory) }
+        viewModelScope.launch {
+            tweaksRepository.getDownloadDirectory().collect { path ->
+                val isUnavailable = path != null && !cacheRepository.canSaveArchivesTo(path)
+                _state.update { it.copy(downloadDirectory = path, isDownloadDirectoryUnavailable = isUnavailable) }
+            }
+        }
+    }
+
+    private fun loadDetailsSeedColors() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailsSeedColorsEnabled().collect { enabled ->
+                _state.update { it.copy(detailsSeedColorsEnabled = enabled) }
+            }
+        }
+    }
+
+    private fun pickDownloadDirectory() {
+        viewModelScope.launch {
+            val title = getString(Res.string.tweaks_storage_download_dir_pick_title)
+            shareManager.pickDirectory(title) { path ->
+                if (path != null) viewModelScope.launch { tweaksRepository.setDownloadDirectory(path) }
             }
         }
     }
@@ -642,6 +672,12 @@ class TweaksViewModel(
             is TweaksAction.OnRepoLayoutSelected -> {
                 viewModelScope.launch {
                     tweaksRepository.setRepoGridLayout(action.grid)
+                }
+            }
+
+            is TweaksAction.OnDetailsSeedColorsToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDetailsSeedColorsEnabled(action.enabled)
                 }
             }
 
@@ -1586,6 +1622,14 @@ class TweaksViewModel(
 
             TweaksAction.OnShareDiagnosticLogs -> {
                 viewModelScope.launch { shareDiagnostics() }
+            }
+
+            TweaksAction.OnPickDownloadDirectory -> {
+                pickDownloadDirectory()
+            }
+
+            TweaksAction.OnResetDownloadDirectory -> {
+                viewModelScope.launch { tweaksRepository.setDownloadDirectory(null) }
             }
         }
     }

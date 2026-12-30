@@ -1,0 +1,7 @@
+<resources>
+    <string name="shortcut_search">Pesquisar</string>
+    <string name="shortcut_library">Biblioteca</string>
+    <string name="shortcut_favourites">Favoritos</string>
+    <string name="shortcut_recently_viewed">Vistos recentemente</string>
+    <string name="shortcut_recent_short">Recentes</string>
+</resources>

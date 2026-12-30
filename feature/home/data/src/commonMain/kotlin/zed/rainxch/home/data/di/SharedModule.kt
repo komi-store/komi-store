@@ -22,6 +22,7 @@ val homeModule =
         single<CachedRepositoriesDataSource> {
             CachedRepositoriesDataSourceImpl(
                 backendApiClient = get(),
+                clientProvider = get(),
                 logger = get(),
             )
         }
