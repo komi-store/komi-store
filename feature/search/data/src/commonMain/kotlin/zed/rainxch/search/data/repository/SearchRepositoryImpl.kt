@@ -31,11 +31,11 @@ import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
-import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.repository.RepositoryReference
 import zed.rainxch.core.domain.repository.RateLimitRepository
+import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.domain.model.ExploreResult
 import zed.rainxch.domain.model.ProgrammingLanguage
@@ -48,6 +48,7 @@ import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
 import zed.rainxch.search.data.utils.LruCache
 import zed.rainxch.search.data.utils.buildGithubSearchQuery
 import zed.rainxch.search.data.utils.firstInstallablePage
+import zed.rainxch.search.data.utils.getOrNullIfNotFound
 import zed.rainxch.search.data.utils.installerCandidates
 import zed.rainxch.search.data.utils.needsGithubHits
 import zed.rainxch.search.data.utils.withGithubHits
@@ -219,10 +220,9 @@ class SearchRepositoryImpl(
         val client = forgejoClientRegistry.clientFor(host)
         val repos =
             if (link != null) {
-                listOfNotNull(client.getRepository(link.owner, link.repo).getOrNull())
+                listOfNotNull(client.getRepository(link.owner, link.repo).getOrNullIfNotFound())
             } else {
-                val result = client.searchRepositories(query = query, page = page, limit = PER_PAGE)
-                result.getOrNull()?.data.orEmpty()
+                client.searchRepositories(query = query, page = page, limit = PER_PAGE).getOrThrow().data
             }
         val summaries =
             repos.map { repo ->
@@ -335,35 +335,25 @@ class SearchRepositoryImpl(
         cacheKey: String,
         privateMatches: List<GithubRepoSummary>,
     ) {
-        val searchQuery = buildGithubSearchQuery(query, language.queryValue)
-
-        try {
-            val result =
-                firstInstallablePage(page) { currentPage ->
-                    currentCoroutineContext().ensureActive()
-                    val response = githubSearchPage(searchQuery, sortBy, sortOrder, currentPage, PER_PAGE)
-                    PaginatedDiscoveryRepositories(
-                        repos = verifyBatch(response.items, platform),
-                        hasMore = response.items.isNotEmpty() && currentPage * PER_PAGE < response.totalCount,
-                        nextPageIndex = currentPage + 1,
-                        totalCount = response.totalCount,
-                    )
-                }
-            if (result.repos.isNotEmpty()) cacheManager.put(cacheKey, result, SEARCH_RESULTS)
-            send(result.prepend(privateMatches))
-        } catch (e: RateLimitException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            send(
-                PaginatedDiscoveryRepositories(
-                    repos = emptyList(),
-                    hasMore = false,
-                    nextPageIndex = page,
-                ).prepend(privateMatches),
-            )
+        // Sent before the public search, so they stay on screen when it fails.
+        if (privateMatches.isNotEmpty()) {
+            send(PaginatedDiscoveryRepositories(repos = privateMatches, hasMore = false, nextPageIndex = page))
         }
+
+        val searchQuery = buildGithubSearchQuery(query, language.queryValue)
+        val result =
+            firstInstallablePage(page) { currentPage ->
+                currentCoroutineContext().ensureActive()
+                val response = githubSearchPage(searchQuery, sortBy, sortOrder, currentPage, PER_PAGE)
+                PaginatedDiscoveryRepositories(
+                    repos = verifyBatch(response.items, platform),
+                    hasMore = response.items.isNotEmpty() && currentPage * PER_PAGE < response.totalCount,
+                    nextPageIndex = currentPage + 1,
+                    totalCount = response.totalCount,
+                )
+            }
+        if (result.repos.isNotEmpty()) cacheManager.put(cacheKey, result, SEARCH_RESULTS)
+        send(result.prepend(privateMatches))
     }
 
     // Null means GitHub gave no answer, so the caller must not cache the page as complete.
@@ -468,8 +458,7 @@ class SearchRepositoryImpl(
                 name.endsWith(".apk") ||
                     isWindowsInstaller(name) ||
                     name.endsWith(".dmg") || name.endsWith(".pkg") ||
-                    name.endsWith(".appimage") || name.endsWith(".deb") ||
-                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst") ||
+                    isLinuxInstaller(name) ||
                     name.endsWith(".ipa")
             }
 
@@ -486,8 +475,7 @@ class SearchRepositoryImpl(
             }
 
             DiscoveryPlatform.Linux -> {
-                name.endsWith(".appimage") || name.endsWith(".deb") ||
-                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                isLinuxInstaller(name)
             }
 
             DiscoveryPlatform.Ios -> {

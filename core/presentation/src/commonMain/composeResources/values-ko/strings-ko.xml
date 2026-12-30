@@ -1086,6 +1086,8 @@
     <string name="apps_updates_banner_title_other">%1$d개 업데이트 사용 가능</string>
     <string name="cd_back">뒤로</string>
     <string name="cd_image">이미지</string>
+    <string name="cd_markdown_quote">인용문</string>
+    <string name="cd_markdown_code_block">코드 블록</string>
     <string name="common_see_all">전체 보기 ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d개 호스트</item>

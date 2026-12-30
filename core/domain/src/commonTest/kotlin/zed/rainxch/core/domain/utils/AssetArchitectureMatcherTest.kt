@@ -32,6 +32,15 @@ class AssetArchitectureMatcherTest {
     }
 
     @Test
+    fun recognizes_arm_names_with_an_undashed_version() {
+        assertEquals(Match.Known(SystemArchitecture.ARM), match("LocalSend-1.19.1-android-arm32v7.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("LocalSend-1.19.1-android-arm64v8.apk"))
+        assertEquals(Match.Universal, match("LocalSend-1.19.1-android-google-play.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("LocalSend-1.19.1-android-x64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("QR_Jukebox_v1.1.0_arm64v8a.apk"))
+    }
+
+    @Test
     fun recognizes_widened_x86_vocabulary() {
         assertEquals(Match.Known(SystemArchitecture.X86), match("draw.io-ia32-30.2.4-windows-32bit-installer.exe"))
         assertEquals(Match.Known(SystemArchitecture.X86), match("OpenSSH-Win32-v10.0.0.0.msi"))
@@ -43,6 +52,16 @@ class AssetArchitectureMatcherTest {
         assertEquals(Match.Known(SystemArchitecture.X86), match("task_3.51.1_linux_386.apk"))
         assertTrue(AssetArchitectureMatcher.isCompatible("task_3.51.1_linux_386.apk", SystemArchitecture.X86_64))
         assertFalse(AssetArchitectureMatcher.isCompatible("task_3.51.1_linux_386.apk", SystemArchitecture.AARCH64))
+    }
+
+    @Test
+    fun mac_installers_distinguish_platform_names_from_universal_builds() {
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("App-darwin-arm64.dmg"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("App-darwin-x86_64.pkg"))
+        assertEquals(Match.Universal, match("App-darwin-arm64-x86_64.dmg"))
+        assertEquals(Match.Universal, match("App-x64-aarch64.pkg"))
+        assertEquals(Match.Universal, match("App-universal2-x64.pkg"))
+        assertEquals(Match.Universal, match("App-1.0.386.dmg"))
     }
 
     @Test

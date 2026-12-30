@@ -63,14 +63,12 @@
     <ID>MagicNumber:ReleaseChannel.kt$30</ID>
     <ID>MatchingDeclarationName:ReleasesStatusCard.kt$ReleasesStatus</ID>
     <ID>MatchingDeclarationName:ShowDowngradeWarning.kt$DowngradeWarning</ID>
-    <ID>MaxLineLength:LanguageLinkInterceptor.kt$&lt;no name provided&gt;$val isInternalMarkdown = Regex("""(?i)^https://(?:raw\.githubusercontent\.com|github\.com)/[^/]+/[^/]+/(?:blob/)?[^/]+/.+\.md(?:[#?].*)?$""").find(uri) != null</ID>
     <ID>NestedBlockDepth:DetailsViewModel.kt$DetailsViewModel$private fun openExternalInstaller()</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$@OptIn(ExperimentalTime::class) fun onAction(action: DetailsAction)</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun orchestratorKey(state: RawDetailsState = _state.value): String</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun parkedFilePathIfMatches( releaseTag: String, assetName: String, ): String?</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun persistPreferredVariantOnPick(picked: GithubAsset)</ID>
     <ID>ReturnCount:DetailsViewModel.kt$DetailsViewModel$private fun pickPrimaryInstalledApp( apps: List&lt;InstalledApp&gt;, primaryAssetName: String?, releaseAssets: List&lt;GithubAsset&gt;, releaseHistory: List&lt;GithubRelease&gt; = _state.value.allReleases, releaseTag: String? = null, ): InstalledApp?</ID>
-    <ID>ReturnCount:LanguageLinkInterceptor.kt$&lt;no name provided&gt;$override fun openUri(uri: String)</ID>
     <ID>ReturnCount:MarkdownTruncate.kt$fun truncateMarkdownPreview( content: String, maxChars: Int, ): String</ID>
     <ID>ReturnCount:RawDetailsStateMapper.kt$private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease?): Boolean</ID>
     <ID>ReturnCount:RawDetailsStateMapper.kt$private fun RawDetailsState.computeIsPendingInstallReady(): Boolean</ID>

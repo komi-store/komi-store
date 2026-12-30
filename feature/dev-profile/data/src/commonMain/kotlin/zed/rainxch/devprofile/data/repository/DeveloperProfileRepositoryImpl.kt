@@ -26,6 +26,7 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.devprofile.data.dto.ContributionsResponse
 import zed.rainxch.devprofile.data.dto.GitHubRepoResponse
@@ -263,8 +264,7 @@ class DeveloperProfileRepositoryImpl(
                             }
 
                             Platform.LINUX -> {
-                                name.endsWith(".appimage") || name.endsWith(".deb") ||
-                                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                                isLinuxInstaller(name)
                             }
                         }
                     }
@@ -318,8 +318,7 @@ class DeveloperProfileRepositoryImpl(
                         }
 
                         Platform.LINUX -> {
-                            name.endsWith(".appimage") || name.endsWith(".deb") ||
-                                name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                            isLinuxInstaller(name)
                         }
                     }
                 }

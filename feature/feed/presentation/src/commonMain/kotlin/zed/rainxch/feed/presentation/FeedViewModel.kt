@@ -62,6 +62,7 @@ class FeedViewModel(
     private var nextPage = 1
     private var hasMore = false
     private var isOffline = false
+    private var scrollToTopOnReload = false
     private var selectedPlatform = detectedPlatform()
     private var selectedCategory = FeedCategory.All
 
@@ -173,6 +174,10 @@ class FeedViewModel(
                 }
             }
 
+            is FeedAction.OnReposVisible -> {
+                viewModelScope.launch { feedRepository.markShown(action.repoIds) }
+            }
+
             is FeedAction.OnMarkAsSeen -> {
                 viewModelScope.launch {
                     val repo = action.repo
@@ -266,6 +271,10 @@ class FeedViewModel(
                     )
                 }
                 rebuild()
+                if (replace && scrollToTopOnReload) {
+                    scrollToTopOnReload = false
+                    _events.send(FeedEvent.OnScrollToTop)
+                }
             },
             onFailure = { error ->
                 if (error is CancellationException) throw error
@@ -320,9 +329,13 @@ class FeedViewModel(
         viewModelScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
+                    // hasMore too, or a failed load would make the empty list ask for more without end.
+                    feedRepos = emptyList()
+                    hasMore = false
+                    rebuild()
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
-                    _events.send(FeedEvent.OnScrollToTop)
+                    scrollToTopOnReload = true
                     reload(isRefresh = false)
                 }
             }
@@ -332,8 +345,8 @@ class FeedViewModel(
                 if (c != selectedCategory) {
                     selectedCategory = c
                     _state.update { it.copy(selectedCategory = c) }
-                    _events.send(FeedEvent.OnScrollToTop)
                     rebuild()
+                    _events.send(FeedEvent.OnScrollToTop)
                 }
             }
         }

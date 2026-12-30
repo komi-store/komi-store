@@ -1746,7 +1746,7 @@ class DetailsViewModel(
 
     private fun toggleStar() {
         viewModelScope.launch {
-            val repo = _state.value.repository ?: return@launch
+            val repo = _state.value.repository?.takeIf { it.supportsGitHubStars } ?: return@launch
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
                 return@launch
@@ -2901,8 +2901,10 @@ class DetailsViewModel(
                             false
                         }
                     }
+                val supportsStars = sourceHostParam == null && repo.supportsGitHubStars
                 val isStarredDeferred =
                     async {
+                        if (!supportsStars) return@async false
                         try {
                             starredRepository.isStarred(repo.id)
                         } catch (_: RateLimitException) {
@@ -2929,7 +2931,7 @@ class DetailsViewModel(
                     )
 
                 // The local table only knows the last sync, so a star added elsewhere can be missing.
-                if (sourceHostParam == null && isStarred != true) {
+                if (supportsStars && isStarred != true) {
                     starCheckJob =
                         launch {
                             val starredOnGitHub =

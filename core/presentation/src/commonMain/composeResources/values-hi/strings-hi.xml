@@ -1099,6 +1099,8 @@
     <string name="apps_updates_banner_title_other">%1$d अपडेट उपलब्ध</string>
     <string name="cd_back">वापस</string>
     <string name="cd_image">छवि</string>
+    <string name="cd_markdown_quote">उद्धरण</string>
+    <string name="cd_markdown_code_block">कोड ब्लॉक</string>
     <string name="common_see_all">सभी देखें ›</string>
     <string name="custom_forges_dialog_builtin_note">Codeberg, gitea.com और git.disroot.org पहले से डिफ़ॉल्ट रूप से खोजे जाते हैं — आपको उन्हें यहाँ जोड़ने की ज़रूरत नहीं है। इस सूची का उपयोग केवल अपने सेल्फ-होस्टेड Forgejo या Gitea के लिए करें।</string>
     <string name="details_about_screen_title">परिचय</string>
