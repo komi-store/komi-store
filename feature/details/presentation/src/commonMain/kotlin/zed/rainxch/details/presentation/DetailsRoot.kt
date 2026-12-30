@@ -707,9 +707,7 @@ fun DetailsScreen(
                             about(
                                 readmeMarkdown = state.readmeMarkdown,
                                 readmeLanguage = state.readmeLanguage,
-                                targetLanguageCode =
-                                    state.aboutTranslation.targetLanguageCode
-                                        ?: state.deviceLanguageCode,
+                                targetLanguageCode = state.readmeTranslationTarget,
                                 onTranslateLanguage = onTranslateLanguage,
                                 onOpenInternalMarkdown = onOpenInternalMarkdown,
                             )

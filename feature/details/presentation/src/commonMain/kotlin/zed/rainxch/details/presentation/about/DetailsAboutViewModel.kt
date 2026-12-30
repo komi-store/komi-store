@@ -34,6 +34,7 @@ class DetailsAboutViewModel(
     val state = _state.asStateFlow()
 
     private var translationJob: Job? = null
+    private var translatedOpeningId: Long? = null
 
     init {
         load()
@@ -41,6 +42,17 @@ class DetailsAboutViewModel(
 
     fun retry() {
         load()
+    }
+
+    // Once per opening: after a rotation the user may have cancelled. Next to Details in the
+    // two-pane layout this view model outlives the page, so a flag alone would block the next one.
+    fun translateOnOpen(
+        openingId: Long,
+        targetLanguageCode: String,
+    ) {
+        if (openingId == translatedOpeningId || _state.value.readmeMarkdown.isBlank()) return
+        translatedOpeningId = openingId
+        translate(targetLanguageCode)
     }
 
     fun translate(targetLanguageCode: String) {

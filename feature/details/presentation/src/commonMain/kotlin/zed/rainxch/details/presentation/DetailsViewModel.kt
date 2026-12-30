@@ -3526,7 +3526,7 @@ class DetailsViewModel(
                 aboutTranslationJob =
                     translateContent(
                         text = readme,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
                         getCurrentState = { _state.value.aboutTranslation },
                         notifyFailure = false,
@@ -3548,7 +3548,7 @@ class DetailsViewModel(
                 whatsNewTranslationJob =
                     translateContent(
                         text = releaseNotes,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
                         getCurrentState = { _state.value.whatsNewTranslation },
                         notifyFailure = false,
