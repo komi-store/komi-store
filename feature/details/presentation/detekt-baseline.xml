@@ -3,7 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>ComplexCondition:DetailsRoot.kt$event.type == KeyEventType.KeyDown &amp;&amp; (event.isMetaPressed || event.isCtrlPressed) &amp;&amp; event.key == Key.R</ID>
-    <ID>ComplexCondition:DetailsViewModel.kt$DetailsViewModel$!ignoreDowngrade &amp;&amp; installedApp != null &amp;&amp; !installedApp.isPendingInstall &amp;&amp; VersionHelper.normalizeVersion(release.tagName) != VersionHelper.normalizeVersion( installedApp.installedVersion, ) &amp;&amp; platform == Platform.ANDROID</ID>
     <ID>ComplexCondition:ReleaseChannel.kt$!showMerged &amp;&amp; !showStalled &amp;&amp; !showSwitchToStable &amp;&amp; !showChannelChip</ID>
     <ID>CyclomaticComplexMethod:ApkInspectSheet.kt$@Composable private fun PermissionsSection(permissions: List&lt;ApkPermission&gt;)</ID>
     <ID>CyclomaticComplexMethod:AppHeader.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun AppHeader( author: GithubUserProfile?, repository: GithubRepoSummary, release: GithubRelease?, installedApp: InstalledApp?, modifier: Modifier = Modifier, installedApps: List&lt;InstalledApp&gt; = emptyList(), onSelectInstalledApp: (String) -&gt; Unit = {}, downloadStage: DownloadStage = DownloadStage.IDLE, downloadProgress: Int? = null, isCurrentUserOwner: Boolean = false, onPlatformClick: ((DiscoveryPlatform) -&gt; Unit)? = null, platformReleases: List&lt;PlatformRelease&gt; = emptyList(), devicePlatform: DiscoveryPlatform? = null, appLabel: String? = null, onAppLabelClick: () -&gt; Unit = {}, onOwnerClick: () -&gt; Unit = {}, )</ID>

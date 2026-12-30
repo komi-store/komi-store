@@ -166,6 +166,10 @@ private fun InstalledApp.installReachedTarget(
 ): Boolean {
     val targetCode = latestVersionCode ?: 0L
     return when {
+        recordedButNotInstalled(versionName, versionCode) -> {
+            false
+        }
+
         parkedBuildAlreadyOnDevice(versionCode) -> {
             true
         }
@@ -180,6 +184,11 @@ private fun InstalledApp.installReachedTarget(
             false
         }
 
+        // A lower code or an older name is a change, but not proof of this install.
+        versionCode < installedVersionCode || isBelowParkedTarget(versionName, versionCode) -> {
+            false
+        }
+
         else -> {
             versionName.isNotBlank() &&
                 versionName != SystemPackageInfo.UNKNOWN_VERSION_NAME &&
@@ -191,6 +200,35 @@ private fun InstalledApp.installReachedTarget(
         }
     }
 }
+
+// Details records the download as installed before the system has it. A device build older than
+// that record means the install was cancelled, even when both share one version code.
+private fun InstalledApp.recordedButNotInstalled(
+    versionName: String,
+    versionCode: Long,
+): Boolean =
+    installedVersion == pendingInstallVersion &&
+        versionName != installedVersionName &&
+        isBelowParkedTarget(versionName, versionCode)
+
+private fun InstalledApp.isBelowParkedTarget(
+    versionName: String,
+    versionCode: Long,
+): Boolean {
+    val parkIsRecorded = installedVersion == pendingInstallVersion
+    // A higher code than the recorded one is a newer build even when its name sorts lower: 2.0.0-foss after 2.0.0.
+    if (parkIsRecorded && versionCode > installedVersionCode) return false
+    // A tag can be numbered differently from the APK, so the recorded APK name goes first.
+    val recordedName = installedVersionName.takeIf { parkIsRecorded && VersionMath.versionsReconcilable(versionName, it) }
+    return isOlderVersion(versionName, recordedName ?: pendingInstallVersion ?: latestVersion)
+}
+
+private fun isOlderVersion(
+    versionName: String,
+    reference: String?,
+): Boolean =
+    VersionMath.versionsReconcilable(versionName, reference) &&
+        VersionMath.isVersionNewer(reference, versionName)
 
 private fun InstalledApp.parkedTagIsAmbiguous(): Boolean {
     val parkedTag = pendingInstallVersion ?: latestVersion ?: return false

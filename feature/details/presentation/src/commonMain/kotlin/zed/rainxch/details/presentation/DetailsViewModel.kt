@@ -1871,44 +1871,53 @@ class DetailsViewModel(
                 return
             }
 
-            if (!ignoreDowngrade &&
-                installedApp != null &&
-                !installedApp.isPendingInstall &&
-                VersionHelper.normalizeVersion(release.tagName) !=
-                VersionHelper.normalizeVersion(
-                    installedApp.installedVersion,
-                ) &&
-                platform == Platform.ANDROID
-            ) {
-                val isDowngrade =
-                    VersionHelper.isDowngradeVersion(
-                        candidate = release.tagName,
-                        current = installedApp.installedVersion,
-                        allReleases = _state.value.allReleases,
+            if (!ignoreDowngrade && installedApp != null && isDowngrade(installedApp, release.tagName)) {
+                _state.update {
+                    it.copy(
+                        downgradeWarning =
+                            DowngradeWarning(
+                                packageName = installedApp.packageName,
+                                currentVersion = installedApp.installedVersion,
+                                targetVersion = release.tagName,
+                            ),
                     )
-
-                if (isDowngrade) {
-                    _state.update {
-                        it.copy(
-                            downgradeWarning =
-                                DowngradeWarning(
-                                    packageName = installedApp.packageName,
-                                    currentVersion = installedApp.installedVersion,
-                                    targetVersion = release.tagName,
-                                ),
-                        )
-                    }
-                    return
                 }
+                return
             }
+
+            // The parked download belongs to a tracked row; saving it as a new app would reset its settings.
+            val installsParkedBuild =
+                installedApp?.isPendingInstall == true &&
+                    installedApp.pendingInstallVersion == release.tagName &&
+                    installedApp.pendingInstallAssetName == primary.name
 
             installAsset(
                 downloadUrl = primary.downloadUrl,
                 assetName = primary.name,
                 sizeBytes = primary.size,
                 releaseTag = release.tagName,
+                isUpdate = installsParkedBuild,
             )
         }
+    }
+
+    private fun isDowngrade(
+        installedApp: InstalledApp,
+        releaseTag: String,
+    ): Boolean {
+        val parkedVersion = installedApp.pendingInstallVersion
+        // An install started here records its version at once, so while it is pending that version proves nothing.
+        val installedVersionIsReal =
+            !installedApp.isPendingInstall ||
+                (parkedVersion != null && parkedVersion != installedApp.installedVersion)
+        return platform == Platform.ANDROID &&
+            installedVersionIsReal &&
+            VersionHelper.normalizeVersion(releaseTag) != VersionHelper.normalizeVersion(installedApp.installedVersion) &&
+            VersionHelper.isDowngradeVersion(
+                candidate = releaseTag,
+                current = installedApp.installedVersion,
+                allReleases = _state.value.allReleases,
+            )
     }
 
     private fun saveArchive(
@@ -3036,6 +3045,7 @@ class DetailsViewModel(
 
                             dbApps.map { dbApp ->
                                 if (dbApp.isPendingInstall &&
+                                    dbApp.pendingInstallFilePath == null &&
                                     packageMonitor.isPackageInstalled(dbApp.packageName)
                                 ) {
                                     installedAppsRepository.updatePendingStatus(
