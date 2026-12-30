@@ -47,13 +47,14 @@ import zed.rainxch.githubstore.core.presentation.res.error_state_title_not_found
 import zed.rainxch.githubstore.core.presentation.res.error_state_title_offline
 import zed.rainxch.githubstore.core.presentation.res.error_state_title_rate_limit
 import zed.rainxch.githubstore.core.presentation.res.retry
+import java.io.IOException
 
 @Composable
 fun ErrorState(
+    kind: ErrorKind,
     errorMessage: String,
     onAction: (DetailsAction) -> Unit,
 ) {
-    val kind = classify(errorMessage)
     Box(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -144,7 +145,7 @@ private fun IconBadge(icon: ImageVector, tint: Color) {
     }
 }
 
-private enum class ErrorKind(
+enum class ErrorKind(
     val icon: ImageVector,
     val titleRes: StringResource,
     val subtitleRes: StringResource,
@@ -186,18 +187,13 @@ private fun ErrorKind.tint(): Color {
     }
 }
 
-private fun classify(message: String): ErrorKind {
-    val lower = message.lowercase()
+// The data layer reports HTTP failures as a plain Exception("HTTP 404: ..."), so the status is only in the text.
+internal fun Throwable.toErrorKind(): ErrorKind {
+    val text = message.orEmpty().lowercase()
     return when {
-        lower.contains("rate limit") || lower.contains("retry in") || lower.contains("429") ->
-            ErrorKind.RATE_LIMIT
-        lower.contains("404") || lower.contains("not found") -> ErrorKind.NOT_FOUND
-        lower.contains("unable to resolve host") ||
-            lower.contains("unknownhost") ||
-            lower.contains("connection refused") ||
-            lower.contains("network is unreachable") ||
-            lower.contains("timeout") ||
-            lower.contains("offline") -> ErrorKind.OFFLINE
+        this is IOException -> ErrorKind.OFFLINE
+        text.contains("rate limit") || text.contains("429") -> ErrorKind.RATE_LIMIT
+        text.contains("404") || text.contains("not found") -> ErrorKind.NOT_FOUND
         else -> ErrorKind.GENERIC
     }
 }

@@ -15,7 +15,6 @@ import okhttp3.Call
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.ContentRange
@@ -66,6 +65,7 @@ class DesktopDownloader(
     private val cancelRequested = ConcurrentHashMap.newKeySet<String>()
 
     private val nameLocks = ConcurrentHashMap<String, Mutex>()
+    private val archiveMoveLock = Mutex()
 
     private val clientLock = Any()
     private var cachedConfig: ProxyConfig? = null
@@ -294,7 +294,7 @@ class DesktopDownloader(
             }
         try {
             call.execute().use { response ->
-                val contentRange = ContentRange.parse(response.header("Content-Range"))
+                val contentRange = ContentRange.parse(response.header("Content-Range"), identity?.size)
                 val decision = RangeRequest.decide(response.code, resumeFrom, contentRange)
                 if (decision == RangeDecision.RESTART) {
                     partFile.delete()
@@ -310,7 +310,7 @@ class DesktopDownloader(
                     throw kotlinx.io.IOException("Unexpected code ${response.code}")
                 }
 
-                val total = totalBytes(response, resumeFrom, contentRange)
+                val total = if (response.code == 206) contentRange?.total else response.body.contentLength().takeIf { it > 0L }
                 if (decision == RangeDecision.APPEND &&
                     resumeFrom > 0L &&
                     stored != null &&
@@ -425,18 +425,6 @@ class DesktopDownloader(
         } catch (e: Exception) {
             Logger.w(e) { "Failed to persist sidecar ${metaFile.name}" }
         }
-    }
-
-    private fun totalBytes(
-        response: Response,
-        resumeFrom: Long,
-        contentRange: ContentRange?,
-    ): Long? {
-        val declared = contentRange?.total
-        if (declared != null && declared > 0L) return declared
-        val contentLength = response.body.contentLength()
-        if (contentLength > 0L) return if (response.code == 206) resumeFrom + contentLength else contentLength
-        return null
     }
 
     private suspend fun githubToken(): String? =
@@ -556,12 +544,15 @@ class DesktopDownloader(
     ): String =
         withContext(Dispatchers.IO) {
             val dir = File(files.archivesDir(pickedArchivesDir()))
-            val target =
-                generateSequence(0) { it + 1 }
-                    .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
-                    .first { !it.exists() }
-            Files.move(File(filePath).toPath(), target.toPath())
-            target.absolutePath
+            // Different repo-scoped downloads can share a release name once saved.
+            archiveMoveLock.withLock {
+                val target =
+                    generateSequence(0) { it + 1 }
+                        .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
+                        .first { !it.exists() }
+                Files.move(File(filePath).toPath(), target.toPath())
+                target.absolutePath
+            }
         }
 
     override suspend fun cancelDownload(fileName: String): Boolean =

@@ -133,8 +133,6 @@
     <ID>MagicNumber:TimeFormatters.kt$3</ID>
     <ID>MagicNumber:TimeFormatters.kt$4</ID>
     <ID>MagicNumber:TimeFormatters.kt$7</ID>
-    <ID>MatchingDeclarationName:AlertBlockQuote.kt$GithubAlertKind</ID>
-    <ID>ReturnCount:AlertBlockQuote.kt$GithubAlertKind.Companion$fun parse(blockquoteText: String): Match?</ID>
     <ID>ReturnCount:GithubStoreMarkdownComponents.kt$private fun findChildRecursive( node: ASTNode, type: IElementType, ): ASTNode?</ID>
     <ID>ReturnCount:GithubStoreMarkdownComponents.kt$private fun findEnclosingLinkDestination( imageNode: ASTNode, content: String, ): String?</ID>
     <ID>ReturnCount:GridColumns.kt$fun gridColumnCount( contentWidthDp: Float, maxCardWidthDp: Float, spacingDp: Float = CardGridSpec.GridSpacing.value, ): Int</ID>

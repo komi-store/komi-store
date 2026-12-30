@@ -314,13 +314,26 @@ object VersionMath {
         b: String,
     ): Int {
         if (a == b) return 0
-        val parsedA = parseSemanticVersion(a)
-        val parsedB = parseSemanticVersion(b)
+        val parsedA = parseSemanticVersion(withoutNightly(a, other = b))
+        val parsedB = parseSemanticVersion(withoutNightly(b, other = a))
         if (parsedA != null && parsedB != null) {
             return compareSemver(parsedA, parsedB)
         }
 
         return a.compareTo(b)
+    }
+
+    // Only for ordering: update checks for nightly tags go by publish time. Against 0.1.3 or its
+    // betas the word stays, because nightly-0.1.3-1001-g... is built after them, not before.
+    private fun withoutNightly(
+        version: String,
+        other: String,
+    ): String {
+        val bare = version.replaceFirst(NIGHTLY_BEFORE_VERSION, "")
+        val release = bare.substringBefore('-')
+        val otherIsRelease =
+            release == other.substringBefore('-') || release == other.replaceFirst(NIGHTLY_BEFORE_VERSION, "")
+        return if (otherIsRelease && !GIT_COMMIT_PART.containsMatchIn(other)) version else bare
     }
 
     private fun compareSemver(
@@ -346,8 +359,8 @@ object VersionMath {
         a: String,
         b: String,
     ): Int {
-        val aParts = a.split(".")
-        val bParts = b.split(".")
+        val aParts = a.split('.', '-')
+        val bParts = b.split('.', '-')
         for (i in 0 until minOf(aParts.size, bParts.size)) {
             val ap = aParts[i]
             val bp = bParts[i]
@@ -358,9 +371,10 @@ object VersionMath {
                     aNum != null && bNum != null -> aNum.compareTo(bNum)
                     aNum != null -> -1
                     bNum != null -> 1
-                    else -> ap.compareTo(bp)
+                    else -> ap.compareTo(bp, ignoreCase = true)
                 }
-            if (cmp != 0) return cmp
+            // The same commit is the same build, whatever follows it.
+            if (cmp != 0 || GIT_COMMIT_PART.matches(ap)) return cmp
         }
         return aParts.size.compareTo(bParts.size)
     }
@@ -404,6 +418,11 @@ object VersionMath {
             RegexOption.IGNORE_CASE,
         )
 
+    private val NIGHTLY_BEFORE_VERSION =
+        Regex("""^nightly[-.]v?(?=\d{1,3}\.\d)""", RegexOption.IGNORE_CASE)
+
+    private val GIT_COMMIT_PART = Regex("""g[0-9a-f]{7,40}""")
+
     private val CALVER_HYPHEN_PATTERN =
         Regex("""^((?:19|20|21)\d{2})-(\d{1,2})-(\d{1,2})(?:[-.](.+))?$""")
 
@@ -438,13 +457,13 @@ object VersionMath {
     fun isPreReleaseTag(tag: String?): Boolean {
         if (tag.isNullOrBlank()) return false
 
-        val separated = insertHyphenBeforeKnownMarker(tag)
+        val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
         return PRE_RELEASE_MARKER_PATTERN.containsMatchIn(separated)
     }
 
     fun preReleaseMarkerLabel(tag: String?): String? {
         if (tag.isNullOrBlank()) return null
-        val separated = insertHyphenBeforeKnownMarker(tag)
+        val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
         val match = PRE_RELEASE_MARKER_PATTERN.find(separated) ?: return null
         val raw =
             match.groupValues

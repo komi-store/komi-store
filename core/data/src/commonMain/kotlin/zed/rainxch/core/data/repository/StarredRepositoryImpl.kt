@@ -35,8 +35,11 @@ import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.gitHubJson
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
@@ -139,13 +142,13 @@ class StarredRepositoryImpl(
                         }
 
                     if (!response.status.isSuccess()) {
-                        val reason =
+                        val error =
                             when (response.status.value) {
-                                404 -> "User '$sanitized' not found."
-                                403 -> "GitHub rate limit reached. Try again later or sign in."
-                                else -> "Failed to fetch stars: ${response.status.description}"
+                                404 -> UserNotFoundException()
+                                403 -> RateLimitException(RateLimitInfo(limit = 0, remaining = 0, resetTimestamp = 0))
+                                else -> Exception("Failed to fetch stars: ${response.status.description}")
                             }
-                        return@withContext Result.failure(Exception(reason))
+                        return@withContext Result.failure(error)
                     }
 
                     val repos = parseStarredPage(gitHubJson, response.body())
@@ -321,8 +324,7 @@ class StarredRepositoryImpl(
             }
 
             Platform.LINUX -> {
-                name.endsWith(".appimage") || name.endsWith(".deb") ||
-                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                isLinuxInstaller(name)
             }
         }
     }
@@ -438,6 +440,5 @@ internal fun starStateOf(status: HttpStatusCode): Boolean? =
 private fun matchesAnyPlatform(assetName: String): Boolean {
     val name = assetName.lowercase()
     return name.endsWith(".apk") || isWindowsInstaller(name) ||
-        name.endsWith(".dmg") || name.endsWith(".pkg") || name.endsWith(".appimage") ||
-        name.endsWith(".deb") || name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+        name.endsWith(".dmg") || name.endsWith(".pkg") || isLinuxInstaller(name)
 }
