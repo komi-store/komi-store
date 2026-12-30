@@ -333,7 +333,7 @@ class ExternalImportRepositoryImpl(
                 if (candidate.packageName in starredEligible) {
                     suggestions += starredMatches(candidate, starred)
                 }
-                val deduped = mergeMatchSuggestions(suggestions)
+                val deduped = mergeMatchSuggestions(candidate, suggestions)
 
                 RepoMatchResult(packageName = candidate.packageName, suggestions = deduped)
             }
