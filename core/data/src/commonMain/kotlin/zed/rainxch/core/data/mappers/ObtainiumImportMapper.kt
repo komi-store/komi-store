@@ -6,8 +6,10 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.model.transfer.ExportedApp
 import zed.rainxch.core.domain.model.transfer.ObtainiumApp
+import zed.rainxch.core.domain.utils.RepositoryUrlParser
 
 data class ObtainiumMapResult(
     val exported: ExportedApp?,
@@ -71,26 +73,9 @@ fun ObtainiumApp.toExportedAppOrSkip(json: Json): ObtainiumMapResult {
 }
 
 private fun parseGithubOwnerRepo(rawUrl: String): Pair<String, String>? {
-    if (rawUrl.isBlank()) return null
-    val trimmed = rawUrl.substringBefore('?').substringBefore('#').trimEnd('/')
-    val withoutScheme = trimmed.removePrefix("https://").removePrefix("http://")
-    val withoutHost =
-        withoutScheme
-            .removePrefix("www.")
-            .removePrefix("github.com/")
-    if (withoutScheme == withoutHost && !withoutScheme.startsWith("github.com")) return null
-    val cleaned =
-        if (withoutScheme.startsWith("github.com")) {
-            withoutScheme.removePrefix("github.com").trimStart('/')
-        } else {
-            withoutHost
-        }
-    val parts = cleaned.split('/')
-    if (parts.size < 2) return null
-    val owner = parts[0]
-    val repo = parts[1]
-    if (owner.isBlank() || repo.isBlank()) return null
-    if (owner.length > 39 || repo.length > 100) return null
+    val path = rawUrl.substringBefore('?').substringBefore('#')
+    val (source, owner, repo) = RepositoryUrlParser.parse(path) ?: return null
+    if (source != RepositorySource.GitHub || owner.length > 39 || repo.length > 100) return null
     return owner to repo
 }
 
