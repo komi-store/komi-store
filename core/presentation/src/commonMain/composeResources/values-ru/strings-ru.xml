@@ -1089,6 +1089,8 @@
     <string name="apps_updates_banner_title_other">Доступно обновлений: %1$d</string>
     <string name="cd_back">Назад</string>
     <string name="cd_image">Изображение</string>
+    <string name="cd_markdown_quote">Цитата</string>
+    <string name="cd_markdown_code_block">Блок кода</string>
     <string name="common_see_all">Все ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d хост</item>

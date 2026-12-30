@@ -333,6 +333,8 @@
     <string name="home_action_get">Obter</string>
     <string name="cd_back">Voltar</string>
     <string name="cd_image">Imagem</string>
+    <string name="cd_markdown_quote">Citação</string>
+    <string name="cd_markdown_code_block">Bloco de código</string>
     <string name="common_see_all">Ver tudo ›</string>
     <string name="home_view_all">Ver tudo</string>
     <string name="home_view_more">Ver mais</string>

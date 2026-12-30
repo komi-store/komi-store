@@ -1059,6 +1059,8 @@
     <string name="apps_updates_banner_title_other">%1$d 個可用更新</string>
     <string name="cd_back">返回</string>
     <string name="cd_image">圖片</string>
+    <string name="cd_markdown_quote">引用</string>
+    <string name="cd_markdown_code_block">程式碼區塊</string>
     <string name="common_see_all">檢視全部 ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d 個主機</item>

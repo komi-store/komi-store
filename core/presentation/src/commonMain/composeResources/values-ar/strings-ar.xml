@@ -1113,6 +1113,8 @@
     <string name="apps_updates_banner_title_other">%1$d تحديثات متاحة</string>
     <string name="cd_back">رجوع</string>
     <string name="cd_image">صورة</string>
+    <string name="cd_markdown_quote">اقتباس</string>
+    <string name="cd_markdown_code_block">كتلة برمجية</string>
     <string name="common_see_all">عرض الكل ›</string>
     <plurals name="custom_forges_count">
         <item quantity="zero">لا توجد مضيفات</item>
