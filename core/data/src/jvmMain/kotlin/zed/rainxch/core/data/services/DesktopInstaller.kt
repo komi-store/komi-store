@@ -14,6 +14,7 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.utils.AssetArchitectureMatcher
 import zed.rainxch.core.domain.utils.AssetSelector
+import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.core.domain.utils.windowsInstallerExtensions
 import java.awt.Desktop
@@ -85,10 +86,7 @@ class DesktopInstaller(
                 }
 
                 Platform.LINUX -> {
-                    name.endsWith(".appimage") ||
-                        name.endsWith(".deb") ||
-                        name.endsWith(".rpm") ||
-                        name.endsWith(".pkg.tar.zst")
+                    isLinuxInstaller(name)
                 }
             }
 
