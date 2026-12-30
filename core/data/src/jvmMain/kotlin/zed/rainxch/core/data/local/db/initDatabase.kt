@@ -29,7 +29,7 @@ internal fun createDatabaseBootstrap(reporter: DiagnosticReporter = NoOpDiagnost
     val conversion =
         DatabaseConversion(
             schema = DatabaseSchema.CURRENT,
-            inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection),
+            inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection, ::openBundledConnection),
             files = files,
             backupRoot = { File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path },
             salvage =
@@ -47,6 +47,7 @@ internal fun createDatabaseBootstrap(reporter: DiagnosticReporter = NoOpDiagnost
         beforePrepare = {
             DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-wal")
             DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-shm")
+            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-journal")
             DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db")
         },
         reporter = reporter,

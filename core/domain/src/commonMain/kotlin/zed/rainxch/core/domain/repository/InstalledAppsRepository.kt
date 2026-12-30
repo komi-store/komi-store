@@ -161,8 +161,9 @@ interface InstalledAppsRepository {
         fallbackToOlderReleases: Boolean,
     )
 
-    // Per app: whether a rebuild inside one release is detected from the bytes and the asset
-    // identity. Off leaves only the tag and the publish time in the comparison.
+    // Per app, for normal (non-rolling) version tags: whether same-tag rebuilds (in-place asset
+    // replacements or delete-and-recreate releases with the same tag) are reported as updates.
+    // Rolling tags (nightly, latest, continuous, etc.) always update regardless of this setting.
     suspend fun setDetectAssetRebuildsInRelease(
         packageName: String,
         enabled: Boolean,

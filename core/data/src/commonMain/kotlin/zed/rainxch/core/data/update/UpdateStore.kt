@@ -90,6 +90,7 @@ internal sealed interface UpdateWrite {
         val backfilledPublishedAt: String? = null,
         val localOnlyDigest: String? = null,
         val localOnlyInstalledAt: Long? = null,
+        val adoptedInstalledTag: String? = null,
     ) : UpdateWrite
 
     data class Unverified(
@@ -587,6 +588,8 @@ internal class UpdateStore(
         val claimed = write.claimedInstall
         val localOnlyDigest = ArtifactDigest.canonical(write.localOnlyDigest)
         val storedDigest = ArtifactDigest.canonical(app.installedAssetDigest)
+        val isVerifiedBound = app.installedReleaseId != null || app.installedAssetId != null
+        val canAdoptByDeviceVersion = !isVerifiedBound && !write.adoptedInstalledTag.isNullOrBlank()
         val canAdoptTag =
             write.adoptMatchedTag &&
                 !identityContradicts(app, write.latestMatch.asset) &&
@@ -596,21 +599,36 @@ internal class UpdateStore(
                 applyClaimedInstall(app, claimed, now)
             }
 
-            localOnlyDigest != null -> {
-                applyLocalOnlyDigest(app.packageName, localOnlyDigest, write)
-            }
+            else -> {
+                if (localOnlyDigest != null) {
+                    applyLocalOnlyDigest(app.packageName, localOnlyDigest, write)
+                } else if (write.backfilledPublishedAt != null) {
+                    installedAppsDao.setInstalledReleasePublishedAt(app.packageName, write.backfilledPublishedAt)
+                }
+                when {
+                    canAdoptByDeviceVersion -> {
+                        persistAdoptedTagKeepingMetadata(app.packageName, requireNotNull(write.adoptedInstalledTag))
+                    }
 
-            canAdoptTag -> {
-                installedAppsDao.adoptMatchedTag(
-                    app = app,
-                    matchedTag = write.latestMatch.release.tagName,
-                    isUpdateAvailable = write.isUpdateAvailable,
-                )
+                    canAdoptTag -> {
+                        installedAppsDao.adoptMatchedTag(
+                            app = app,
+                            matchedTag = write.latestMatch.release.tagName,
+                            isUpdateAvailable = write.isUpdateAvailable,
+                        )
+                    }
+                }
             }
+        }
+    }
 
-            write.backfilledPublishedAt != null -> {
-                installedAppsDao.setInstalledReleasePublishedAt(app.packageName, write.backfilledPublishedAt)
-            }
+    private suspend fun persistAdoptedTagKeepingMetadata(
+        packageName: String,
+        adoptedTag: String,
+    ) {
+        val refreshed = installedAppsDao.getAppByPackage(packageName) ?: return
+        if (refreshed.installedVersion != adoptedTag) {
+            installedAppsDao.updateApp(refreshed.copy(installedVersion = adoptedTag))
         }
     }
 

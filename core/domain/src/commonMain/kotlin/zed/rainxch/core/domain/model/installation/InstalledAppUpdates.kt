@@ -668,13 +668,16 @@ fun InstalledApp.observeExternalInstall(
             installedAssetUrl = null,
             boundAt = installedAt,
         )
+    val isRolling =
+        VersionCoordinate.classify(installedVersion).isMutableRollingSlot ||
+            latestVersion?.let { VersionCoordinate.classify(it).isMutableRollingSlot } == true
     val adoptedTag = unbound.tagForObservedBuild(versionName, versionCode)
     return unbound.copy(
         installedVersion = adoptedTag,
         installedVersionName = versionName,
         installedVersionCode = versionCode,
         signingFingerprint = signingFingerprint ?: this.signingFingerprint,
-        isUpdateAvailable = unbound.updateFlagAgainstSnapshot(versionCode, versionName ?: adoptedTag),
+        isUpdateAvailable = if (isRolling) false else unbound.updateFlagAgainstSnapshot(versionCode, versionName ?: adoptedTag),
         advisory = null,
     )
 }

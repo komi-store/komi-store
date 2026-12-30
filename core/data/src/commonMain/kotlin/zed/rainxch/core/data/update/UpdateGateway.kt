@@ -9,7 +9,9 @@ import zed.rainxch.core.domain.diagnostics.UpdateDecision
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
@@ -34,6 +36,8 @@ import zed.rainxch.core.domain.update.toRawReleaseEntry
 import zed.rainxch.core.domain.utils.ResolvedRelease
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 // Thin orchestrator connecting pure domain ScopeNarrower/UpdateArbiter with LocalProbePort
 // and UpdateStore CAS commits. Retries a lost CAS at most once against the same in-memory batch.
@@ -43,16 +47,18 @@ internal class UpdateGateway(
     private val store: UpdateStore,
     private val logger: KomiStoreLogger,
     private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val matcher: AssetPlatformMatcher = InstallerAssetMatcher(installer)
 
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "LongParameterList")
     suspend fun check(
         snapshot: UpdateSnapshot,
         batch: ObservationBatch,
         recordUnmatched: Boolean,
         operationId: String,
         userInitiated: Boolean = false,
+        directGitHubFallback: (suspend () -> ObservationBatch?)? = null,
     ): UpdateCheckResult =
         try {
             runCheckAttempt(
@@ -63,6 +69,7 @@ internal class UpdateGateway(
                 operationId = operationId,
                 userInitiated = userInitiated,
                 attemptsLeft = ATTEMPTS,
+                directGitHubFallback = directGitHubFallback,
             )
         } catch (e: CancellationException) {
             throw e
@@ -120,6 +127,7 @@ internal class UpdateGateway(
                         operationId = operationId,
                         userInitiated = true,
                         attemptsLeft = ATTEMPTS,
+                        directGitHubFallback = null,
                     )
                 }
             }
@@ -151,7 +159,7 @@ internal class UpdateGateway(
         )
     }
 
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "ReturnCount")
     private suspend fun runCheckAttempt(
         snapshot: UpdateSnapshot,
         batch: ObservationBatch,
@@ -160,39 +168,78 @@ internal class UpdateGateway(
         operationId: String,
         userInitiated: Boolean,
         attemptsLeft: Int,
+        directGitHubFallback: (suspend () -> ObservationBatch?)?,
     ): UpdateCheckResult {
         val attemptId = (ATTEMPTS - attemptsLeft + 1).toString()
         val app = snapshot.app
         val evalInput = buildEvaluationInput(snapshot, forced == null)
-        val baseNarrowed = buildInitialNarrowed(batch, evalInput, forced, matcher)
-        val target = baseNarrowed.matchedTarget
-        val guardRegression = WindowRegressionGuard.shouldGuard(app, batch, forced, userInitiated)
-        return if (guardRegression && WindowRegressionGuard.regressesStored(app, batch, target)) {
+        val initialNarrowed = buildInitialNarrowed(batch, evalInput, forced, matcher)
+        val currentNowMs = nowMs()
+        val effectiveBatch =
+            resolveAuthoritativeBatch(
+                app = app,
+                batch = batch,
+                target = initialNarrowed.matchedTarget,
+                forced = forced,
+                nowMs = currentNowMs,
+                directGitHubFallback = directGitHubFallback,
+            )
+        val effectiveNarrowed =
+            if (effectiveBatch === batch) {
+                initialNarrowed
+            } else {
+                buildInitialNarrowed(effectiveBatch, evalInput, forced, matcher)
+            }
+        val guardRegression =
+            WindowRegressionGuard.shouldGuard(
+                app = app,
+                batch = effectiveBatch,
+                forced = forced,
+                userInitiated = userInitiated,
+                recordUnmatched = recordUnmatched,
+                nowMs = currentNowMs,
+            )
+        if (guardRegression && WindowRegressionGuard.regressesStored(app, effectiveBatch, effectiveNarrowed.matchedTarget)) {
             logger.debug("No progress for ${app.packageName}: the window is older than the stored release ${app.latestVersion}")
+            return storedResult(app)
+        }
+        val finalDecision = evaluateWithOptionalProbe(effectiveBatch, effectiveNarrowed, evalInput, forced != null)
+        reportDecision(finalDecision, operationId, attemptId)
+        logger.debug(
+            "[UPDATE-CHECK] ${app.packageName}: matched=${finalDecision.matchedTarget?.release?.tagName} " +
+                "outcome=${finalDecision.result.availability}",
+        )
+        return if (finalDecision.matchedTarget == null && !recordUnmatched) {
             storedResult(app)
         } else {
-            val finalDecision = evaluateWithOptionalProbe(batch, baseNarrowed, evalInput, forced != null)
-            reportDecision(finalDecision, operationId, attemptId)
-            logger.debug(
-                "[UPDATE-CHECK] ${app.packageName}: matched=${finalDecision.matchedTarget?.release?.tagName} " +
-                    "outcome=${finalDecision.result.availability}",
+            commitOrRetry(
+                snapshot = snapshot,
+                batch = effectiveBatch,
+                finalDecision = finalDecision,
+                recordUnmatched = recordUnmatched,
+                forced = forced,
+                operationId = operationId,
+                attemptId = attemptId,
+                userInitiated = userInitiated,
+                attemptsLeft = attemptsLeft,
             )
-            if (finalDecision.matchedTarget == null && !recordUnmatched) {
-                storedResult(app)
-            } else {
-                commitOrRetry(
-                    snapshot = snapshot,
-                    batch = batch,
-                    finalDecision = finalDecision,
-                    recordUnmatched = recordUnmatched,
-                    forced = forced,
-                    operationId = operationId,
-                    attemptId = attemptId,
-                    userInitiated = userInitiated,
-                    attemptsLeft = attemptsLeft,
-                )
-            }
         }
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun resolveAuthoritativeBatch(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+        target: SelectedAssetMatch?,
+        forced: SelectedAssetMatch?,
+        nowMs: Long,
+        directGitHubFallback: (suspend () -> ObservationBatch?)?,
+    ): ObservationBatch {
+        val shouldFallback =
+            forced == null &&
+                directGitHubFallback != null &&
+                WindowRegressionGuard.shouldDirectQueryGitHub(app, batch, target, nowMs)
+        return if (shouldFallback) directGitHubFallback() ?: batch else batch
     }
 
     private suspend fun buildEvaluationInput(
@@ -209,6 +256,10 @@ internal class UpdateGateway(
             systemSigningFingerprint = systemInfo?.signingFingerprint,
             repoSiblings = snapshot.repoSiblings.map { it.toDomain() },
             canReadInstalledFile = canReadInstalledFile,
+            systemVersionName =
+                systemInfo?.versionName?.takeIf {
+                    it.isNotBlank() && it != SystemPackageInfo.UNKNOWN_VERSION_NAME
+                },
         )
     }
 
@@ -243,7 +294,16 @@ internal class UpdateGateway(
         if (committed) return finalDecision.result
         val fresh = if (attemptsLeft > 1) store.snapshot(snapshot.app.packageName) else null
         return if (fresh != null && fresh.app.updateCheckEnabled) {
-            runCheckAttempt(fresh, batch, recordUnmatched, forced, operationId, userInitiated, attemptsLeft - 1)
+            runCheckAttempt(
+                snapshot = fresh,
+                batch = batch,
+                recordUnmatched = recordUnmatched,
+                forced = forced,
+                operationId = operationId,
+                userInitiated = userInitiated,
+                attemptsLeft = attemptsLeft - 1,
+                directGitHubFallback = null,
+            )
         } else {
             fresh?.let { storedResult(it.app) } ?: finalDecision.result
         }
@@ -266,8 +326,10 @@ internal class UpdateGateway(
                 val canRenarrow = !isForced && !probe.driftedDuringProbe
                 val newlyClaimedVariant = hasNewVariantPin(initialInput.app, upgradedInput.app)
                 val claimedAssetNameChanged = initialInput.app.installedAssetName != upgradedInput.app.installedAssetName
+                val claimedReleasePresent = probe.claimedRelease != null && probe.claimedAsset != null
+                val shouldRenarrow = newlyClaimedVariant || claimedAssetNameChanged || claimedReleasePresent
                 val renarrowed =
-                    if (canRenarrow && (newlyClaimedVariant || claimedAssetNameChanged)) {
+                    if (canRenarrow && shouldRenarrow) {
                         ScopeNarrower.narrow(batch, upgradedInput, matcher)
                     } else {
                         initialNarrowed
@@ -332,6 +394,7 @@ internal class UpdateGateway(
                     backfilledPublishedAt = decision.backfilledInstalledPublishedAt,
                     localOnlyDigest = decision.localOnlyDigest,
                     localOnlyInstalledAt = decision.localOnlyInstalledAt,
+                    adoptedInstalledTag = decision.adoptedInstalledTag,
                 )
             }
         }
@@ -382,6 +445,7 @@ private fun buildInitialNarrowed(
             installedAnchor = null,
             installedIsPreRelease = VersionMath.isPreReleaseTag(evalInput.app.installedVersion),
             matchedTarget = forced,
+            isForcedSelection = true,
         )
     } else {
         ScopeNarrower.narrow(batch, evalInput, matcher)
@@ -405,7 +469,10 @@ private fun upgradeInputFromProbe(
                     claimedAsset = claimedAsset,
                     claimedVariant = probe.claimedVariant,
                     matcher = matcher,
-                ).copy(installedAssetName = claimedAsset.name)
+                ).copy(
+                    installedVersion = claimedRelease.tagName,
+                    installedAssetName = claimedAsset.name,
+                )
             val effectivePublishedAt = ScopeNarrower.effectiveSortTime(claimedRelease, claimedAsset).first
             input.copy(
                 app = upgradedApp,
@@ -501,20 +568,72 @@ internal fun storedResult(app: InstalledAppEntity): UpdateCheckResult =
                 },
         )
 
-private object WindowRegressionGuard {
+internal object WindowRegressionGuard {
+    internal const val STORED_RELEASE_GUARD_TTL_MS = 24 * 60 * 60 * 1000L
+
+    @Suppress("LongParameterList")
     fun shouldGuard(
         app: InstalledAppEntity,
         batch: ObservationBatch,
         forced: SelectedAssetMatch?,
-        userInitiated: Boolean,
+        userInitiated: Boolean = false,
+        recordUnmatched: Boolean = true,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds(),
     ): Boolean {
         val sourceKind = batch.sourceProfile.sourceKind
-        val authoritativeManualRefresh =
-            userInitiated &&
+        val isAuthoritativeSource =
+            (recordUnmatched || userInitiated) &&
                 (sourceKind == SourceKind.GITHUB_DIRECT || sourceKind == SourceKind.FORGEJO)
-        return forced == null &&
-            !authoritativeManualRefresh &&
-            (app.isUpdateAvailable || sourceKind == SourceKind.KOMI_BACKEND)
+        val storedAgedOut = isStoredReleaseAgedOut(app, nowMs)
+        val bypassAgeLimit = recordUnmatched && storedAgedOut
+        val guardableSource = !isAuthoritativeSource && !bypassAgeLimit
+        val hasGuardTarget = app.isUpdateAvailable || sourceKind == SourceKind.KOMI_BACKEND
+        return forced == null && guardableSource && hasGuardTarget
+    }
+
+    // Hook reserved for Phase 2 ReleaseWindow.kt wiring: when the backend cache window is younger
+    // than 24h for a GitHub app and predates the stored latest release or omits its stored asset,
+    // the caller performs a single direct GitHub query and passes that authoritative batch in.
+    fun shouldDirectQueryGitHub(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+        matched: SelectedAssetMatch?,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    ): Boolean {
+        val isBackendGithub =
+            batch.sourceProfile.sourceKind == SourceKind.KOMI_BACKEND &&
+                app.sourceHost.isNullOrBlank()
+        if (!isBackendGithub || isStoredReleaseAgedOut(app, nowMs)) return false
+        return regressesStored(app, batch, matched) || isStoredLatestAssetMissing(app, batch)
+    }
+
+    fun isStoredReleaseAgedOut(
+        app: InstalledAppEntity,
+        nowMs: Long,
+    ): Boolean {
+        val storedMs =
+            VersionMath
+                .publishedAtOrNull(app.latestReleasePublishedAt)
+                ?.let { Instant.parse(it).toEpochMilliseconds() }
+                ?: return false
+        return nowMs - storedMs >= STORED_RELEASE_GUARD_TTL_MS
+    }
+
+    private fun isStoredLatestAssetMissing(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+    ): Boolean {
+        val latestTag = app.latestVersion?.takeIf { it.isNotBlank() } ?: return false
+        val storedRelease = findStoredLatestRelease(app, batch, latestTag)
+        val storedAssetId = app.latestAssetId?.takeIf { it > 0L }
+        val storedDigest = ArtifactDigest.canonical(app.latestAssetDigest)
+        val storedName = app.latestAssetName?.takeIf { it.isNotBlank() }
+        val hasAssetIdentity = storedAssetId != null || storedDigest != null || storedName != null
+        return when {
+            storedRelease == null -> true
+            !hasAssetIdentity -> false
+            else -> storedRelease.assets.none { matchesStoredAsset(it, storedAssetId, storedDigest, storedName) }
+        }
     }
 
     fun regressesStored(
@@ -593,3 +712,23 @@ private object WindowRegressionGuard {
             matchedReleaseId < storedReleaseId
     }
 }
+
+private fun findStoredLatestRelease(
+    app: InstalledAppEntity,
+    batch: ObservationBatch,
+    latestTag: String,
+): ReleaseCandidate? =
+    batch.releases.firstOrNull { release ->
+        (app.latestReleaseId != null && release.id == app.latestReleaseId) ||
+            VersionMath.isExactSameVersion(release.tagName, latestTag)
+    }
+
+private fun matchesStoredAsset(
+    asset: AssetCandidate,
+    storedAssetId: Long?,
+    storedDigest: String?,
+    storedName: String?,
+): Boolean =
+    (storedAssetId != null && asset.id == storedAssetId) ||
+        (storedDigest != null && ArtifactDigest.matches(storedDigest, asset.artifactDigest)) ||
+        (storedName != null && asset.name == storedName)

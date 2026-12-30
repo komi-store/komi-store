@@ -2,6 +2,7 @@ package zed.rainxch.core.data.local.db.compat
 
 internal class SqliteSchemaInspector(
     private val openReadOnly: (String) -> SqlConnection,
+    private val openReadWrite: (String) -> SqlConnection = openReadOnly,
 ) : DatabaseFileInspector {
     override fun probe(path: String): DatabaseProbe =
         try {
@@ -23,6 +24,12 @@ internal class SqliteSchemaInspector(
                 unreadable = true,
             )
         }
+
+    override fun repairReadWrite(path: String) {
+        openReadWrite(path).useConnection { connection ->
+            val _ = connection.readUserVersion()
+        }
+    }
 
     private fun SqlConnection.readInventory(): SchemaInventory =
         SchemaInventory(

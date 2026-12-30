@@ -60,10 +60,13 @@ sealed interface VersionCoordinate {
         override val isMutableRollingSlot: Boolean = true,
         override val commitHash: String? = null,
         private val embeddedBaseCore: List<Long>? = null,
+        val orderedPrefix: String? = null,
+        val orderedSubCoordinate: VersionCoordinate? = null,
     ) : VersionCoordinate {
-        override val hasCommitSnapshotLineage: Boolean get() = true
+        override val hasCommitSnapshotLineage: Boolean
+            get() = orderedSubCoordinate == null || orderedSubCoordinate.hasCommitSnapshotLineage
 
-        override fun baseNumericCoreOrNull(): List<Long>? = embeddedBaseCore
+        override fun baseNumericCoreOrNull(): List<Long>? = embeddedBaseCore ?: orderedSubCoordinate?.baseNumericCoreOrNull()
     }
 
     companion object {
@@ -94,7 +97,7 @@ sealed interface VersionCoordinate {
                 is SemVerTuple -> b is SemVerTuple
                 is YearCalVer -> b is YearCalVer
                 is PureInt -> b is PureInt
-                is OpaqueOrRolling -> false
+                is OpaqueOrRolling -> sameOrderedPrefixedSystem(a, b)
             }
 
         fun compareCore(
@@ -102,10 +105,25 @@ sealed interface VersionCoordinate {
             b: VersionCoordinate,
         ): Int? =
             when {
-                a is SemVerTuple && b is SemVerTuple -> CoordinateOrdering.compareTuples(a.core, b.core)
-                a is YearCalVer && b is YearCalVer -> CoordinateOrdering.compareTuples(a.core, b.core)
-                a is PureInt && b is PureInt -> a.value.compareTo(b.value)
-                else -> null
+                a is SemVerTuple && b is SemVerTuple -> {
+                    CoordinateOrdering.compareTuples(a.core, b.core)
+                }
+
+                a is YearCalVer && b is YearCalVer -> {
+                    CoordinateOrdering.compareTuples(a.core, b.core)
+                }
+
+                a is PureInt && b is PureInt -> {
+                    a.value.compareTo(b.value)
+                }
+
+                a is OpaqueOrRolling && b is OpaqueOrRolling && sameOrderedPrefixedSystem(a, b) -> {
+                    compareCore(requireNotNull(a.orderedSubCoordinate), requireNotNull(b.orderedSubCoordinate))
+                }
+
+                else -> {
+                    null
+                }
             }
 
         fun compareCoreTuples(
@@ -139,6 +157,15 @@ sealed interface VersionCoordinate {
                         b.core,
                         ParsedSuffix(b.preRelease, b.postRelease, b.nonPreReleaseSuffix, b.commitHash),
                     )
+                }
+
+                a is OpaqueOrRolling && b is OpaqueOrRolling && sameOrderedPrefixedSystem(a, b) -> {
+                    val cmp =
+                        compareSameSystem(
+                            requireNotNull(a.orderedSubCoordinate),
+                            requireNotNull(b.orderedSubCoordinate),
+                        )
+                    if (cmp == 0) resolveEqualHashGate(a.commitHash, b.commitHash) else cmp
                 }
 
                 else -> {
@@ -178,6 +205,17 @@ sealed interface VersionCoordinate {
     }
 }
 
+private fun sameOrderedPrefixedSystem(
+    a: VersionCoordinate.OpaqueOrRolling,
+    b: VersionCoordinate,
+): Boolean =
+    b is VersionCoordinate.OpaqueOrRolling &&
+        a.orderedPrefix != null &&
+        a.orderedPrefix == b.orderedPrefix &&
+        a.orderedSubCoordinate != null &&
+        b.orderedSubCoordinate != null &&
+        VersionCoordinate.sameSystem(a.orderedSubCoordinate, b.orderedSubCoordinate)
+
 private fun attachMetadataHash(
     coord: VersionCoordinate,
     metaHash: String?,
@@ -210,6 +248,19 @@ private data class ParsedSuffix(
     val commitHash: String? = null,
 )
 
+private val ORDERED_CHANNEL_PREFIX_PATTERN =
+    Regex(
+        """^(?:v)?(nightly|build|canary|dev|preview|snapshot|latest|ci)[-._](.+)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+private fun extractOrderedPrefixAndTail(body: String): Pair<String, String>? {
+    val match = ORDERED_CHANNEL_PREFIX_PATTERN.matchEntire(body) ?: return null
+    val prefix = match.groupValues[1].lowercase()
+    val tail = match.groupValues[2].trim()
+    return tail.takeIf { it.isNotEmpty() }?.let { prefix to it }
+}
+
 private object CoordinateGuard {
     private const val MIN_HEX_LETTERS = 2
     private const val MIN_OPAQUE_HEX_LEN = 7
@@ -221,6 +272,7 @@ private object CoordinateGuard {
             """^(?:v)?(nightly|canary|rolling|continuous|ci|snapshot|latest|preview|dev|module)(?:[-._].*)?$""",
             RegexOption.IGNORE_CASE,
         )
+
     private val BUILD_OR_REV_SERIAL =
         Regex(
             """^(?:build[-._]?\d+(?:[-._a-zA-Z0-9]*)?|r\d+(?:[.-][0-9a-f]{4,})?)$""",
@@ -350,8 +402,6 @@ private object CoordinateParser {
         Regex("""^((?:19|20|21)\d{2})[-.](\d{1,2})(?:[-.](\d{1,2}))?(?:\.(\d+))?(?:[-.](.+))?$""")
     private val EXPLICIT_SINGLE_V_SEGMENT = Regex("""^[vV]\.?(\d{1,3})$""")
     private val PURE_INT_PATTERN = Regex("""^\d+$""")
-    private val UNDERSCORE_VARIANT_SUFFIX = Regex("""^(\d+(?:\.\d+)+)_([A-Za-z][A-Za-z0-9]*)$""")
-    private val ADJACENT_ALPHA_SUFFIX = Regex("""^(\d+(?:\.\d+)+)([A-Za-z][A-Za-z0-9.]*)$""")
 
     fun classifyNonEmpty(body: String): VersionCoordinate {
         val leadingPre = LEADING_PRE_WITH_TUPLE.matchEntire(body)
@@ -367,7 +417,7 @@ private object CoordinateParser {
             }
 
             CoordinateGuard.isOpaqueOrSerial(body) -> {
-                buildOpaque(body)
+                parseOrderedPrefixed(body) ?: buildOpaque(body)
             }
 
             else -> {
@@ -394,6 +444,25 @@ private object CoordinateParser {
                 day in MIN_DAY..MAX_DAY
         val tail = m.groupValues.getOrNull(GROUP_COMPACT_TAIL)?.takeIf { it.isNotEmpty() }
         return if (valid) buildCalVer(listOf(year, month, day), tail) else null
+    }
+
+    private fun parseOrderedPrefixed(body: String): VersionCoordinate.OpaqueOrRolling? {
+        val (prefix, tail) = extractOrderedPrefixAndTail(body) ?: return null
+        val strippedTail = CoordinateGuard.stripVPrefix(tail)
+        val sub =
+            parseCompactDate(strippedTail)
+                ?: parseSeparatedCalVer(strippedTail)
+                ?: parseSemVerTuple(tail)
+                ?: tail.takeIf { PURE_INT_PATTERN.matches(it) }?.toLongOrNull()?.let { VersionCoordinate.PureInt(it) }
+        return sub?.let { parsed ->
+            VersionCoordinate.OpaqueOrRolling(
+                raw = body,
+                isMutableRollingSlot = false,
+                commitHash = parsed.commitHash,
+                orderedPrefix = prefix,
+                orderedSubCoordinate = parsed,
+            )
+        }
     }
 
     private fun buildOpaque(body: String): VersionCoordinate.OpaqueOrRolling {
@@ -462,27 +531,30 @@ private object CoordinateParser {
             null
         }
     }
+}
 
-    private fun normalizeTupleSeparators(s: String): String {
-        val withNumericDots = s.replace(Regex("""(?<=\d)_(?=\d)"""), ".")
-        val underVariant = UNDERSCORE_VARIANT_SUFFIX.matchEntire(withNumericDots)
-        val withVariantHyphen =
-            if (underVariant != null) "${underVariant.groupValues[1]}-${underVariant.groupValues[2]}" else withNumericDots
-        val adjacent = ADJACENT_ALPHA_SUFFIX.matchEntire(withVariantHyphen)
-        return if (adjacent != null) "${adjacent.groupValues[1]}-${adjacent.groupValues[2]}" else withVariantHyphen
-    }
+private val UNDERSCORE_VARIANT_SUFFIX_PATTERN = Regex("""^(\d+(?:\.\d+)+)_([A-Za-z][A-Za-z0-9]*)$""")
+private val ADJACENT_ALPHA_SUFFIX_PATTERN = Regex("""^(\d+(?:\.\d+)+)([A-Za-z][A-Za-z0-9.]*)$""")
 
-    private fun splitCoreAndTail(s: String): Pair<String, String?> {
-        val hyphen = s.indexOf('-')
-        return if (hyphen >= 0) s.substring(0, hyphen) to s.substring(hyphen + 1).takeIf { it.isNotEmpty() } else s to null
-    }
+private fun normalizeTupleSeparators(s: String): String {
+    val withNumericDots = s.replace(Regex("""(?<=\d)_(?=\d)"""), ".")
+    val underVariant = UNDERSCORE_VARIANT_SUFFIX_PATTERN.matchEntire(withNumericDots)
+    val withVariantHyphen =
+        if (underVariant != null) "${underVariant.groupValues[1]}-${underVariant.groupValues[2]}" else withNumericDots
+    val adjacent = ADJACENT_ALPHA_SUFFIX_PATTERN.matchEntire(withVariantHyphen)
+    return if (adjacent != null) "${adjacent.groupValues[1]}-${adjacent.groupValues[2]}" else withVariantHyphen
+}
 
-    private fun parseCoreDigits(coreStr: String): List<Long>? {
-        if (coreStr.isEmpty()) return null
-        val parts = coreStr.split('.')
-        val parsed = parts.mapNotNull { it.toLongOrNull() }
-        return parsed.takeIf { it.size == parts.size && it.all { n -> n >= 0L } }
-    }
+private fun splitCoreAndTail(s: String): Pair<String, String?> {
+    val hyphen = s.indexOf('-')
+    return if (hyphen >= 0) s.substring(0, hyphen) to s.substring(hyphen + 1).takeIf { it.isNotEmpty() } else s to null
+}
+
+private fun parseCoreDigits(coreStr: String): List<Long>? {
+    if (coreStr.isEmpty()) return null
+    val parts = coreStr.split('.')
+    val parsed = parts.mapNotNull { it.toLongOrNull() }
+    return parsed.takeIf { it.size == parts.size && it.all { n -> n >= 0L } }
 }
 
 private object CoordinateOrdering {
@@ -493,7 +565,9 @@ private object CoordinateOrdering {
     private val GIT_DESCRIBE_TAIL = Regex("""^(\d+)-g([0-9a-f]{6,40})(?:[-.].*)?$""", RegexOption.IGNORE_CASE)
 
     private val KNOWN_PRE_PREFIXES =
-        "alpha beta rc preview prerelease snapshot canary nightly rolling continuous ci milestone ea dev pre".split(' ')
+        "alpha beta rc preview prerelease snapshot canary nightly rolling milestone ea dev pre".split(' ')
+
+    private val NON_PRE_KNOWN_SUFFIXES = setOf("ci", "continuous")
 
     private val SINGLE_CHAR_VARIANT_LITERALS = setOf("f", "m", "l", "r", "d", "x")
 
@@ -509,6 +583,7 @@ private object CoordinateOrdering {
         val lower = token.lowercase()
         return lower in SINGLE_CHAR_VARIANT_LITERALS ||
             lower in MULTI_CHAR_VARIANT_LITERALS ||
+            lower in NON_PRE_KNOWN_SUFFIXES ||
             KNOWN_PRE_PREFIXES.any { lower.startsWith(it) } ||
             M_DIGIT_PRE.matches(lower) ||
             SHORT_AB_PRE.matches(lower)
@@ -662,7 +737,7 @@ private object CoordinateOrdering {
             }
 
             else -> {
-                null
+                compareLabeledNonPreSuffixes(a, b)
             }
         }
 
@@ -677,6 +752,25 @@ private object CoordinateOrdering {
                     .toList()
                     .ifEmpty { listOf(segment) }
             }
+}
+
+private val LABELED_NUMERIC_SUFFIX_PATTERN = Regex("""^([a-z]+)[.-]?(\d+(?:\.\d+)*)$""")
+
+private fun compareLabeledNonPreSuffixes(
+    a: ParsedSuffix,
+    b: ParsedSuffix,
+): Int? {
+    val sa = a.nonPreReleaseSuffix
+    val sb = b.nonPreReleaseSuffix
+    val ma = sa?.let { LABELED_NUMERIC_SUFFIX_PATTERN.matchEntire(it) }
+    val mb = sb?.let { LABELED_NUMERIC_SUFFIX_PATTERN.matchEntire(it) }
+    val sameLabel = ma != null && mb != null && ma.groupValues[1] == mb.groupValues[1]
+    return if (sameLabel) {
+        val cmp = CoordinateOrdering.comparePreRelease(requireNotNull(sa), requireNotNull(sb))
+        if (cmp != 0) cmp else resolveEqualHashGate(a.commitHash, b.commitHash)
+    } else {
+        null
+    }
 }
 
 private fun comparePrePart(

@@ -5,6 +5,7 @@ import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.resolveVersionLine
+import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.presentation.utils.formatEpochDate
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -34,9 +35,9 @@ suspend fun InstalledAppUi.toAppItem(
             installedVersion = installedVersion,
             isPendingInstall = isPendingInstall,
             pendingInstallVersion = pendingInstallVersion,
-            latestVersion = latestVersion,
+            latestVersion = latestVersion.takeIf { isUpdateAvailable },
             installedPublishedAt = installedReleasePublishedAt,
-            targetPublishedAt = if (isPendingInstall) null else latestReleasePublishedAt,
+            targetPublishedAt = if (isPendingInstall || !isUpdateAvailable) null else latestReleasePublishedAt,
         )
     val idleLine =
         resolveVersionLine(
@@ -47,6 +48,12 @@ suspend fun InstalledAppUi.toAppItem(
             installedPublishedAt = installedReleasePublishedAt,
             targetPublishedAt = null,
         )
+    val effectiveIsDowngrade =
+        if (isPendingInstall) {
+            versionLine.isDowngrade
+        } else {
+            advisory == UpdateAdvisory.DOWNGRADE_REQUIRED
+        }
 
     return AppItem(
         installedApp = this,
@@ -72,7 +79,7 @@ suspend fun InstalledAppUi.toAppItem(
                 lastUpdatedAt = lastUpdatedAt,
             ),
         versionTargetVersion = versionLine.targetVersion,
-        isVersionDowngrade = versionLine.isDowngrade,
+        isVersionDowngrade = effectiveIsDowngrade,
     )
 }
 

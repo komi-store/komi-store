@@ -324,7 +324,7 @@ class ModularVerdictCorpusAndMatrixTest {
     }
 
     private fun assertTotalClassification(coord: VersionCoordinate) {
-        if (coord is VersionCoordinate.OpaqueOrRolling) {
+        if (coord is VersionCoordinate.OpaqueOrRolling && coord.orderedSubCoordinate == null) {
             assertFalse(VersionCoordinate.sameSystem(coord, coord))
             assertNull(VersionCoordinate.compareCore(coord, coord))
         } else {

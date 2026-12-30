@@ -500,6 +500,7 @@ class ModularVerdictDataStressTest {
                         PreferFirstApkInstaller,
                         store,
                         NoopLogger,
+                        nowMs = { MORPHE_TEST_NOW_MS },
                     )
                 val ingress = SourceObservationIngress(disabledFetcher(), null, FakeMonotonicClock(), scope)
 
@@ -562,6 +563,7 @@ class ModularVerdictDataStressTest {
                         PreferFirstApkInstaller,
                         store,
                         NoopLogger,
+                        nowMs = { MORPHE_TEST_NOW_MS },
                     )
                 val ingress = SourceObservationIngress(disabledFetcher(), null, FakeMonotonicClock(), scope)
                 val githubRetractedBatch =
@@ -794,3 +796,5 @@ class ModularVerdictDataStressTest {
         override fun openWithExternalInstaller(filePath: String) = Unit
     }
 }
+
+private const val MORPHE_TEST_NOW_MS = 1_797_746_400_000L

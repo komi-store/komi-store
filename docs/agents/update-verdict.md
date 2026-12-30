@@ -57,10 +57,18 @@ Konsist (`UpdateVerdictCouplingRulesTest`) and unit tests enforce these invarian
      baseline, and comparable asset build identity changed (or legacy rows lack asset identity
      columns while time strictly advanced). An empty baseline backfills the snapshot without
      resurrecting the skipped update.
-   - Unbound same-tag external imports (`InstallBindingState.Unbound` after optional local digest
-     probe fails to claim an asset) veto with `VetoKind.SAME_TAG_UNPROVEN` for both fixed and
-     rolling tags. Bound multi-APK releases where the bound asset still exists in `release.assets`
-     and filename version order did not advance never trigger false in-place rebuild updates.
+   - For normal (non-rolling) version tags, `detectAssetRebuildsInRelease == false` blocks both
+     in-place same-release rebuilds and delete-and-recreate same-tag rebuilds (`2.1 -> 2.1`);
+     unbound same-tag fixed-version or Split APK hash mismatches abstain rather than issuing a
+     hard veto so missing anchors do not mask valid timeline evidence, while bound multi-APK
+     releases where the bound asset still exists in `release.assets` and filename version order
+     did not advance never trigger false in-place rebuild updates.
+   - For mutable rolling tags (`nightly`, `latest`, `continuous`, etc.), updates always apply
+     regardless of `detectAssetRebuildsInRelease` and never carry the rebuilt reason
+     (`UpdateReason.SAME_VERSION_REPUBLISHED`): single-APK rolling checks verify file size (across
+     all fetched installable assets including hashless variants) and digest before publish time,
+     keeping updates offered whenever bytes are proven different even if remote timestamps did not
+     change.
 6. **Single persistence owner (`UpdateStore` + `UpdateFenceDao` CAS)**:
    - `UpdateStore` is the sole persistence owner for update-verdict mutations
      (`updateVersionInfo`, `clearLatestObservationSnapshot`, `setSkippedReleaseTag`) and

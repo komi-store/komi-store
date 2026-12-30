@@ -33,7 +33,7 @@ internal fun createDatabaseBootstrap(
     val conversion =
         DatabaseConversion(
             schema = DatabaseSchema.CURRENT,
-            inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection),
+            inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection, ::openBundledConnection),
             files = files,
             backupRoot = { backupRoot(appContext).path },
             salvage =

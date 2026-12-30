@@ -142,10 +142,8 @@ class CommitHashAndRealWorldBreakTest {
     fun ciAndContinuousPreReleaseMarkersAndPureSameSystemAheadWork() {
         assertTrue(VersionMath.isExactSameVersion("CI", "ci"))
         assertTrue(VersionMath.isExactSameVersion("v1.2.0", "V1.2.0"))
-        assertTrue(VersionMath.isPreReleaseTag("CI"))
-        assertEquals("CI", VersionMath.preReleaseMarkerLabel("CI"))
-        assertTrue(VersionMath.isPreReleaseTag("continuous"))
-        assertEquals("Continuous", VersionMath.preReleaseMarkerLabel("continuous"))
+        assertFalse(VersionMath.isPreReleaseTag("CI"))
+        assertFalse(VersionMath.isPreReleaseTag("continuous"))
 
         val pureSameSystemBatch =
             admit(

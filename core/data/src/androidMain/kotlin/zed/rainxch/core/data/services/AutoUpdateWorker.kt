@@ -44,6 +44,7 @@ import zed.rainxch.core.domain.model.installation.DownloadedArtifact
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
@@ -132,7 +133,7 @@ class AutoUpdateWorker(
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { it.hasActualUpdate() }
+                    .filter { it.hasActualUpdate() && !it.isRebuiltUpdate }
 
             if (!autoUpdateEnabled || (!silentReady && !unattendedDefaultReady)) {
                 if (autoUpdateEnabled && silentBackend && appsWithUpdates.isNotEmpty()) {

@@ -77,7 +77,7 @@ class ArtifactDigestTest {
                     localProbe = LocalProbeResult(bytesProvenDifferent = true),
                 ),
             )
-        assertEquals(UpdateAvailability.UpToDate, unboundDecision.result.availability)
+        assertEquals(UpdateAvailability.UpdateAvailable, unboundDecision.result.availability)
 
         val boundDecision =
             assertIs<ArbiterDecision.Final>(

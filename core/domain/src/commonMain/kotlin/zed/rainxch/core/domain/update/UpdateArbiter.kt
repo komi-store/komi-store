@@ -8,6 +8,7 @@ import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.utils.VersionMath
+import kotlin.time.Instant
 
 object UpdateArbiter {
     fun decide(
@@ -51,7 +52,9 @@ object UpdateArbiter {
             LocalProbeRequest(
                 targetRelease = matched.release,
                 targetAsset = matched.asset,
-                searchReleases = narrowed.appOwnedReleases.ifEmpty { narrowed.batch.releases },
+                searchReleases =
+                    (narrowed.appOwnedReleases + narrowed.batch.releases)
+                        .distinctBy { "${it.id ?: -1L}:${it.tagName}" },
             ),
         )
 
@@ -63,7 +66,7 @@ object UpdateArbiter {
         when (val binding = state.binding) {
             InstallBindingState.Unbound -> shouldProbeUnbound(narrowed, matched, state)
             is InstallBindingState.VerifiedBound -> shouldProbeLegacyVerifiedBound(binding, matched, state)
-            is InstallBindingState.LocalDigestOnly -> false
+            is InstallBindingState.LocalDigestOnly -> shouldProbeLocalDigestOnly(binding, matched)
         }
 
     fun detectLocalAheadAdvisory(
@@ -131,11 +134,27 @@ object UpdateArbiter {
             } else {
                 null
             }
-        val backfilledPublishedAt = resolveBackfilledInstalledPublishedAt(narrowed, state)
+        val backfilledPublishedAt = resolveBackfilledInstalledPublishedAt(narrowed, matched, state)
         val codesMatch =
             signal is JudgeSignal.Veto &&
                 signal.kind == VetoKind.SAME_VERSION_CODE &&
                 state.app.installedVersion != matched.release.tagName
+        val adoptedInstalledTag =
+            when (val resolution = narrowed.deviceVersionResolution) {
+                is DeviceVersionResolution.MatchedLatestTag -> {
+                    resolution.tagName.takeIf { it != state.app.installedVersion }
+                }
+
+                is DeviceVersionResolution.MatchedReleaseInWindow -> {
+                    resolution.release.tagName.takeIf { it != state.app.installedVersion }
+                }
+
+                DeviceVersionResolution.UseStored,
+                is DeviceVersionResolution.AheadOfLatest,
+                -> {
+                    null
+                }
+            }
         return ArbiterDecision.Final(
             result = checkResult,
             matchedTarget = matched,
@@ -145,6 +164,7 @@ object UpdateArbiter {
             localOnlyDigest = validLocalOnlyDigest,
             localOnlyInstalledAt = if (validLocalOnlyDigest != null) probeTime else null,
             backfilledInstalledPublishedAt = backfilledPublishedAt,
+            adoptedInstalledTag = adoptedInstalledTag,
         )
     }
 
@@ -313,10 +333,23 @@ private fun shouldProbeUnbound(
     val instCoord = VersionCoordinate.classify(state.app.installedVersion)
     val matchedCoord = VersionCoordinate.classify(matched.release.tagName)
     val rollingSlot = instCoord.hasCommitSnapshotLineage || matchedCoord.hasCommitSnapshotLineage
-    val rollingWithDigest = rollingSlot && matched.release.assets.any { it.artifactDigest != null }
+    val rollingWithComparableAsset =
+        rollingSlot &&
+            matched.release.assets.any {
+                it.artifactDigest != null || (it.artifactSize != null && it.artifactSize > 0L)
+            }
     val hashAsymmetricCoreWithDigest = hasHashAsymmetricBaseCoreCandidate(instCoord, narrowed.batch.releases)
-    return anchorHasDigest || rollingWithDigest || hashAsymmetricCoreWithDigest
+    return anchorHasDigest || rollingWithComparableAsset || hashAsymmetricCoreWithDigest
 }
+
+private fun shouldProbeLocalDigestOnly(
+    binding: InstallBindingState.LocalDigestOnly,
+    matched: SelectedAssetMatch,
+): Boolean =
+    binding.localSize == null &&
+        matched.asset.artifactDigest == null &&
+        matched.asset.artifactSize != null &&
+        matched.asset.artifactSize > 0L
 
 private fun shouldProbeLegacyVerifiedBound(
     binding: InstallBindingState.VerifiedBound,
@@ -329,8 +362,11 @@ private fun shouldProbeLegacyVerifiedBound(
             matched.asset.artifactDigest != null
     val sameTag = VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion)
     val timeMoved = VersionMath.isPublishedAtAfter(matched.effectiveSortTimeIso, binding.releasePublishedAt)
+    val allowRebuildProbe =
+        state.app.detectAssetRebuildsInRelease ||
+            VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot
     val assetMoved =
-        state.app.detectAssetRebuildsInRelease &&
+        allowRebuildProbe &&
             matched.asset.id != null &&
             matched.asset.id != binding.assetId
     return legacyWithoutDigest && sameTag && (timeMoved || assetMoved)
@@ -354,35 +390,96 @@ private fun hasHashAsymmetricBaseCoreCandidate(
 
 private fun resolveBackfilledInstalledPublishedAt(
     narrowed: NarrowedContext,
+    matched: SelectedAssetMatch,
     state: UpdateEvaluationInput,
 ): String? {
+    if (!state.app.installedReleasePublishedAt.isNullOrBlank()) return null
     val bound = state.binding as? InstallBindingState.VerifiedBound
-    val boundRelease =
-        if (state.app.installedReleasePublishedAt.isNullOrBlank() && bound?.releaseId != null) {
-            narrowed.batch.releases.firstOrNull { it.id == bound.releaseId }
+    val boundRelease = bound?.releaseId?.let { id -> narrowed.batch.releases.firstOrNull { it.id == id } }
+    val fromBound = boundRelease?.let { resolveReleaseBaselineTime(it, bound.assetId, bound.assetDigest) }
+    val fromAnchor =
+        if (fromBound == null) {
+            resolveUsableAnchorBaselineTime(narrowed, matched, state, bound)
         } else {
             null
         }
-    return boundRelease?.let { release ->
-        val boundDigest = ArtifactDigest.canonical(bound?.assetDigest)
-        val boundAsset =
-            release.assets.firstOrNull { asset ->
-                val idMatches = bound?.assetId != null && asset.id == bound.assetId
-                val digestMatches = boundDigest != null && ArtifactDigest.matches(boundDigest, asset.artifactDigest)
-                idMatches || digestMatches
-            }
-        when {
-            boundAsset != null -> {
-                ScopeNarrower.effectiveSortTime(release, boundAsset).first
-            }
+    return fromBound
+        ?: fromAnchor
+        ?: resolveOfferedFallbackIfAllowed(narrowed, matched, state)
+}
 
-            VersionCoordinate.classify(release.tagName) !is VersionCoordinate.OpaqueOrRolling -> {
-                release.effectivePublishedAt
-            }
+private fun resolveUsableAnchorBaselineTime(
+    narrowed: NarrowedContext,
+    matched: SelectedAssetMatch,
+    state: UpdateEvaluationInput,
+    bound: InstallBindingState.VerifiedBound?,
+): String? {
+    val anchor = narrowed.installedAnchor ?: return null
+    val anchorIsAmbiguousRollingSlot =
+        bound == null &&
+            anchor.id == matched.release.id &&
+            VersionCoordinate.classify(anchor.tagName).isMutableRollingSlot
+    return if (anchorIsAmbiguousRollingSlot) null else resolveAnchorBaselineTime(anchor, state)
+}
 
-            else -> {
-                null
-            }
+private fun resolveOfferedFallbackIfAllowed(
+    narrowed: NarrowedContext,
+    matched: SelectedAssetMatch,
+    state: UpdateEvaluationInput,
+): String? {
+    if (narrowed.isForcedSelection) return null
+    val isOpaqueOrRolling =
+        VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling ||
+            VersionCoordinate.classify(matched.release.tagName) is VersionCoordinate.OpaqueOrRolling
+    return resolveOfferedFallbackBaselineTime(matched, state.app.isUpdateAvailable && isOpaqueOrRolling)
+}
+
+private fun resolveReleaseBaselineTime(
+    release: ReleaseCandidate,
+    assetId: Long?,
+    assetDigest: String?,
+): String? {
+    val canonicalDigest = ArtifactDigest.canonical(assetDigest)
+    val matchedAsset =
+        release.assets.firstOrNull { asset ->
+            val idMatches = assetId != null && asset.id == assetId
+            val digestMatches = canonicalDigest != null && ArtifactDigest.matches(canonicalDigest, asset.artifactDigest)
+            idMatches || digestMatches
         }
+    return when {
+        matchedAsset != null -> ScopeNarrower.effectiveSortTime(release, matchedAsset).first
+        VersionCoordinate.classify(release.tagName) !is VersionCoordinate.OpaqueOrRolling -> release.effectivePublishedAt
+        else -> null
+    }
+}
+
+private fun resolveAnchorBaselineTime(
+    anchor: ReleaseCandidate,
+    state: UpdateEvaluationInput,
+): String? {
+    val localDigest =
+        when (val binding = state.binding) {
+            is InstallBindingState.VerifiedBound -> ArtifactDigest.canonical(binding.assetDigest)
+            is InstallBindingState.LocalDigestOnly -> ArtifactDigest.canonical(binding.localDigest)
+            InstallBindingState.Unbound -> null
+        }
+    val matchedAsset =
+        anchor.assets.firstOrNull { asset ->
+            val digestMatches = localDigest != null && ArtifactDigest.matches(localDigest, asset.artifactDigest)
+            val nameMatches = state.app.installedAssetName != null && asset.name == state.app.installedAssetName
+            digestMatches || nameMatches
+        }
+    return matchedAsset?.let { ScopeNarrower.effectiveSortTime(anchor, it).first }
+        ?: anchor.effectivePublishedAt
+}
+
+private fun resolveOfferedFallbackBaselineTime(
+    matched: SelectedAssetMatch,
+    currentlyShowingUpdate: Boolean,
+): String? {
+    val offeredMs = matched.effectiveSortTimeMs
+    return when {
+        currentlyShowingUpdate && offeredMs != null -> Instant.fromEpochMilliseconds(offeredMs - 1L).toString()
+        else -> matched.effectiveSortTimeIso
     }
 }

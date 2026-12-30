@@ -1,5 +1,6 @@
 package zed.rainxch.core.domain.model.installation
 
+import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.UpdateAdvisory
 
 data class InstalledApp(
@@ -65,7 +66,15 @@ data class InstalledApp(
     val pendingInstallStartedAt: Long? = null,
     val detectAssetRebuildsInRelease: Boolean = true,
     val advisory: UpdateAdvisory? = null,
+    val updateReason: UpdateReason? = null,
 )
+
+const val REBUILT_SAME_VERSION_LABEL = "Rebuilt, same version"
+
+val InstalledApp.isRebuiltUpdate: Boolean
+    get() = isUpdateAvailable && updateReason == UpdateReason.SAME_VERSION_REPUBLISHED
+
+fun InstalledApp.rebuiltUpdateLabel(): String? = if (isRebuiltUpdate) REBUILT_SAME_VERSION_LABEL else null
 
 // A staged update for an app that already has an installed identity still counts as installed;
 // a first-load placeholder has no installed version until the system proves the package landed.

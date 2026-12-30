@@ -15,6 +15,8 @@ internal interface DatabaseFileInspector {
 
     fun inspect(path: String): SchemaInventory
 
+    fun repairReadWrite(path: String) = Unit
+
     companion object {
         fun inspectOnly(block: (String) -> SchemaInventory): DatabaseFileInspector =
             object : DatabaseFileInspector {

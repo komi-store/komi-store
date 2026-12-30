@@ -15,40 +15,55 @@ internal class DatabaseConversion(
         salvage: DatabaseSalvage,
     ) : this(schema, inspector, files, { backupRoot }, salvage)
 
-    fun convert(path: String): DatabaseConversionResult =
+    fun convert(path: String): DatabaseConversionResult {
+        val _ = files.restorePreviousIfOrphaned(path)
         if (!files.exists(path)) {
-            DatabaseConversionResult.NoConversion(sourceVersion = 0)
-        } else {
-            when (val probe = inspector.probe(path)) {
-                DatabaseProbe.Unreadable -> {
-                    throw unreadableFailure(path)
-                }
+            return DatabaseConversionResult.NoConversion(sourceVersion = 0)
+        }
+        repairHotJournalIfPresent(path)
+        return when (val probe = inspector.probe(path)) {
+            DatabaseProbe.Unreadable -> {
+                throw unreadableFailure(path)
+            }
 
-                DatabaseProbe.Missing -> {
-                    DatabaseConversionResult.NoConversion(sourceVersion = 0)
-                }
+            DatabaseProbe.Missing -> {
+                DatabaseConversionResult.NoConversion(sourceVersion = 0)
+            }
 
-                is DatabaseProbe.Version -> {
-                    when {
-                        probe.userVersion == schema.version -> {
-                            DatabaseConversionResult.NoConversion(sourceVersion = probe.userVersion)
-                        }
+            is DatabaseProbe.Version -> {
+                when {
+                    probe.userVersion == schema.version -> {
+                        DatabaseConversionResult.NoConversion(sourceVersion = probe.userVersion)
+                    }
 
-                        probe.userVersion in schema.migratableFromVersions -> {
-                            DatabaseConversionResult.BackedUpForUpgrade(
-                                sourceVersion = probe.userVersion,
-                                backupPath =
-                                    backup(path, probe.userVersion, CompatibilityPlan.UpgradeFromOlder),
-                            )
-                        }
+                    probe.userVersion in schema.migratableFromVersions -> {
+                        DatabaseConversionResult.BackedUpForUpgrade(
+                            sourceVersion = probe.userVersion,
+                            backupPath =
+                                backup(path, probe.userVersion, CompatibilityPlan.UpgradeFromOlder),
+                        )
+                    }
 
-                        else -> {
-                            fullConversion(path)
-                        }
+                    else -> {
+                        fullConversion(path)
                     }
                 }
             }
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun repairHotJournalIfPresent(path: String) {
+        val needsHotJournalReplay =
+            files.isNonEmptyFile("$path-journal") ||
+                (files.fileLength(path) == 0L && files.hasNonEmptyRecoverySidecar(path))
+        if (!needsHotJournalReplay) return
+        try {
+            inspector.repairReadWrite(path)
+        } catch (_: Exception) {
+            // Never detach or delete non-empty -journal/-wal; leave recovery to probe/backup.
+        }
+    }
 
     private fun fullConversion(path: String): DatabaseConversionResult {
         val inventory = inspector.inspect(path)

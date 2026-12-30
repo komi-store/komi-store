@@ -4,6 +4,7 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
@@ -33,16 +34,34 @@ object ScopeNarrower {
             )
         val ownedPairs = session.collectOwnedPairs()
         val appOwnedReleases = ownedPairs.map { it.first }
-        val installedAnchor = locateInstalledAnchor(batch.releases, appOwnedReleases, state)
+        val baseAnchor = locateInstalledAnchor(batch.releases, appOwnedReleases, state)
+        val matchedTarget = session.selectChannelTarget(ownedPairs)
+        val deviceResolution =
+            resolveUnboundDeviceVersion(
+                allReleases = batch.releases,
+                ownedReleases = appOwnedReleases,
+                matchedTarget = matchedTarget,
+                state = state,
+            )
+        val installedAnchor =
+            when (deviceResolution) {
+                is DeviceVersionResolution.MatchedLatestTag -> matchedTarget?.release ?: baseAnchor
+
+                is DeviceVersionResolution.MatchedReleaseInWindow -> deviceResolution.release
+
+                DeviceVersionResolution.UseStored,
+                is DeviceVersionResolution.AheadOfLatest,
+                -> baseAnchor
+            }
         val installedIsPreRelease =
             installedAnchor?.isEffectivelyPreRelease ?: VersionMath.isPreReleaseTag(app.installedVersion)
-        val matchedTarget = session.selectChannelTarget(ownedPairs)
         return NarrowedContext(
             batch = batch,
             appOwnedReleases = appOwnedReleases,
             installedAnchor = installedAnchor,
             installedIsPreRelease = installedIsPreRelease,
             matchedTarget = matchedTarget,
+            deviceVersionResolution = deviceResolution,
         )
     }
 
@@ -283,4 +302,134 @@ private class NarrowingSession(
                 }
             }
     }
+}
+
+private const val MAX_PLAUSIBLE_MAJOR_JUMP = 1L
+
+private fun resolveUnboundDeviceVersion(
+    allReleases: List<ReleaseCandidate>,
+    ownedReleases: List<ReleaseCandidate>,
+    matchedTarget: SelectedAssetMatch?,
+    state: UpdateEvaluationInput,
+): DeviceVersionResolution {
+    if (state.binding is InstallBindingState.VerifiedBound) return DeviceVersionResolution.UseStored
+    val storedTag = state.app.installedVersion
+    val storedCoord = VersionCoordinate.classify(storedTag)
+    val targetCoord = matchedTarget?.let { VersionCoordinate.classify(it.release.tagName) }
+    val isRolling = storedCoord.isMutableRollingSlot || targetCoord?.isMutableRollingSlot == true
+    val deviceVer = effectiveDeviceVersionName(state)
+    return if (isRolling || deviceVer == null) {
+        DeviceVersionResolution.UseStored
+    } else {
+        evaluateDeviceVersionRules(
+            deviceVer = deviceVer,
+            storedTag = storedTag,
+            allReleases = allReleases,
+            ownedReleases = ownedReleases,
+            matchedTarget = matchedTarget,
+        )
+    }
+}
+
+private fun effectiveDeviceVersionName(state: UpdateEvaluationInput): String? =
+    state.systemVersionName
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && it != SystemPackageInfo.UNKNOWN_VERSION_NAME }
+        ?: state.app.installedVersionName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && it != SystemPackageInfo.UNKNOWN_VERSION_NAME }
+
+private fun evaluateDeviceVersionRules(
+    deviceVer: String,
+    storedTag: String,
+    allReleases: List<ReleaseCandidate>,
+    ownedReleases: List<ReleaseCandidate>,
+    matchedTarget: SelectedAssetMatch?,
+): DeviceVersionResolution {
+    val latestTag = matchedTarget?.release?.tagName
+    val searchOrder = if (ownedReleases.isNotEmpty()) ownedReleases + allReleases else allReleases
+    val matchedWindowRelease = findReleaseMatchingDeviceVersion(searchOrder, deviceVer)
+    val windowReleaseIsNewerThanStored =
+        matchedWindowRelease != null &&
+            (storedTag.isBlank() || VersionMath.isVersionNewer(matchedWindowRelease.tagName, storedTag))
+    return when {
+        latestTag != null && matchesDeviceVersionTag(deviceVer, latestTag) -> {
+            DeviceVersionResolution.MatchedLatestTag(latestTag)
+        }
+
+        windowReleaseIsNewerThanStored -> {
+            DeviceVersionResolution.MatchedReleaseInWindow(matchedWindowRelease)
+        }
+
+        latestTag != null && isStrictlyAheadWithinSameScheme(deviceVer, latestTag, storedTag, ownedReleases.ifEmpty { allReleases }) -> {
+            DeviceVersionResolution.AheadOfLatest(deviceVer)
+        }
+
+        else -> {
+            DeviceVersionResolution.UseStored
+        }
+    }
+}
+
+private fun findReleaseMatchingDeviceVersion(
+    searchOrder: List<ReleaseCandidate>,
+    deviceVer: String,
+): ReleaseCandidate? {
+    val exact = searchOrder.firstOrNull { VersionMath.isExactSameVersion(it.tagName, deviceVer) }
+    val devIsPre = VersionMath.isPreReleaseTag(deviceVer)
+    return exact
+        ?: searchOrder.firstOrNull { release ->
+            release.isEffectivelyPreRelease == devIsPre && matchesDeviceVersionTag(deviceVer, release.tagName)
+        }
+}
+
+private fun matchesDeviceVersionTag(
+    deviceVer: String,
+    tagName: String,
+): Boolean {
+    if (VersionMath.isExactSameVersion(deviceVer, tagName) || VersionMath.isSameVersion(deviceVer, tagName)) {
+        return true
+    }
+    val devCoord = VersionCoordinate.classify(deviceVer)
+    val tagCoord = VersionCoordinate.classify(tagName)
+    return devCoord is VersionCoordinate.OpaqueOrRolling &&
+        tagCoord is VersionCoordinate.OpaqueOrRolling &&
+        !devCoord.isMutableRollingSlot &&
+        !tagCoord.isMutableRollingSlot &&
+        VersionCoordinate.commitHashesMatch(devCoord.commitHash, tagCoord.commitHash)
+}
+
+// Guard against dual-numbering repos (e.g. repo tag v5.0.1 vs APK versionName 19.16.39) while
+// recognizing genuine sideloaded builds strictly newer than the latest release.
+private fun isStrictlyAheadWithinSameScheme(
+    deviceVer: String,
+    latestTag: String,
+    storedTag: String,
+    releases: List<ReleaseCandidate>,
+): Boolean {
+    val devCoord = VersionCoordinate.classify(deviceVer)
+    val latestCoord = VersionCoordinate.classify(latestTag)
+    val cmpLatest = VersionCoordinate.compareSameSystem(devCoord, latestCoord)
+    if (cmpLatest == null || cmpLatest <= 0 || devCoord.hasCommitSnapshotLineage) return false
+    val sameSystemReleases =
+        releases.filter { VersionCoordinate.sameSystem(devCoord, VersionCoordinate.classify(it.tagName)) }
+    val aheadOfAll =
+        sameSystemReleases.isNotEmpty() &&
+            sameSystemReleases.all { release ->
+                val cmp = VersionCoordinate.compareCore(devCoord, VersionCoordinate.classify(release.tagName))
+                cmp != null && cmp > 0
+            }
+    val devMajor = devCoord.baseNumericCoreOrNull()?.firstOrNull()
+    val latestMajor = latestCoord.baseNumericCoreOrNull()?.firstOrNull()
+    val plausibleMajorJump =
+        devMajor != null &&
+            latestMajor != null &&
+            devMajor >= latestMajor &&
+            (devMajor - latestMajor) <= MAX_PLAUSIBLE_MAJOR_JUMP
+    val storedMatchesLatestScheme =
+        VersionCoordinate.sameSystem(VersionCoordinate.classify(storedTag), latestCoord)
+    val storedIsBehindLatest = storedMatchesLatestScheme && VersionMath.isVersionNewer(latestTag, storedTag)
+    val safeAgainstDualNumbering =
+        plausibleMajorJump && (!storedIsBehindLatest || devMajor == latestMajor)
+    return aheadOfAll && safeAgainstDualNumbering
 }

@@ -74,13 +74,12 @@ internal class LocalProbePort(
         matcher: AssetPlatformMatcher,
     ): LocalProbeResult {
         val localSize = before.apkSizeBytes?.takeIf { it > 0L }
-        val candidates = collectSizeMatchingCandidates(request, matcher, localSize)
+        val orderedReleases = buildOrderedReleases(request)
+        val candidates = collectSizeMatchingCandidates(orderedReleases, matcher, localSize)
         if (candidates.isEmpty()) {
-            val targetSize = request.targetAsset.artifactSize
-            val targetSizeDiffers = localSize != null && targetSize != null && targetSize > 0L && localSize != targetSize
             return LocalProbeResult(
                 localSize = localSize,
-                bytesProvenDifferent = targetSizeDiffers,
+                bytesProvenDifferent = isSizeProvenDifferentAcrossWindow(localSize, request.targetAsset, orderedReleases, matcher),
                 observedInstalledAt = before.lastUpdateTime,
             )
         }
@@ -100,7 +99,7 @@ internal class LocalProbePort(
             }
 
             else -> {
-                resolveDigestMatch(localDigest, localSize, before.lastUpdateTime, candidates, request, matcher)
+                resolveDigestMatch(localDigest, localSize, before.lastUpdateTime, candidates, orderedReleases, request, matcher)
             }
         }
     }
@@ -126,11 +125,10 @@ internal class LocalProbePort(
         }
 
     private fun collectSizeMatchingCandidates(
-        request: LocalProbeRequest,
+        orderedReleases: List<ReleaseCandidate>,
         matcher: AssetPlatformMatcher,
         localSize: Long?,
     ): List<Pair<ReleaseCandidate, AssetCandidate>> {
-        val orderedReleases = buildOrderedReleases(request)
         val result = ArrayList<Pair<ReleaseCandidate, AssetCandidate>>()
         for (release in orderedReleases) {
             for (asset in release.assets) {
@@ -143,6 +141,30 @@ internal class LocalProbePort(
             }
         }
         return result
+    }
+
+    // Size mismatch proves a different artifact only when no installable asset across the fetched
+    // releases (including hashless assets) has the same byte size as the installed APK.
+    private fun isSizeProvenDifferentAcrossWindow(
+        localSize: Long?,
+        targetAsset: AssetCandidate,
+        orderedReleases: List<ReleaseCandidate>,
+        matcher: AssetPlatformMatcher,
+    ): Boolean {
+        val targetSize = targetAsset.artifactSize
+        val targetSizeDiffers = localSize != null && targetSize != null && targetSize > 0L && localSize != targetSize
+        if (!targetSizeDiffers) return false
+        val anyVariantMatchesSize =
+            orderedReleases.any { release ->
+                release.assets.any { asset ->
+                    val assetSize = asset.artifactSize
+                    matcher.isInstallable(asset.name) &&
+                        assetSize != null &&
+                        assetSize > 0L &&
+                        assetSize == localSize
+                }
+            }
+        return !anyVariantMatchesSize
     }
 
     private fun buildOrderedReleases(request: LocalProbeRequest): List<ReleaseCandidate> {
@@ -164,6 +186,7 @@ internal class LocalProbePort(
         localSize: Long?,
         observedAt: Long?,
         candidates: List<Pair<ReleaseCandidate, AssetCandidate>>,
+        orderedReleases: List<ReleaseCandidate>,
         request: LocalProbeRequest,
         matcher: AssetPlatformMatcher,
     ): LocalProbeResult {
@@ -177,7 +200,11 @@ internal class LocalProbePort(
                     releaseTag = release.tagName,
                 )
             }
-        val bytesDifferFromTarget = ArtifactDigest.contradicts(localDigest, request.targetAsset.artifactDigest)
+        val digestContradicts = ArtifactDigest.contradicts(localDigest, request.targetAsset.artifactDigest)
+        val sizeContradicts =
+            request.targetAsset.artifactDigest == null &&
+                isSizeProvenDifferentAcrossWindow(localSize, request.targetAsset, orderedReleases, matcher)
+        val bytesDifferFromTarget = digestContradicts || sizeContradicts
         return LocalProbeResult(
             localDigest = localDigest,
             localSize = localSize,

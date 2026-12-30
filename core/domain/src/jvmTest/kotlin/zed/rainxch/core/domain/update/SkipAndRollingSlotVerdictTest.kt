@@ -105,7 +105,7 @@ class SkipAndRollingSlotVerdictTest {
                 assertIs<ArbiterDecision.Final>(
                     UpdateArbiter.decide(narrowed, unboundInput, LocalProbeResult(localDigest = DIGEST_C, localSize = 5000L)),
                 )
-            assertEquals(UpdateAvailability.UpToDate, unproven.result.availability)
+            assertEquals(UpdateAvailability.UpdateAvailable, unproven.result.availability)
             assertNull(unproven.result.advisory)
         }
 

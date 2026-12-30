@@ -207,7 +207,24 @@ data class UpdateEvaluationInput(
     val systemSigningFingerprint: String? = null,
     val repoSiblings: List<InstalledApp> = emptyList(),
     val canReadInstalledFile: Boolean = true,
+    val systemVersionName: String? = null,
 )
+
+sealed interface DeviceVersionResolution {
+    data object UseStored : DeviceVersionResolution
+
+    data class MatchedLatestTag(
+        val tagName: String,
+    ) : DeviceVersionResolution
+
+    data class MatchedReleaseInWindow(
+        val release: ReleaseCandidate,
+    ) : DeviceVersionResolution
+
+    data class AheadOfLatest(
+        val deviceVersion: String,
+    ) : DeviceVersionResolution
+}
 
 data class SelectedAssetMatch(
     val release: ReleaseCandidate,
@@ -223,6 +240,8 @@ data class NarrowedContext(
     val installedAnchor: ReleaseCandidate?,
     val installedIsPreRelease: Boolean,
     val matchedTarget: SelectedAssetMatch?,
+    val deviceVersionResolution: DeviceVersionResolution = DeviceVersionResolution.UseStored,
+    val isForcedSelection: Boolean = false,
 )
 
 data class LocalProbeRequest(
@@ -265,6 +284,7 @@ sealed interface ArbiterDecision {
         val localOnlyDigest: String? = null,
         val localOnlyInstalledAt: Long? = null,
         val backfilledInstalledPublishedAt: String? = null,
+        val adoptedInstalledTag: String? = null,
     ) : ArbiterDecision
 }
 

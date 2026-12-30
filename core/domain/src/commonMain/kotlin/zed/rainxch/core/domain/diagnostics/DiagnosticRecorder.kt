@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +45,7 @@ class DiagnosticRecorder(
     private val processSessionId = Random.nextLong().toHexString()
     private val queues: Map<DiagnosticSeverity, Channel<QueueItem>> =
         DiagnosticSeverity.entries.associateWith { Channel(capacity = QUEUE_CAPACITY) }
+    private val wakeSignal: Channel<Unit> = Channel(capacity = Channel.CONFLATED)
     private val capacity = MutableStateFlow(DiagnosticCapacity.DEFAULT)
     private val dropped = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
     private val failures = MutableStateFlow(emptyMap<DiagnosticSeverity, Long>())
@@ -60,32 +60,22 @@ class DiagnosticRecorder(
         scope.launch {
             var nextLevel = 0
             while (isActive) {
-                var handled = false
-                for (offset in LEVELS.indices) {
-                    val level = LEVELS[(nextLevel + offset) % LEVELS.size]
-                    val item = queues.getValue(level).tryReceive().getOrNull() ?: continue
-                    when (item) {
-                        is FlushBarrier -> {
-                            item.done.complete(Unit)
-                        }
-
-                        is QueuedEvent -> {
-                            if (item.generation != generation) continue
-                            write(level, item)
-                        }
-                    }
-                    nextLevel = (LEVELS.indexOf(level) + 1) % LEVELS.size
-                    handled = true
-                    break
+                while (isActive) {
+                    val handledLevel = drainNextAvailable(nextLevel) ?: break
+                    nextLevel = (handledLevel + 1) % LEVELS.size
                 }
-                if (!handled) delay(IDLE_DELAY_MS)
+                if (isActive) {
+                    wakeSignal.receive()
+                }
             }
         }
     }
 
     override fun report(event: DiagnosticEvent) {
         val queued = QueuedEvent(event = event, reportedAt = Clock.System.now().toString(), generation = generation)
-        if (!queues.getValue(event.severity).trySend(queued).isSuccess) {
+        if (queues.getValue(event.severity).trySend(queued).isSuccess) {
+            val _ = wakeSignal.trySend(Unit)
+        } else {
             dropped.update { counts -> counts + (event.severity to ((counts[event.severity] ?: 0L) + 1L)) }
         }
     }
@@ -94,7 +84,9 @@ class DiagnosticRecorder(
         val barriers =
             DiagnosticSeverity.entries.map { level ->
                 val done = CompletableDeferred<Unit>()
+                val _ = wakeSignal.trySend(Unit)
                 queues.getValue(level).send(FlushBarrier(generation = generation, done = done))
+                val _ = wakeSignal.trySend(Unit)
                 done
             }
         barriers.forEach { it.await() }
@@ -136,9 +128,31 @@ class DiagnosticRecorder(
                 }
             }
         }
+        val _ = wakeSignal.trySend(Unit)
         sink.clear()
         refreshStatus()
         return true
+    }
+
+    private suspend fun drainNextAvailable(startIndex: Int): Int? {
+        for (offset in LEVELS.indices) {
+            val levelIndex = (startIndex + offset) % LEVELS.size
+            val level = LEVELS[levelIndex]
+            val item = queues.getValue(level).tryReceive().getOrNull() ?: continue
+            when (item) {
+                is FlushBarrier -> {
+                    item.done.complete(Unit)
+                }
+
+                is QueuedEvent -> {
+                    if (item.generation == generation) {
+                        write(level, item)
+                    }
+                }
+            }
+            return levelIndex
+        }
+        return null
     }
 
     override suspend fun prepareExport(
@@ -257,7 +271,6 @@ class DiagnosticRecorder(
     private companion object {
         const val SCHEMA_VERSION = 1
         const val QUEUE_CAPACITY = 64
-        const val IDLE_DELAY_MS = 1L
         const val STATUS_REFRESH_EVERY = 16
         const val ORDER_PER_MILLISECOND = 1_000L
         val LEVELS = listOf(DiagnosticSeverity.ERROR, DiagnosticSeverity.WARN, DiagnosticSeverity.INFO, DiagnosticSeverity.DEBUG)

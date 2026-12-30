@@ -3,8 +3,11 @@ package zed.rainxch.core.data.local.db.compat
 import java.io.File
 import kotlin.time.Clock
 
+@Suppress("TooManyFunctions")
 internal interface LocalFileSystem {
     fun exists(path: String): Boolean
+
+    fun fileLength(path: String): Long = if (isNonEmptyFile(path)) 1L else 0L
 
     fun isNonEmptyFile(path: String): Boolean
 
@@ -34,11 +37,14 @@ internal interface LocalFileSystem {
     ): String
 }
 
+@Suppress("TooManyFunctions")
 internal class LocalDatabaseFileOperations(
     private val fs: LocalFileSystem = JvmFileSystem(),
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : DatabaseFileOperations {
     override fun exists(path: String): Boolean = fs.exists(path)
+
+    override fun fileLength(path: String): Long = fs.fileLength(path)
 
     @Suppress("TooGenericExceptionCaught")
     override fun copyBackup(
@@ -62,8 +68,44 @@ internal class LocalDatabaseFileOperations(
     }
 
     override fun delete(path: String) {
-        fs.delete(path)
-        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix -> fs.delete("$path$suffix") }
+        if (isDetachedNonEmptyRecoverySidecar(path)) {
+            error("Refusing to delete non-empty SQLite recovery sidecar detached from its primary database: $path")
+        }
+        val primaryExisted = fs.exists(path)
+        if (primaryExisted) {
+            val _ = fs.delete(path)
+            if (fs.exists(path)) {
+                // Never delete a non-empty -journal or -wal while its primary database file remains.
+                return
+            }
+        } else if (hasNonEmptyRecoverySidecar(path)) {
+            // Do not orphan-delete non-empty -journal/-wal files without a live primary file.
+            return
+        }
+        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+            val _ = fs.delete("$path$suffix")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    override fun restorePreviousIfOrphaned(path: String): Boolean {
+        val previous = "$path.previous"
+        val canRestore =
+            !fs.exists(path) &&
+                !hasNonEmptyRecoverySidecar(path) &&
+                fs.exists(previous)
+        if (!canRestore) return false
+        return try {
+            move(previous, path)
+            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+                if (fs.exists("$previous$suffix")) {
+                    move("$previous$suffix", "$path$suffix")
+                }
+            }
+            fs.exists(path)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -74,34 +116,97 @@ internal class LocalDatabaseFileOperations(
         if (!fs.isNonEmptyFile(fromPath)) {
             error("Could not replace the database: source is missing or empty")
         }
+        if (!fs.exists(toPath) && hasNonEmptyRecoverySidecar(toPath)) {
+            error("Refusing to replace database while non-empty recovery sidecars exist without primary file: $toPath")
+        }
         val previous = "$toPath.previous"
-        delete(previous)
-        if (fs.exists(toPath) && !fs.rename(toPath, previous)) {
-            error("Could not preserve the current database before replace")
+        if (fs.exists(toPath)) {
+            delete(previous)
+            if (!fs.rename(toPath, previous)) {
+                error("Could not preserve the current database before replace")
+            }
         }
 
         try {
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                preserveSidecar("$toPath$suffix", "$previous$suffix")
-            }
-            move(fromPath, toPath)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                if (fs.exists("$fromPath$suffix")) {
-                    move("$fromPath$suffix", "$toPath$suffix")
-                } else {
-                    fs.delete("$toPath$suffix")
+            if (!fs.exists(toPath)) {
+                DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+                    preserveSidecar("$toPath$suffix", "$previous$suffix")
                 }
             }
+            move(fromPath, toPath)
+            syncSidecarsAfterMove(fromPath, toPath)
             delete(previous)
         } catch (e: Exception) {
-            delete(toPath)
-            if (fs.exists(previous)) move(previous, toPath)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                if (fs.exists("$previous$suffix")) move("$previous$suffix", "$toPath$suffix")
-            }
+            rollbackReplace(toPath = toPath, previous = previous)
             throw IllegalStateException("Could not replace the imported database", e)
         }
     }
+
+    private fun syncSidecarsAfterMove(
+        fromPath: String,
+        toPath: String,
+    ) {
+        DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+            val sourceSidecar = "$fromPath$suffix"
+            val targetSidecar = "$toPath$suffix"
+            if (fs.exists(sourceSidecar)) {
+                move(sourceSidecar, targetSidecar)
+            } else if (fs.exists(targetSidecar) && !isRecoverySidecarNonEmpty(targetSidecar, suffix)) {
+                val _ = fs.delete(targetSidecar)
+            }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun rollbackReplace(
+        toPath: String,
+        previous: String,
+    ) {
+        if (!fs.exists(previous)) return
+        val failedTarget = "$toPath.failed-replace"
+        if (!clearFailedTargetForRollback(toPath, failedTarget)) return
+        try {
+            move(previous, toPath)
+            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+                if (fs.exists("$previous$suffix")) {
+                    move("$previous$suffix", "$toPath$suffix")
+                }
+            }
+            delete(failedTarget)
+        } catch (_: Exception) {
+            // Keep .previous intact so the next startup can restore it via restorePreviousIfOrphaned.
+        }
+    }
+
+    private fun clearFailedTargetForRollback(
+        toPath: String,
+        failedTarget: String,
+    ): Boolean {
+        if (!fs.exists(toPath)) return true
+        delete(failedTarget)
+        return if (fs.rename(toPath, failedTarget)) {
+            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
+                if (fs.exists("$toPath$suffix")) {
+                    move("$toPath$suffix", "$failedTarget$suffix")
+                }
+            }
+            true
+        } else {
+            delete(toPath)
+            !fs.exists(toPath)
+        }
+    }
+
+    private fun isDetachedNonEmptyRecoverySidecar(path: String): Boolean {
+        val matchedSuffix = DATABASE_RECOVERY_SIDECAR_SUFFIXES.firstOrNull { path.endsWith(it) } ?: return false
+        val primary = path.removeSuffix(matchedSuffix)
+        return fs.isNonEmptyFile(path) && fs.exists(primary)
+    }
+
+    private fun isRecoverySidecarNonEmpty(
+        sidecarPath: String,
+        suffix: String,
+    ): Boolean = suffix in DATABASE_RECOVERY_SIDECAR_SUFFIXES && fs.isNonEmptyFile(sidecarPath)
 
     // A backup directory that already holds files is never overwritten: a second backup taken in
     // the same millisecond gets a numbered directory. An empty leftover directory is reused.
@@ -118,8 +223,8 @@ internal class LocalDatabaseFileOperations(
         return candidate
     }
 
-    // The WAL sidecars carry pages the main file does not have yet, so the whole set is copied
-    // together.
+    // The WAL and rollback journal sidecars carry pages the main file does not have yet, so the
+    // whole set is copied together.
     private fun copyGroup(
         sourcePath: String,
         targetDir: String,
@@ -140,7 +245,7 @@ internal class LocalDatabaseFileOperations(
         if (!fs.exists(targetSidecar)) return
         if (!fs.rename(targetSidecar, preservedSidecar)) {
             fs.copy(targetSidecar, preservedSidecar)
-            fs.delete(targetSidecar)
+            val _ = fs.delete(targetSidecar)
         }
         if (fs.exists(targetSidecar)) {
             error("Could not move the current database sidecars aside")
@@ -153,7 +258,7 @@ internal class LocalDatabaseFileOperations(
     ) {
         if (!fs.rename(fromPath, toPath)) {
             fs.copy(fromPath, toPath)
-            fs.delete(fromPath)
+            val _ = fs.delete(fromPath)
         }
     }
 }
@@ -162,8 +267,11 @@ private fun fileNameOf(path: String): String = path.substringAfterLast('/').subs
 
 private fun nameWithoutExtensionOf(path: String): String = fileNameOf(path).substringBeforeLast('.')
 
+@Suppress("TooManyFunctions")
 private class JvmFileSystem : LocalFileSystem {
     override fun exists(path: String): Boolean = File(path).exists()
+
+    override fun fileLength(path: String): Long = File(path).let { file -> if (file.isFile) file.length() else 0L }
 
     override fun isNonEmptyFile(path: String): Boolean = File(path).let { file -> file.isFile && file.length() > 0L }
 

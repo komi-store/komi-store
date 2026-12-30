@@ -362,8 +362,6 @@ object VersionMath {
             "canary",
             "nightly",
             "rolling",
-            "continuous",
-            "ci",
             "milestone",
             "ea",
             "dev",
@@ -426,7 +424,7 @@ object VersionMath {
 
     private val PRE_RELEASE_MARKER_PATTERN =
         Regex(
-            "\\b(alpha|beta|rc|preview|prerelease|snapshot|canary|nightly|rolling|continuous|ci|milestone|ea|dev|pre|m\\d+)\\d*\\b",
+            "\\b(alpha|beta|rc|preview|prerelease|snapshot|canary|nightly|rolling|milestone|ea|dev|pre|m\\d+)\\d*\\b",
             RegexOption.IGNORE_CASE,
         )
 

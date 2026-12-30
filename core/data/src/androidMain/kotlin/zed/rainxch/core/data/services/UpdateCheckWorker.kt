@@ -18,6 +18,7 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -207,25 +208,32 @@ class UpdateCheckWorker(
                 installerType == InstallerType.ROOT
         when {
             autoUpdateEnabled && isSilentBackend -> {
-                Logger.i {
-                    "UpdateCheckWorker: Auto-update enabled with $installerType, " +
-                        "scheduling AutoUpdateWorker for ${appsWithUpdates.size} apps"
+                val (rebuiltUpdates, autoUpdatable) = appsWithUpdates.partition { it.isRebuiltUpdate }
+                if (rebuiltUpdates.isNotEmpty()) {
+                    showUpdateNotification(rebuiltUpdates)
                 }
-                UpdateScheduler.scheduleAutoUpdate(applicationContext)
+                if (autoUpdatable.isNotEmpty()) {
+                    Logger.i {
+                        "UpdateCheckWorker: Auto-update enabled with $installerType, " +
+                            "scheduling AutoUpdateWorker for ${autoUpdatable.size} apps"
+                    }
+                    UpdateScheduler.scheduleAutoUpdate(applicationContext)
+                }
             }
 
             autoUpdateEnabled && installerType == InstallerType.DEFAULT -> {
-                val (ownedUpdates, unownedUpdates) =
+                val (ownedAutoUpdatable, notifyUpdates) =
                     appsWithUpdates.partition { app ->
-                        applicationContext.ownsUnattendedUpdateFor(app.packageName)
+                        !app.isRebuiltUpdate &&
+                            applicationContext.ownsUnattendedUpdateFor(app.packageName)
                     }
-                if (unownedUpdates.isNotEmpty()) {
-                    showUpdateNotification(unownedUpdates)
+                if (notifyUpdates.isNotEmpty()) {
+                    showUpdateNotification(notifyUpdates)
                 }
-                if (ownedUpdates.isNotEmpty()) {
+                if (ownedAutoUpdatable.isNotEmpty()) {
                     Logger.i {
                         "UpdateCheckWorker: Auto-update enabled with DEFAULT, " +
-                            "scheduling AutoUpdateWorker for ${ownedUpdates.size} owned app(s)"
+                            "scheduling AutoUpdateWorker for ${ownedAutoUpdatable.size} owned app(s)"
                     }
                     UpdateScheduler.scheduleAutoUpdate(applicationContext)
                 }

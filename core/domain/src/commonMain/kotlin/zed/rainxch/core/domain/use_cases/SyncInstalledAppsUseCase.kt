@@ -14,7 +14,6 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.bindingStatusAgainst
 import zed.rainxch.core.domain.model.installation.deviceChangeAgainst
-import zed.rainxch.core.domain.model.installation.hasInstallProvenance
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
@@ -466,7 +465,7 @@ private suspend fun InstalledAppsRepository.anchorUnboundRowIfNeeded(
     hasPending: Boolean,
 ) {
     val installedAt = local.lastUpdateTime ?: return
-    if (!hasPending && app.boundAt == null && !app.hasInstallProvenance) {
+    if (!hasPending && app.boundAt == null) {
         anchorInstallTimestampIfUnset(app.packageName, installedAt)
     }
 }
