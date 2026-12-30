@@ -98,5 +98,14 @@ class AssetPlatformTest {
         assertFalse(isAndroidApk("sunshine-alpine-aarch64.apk"))
         assertFalse(isAndroidApk("sunshine-alpine-x86_64.apk"))
         assertFalse(isAndroidApk("tool_alpine_3.20_aarch64.apk"))
+        assertFalse(isAndroidApk("sunshine_2026.914.233613_alpine3.24_aarch64.apk"))
+        assertFalse(isAndroidApk("wezterm-alpine3.15-20230408.112425-r0.apk"))
+    }
+
+    @Test
+    fun android_apps_named_alpine_stay_android() {
+        assertTrue(isAndroidApk("alpine-term.apk"))
+        assertTrue(isAndroidApk("alpine-term-qemu64.apk"))
+        assertTrue(isAndroidApk("alpine_3.2.1.apk"))
     }
 }
