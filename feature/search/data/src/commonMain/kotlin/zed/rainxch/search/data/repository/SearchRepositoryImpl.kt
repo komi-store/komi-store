@@ -96,6 +96,7 @@ class SearchRepositoryImpl(
         return "search:$queryHash:${platform.name}:${language.name}:${sortBy.name}:${sortOrder.name}:page$page"
     }
 
+    @Suppress("TooGenericExceptionCaught")
     override fun searchRepositories(
         query: String,
         platform: DiscoveryPlatform,
@@ -130,7 +131,14 @@ class SearchRepositoryImpl(
 
             val backendResult = tryBackendSearch(query, platform, sortBy, page)
             if (backendResult == null) {
-                fallbackGithubSearch(query, platform, language, sortBy, sortOrder, page, cacheKey, privateMatches)
+                try {
+                    fallbackGithubSearch(query, platform, language, sortBy, sortOrder, page, cacheKey, privateMatches)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Throwing would cancel the collector before it takes the private matches already sent.
+                    close(e)
+                }
                 return@channelFlow
             }
 
