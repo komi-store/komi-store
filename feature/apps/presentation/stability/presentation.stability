@@ -321,7 +321,7 @@ private fun zed.rainxch.apps.presentation.components.PreviewSection(isLoading: k
     - onRefresh: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.apps.presentation.components.SmartMatchStep(selectedApp: zed.rainxch.apps.presentation.model.DeviceAppUi?, loading: kotlin.Boolean, suggestions: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.system.RepoMatchSuggestion>, error: kotlin.String?, isValidating: kotlin.Boolean, validationStatus: kotlin.String?, onSuggestionSelected: kotlin.Function3<@[ParameterName(name = \, onEnterUrlManually: kotlin.Function0<kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>, onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.apps.presentation.components.SmartMatchStep(selectedApp: zed.rainxch.apps.presentation.model.DeviceAppUi?, loading: kotlin.Boolean, suggestions: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.system.RepoMatchSuggestion>, error: kotlin.String?, isValidating: kotlin.Boolean, validationError: kotlin.String?, validationStatus: kotlin.String?, onSuggestionSelected: kotlin.Function3<@[ParameterName(name = \, onEnterUrlManually: kotlin.Function0<kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>, onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -330,6 +330,7 @@ private fun zed.rainxch.apps.presentation.components.SmartMatchStep(selectedApp:
     - suggestions: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - error: STABLE (class with no mutable properties)
     - isValidating: STABLE (primitive type)
+    - validationError: STABLE (class with no mutable properties)
     - validationStatus: STABLE (class with no mutable properties)
     - onSuggestionSelected: STABLE (function type)
     - onEnterUrlManually: STABLE (function type)

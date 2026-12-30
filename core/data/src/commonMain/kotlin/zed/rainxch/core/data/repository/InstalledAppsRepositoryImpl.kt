@@ -212,8 +212,9 @@ class InstalledAppsRepositoryImpl(
         window: suspend (InstalledAppEntity) -> List<GithubRelease>,
     ): Boolean {
         val stored = installedAppsDao.getAppByPackage(packageName) ?: return false
-        if (!stored.updateCheckEnabled) return false
+        // Also for ignored updates: a build the user installed must not stay parked.
         val app = parkedInstallSettler.settleIfInstalled(stored)
+        if (!app.updateCheckEnabled) return false
         val releases =
             try {
                 window(app)

@@ -328,6 +328,30 @@ class PartialDownloadLogicTest {
     }
 
     @Test
+    fun malformed_or_impossible_content_ranges_cannot_authorise_an_append() {
+        val malformed =
+            listOf(
+                "bytes 500-499/2000",
+                "bytes 500-2000/2000",
+                "bytes 500-x/2000",
+                "bytes 500-999",
+                "bytes 500-999/garbage",
+                "bytes 500-999/9223372036854775808",
+            )
+        for (header in malformed) {
+            assertNull(ContentRange.parse(header, expectedSize = 2000L), header)
+        }
+    }
+
+    @Test
+    fun a_range_without_a_complete_length_cannot_prove_the_download_is_finished() {
+        val range = ContentRange.parse("bytes 500-999/*", expectedSize = 0L)
+        assertEquals(RangeDecision.RESTART, RangeRequest.decide(206, 500L, range))
+        assertNull(ContentRange.parse("bytes 500-999/*", expectedSize = 999L))
+        assertEquals(2000L, ContentRange.parse("BYTES 500-999/2000", expectedSize = 999L)?.total)
+    }
+
+    @Test
     fun a_200_rewrites_a_resumed_partial_but_is_normal_on_a_fresh_one() {
         assertEquals(
             RangeDecision.TRUNCATE_REWRITE,

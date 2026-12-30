@@ -14,6 +14,9 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.utils.AssetArchitectureMatcher
 import zed.rainxch.core.domain.utils.AssetSelector
+import zed.rainxch.core.domain.utils.isLinuxInstaller
+import zed.rainxch.core.domain.utils.isWindowsInstaller
+import zed.rainxch.core.domain.utils.windowsInstallerExtensions
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -75,7 +78,7 @@ class DesktopInstaller(
                 }
 
                 Platform.WINDOWS -> {
-                    name.endsWith(".msi") || name.endsWith(".exe")
+                    isWindowsInstaller(name)
                 }
 
                 Platform.MACOS -> {
@@ -83,17 +86,20 @@ class DesktopInstaller(
                 }
 
                 Platform.LINUX -> {
-                    name.endsWith(".appimage") ||
-                        name.endsWith(".deb") ||
-                        name.endsWith(".rpm") ||
-                        name.endsWith(".pkg.tar.zst")
+                    isLinuxInstaller(name)
                 }
             }
 
         if (!hasValidExtension) return false
 
-        return isArchitectureCompatible(name, systemArchitecture)
+        return AssetArchitectureMatcher.isCompatible(name, systemArchitecture) || runsUnderRosetta(name)
     }
+
+    // Until macOS 28, an Apple Silicon Mac also runs Intel apps.
+    private fun runsUnderRosetta(assetName: String): Boolean =
+        platform == Platform.MACOS &&
+            systemArchitecture == SystemArchitecture.AARCH64 &&
+            AssetArchitectureMatcher.detectArchitecture(assetName) == SystemArchitecture.X86_64
 
     override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? {
         if (assets.isEmpty()) return null
@@ -105,7 +111,7 @@ class DesktopInstaller(
                 }
 
                 Platform.WINDOWS -> {
-                    listOf(".msi", ".exe")
+                    windowsInstallerExtensions
                 }
 
                 Platform.MACOS -> {
@@ -133,13 +139,11 @@ class DesktopInstaller(
 
         val compatibleAssets =
             assets.filter { asset ->
-                isArchitectureCompatible(asset.name.lowercase(), systemArchitecture)
+                AssetArchitectureMatcher.isCompatible(asset.name, systemArchitecture)
             }
 
-        val assetsToConsider = compatibleAssets.ifEmpty { assets }
-
         return AssetSelector.choose(
-            assets = assetsToConsider,
+            assets = compatibleAssets.ifEmpty { assets.filter { isAssetInstallable(it.name) } },
             deviceArch = systemArchitecture,
             extensionPriority = priority,
         )
@@ -356,31 +360,10 @@ class DesktopInstaller(
             false
         }
 
-    private fun isArchitectureCompatible(
-        assetName: String,
-        systemArch: SystemArchitecture,
-    ): Boolean {
-        val name = assetName.lowercase()
-
-        if (platform == Platform.MACOS) {
-            if (name.contains("universal") || name.contains("darwin")) {
-                return true
-            }
-
-            if ((name.endsWith(".dmg") || name.endsWith(".pkg")) &&
-                !listOf("x86_64", "amd64", "arm64", "aarch64").any { name.contains(it) }
-            ) {
-                return true
-            }
-        }
-
-        return AssetArchitectureMatcher.isCompatible(name, systemArch)
-    }
-
     override suspend fun isSupported(extOrMime: String): Boolean {
         val ext = extOrMime.lowercase().removePrefix(".")
         return when (platform) {
-            Platform.WINDOWS -> ext in listOf("msi", "exe")
+            Platform.WINDOWS -> ".$ext" in windowsInstallerExtensions
             Platform.MACOS -> ext in listOf("dmg", "pkg")
             Platform.LINUX -> ext in listOf("appimage", "deb", "rpm", "pkg.tar.zst", "zst")
             else -> false
@@ -621,6 +604,10 @@ class DesktopInstaller(
             "msi" -> {
                 val pb = ProcessBuilder("msiexec", "/i", file.absolutePath)
                 pb.start()
+            }
+
+            "msix", "msixbundle" -> {
+                Desktop.getDesktop().open(file)
             }
 
             "exe" -> {

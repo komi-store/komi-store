@@ -9,6 +9,7 @@ import com.mikepenz.markdown.model.DefaultMarkdownColors
 import com.mikepenz.markdown.model.DefaultMarkdownTypography
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownTypography
+import com.mikepenz.markdown.model.markdownAlertColors
 import zed.rainxch.core.presentation.locals.LocalPersonality
 
 @Composable
@@ -21,6 +22,7 @@ fun rememberMarkdownColors(): MarkdownColors {
         inlineCodeBackground = colorScheme.surfaceContainerHigh,
         dividerColor = colorScheme.outlineVariant,
         tableBackground = colorScheme.surface,
+        alert = markdownAlertColors(darkTheme = LocalPersonality.current.colors.isDark),
         highlightText = colorScheme.onSecondaryContainer,
         highlightBackground = colorScheme.secondaryContainer,
     )
