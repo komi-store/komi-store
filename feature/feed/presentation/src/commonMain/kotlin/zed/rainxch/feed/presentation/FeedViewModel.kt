@@ -34,6 +34,7 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -286,7 +287,7 @@ class FeedViewModel(
                         isLoadingMore = false,
                         errorMessage =
                             if (feedRepos.isEmpty()) {
-                                error.message ?: getString(Res.string.feed_failed_to_load)
+                                error.toLoadErrorMessage(Res.string.feed_failed_to_load)
                             } else {
                                 it.errorMessage
                             },

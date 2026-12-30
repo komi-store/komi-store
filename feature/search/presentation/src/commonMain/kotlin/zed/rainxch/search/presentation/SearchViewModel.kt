@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.core.presentation.utils.toUi
 import zed.rainxch.domain.repository.SearchHistoryRepository
 import zed.rainxch.domain.repository.SearchRepository
@@ -552,7 +553,7 @@ class SearchViewModel(
                             isLoadingMore = false,
                             // Otherwise the load-more check repeats the failed request without end.
                             hasMorePages = false,
-                            errorMessage = getString(Res.string.search_failed),
+                            errorMessage = e.toLoadErrorMessage(Res.string.search_failed),
                         )
                     }
                 }
