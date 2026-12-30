@@ -679,8 +679,8 @@
     <string name="external_import_proposal_banner_body">确认关联后即可在此追踪更新。</string>
     <string name="external_import_proposal_banner_review">查看</string>
     <string name="external_import_proposal_banner_dismiss">关闭</string>
-    <string name="external_import_match_confidence_a11y">匹配置信度：%1$d%%</string>
-    <string name="external_import_match_confidence_chip">%1$d%%</string>
+    <string name="external_import_match_confidence_a11y">匹配置信度：百分之 %1$d</string>
+    <string name="external_import_match_confidence_chip">%1$d%</string>
     <string name="external_import_error_link_failed">无法关联此应用，请重试。</string>
     <string name="external_import_error_link_network">无法连接到 GitHub，请稍后重试。</string>
     <string name="external_import_error_scan_failed_default">扫描失败</string>
@@ -1171,7 +1171,7 @@
     <string name="translation_microsoft_get_free_key">获取免费 Azure 密钥 →</string>
     <string name="translation_microsoft_help">Azure Translator 注重隐私（默认 No-Trace，不存储文本，也不用于训练）。免费版每月可翻译 200 万字符。仅非全局资源才需要填写区域。</string>
     <string name="translation_microsoft_key">订阅密钥</string>
-    <string name="translation_microsoft_region">区域（例如 westeurope，全球资源留空）</string>
+    <string name="translation_microsoft_region">区域（例如 westeurope，全局资源留空）</string>
     <string name="translation_microsoft_save">保存凭据</string>
     <string name="translation_microsoft_saved">Microsoft Translator 凭据已保存</string>
     <string name="translation_provider_deepl">DeepL</string>
