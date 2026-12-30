@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -31,6 +33,12 @@ fun KomiDialog(
     text: (@Composable () -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
 ) {
+    // Compose gives every dialog a fresh platform clipboard, which would hide the one the app provides.
+    val clipboard = LocalClipboard.current
+    val dialogText: (@Composable () -> Unit)? =
+        text?.let { slot ->
+            { CompositionLocalProvider(LocalClipboard provides clipboard, content = slot) }
+        }
     when (LocalPersonality.current) {
         is MangaPersonality -> {
             Dialog(onDismissRequest = onDismissRequest, properties = properties) {
@@ -42,7 +50,7 @@ fun KomiDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         icon?.invoke()
                         title?.invoke()
-                        text?.invoke()
+                        dialogText?.invoke()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -63,7 +71,7 @@ fun KomiDialog(
                 dismissButton = dismissButton,
                 icon = icon,
                 title = title,
-                text = text,
+                text = dialogText,
                 properties = properties,
             )
         }
@@ -77,6 +85,10 @@ fun KomiDialog(
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit,
 ) {
+    val clipboard = LocalClipboard.current
+    val dialogContent: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalClipboard provides clipboard, content = content)
+    }
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         when (LocalPersonality.current) {
             is MangaPersonality -> {
@@ -84,12 +96,12 @@ fun KomiDialog(
                     modifier = modifier.fillMaxWidth(),
                     elevation = KomiSurfaceElevation.Modal,
                     contentPadding = PaddingValues(20.dp),
-                    content = content,
+                    content = dialogContent,
                 )
             }
 
             is ClassicPersonality -> {
-                Box(modifier = modifier) { content() }
+                Box(modifier = modifier) { dialogContent() }
             }
         }
     }
