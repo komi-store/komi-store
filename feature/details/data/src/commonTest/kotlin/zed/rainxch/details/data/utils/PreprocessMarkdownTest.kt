@@ -74,6 +74,29 @@ class PreprocessMarkdownTest {
     }
 
     @Test
+    fun a_sample_inside_a_list_item_stays_literal() {
+        val inItem = "1. ```sh\n   echo '<br>'\n   ```\n2. Next"
+        val nested = "- Step\n\n    ```sh\n    echo '<br>'\n    ```"
+        val readme = "$inItem\n\n$nested\n<b>after</b>"
+
+        assertEquals("$inItem\n\n$nested\n**after**", preprocessMarkdown(readme, baseUrl))
+    }
+
+    @Test
+    fun every_line_of_a_sample_in_a_quote_is_quoted() {
+        val readme = "<blockquote>\n<b>Tip</b>\n\n```sh\necho '<br>'\n```\n</blockquote>"
+
+        assertEquals("> **Tip**\n> \n> ```sh\n> echo '<br>'\n> ```", preprocessMarkdown(readme, baseUrl))
+    }
+
+    @Test
+    fun a_sample_inside_a_superscript_is_not_lost() {
+        val code = "```sh\nls\n```"
+
+        assertEquals("x²\n\n$code", preprocessMarkdown("x<sup>2</sup>\n<sup>\n$code\n</sup>", baseUrl))
+    }
+
+    @Test
     fun a_literal_marker_and_inline_backticks_do_not_swallow_surrounding_prose() {
         val code = "```sh\necho '<br>'\n```"
         val prefix = "```inline``` \u0000code0\u0000"

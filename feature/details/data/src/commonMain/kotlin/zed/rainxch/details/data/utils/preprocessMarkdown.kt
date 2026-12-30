@@ -396,8 +396,7 @@ fun preprocessMarkdown(
                 setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
             ),
         ) { match ->
-            val body = match.groupValues[1].trim()
-            body.lineSequence().joinToString("\n") { "> $it" }
+            fencedCode.quote(match.groupValues[1].trim())
         }
 
     processed =
@@ -478,13 +477,13 @@ fun preprocessMarkdown(
         processed.replace(
             Regex("""<sup[^>]*>(.*?)</sup>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)),
         ) { match ->
-            match.groupValues[1].map { SUPERSCRIPTS[it] ?: it }.joinToString("")
+            mapCharacters(match.groupValues[1], SUPERSCRIPTS)
         }
     processed =
         processed.replace(
             Regex("""<sub[^>]*>(.*?)</sub>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)),
         ) { match ->
-            match.groupValues[1].map { SUBSCRIPTS[it] ?: it }.joinToString("")
+            mapCharacters(match.groupValues[1], SUBSCRIPTS)
         }
 
     processed =
@@ -564,7 +563,15 @@ fun preprocessMarkdown(
     return fencedCode.restore(processed.trim())
 }
 
-private val FENCE_LINE = Regex("""^ {0,3}(`{3,}|~{3,})([^\r\n]*)""", RegexOption.MULTILINE)
+// Changing the digits of a code marker would lose the code.
+private fun mapCharacters(
+    text: String,
+    characters: Map<Char, Char>,
+): String = if (CODE_MARKER in text) text else text.map { characters[it] ?: it }.joinToString("")
+
+// Any indent and list markers are allowed, because a sample can sit inside a list item.
+private val FENCE_LINE =
+    Regex("""^[ \t]*((?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\r\n]*)""", RegexOption.MULTILINE)
 private val CODE_MARKER = Regex("\u0000code\\d+\u0000")
 
 private class FencedCode {
@@ -576,13 +583,13 @@ private class FencedCode {
         var start = 0
         return buildString {
             for (line in FENCE_LINE.findAll(markdown)) {
-                val (fence, info) = line.destructured
+                val (listMarkers, fence, info) = line.destructured
                 if (opening.isEmpty()) {
                     if (fence.first() == '`' && '`' in info) continue
                     append(prose(markdown.substring(start, line.range.first)))
                     start = line.range.first
                     opening = fence
-                } else if (fence.startsWith(opening) && info.isBlank()) {
+                } else if (listMarkers.isEmpty() && fence.startsWith(opening) && info.isBlank()) {
                     val end = line.range.last + 1
                     append(store(markdown.substring(start, end)))
                     start = end
@@ -601,6 +608,14 @@ private class FencedCode {
         val marker = "\u0000code${blocks.size}\u0000"
         blocks[marker] = text
         return marker
+    }
+
+    // The marker stands on one line, so the other lines of its code need the quote sign too.
+    fun quote(text: String): String {
+        for (marker in CODE_MARKER.findAll(text)) {
+            blocks[marker.value]?.let { blocks[marker.value] = it.replace("\n", "\n> ") }
+        }
+        return text.lineSequence().joinToString("\n") { "> $it" }
     }
 
     fun restore(text: String): String =
