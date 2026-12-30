@@ -538,18 +538,21 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
+                            hasMorePages = false,
                             errorMessage = message,
                         )
                     }
                 } catch (e: CancellationException) {
                     logger.debug("Search cancelled (expected): ${e.message}")
                 } catch (e: Exception) {
-                    logger.error("Search failed: ${e.message}")
+                    logger.error("Search failed", e)
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            errorMessage = e.message ?: getString(Res.string.search_failed),
+                            // Otherwise the load-more check repeats the failed request without end.
+                            hasMorePages = false,
+                            errorMessage = getString(Res.string.search_failed),
                         )
                     }
                 }
