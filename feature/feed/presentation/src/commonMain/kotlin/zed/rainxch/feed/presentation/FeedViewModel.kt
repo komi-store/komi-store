@@ -324,6 +324,10 @@ class FeedViewModel(
         viewModelScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
+                    // hasMore too, or a failed load would make the empty list ask for more without end.
+                    feedRepos = emptyList()
+                    hasMore = false
+                    rebuild()
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
                     _events.send(FeedEvent.OnScrollToTop)

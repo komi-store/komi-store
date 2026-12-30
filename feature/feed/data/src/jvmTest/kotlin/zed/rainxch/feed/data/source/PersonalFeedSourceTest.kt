@@ -1,5 +1,6 @@
 package zed.rainxch.feed.data.source
 
+import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.cache.CacheManager
@@ -16,6 +17,7 @@ import zed.rainxch.feed.domain.model.FeedTaste
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -26,7 +28,7 @@ import kotlin.time.Instant
 class PersonalFeedSourceTest {
     private var now = Clock.System.now()
     private var isServerUp = true
-    private var isTooSlow = false
+    private var timeout: Exception? = null
     private var candidateIds = 1L..900L
     private var topics = emptyMap<Long, List<String>>()
     private var taste = FeedTaste(interests = emptyList(), knownIds = emptySet())
@@ -55,11 +57,7 @@ class PersonalFeedSourceTest {
         )
 
     private fun <T> answer(response: () -> T): Result<T> =
-        when {
-            isTooSlow -> Result.failure(HttpRequestTimeoutException("feed", 10_000))
-            isServerUp -> Result.success(response())
-            else -> Result.failure(IOException("offline"))
-        }
+        if (isServerUp) Result.success(response()) else Result.failure(timeout ?: IOException("offline"))
 
     private fun candidate(id: Long) =
         BackendFeedCandidate(
@@ -79,38 +77,32 @@ class PersonalFeedSourceTest {
             fresh = 0.1,
         )
 
-    private suspend fun PersonalFeedSource.load(
-        page: Int = 1,
-        forceRefresh: Boolean = false,
-    ): FeedPage? = page(DiscoveryPlatform.Android, page, forceRefresh)
+    private suspend fun PersonalFeedSource.load(forceRefresh: Boolean = false): FeedPage? = load(DiscoveryPlatform.Android, forceRefresh)
 
     private fun FeedPage?.ids(): List<Long> = assertNotNull(this).items.map { it.id }
 
     @Test
-    fun pages_read_on_in_the_hand_of_the_day() =
+    fun the_whole_hand_of_the_day_comes_as_one_page() =
         runBlocking {
-            val source = source()
+            val hand = assertNotNull(source().load())
 
-            val pages = (1..20).map { source.load(page = it) }
-
-            val ids = pages.flatMap { it.ids() }
-            assertEquals(400, ids.toSet().size)
-            assertTrue(pages.dropLast(1).all { assertNotNull(it).hasMore })
-            assertEquals(false, pages.last()?.hasMore)
-            assertEquals(ids.take(20), source().load().ids())
+            assertEquals(400, hand.ids().toSet().size)
+            assertFalse(hand.hasMore)
+            assertEquals(hand.ids(), source().load().ids())
+            assertEquals(1, candidateRequests)
         }
 
     @Test
     fun a_new_day_and_a_refresh_deal_apps_that_were_not_shown_yet() =
         runBlocking {
             val source = source()
-            val first = source.load().ids()
+            val first = source.load().ids().take(20)
             source.markShown(first)
 
-            val refreshed = source.load(forceRefresh = true).ids()
+            val refreshed = source.load(forceRefresh = true).ids().take(20)
             source.markShown(refreshed)
             now += 1.days
-            val tomorrow = source.load().ids()
+            val tomorrow = source.load().ids().take(20)
 
             assertEquals(60, (first + refreshed + tomorrow).toSet().size)
         }
@@ -124,7 +116,7 @@ class PersonalFeedSourceTest {
             repeat(3) { source.markShown(listOf(1)) }
             now += 8.days
 
-            assertTrue(1L in (1..5).flatMap { source.load(page = it).ids() })
+            assertTrue(1L in source.load().ids())
         }
 
     @Test
@@ -141,24 +133,37 @@ class PersonalFeedSourceTest {
         }
 
     @Test
-    fun there_is_no_page_without_a_hand() =
+    fun an_empty_answer_is_not_kept() =
         runBlocking {
-            assertNull(source().load(page = 2))
-
-            isServerUp = false
+            candidateIds = LongRange.EMPTY
             assertNull(source().load())
+
+            candidateIds = 1L..900L
+            assertNotNull(source().load())
+            assertEquals(2, candidateRequests)
         }
 
     @Test
     fun a_slow_connection_waits_for_the_download_only_once() =
         runBlocking {
-            isTooSlow = true
+            isServerUp = false
+            timeout = HttpRequestTimeoutException("feed", 10_000)
             repeat(3) { assertNull(source().load()) }
             assertEquals(1, candidateRequests)
 
-            isTooSlow = false
+            isServerUp = true
             assertNotNull(source().load(forceRefresh = true))
             assertEquals(2, candidateRequests)
+        }
+
+    @Test
+    fun an_unreachable_server_is_tried_only_once() =
+        runBlocking {
+            isServerUp = false
+            timeout = ConnectTimeoutException("feed")
+            repeat(3) { assertNull(source().load()) }
+
+            assertEquals(1, candidateRequests)
         }
 
     @Test
@@ -182,7 +187,7 @@ class PersonalFeedSourceTest {
             topics = mapOf(OWN_APP to listOf("chess"))
             val source = source()
 
-            val hand = (1..20).flatMap { source.load(page = it).ids() }
+            val hand = source.load().ids()
             source.load(forceRefresh = true)
 
             assertTrue(hand.first() in 1L..CHESS_APPS)

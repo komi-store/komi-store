@@ -48,7 +48,9 @@ class FeedRepositoryImpl(
         forceRefresh: Boolean,
     ): Result<FeedPage> =
         withContext(Dispatchers.IO) {
-            orNull { personalFeedSource.page(platform, page, forceRefresh) }?.let { return@withContext Result.success(it) }
+            if (page == 1) {
+                orNull { personalFeedSource.load(platform, forceRefresh) }?.let { return@withContext Result.success(it) }
+            }
 
             val slug = platform.toApiSlug()
             val token = slug ?: ALL_TOKEN

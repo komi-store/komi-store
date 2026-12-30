@@ -1,5 +1,7 @@
 package zed.rainxch.feed.data.source
 
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -34,21 +36,20 @@ class PersonalFeedSource(
 ) {
     private val mutex = Mutex()
 
-    // Page 1 deals a hand once a day or on a refresh, and the other pages read on in it.
+    // The whole hand at once, so a category filters all of it. Dealt once a day or on a refresh.
     // Null when there is no hand and none can be dealt.
-    suspend fun page(
+    suspend fun load(
         platform: DiscoveryPlatform,
-        page: Int,
         forceRefresh: Boolean,
     ): FeedPage? =
         withContext(Dispatchers.Default) {
             mutex.withLock {
                 val key = "feed:hand:${platform.name}"
                 val kept = cacheManager.get<FeedHandDto>(key)
-                val isDealDue = page == 1 && (forceRefresh || (kept?.day != today() && !isConnectionSlow()))
+                val isDealDue = forceRefresh || (kept?.day != today() && !isConnectionSlow())
                 val dealt = if (isDealDue) deal(platform) else null
                 dealt?.let { cacheManager.put(key, it, HAND_TTL) }
-                (dealt ?: kept)?.toPage(page, fromCache = dealt == null)
+                (dealt ?: kept)?.toPage(fromCache = dealt == null)
             }
         }
 
@@ -85,10 +86,10 @@ class PersonalFeedSource(
         val response =
             cacheManager.get<BackendFeedCandidatesResponse>(key)
                 ?: fetchCandidates(platform)
-                    .onSuccess { cacheManager.put(key, it, CacheManager.FEED) }
+                    .onSuccess { if (it.items.isNotEmpty()) cacheManager.put(key, it, CacheManager.FEED) }
                     .onFailure {
                         logger.error("Feed candidates failed to load", it)
-                        if (it is HttpRequestTimeoutException) cacheManager.put(SLOW_KEY, true, SLOW_TTL)
+                        if (it.isTimeout()) cacheManager.put(SLOW_KEY, true, SLOW_TTL)
                     }.getOrNull()
         return response?.items.orEmpty().map { it.toDomain(platform) }
     }
@@ -97,7 +98,7 @@ class PersonalFeedSource(
         val response =
             cacheManager.get<BackendFeedTopicsResponse>(TOPICS_KEY)
                 ?: fetchTopics()
-                    .onSuccess { cacheManager.put(TOPICS_KEY, it, TOPICS_TTL) }
+                    .onSuccess { if (it.topics.isNotEmpty()) cacheManager.put(TOPICS_KEY, it, TOPICS_TTL) }
                     .onFailure { logger.error("Feed topics failed to load", it) }
                     .getOrNull()
         return response?.topics.orEmpty()
@@ -106,23 +107,23 @@ class PersonalFeedSource(
     // Otherwise every start would wait for the timeout before the shared feed loads.
     private suspend fun isConnectionSlow(): Boolean = cacheManager.get<Boolean>(SLOW_KEY) == true
 
+    private fun Throwable.isTimeout(): Boolean =
+        this is HttpRequestTimeoutException || this is ConnectTimeoutException || this is SocketTimeoutException
+
     private suspend fun shown(): Map<Long, ShownRepo> = cacheManager.get<Map<Long, ShownRepo>>(SHOWN_KEY).orEmpty()
 
-    private fun FeedHandDto.toPage(
-        page: Int,
-        fromCache: Boolean,
-    ) = FeedPage(
-        items = repos.drop((page - 1) * PAGE_SIZE).take(PAGE_SIZE),
-        page = page,
-        hasMore = page * PAGE_SIZE < repos.size,
-        rotation = day.toString(),
-        fromCache = fromCache,
-    )
+    private fun FeedHandDto.toPage(fromCache: Boolean) =
+        FeedPage(
+            items = repos,
+            page = 1,
+            hasMore = false,
+            rotation = day.toString(),
+            fromCache = fromCache,
+        )
 
     private fun today(): Long = clock.now().toEpochMilliseconds() / 1.days.inWholeMilliseconds
 
     private companion object {
-        const val PAGE_SIZE = 20
         const val SHOWN_KEY = "feed:shown"
         const val TOPICS_KEY = "feed:topics"
         const val SLOW_KEY = "feed:slow"
