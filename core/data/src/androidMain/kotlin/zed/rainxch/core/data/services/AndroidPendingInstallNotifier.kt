@@ -21,6 +21,7 @@ class AndroidPendingInstallNotifier(
         packageName: String,
         repoOwner: String,
         repoName: String,
+        sourceHost: String?,
         appName: String,
         versionTag: String,
     ) {
@@ -28,8 +29,9 @@ class AndroidPendingInstallNotifier(
 
         val safeOwner = sanitizeForUri(repoOwner)
         val safeRepo = sanitizeForUri(repoName)
+        // Links to a repo only reach GitHub, so an app from another forge opens in the Library.
         val uri =
-            if (safeOwner.isNotEmpty() && safeRepo.isNotEmpty()) {
+            if (sourceHost == null && safeOwner.isNotEmpty() && safeRepo.isNotEmpty()) {
                 "githubstore://repo/$safeOwner/$safeRepo"
             } else {
                 FALLBACK_URI

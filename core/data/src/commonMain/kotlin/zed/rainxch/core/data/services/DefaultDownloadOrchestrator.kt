@@ -611,6 +611,7 @@ class DefaultDownloadOrchestrator(
                 packageName = spec.packageName,
                 repoOwner = spec.repoOwner,
                 repoName = spec.repoName,
+                sourceHost = spec.sourceHost,
                 appName = spec.displayAppName,
                 versionTag = spec.releaseTag,
             )
@@ -669,6 +670,7 @@ class DefaultDownloadOrchestrator(
                                 packageName = existing.packageName,
                                 repoOwner = existing.repoOwner,
                                 repoName = existing.repoName,
+                                sourceHost = existing.sourceHost,
                                 appName = existing.displayAppName,
                                 versionTag = existing.releaseTag,
                             )
@@ -692,6 +694,7 @@ class DefaultDownloadOrchestrator(
                 packageName = notifySpec.packageName,
                 repoOwner = notifySpec.repoOwner,
                 repoName = notifySpec.repoName,
+                sourceHost = notifySpec.sourceHost,
                 appName = notifySpec.appName,
                 versionTag = notifySpec.versionTag,
             )
@@ -702,6 +705,7 @@ class DefaultDownloadOrchestrator(
         val packageName: String,
         val repoOwner: String,
         val repoName: String,
+        val sourceHost: String?,
         val appName: String,
         val versionTag: String,
     )

@@ -145,6 +145,20 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun the_ready_to_install_notification_knows_the_forge() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(spec(InstallPolicy.InstallWhileForeground).copy(sourceHost = "codeberg.org"))
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall)
+            orchestrator.downgradeToDeferred("net.cozic.joplin")
+
+            assertEquals(listOf<String?>("codeberg.org"), notifier.hosts)
+        }
+
+    @Test
     fun a_delegated_install_settles_the_card_and_adopts_the_untracked_app() =
         runBlocking {
             val repository = RecordingInstalledAppsRepository()
@@ -730,8 +744,7 @@ class DefaultDownloadOrchestratorParkTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
@@ -818,15 +831,18 @@ class DefaultDownloadOrchestratorParkTest {
 
     private class RecordingPendingInstallNotifier : PendingInstallNotifier {
         val notified = mutableListOf<String>()
+        val hosts = mutableListOf<String?>()
 
         override fun notifyPending(
             packageName: String,
             repoOwner: String,
             repoName: String,
+            sourceHost: String?,
             appName: String,
             versionTag: String,
         ) {
             notified += packageName
+            hosts += sourceHost
         }
 
         override fun clearPending(packageName: String) = Unit

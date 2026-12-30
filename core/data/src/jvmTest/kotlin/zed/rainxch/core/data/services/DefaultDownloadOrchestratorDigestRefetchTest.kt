@@ -222,8 +222,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
@@ -389,6 +388,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
             packageName: String,
             repoOwner: String,
             repoName: String,
+            sourceHost: String?,
             appName: String,
             versionTag: String,
         ) = Unit

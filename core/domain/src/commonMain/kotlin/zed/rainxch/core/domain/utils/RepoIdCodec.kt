@@ -30,4 +30,10 @@ object RepoIdCodec {
             .lowercase()
             .ifBlank { null }
     }
+
+    // The app's profile screen only knows GitHub users, so a forge owner opens on the forge.
+    fun forgeOwnerUrlOf(
+        repoId: Long,
+        repoUrl: String,
+    ): String? = if (isForeignSource(repoId)) repoUrl.trimEnd('/').substringBeforeLast('/') else null
 }

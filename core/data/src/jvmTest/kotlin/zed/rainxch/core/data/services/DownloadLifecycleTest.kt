@@ -312,8 +312,7 @@ class DownloadLifecycleTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
@@ -479,6 +478,7 @@ class DownloadLifecycleTest {
             packageName: String,
             repoOwner: String,
             repoName: String,
+            sourceHost: String?,
             appName: String,
             versionTag: String,
         ) = Unit

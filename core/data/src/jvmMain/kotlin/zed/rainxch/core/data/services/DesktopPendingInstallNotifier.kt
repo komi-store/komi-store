@@ -7,6 +7,7 @@ class DesktopPendingInstallNotifier : PendingInstallNotifier {
         packageName: String,
         repoOwner: String,
         repoName: String,
+        sourceHost: String?,
         appName: String,
         versionTag: String,
     ) = Unit

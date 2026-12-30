@@ -565,6 +565,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             packageName: String,
             repoOwner: String,
             repoName: String,
+            sourceHost: String?,
             appName: String,
             versionTag: String,
         ) {
@@ -595,8 +596,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
