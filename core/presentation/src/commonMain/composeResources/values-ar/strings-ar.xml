@@ -1040,6 +1040,7 @@
     <string name="import_stars_title">استيراد المستودعات المميّزة بنجمة باسم المستخدم</string>
     <string name="import_stars_subtitle">أدخل أي اسم مستخدم على GitHub لتصفّح مستودعاته العامة المميّزة بنجمة وإضافتها إلى المفضلة. لا حاجة لتسجيل الدخول.</string>
     <string name="import_stars_hint">اسم المستخدم على GitHub</string>
+    <string name="import_stars_user_not_found">لا يوجد مستخدم على GitHub بهذا الاسم.</string>
     <string name="import_stars_button">عرض المستودعات المميّزة بنجمة</string>
     <string name="import_stars_header_count">@%1$s · %2$d مستودع مميّز بنجمة</string>
     <string name="import_stars_search_hint">ابحث في المالك / المستودع / الوصف</string>
@@ -1113,6 +1114,8 @@
     <string name="apps_updates_banner_title_other">%1$d تحديثات متاحة</string>
     <string name="cd_back">رجوع</string>
     <string name="cd_image">صورة</string>
+    <string name="cd_markdown_quote">اقتباس</string>
+    <string name="cd_markdown_code_block">كتلة برمجية</string>
     <string name="common_see_all">عرض الكل ›</string>
     <plurals name="custom_forges_count">
         <item quantity="zero">لا توجد مضيفات</item>

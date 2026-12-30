@@ -1,10 +1,31 @@
 package zed.rainxch.search.data.utils
 
+import io.ktor.http.HttpStatusCode
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 
+private const val MAX_AUTO_SKIP_PAGES = 3
 private val WORD_SEPARATORS = Regex("""[\s/_.\-"]+""")
+
+internal inline fun firstInstallablePage(
+    page: Int,
+    fetch: (Int) -> PaginatedDiscoveryRepositories,
+): PaginatedDiscoveryRepositories {
+    var result = fetch(page)
+    repeat(MAX_AUTO_SKIP_PAGES) {
+        if (result.repos.isNotEmpty() || !result.hasMore) return result
+        result = fetch(result.nextPageIndex)
+    }
+    return result
+}
+
+internal fun <T> Result<T>.getOrNullIfNotFound(): T? =
+    getOrElse { cause ->
+        if ((cause as? HttpStatusException)?.statusCode != HttpStatusCode.NotFound.value) throw cause
+        null
+    }
 
 internal fun PaginatedDiscoveryRepositories.needsGithubHits(
     query: String,

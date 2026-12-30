@@ -16,6 +16,7 @@ import zed.rainxch.core.domain.model.reviews.Review
 import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.presentation.components.states.ErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -30,6 +31,7 @@ internal data class RawDetailsState(
     val isRefreshing: Boolean = false,
     val refreshCooldownUntilEpochMs: Long? = null,
     val errorMessage: String? = null,
+    val errorKind: ErrorKind = ErrorKind.GENERIC,
     val userProfile: GithubUserProfile? = null,
     val repository: GithubRepoSummary? = null,
     val primaryAsset: GithubAsset? = null,

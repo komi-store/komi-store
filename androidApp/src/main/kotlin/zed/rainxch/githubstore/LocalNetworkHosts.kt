@@ -19,7 +19,7 @@ internal fun localNetworkHosts(tweaksRepository: TweaksRepository): Flow<Set<Str
                 when (config) {
                     is ProxyConfig.Http -> config.host
                     is ProxyConfig.Socks -> config.host
-                    ProxyConfig.None, ProxyConfig.System -> null
+                    ProxyConfig.None, ProxyConfig.System, null -> null
                 }
             }
         }

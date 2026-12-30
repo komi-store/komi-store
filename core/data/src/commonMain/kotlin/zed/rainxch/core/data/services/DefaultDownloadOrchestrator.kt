@@ -197,12 +197,7 @@ class DefaultDownloadOrchestrator(
             kotlinx.coroutines.delay(QUEUE_POLL_DELAY_MS)
         }
 
-        val scopedName =
-            AssetFileName.scoped(
-                owner = spec.repoOwner,
-                repo = spec.repoName,
-                originalName = spec.asset.name,
-            )
+        var scopedName = AssetFileName.scoped(spec.repoOwner, spec.repoName, spec.asset.name)
 
         updateEntry(spec.packageName) {
             it.copy(
@@ -214,13 +209,7 @@ class DefaultDownloadOrchestrator(
 
         suspend fun streamProgress(flow: Flow<DownloadProgress>) {
             flow.collect { progress ->
-                updateEntry(spec.packageName) {
-                    it.copy(
-                        progressPercent = progress.percent,
-                        bytesDownloaded = progress.bytesDownloaded,
-                        totalBytes = progress.totalBytes ?: it.totalBytes,
-                    )
-                }
+                updateEntry(spec.packageName) { it.withProgress(progress) }
             }
         }
 
@@ -271,10 +260,12 @@ class DefaultDownloadOrchestrator(
                     "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
                         "the repository now offers it at ${refetched.releaseTag}, retrying"
                 }
+                scopedName = AssetFileName.scoped(refetched.repoOwner, refetched.repoName, refetched.asset.name)
                 updateEntry(spec.packageName) {
                     it.copy(
                         bytesDownloaded = 0L,
                         progressPercent = 0,
+                        assetName = refetched.asset.name,
                         downloadUrl = refetched.asset.downloadUrl,
                         assetSize = refetched.asset.size,
                         assetId = refetched.asset.id,
@@ -1013,6 +1004,19 @@ class DefaultDownloadOrchestrator(
     }
 
     private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
+}
+
+private const val COMPLETE_PERCENT = 100
+
+private fun OrchestratedDownload.withProgress(progress: DownloadProgress): OrchestratedDownload {
+    val bytes = progress.bytesDownloaded
+    val total = progress.totalBytes?.takeIf { it > 0L } ?: assetSize.takeIf { it > 0L && bytes <= it }
+    // A mirror can stream without a length. The release size is only an estimate until the downloader finishes.
+    val percent =
+        progress.percent ?: total?.let {
+            (bytes.toDouble() * COMPLETE_PERCENT / it).toInt().coerceAtMost(COMPLETE_PERCENT - 1)
+        }
+    return copy(bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
 }
 
 private val OrchestratedDownload.isSavedArchive: Boolean

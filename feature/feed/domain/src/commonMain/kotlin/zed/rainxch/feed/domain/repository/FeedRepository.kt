@@ -9,4 +9,7 @@ interface FeedRepository {
         page: Int,
         forceRefresh: Boolean = false,
     ): Result<FeedPage>
+
+    // Keeps these repos out of the feed for a while.
+    suspend fun markShown(repoIds: List<Long>)
 }

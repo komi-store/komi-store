@@ -12,11 +12,32 @@ class AssetArchitectureMatcherTest {
     private fun match(name: String) = AssetArchitectureMatcher.matchArchitecture(name)
 
     @Test
+    fun brave_apks_do_not_cross_abi_families() {
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("BraveMonox64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86), match("BraveMonox86.apk"))
+        assertEquals(Match.Known(SystemArchitecture.ARM), match("BraveMonoarm.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("BraveMonoarm64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("Bravearm64Universal.apk"))
+        assertFalse(AssetArchitectureMatcher.isCompatible("bravemonox64.apk", SystemArchitecture.AARCH64))
+        assertFalse(AssetArchitectureMatcher.isCompatible("Bravearm64Universal.apk", SystemArchitecture.X86_64))
+        assertEquals(Match.Universal, match("app-arm64-universal.apk"))
+    }
+
+    @Test
     fun recognizes_widened_arm_vocabulary() {
         assertEquals(Match.Known(SystemArchitecture.ARM), match("git-delta_0.19.2_armhf.deb"))
         assertEquals(Match.Known(SystemArchitecture.ARM), match("gh_2.95.0_linux_armv6.deb"))
         assertEquals(Match.Known(SystemArchitecture.ARM), match("teams-for-linux-2.11.1-armv7l.AppImage"))
         assertEquals(Match.Known(SystemArchitecture.ARM), match("powershell-7.6.3-linux-arm32.tar.gz"))
+    }
+
+    @Test
+    fun recognizes_arm_names_with_an_undashed_version() {
+        assertEquals(Match.Known(SystemArchitecture.ARM), match("LocalSend-1.19.1-android-arm32v7.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("LocalSend-1.19.1-android-arm64v8.apk"))
+        assertEquals(Match.Universal, match("LocalSend-1.19.1-android-google-play.apk"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("LocalSend-1.19.1-android-x64.apk"))
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("QR_Jukebox_v1.1.0_arm64v8a.apk"))
     }
 
     @Test
@@ -31,6 +52,16 @@ class AssetArchitectureMatcherTest {
         assertEquals(Match.Known(SystemArchitecture.X86), match("task_3.51.1_linux_386.apk"))
         assertTrue(AssetArchitectureMatcher.isCompatible("task_3.51.1_linux_386.apk", SystemArchitecture.X86_64))
         assertFalse(AssetArchitectureMatcher.isCompatible("task_3.51.1_linux_386.apk", SystemArchitecture.AARCH64))
+    }
+
+    @Test
+    fun mac_installers_distinguish_platform_names_from_universal_builds() {
+        assertEquals(Match.Known(SystemArchitecture.AARCH64), match("App-darwin-arm64.dmg"))
+        assertEquals(Match.Known(SystemArchitecture.X86_64), match("App-darwin-x86_64.pkg"))
+        assertEquals(Match.Universal, match("App-darwin-arm64-x86_64.dmg"))
+        assertEquals(Match.Universal, match("App-x64-aarch64.pkg"))
+        assertEquals(Match.Universal, match("App-universal2-x64.pkg"))
+        assertEquals(Match.Universal, match("App-1.0.386.dmg"))
     }
 
     @Test

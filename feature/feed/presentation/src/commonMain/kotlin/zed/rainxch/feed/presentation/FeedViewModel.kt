@@ -34,6 +34,7 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -62,6 +63,7 @@ class FeedViewModel(
     private var nextPage = 1
     private var hasMore = false
     private var isOffline = false
+    private var scrollToTopOnReload = false
     private var selectedPlatform = detectedPlatform()
     private var selectedCategory = FeedCategory.All
 
@@ -173,6 +175,10 @@ class FeedViewModel(
                 }
             }
 
+            is FeedAction.OnReposVisible -> {
+                viewModelScope.launch { feedRepository.markShown(action.repoIds) }
+            }
+
             is FeedAction.OnMarkAsSeen -> {
                 viewModelScope.launch {
                     val repo = action.repo
@@ -266,6 +272,10 @@ class FeedViewModel(
                     )
                 }
                 rebuild()
+                if (replace && scrollToTopOnReload) {
+                    scrollToTopOnReload = false
+                    _events.send(FeedEvent.OnScrollToTop)
+                }
             },
             onFailure = { error ->
                 if (error is CancellationException) throw error
@@ -277,7 +287,7 @@ class FeedViewModel(
                         isLoadingMore = false,
                         errorMessage =
                             if (feedRepos.isEmpty()) {
-                                error.message ?: getString(Res.string.feed_failed_to_load)
+                                error.toLoadErrorMessage(Res.string.feed_failed_to_load)
                             } else {
                                 it.errorMessage
                             },
@@ -320,9 +330,13 @@ class FeedViewModel(
         viewModelScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
+                    // hasMore too, or a failed load would make the empty list ask for more without end.
+                    feedRepos = emptyList()
+                    hasMore = false
+                    rebuild()
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
-                    _events.send(FeedEvent.OnScrollToTop)
+                    scrollToTopOnReload = true
                     reload(isRefresh = false)
                 }
             }
@@ -332,8 +346,8 @@ class FeedViewModel(
                 if (c != selectedCategory) {
                     selectedCategory = c
                     _state.update { it.copy(selectedCategory = c) }
-                    _events.send(FeedEvent.OnScrollToTop)
                     rebuild()
+                    _events.send(FeedEvent.OnScrollToTop)
                 }
             }
         }

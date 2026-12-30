@@ -23,7 +23,7 @@ class GitHubClientProvider(
     private val rateLimitRepository: RateLimitRepository,
     private val userSessionRepository: UserSessionRepository,
     private val hostTokenRepository: HostTokenRepository,
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
@@ -37,7 +37,7 @@ class GitHubClientProvider(
             rateLimitRepository = rateLimitRepository,
             userSessionRepository = userSessionRepository,
             hostTokenRepository = hostTokenRepository,
-            proxyConfig = startupProxyConfig,
+            proxyConfigFlow = proxyConfigFlow,
         )
 
     init {
@@ -45,7 +45,7 @@ class GitHubClientProvider(
             // Not drop(1): the saved proxy can load before this collector starts.
             .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { proxyConfig ->
+            .onEach { _ ->
                 mutex.withLock {
                     val replacement =
                         createGitHubHttpClient(
@@ -53,7 +53,7 @@ class GitHubClientProvider(
                             rateLimitRepository = rateLimitRepository,
                             userSessionRepository = userSessionRepository,
                             hostTokenRepository = hostTokenRepository,
-                            proxyConfig = proxyConfig,
+                            proxyConfigFlow = proxyConfigFlow,
                         )
                     val previous = currentClient
                     currentClient = replacement

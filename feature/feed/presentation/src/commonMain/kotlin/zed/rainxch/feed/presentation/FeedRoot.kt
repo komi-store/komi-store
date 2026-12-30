@@ -9,8 +9,10 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -70,9 +73,27 @@ fun FeedRoot(
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
-            is FeedEvent.OnMessage -> toastState.show(event.message)
-            FeedEvent.OnScrollToTop -> coroutineScope.launch { listState.scrollToItem(0) }
+            is FeedEvent.OnMessage -> {
+                toastState.show(event.message)
+            }
+
+            FeedEvent.OnScrollToTop -> {
+                coroutineScope.launch {
+                    listState.scrollToItem(0)
+                    // The grid follows its first card into the new list; only a request from the very top makes it forget that card.
+                    listState.requestScrollToItem(0)
+                }
+            }
         }
+    }
+
+    // An app rests once it was on the screen, not when its page was loaded.
+    LaunchedEffect(viewModel, listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long } }
+            .collect { repoIds ->
+                viewModel.onAction(FeedAction.OnReposVisible(repoIds))
+                delay(VISIBLE_REPOS_INTERVAL_MILLIS)
+            }
     }
 
     FeedScreen(
@@ -162,7 +183,7 @@ private fun FeedScreen(
         ) {
             items(
                 state.repos,
-                key = { card -> "feed_${card.repository.id}" },
+                key = { card -> card.repository.id },
             ) { card ->
                 DiscoveryRepoCard(
                     discoveryRepositoryUi = card,
@@ -233,3 +254,5 @@ private fun FeedEmpty(
         }
     }
 }
+
+private const val VISIBLE_REPOS_INTERVAL_MILLIS = 500L

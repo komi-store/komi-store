@@ -38,7 +38,7 @@ private const val HEADER_REQUEST_ID = "X-Request-ID"
 private const val REQUEST_TIMEOUT_MS = 60_000L
 
 class GitHubAuthApi(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     appScope: CoroutineScope,
 ) {
     private val json =
@@ -50,21 +50,21 @@ class GitHubAuthApi(
     private val startupProxyConfig = proxyConfigFlow.value
 
     @Volatile
-    private var currentHttp: HttpClient = buildHttp(startupProxyConfig)
+    private var currentHttp: HttpClient = buildHttp()
 
     @Volatile
-    private var currentValidationHttp: HttpClient = buildValidationHttp(startupProxyConfig)
+    private var currentValidationHttp: HttpClient = buildValidationHttp()
 
     init {
         proxyConfigFlow
             // Not drop(1): the saved proxy can load before this collector starts.
             .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { config ->
+            .onEach { _ ->
                 val previousHttp = currentHttp
                 val previousValidationHttp = currentValidationHttp
-                currentHttp = buildHttp(config)
-                currentValidationHttp = buildValidationHttp(config)
+                currentHttp = buildHttp()
+                currentValidationHttp = buildValidationHttp()
                 previousHttp.close()
                 previousValidationHttp.close()
             }.launchIn(appScope)
@@ -74,8 +74,8 @@ class GitHubAuthApi(
 
     private val validationHttp: HttpClient get() = currentValidationHttp
 
-    private fun buildHttp(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildHttp(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) { json(json) }
 
             install(HttpTimeout) {
@@ -91,8 +91,8 @@ class GitHubAuthApi(
             }
         }
 
-    private fun buildValidationHttp(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildValidationHttp(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) { json(json) }
             install(HttpTimeout) {
                 requestTimeoutMillis = 10_000
