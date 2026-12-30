@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
@@ -165,9 +166,10 @@ fun DetailsRoot(
         }
     }
 
-    // Classic takes the page's colors from the app's icon, sheets and dialogs included.
+    // Classic takes the page's colors from the app's icon, sheets and dialogs included, unless the
+    // user turned that off in the settings.
     val seed =
-        if (LocalPersonality.current is MangaPersonality) {
+        if (!state.seedColorsEnabled || LocalPersonality.current is MangaPersonality) {
             null
         } else {
             rememberIconSeedColor(
@@ -200,6 +202,7 @@ fun DetailsRoot(
                     }
                 }
             },
+            onOpenInternalMarkdown = onNavigateToMarkdownViewer,
             onTranslateLanguage = state.repository?.let { repo ->
                 { code ->
                     onNavigateToAbout(
@@ -557,6 +560,7 @@ fun DetailsScreen(
     onOpenIssues: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
+    onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -584,7 +588,7 @@ fun DetailsScreen(
         }
 
         if (state.errorMessage != null) {
-            ErrorState(state.errorMessage, onAction)
+            ErrorState(state.errorKind, state.errorMessage, onAction)
 
             return@KomiScaffold
         }
@@ -597,17 +601,9 @@ fun DetailsScreen(
         val contentWidthDp = contentWidthCap()
         val pullEnabled = remember { isPullToRefreshSupported() }
 
-        val isDesktop = remember { isDesktop() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scrollable(
-                    state = listState,
-                    orientation = Orientation.Vertical,
-
-                    reverseDirection = true,
-                    enabled = isDesktop,
-                )
                 .onSizeChanged { size ->
 
                     val newHeight = with(density) { size.height.toDp() }
@@ -615,6 +611,21 @@ fun DetailsScreen(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // The wheel over the empty side margins. It sits behind the list and not around it, so
+            // the list never gets a second handler for its own wheel input.
+            if (isDesktop()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .scrollable(
+                                state = listState,
+                                orientation = Orientation.Vertical,
+                                reverseDirection = true,
+                            ),
+                )
+            }
+
             ScrollbarContainer(
                 listState = listState,
                 enabled = isScrollbarEnabled,
@@ -631,10 +642,7 @@ fun DetailsScreen(
                         .fillMaxWidth()
                         .arrowKeyScroll(listState, autoFocus = true)
                         .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.isMetaPressed || event.isCtrlPressed) &&
-                                event.key == Key.R
-                            ) {
+                            if (event.isRefreshShortcut()) {
                                 onAction(DetailsAction.Refresh)
                                 true
                             } else {
@@ -699,7 +707,9 @@ fun DetailsScreen(
                             about(
                                 readmeMarkdown = state.readmeMarkdown,
                                 readmeLanguage = state.readmeLanguage,
+                                targetLanguageCode = state.readmeTranslationTarget,
                                 onTranslateLanguage = onTranslateLanguage,
+                                onOpenInternalMarkdown = onOpenInternalMarkdown,
                             )
                         }
 
@@ -713,6 +723,9 @@ fun DetailsScreen(
         }
     }
 }
+
+private fun KeyEvent.isRefreshShortcut(): Boolean =
+    type == KeyEventType.KeyDown && (isMetaPressed || isCtrlPressed) && key == Key.R
 
 @Composable
 private fun PullToRefreshHost(
@@ -782,15 +795,17 @@ private fun DetailsActions(
                 },
             ),
         )
-        add(
-            KomiActionRowItem(
-                icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                title = starLabel,
-                onClick = {
-                    onAction(DetailsAction.OnToggleStar)
-                },
-            ),
-        )
+        if (state.repository?.supportsGitHubStars == true) {
+            add(
+                KomiActionRowItem(
+                    icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    title = starLabel,
+                    onClick = {
+                        onAction(DetailsAction.OnToggleStar)
+                    },
+                ),
+            )
+        }
         add(
             KomiActionRowItem(
                 icon = if (state.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,

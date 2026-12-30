@@ -4,6 +4,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AssetPlatformTest {
@@ -48,5 +49,45 @@ class AssetPlatformTest {
         assertEquals(DiscoveryPlatform.Linux, assetPlatformOf("task_3.51.1_linux_arm64.apk"))
         assertEquals(DiscoveryPlatform.Android, assetPlatformOf("app-arm64-v8a-release.apk"))
         assertEquals(DiscoveryPlatform.Android, assetPlatformOf("v2rayNG_2.2.5_universal.apk"))
+    }
+
+    @Test
+    fun windows_packages_exclude_signatures_and_checksums() {
+        for (name in listOf("app.msix", "App.MSIXBUNDLE", "setup.msi", "setup.exe")) {
+            assertEquals(DiscoveryPlatform.Windows, assetPlatformOf(name))
+            assertFalse(isArchiveAsset(name))
+        }
+        assertFalse(isWindowsInstaller("app.msix.sha256"))
+        assertFalse(isWindowsInstaller("app.msixbundle.sig"))
+        assertFalse(isWindowsInstaller("app.msixupload"))
+    }
+
+    @Test
+    fun source_rpms_are_not_linux_installers() {
+        for (name in listOf("app-1.2-1.src.rpm", "app-1.2-1.NOSRC.RPM", "app.x86_64.rpm.asc")) {
+            assertNull(assetPlatformOf(name), name)
+        }
+        for (name in listOf("app-1.2-1.noarch.rpm", "app-1.2-1.X86_64.RPM", "app.src-1.2.rpm")) {
+            assertEquals(DiscoveryPlatform.Linux, assetPlatformOf(name), name)
+        }
+    }
+
+    @Test
+    fun archives_are_detected_by_name() {
+        assertTrue(isArchiveAsset("komi-store-1.0.0.zip"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.ZIP"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.7z"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tar.gz"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tar.xz"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tar.zst"))
+        assertTrue(isArchiveAsset("komi-store-1.0.0.tgz"))
+    }
+
+    @Test
+    fun installers_are_never_archives() {
+        assertFalse(isArchiveAsset("komi-store-1.0.0.apk"))
+        assertFalse(isArchiveAsset("komi-store-1.0.0.exe"))
+        assertFalse(isArchiveAsset("komi-store-1.0.0-1-x86_64.pkg.tar.zst"))
+        assertFalse(isArchiveAsset("checksums.txt"))
     }
 }

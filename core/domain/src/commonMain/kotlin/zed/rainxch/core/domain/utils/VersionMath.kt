@@ -438,13 +438,13 @@ object VersionMath {
     fun isPreReleaseTag(tag: String?): Boolean {
         if (tag.isNullOrBlank()) return false
 
-        val separated = insertHyphenBeforeKnownMarker(tag)
+        val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
         return PRE_RELEASE_MARKER_PATTERN.containsMatchIn(separated)
     }
 
     fun preReleaseMarkerLabel(tag: String?): String? {
         if (tag.isNullOrBlank()) return null
-        val separated = insertHyphenBeforeKnownMarker(tag)
+        val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
         val match = PRE_RELEASE_MARKER_PATTERN.find(separated) ?: return null
         val raw =
             match.groupValues

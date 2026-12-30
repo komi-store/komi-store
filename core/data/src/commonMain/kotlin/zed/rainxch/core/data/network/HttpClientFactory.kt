@@ -10,6 +10,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.util.network.UnresolvedAddressException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.network.interceptor.HostTokenInterceptor
@@ -37,9 +38,9 @@ fun createGitHubHttpClient(
     rateLimitRepository: RateLimitRepository,
     userSessionRepository: UserSessionRepository? = null,
     hostTokenRepository: HostTokenRepository? = null,
-    proxyConfig: ProxyConfig = ProxyConfig.System,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
 ): HttpClient =
-    createPlatformHttpClient(proxyConfig)
+    createPlatformHttpClient(proxyConfigFlow)
         .config {
             install(RateLimitInterceptor) {
                 this.rateLimitRepository = rateLimitRepository
@@ -120,9 +121,7 @@ suspend inline fun <reified T> HttpClient.executeRequest(crossinline block: susp
         if (response.status.isSuccess()) {
             Result.success(response.body<T>())
         } else {
-            Result.failure(
-                Exception("HTTP ${response.status.value}: ${response.status.description}"),
-            )
+            Result.failure(HttpStatusException(response.status.value, response.status.description))
         }
     } catch (e: RateLimitException) {
         throw e

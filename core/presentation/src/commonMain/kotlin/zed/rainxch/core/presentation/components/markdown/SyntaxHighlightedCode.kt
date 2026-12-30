@@ -136,7 +136,7 @@ private fun buildHighlighted(
     isDark: Boolean,
 ): AnnotatedString {
     if (code.isEmpty()) return AnnotatedString(code)
-    val theme = if (isDark) SyntaxThemes.darcula() else SyntaxThemes.atom()
+    val theme = if (isDark) SyntaxThemes.darcula(darkMode = true) else SyntaxThemes.atom()
     val tokens =
         runCatching {
             Highlights

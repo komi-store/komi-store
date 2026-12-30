@@ -19,6 +19,7 @@ import zed.rainxch.details.presentation.DetailsRoot
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.AboutRoot
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
+import kotlin.random.Random
 
 private sealed interface DetailPaneRoute {
     data object Main : DetailPaneRoute
@@ -29,6 +30,9 @@ private sealed interface DetailPaneRoute {
         val repo: String,
         val sourceHost: String?,
         val translateTo: String? = null,
+        // Keeps AnimatedContent from giving a new opening the saved state of the previous one, which
+        // would make the page skip the translation it was opened for.
+        val openingId: Long = Random.nextLong(),
     ) : DetailPaneRoute
 
     data class WhatsNew(

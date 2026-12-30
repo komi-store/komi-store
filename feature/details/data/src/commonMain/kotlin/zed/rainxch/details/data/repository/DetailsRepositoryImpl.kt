@@ -355,7 +355,7 @@ class DetailsRepositoryImpl(
         allowStale: Boolean,
         preferDirectSource: Boolean,
     ): List<GithubRelease> {
-        if (sourceHost != null) return getForgejoAllReleases(owner, repo, sourceHost)
+        if (sourceHost != null) return getForgejoAllReleases(owner, repo, sourceHost, bypassCache, allowStale)
         val cacheKey = "details:releases:$owner/$repo"
 
         if (!bypassCache) {
@@ -796,31 +796,17 @@ class DetailsRepositoryImpl(
         owner: String,
         repo: String,
         sourceHost: String,
-    ): List<GithubRelease> {
-        val cacheKey = "details:releases:forgejo:v2:$sourceHost:$owner/$repo"
-        cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return it }
-        val client = forgejoClientRegistry.clientFor(sourceHost)
-        return try {
-            val releases = client.getReleases(owner, repo).getOrNull().orEmpty()
-            val result =
-                releases
-                    .filter { it.draft != true }
-                    .map { network ->
-                        val processedBody =
-                            network.body?.let {
-                                processForgejoBody(it, sourceHost, owner, repo)
-                            }
-                        network.copy(body = processedBody).toDomain()
-                    }.sortedByDescending { it.publishedAt }
-            if (result.isNotEmpty()) cacheManager.put(cacheKey, result, RELEASES)
-            result
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { return it }
-            throw e
+        bypassCache: Boolean = false,
+        allowStale: Boolean = true,
+    ): List<GithubRelease> =
+        cacheManager.loadForgejoReleases(
+            cacheKey = "details:releases:forgejo:v2:$sourceHost:$owner/$repo",
+            bypassCache = bypassCache,
+            allowStale = allowStale,
+            processBody = { processForgejoBody(it, sourceHost, owner, repo) },
+        ) {
+            forgejoClientRegistry.clientFor(sourceHost).getReleases(owner, repo)
         }
-    }
 
     private fun processForgejoBody(
         body: String,
@@ -1032,7 +1018,7 @@ class DetailsRepositoryImpl(
             if (rawMarkdown != null) {
                 val match =
                     Regex(
-                        """https://(?:raw\.githubusercontent\.com|github\.com)/([^/]+)/([^/]+)/(?:blob/)?([^/]+)/(.*)""",
+                        """https://(?:raw\.githubusercontent\.com|github\.com)/([^/]+)/([^/]+)/(?:(?:blob|raw)/)?([^/]+)/(.*)""",
                     ).find(url)
                 if (match != null) {
                     val owner = match.groupValues[1]

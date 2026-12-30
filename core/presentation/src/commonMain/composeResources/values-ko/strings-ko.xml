@@ -49,9 +49,7 @@
     <string name="unlock_full_experience">전체\n기능 잠금 해제</string>
 
     <string name="more_requests">더 많은 요청</string>
-    <string name="more_requests_description">
-        로그인하여 API 요청 한도를 늘리고 중단 없이 사용하세요.
-    </string>
+    <string name="more_requests_description">로그인하여 API 요청 한도를 늘리고 중단 없이 사용하세요.</string>
 
     <string name="sign_in_with_github">GitHub로 로그인</string>
 
@@ -599,6 +597,10 @@
     <string name="variant_picker_pinned_badge">고정됨</string>
     <string name="assets_section_available">사용 가능</string>
     <string name="assets_section_your_app">내 앱</string>
+    <string name="assets_section_archives">압축 파일</string>
+    <string name="archive_save_action">압축 파일 저장</string>
+    <string name="archive_saved">%1$s에 저장했습니다</string>
+    <string name="archive_save_failed">%1$s 저장 실패</string>
     <string name="variant_picker_open">변형 선택</string>
     <string name="variant_picker_open_filter">필터 조정</string>
     <string name="variant_first_pin_toast">앞으로의 업데이트는 %1$s 변형을 우선 사용합니다. 앱 설정에서 언제든지 변경할 수 있습니다.</string>
@@ -1011,6 +1013,7 @@
     <string name="import_stars_title">사용자 이름으로 별표한 저장소 가져오기</string>
     <string name="import_stars_subtitle">GitHub 사용자 이름을 입력하면 공개 별표 저장소를 둘러보고 즐겨찾기에 추가할 수 있습니다. 로그인 필요 없음.</string>
     <string name="import_stars_hint">GitHub 사용자 이름</string>
+    <string name="import_stars_user_not_found">이 이름의 GitHub 사용자를 찾을 수 없습니다.</string>
     <string name="import_stars_button">별표한 저장소 보기</string>
     <string name="import_stars_header_count">@%1$s · 별표한 저장소 %2$d개</string>
     <string name="import_stars_search_hint">소유자 / 저장소 / 설명 검색</string>
@@ -1084,6 +1087,8 @@
     <string name="apps_updates_banner_title_other">%1$d개 업데이트 사용 가능</string>
     <string name="cd_back">뒤로</string>
     <string name="cd_image">이미지</string>
+    <string name="cd_markdown_quote">인용문</string>
+    <string name="cd_markdown_code_block">코드 블록</string>
     <string name="common_see_all">전체 보기 ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d개 호스트</item>
@@ -1297,6 +1302,12 @@
     <string name="tweaks_sources_mirror_default">기본 (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">업데이트를 빠르게 재개할 수 있도록 설치 파일을 보관합니다.</string>
     <string name="tweaks_storage_downloaded_apks_clear">지우기</string>
+    <string name="tweaks_storage_download_dir_title">압축 파일 저장 폴더</string>
+    <string name="tweaks_storage_download_dir_default">다운로드 폴더</string>
+    <string name="tweaks_storage_download_dir_pick">폴더 변경</string>
+    <string name="tweaks_storage_download_dir_pick_title">압축 파일을 저장할 폴더 선택</string>
+    <string name="tweaks_storage_download_dir_reset">기본값 사용</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s에 저장할 수 없습니다. 압축 파일은 다운로드 폴더에 저장됩니다.</string>
     <string name="tweaks_storage_downloaded_apks_title">다운로드된 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">사용 중: %1$s</string>
@@ -1502,6 +1513,8 @@
     <string name="repo_layout_title">저장소 레이아웃</string>
     <string name="repo_layout_list">목록</string>
     <string name="repo_layout_grid">그리드</string>
+    <string name="details_seed_colors_title">앱 아이콘 색상 사용</string>
+    <string name="details_seed_colors_description">상세 페이지의 강조 색상을 앱 아이콘이나 소유자 아바타에서 가져옵니다</string>
     <string name="apps_tag_updates_ignored">업데이트 무시됨</string>
     <string name="apps_tag_skipped">%1$s 건너뜀</string>
     <string name="apps_tag_asset_filter">에셋 필터</string>

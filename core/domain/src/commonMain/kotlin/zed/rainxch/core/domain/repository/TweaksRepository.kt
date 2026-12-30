@@ -209,6 +209,14 @@ interface TweaksRepository {
     suspend fun addCustomForgeHost(host: String)
 
     suspend fun removeCustomForgeHost(host: String)
+
+    fun getDownloadDirectory(): Flow<String?>
+
+    suspend fun setDownloadDirectory(path: String?)
+
+    fun getDetailsSeedColorsEnabled(): Flow<Boolean>
+
+    suspend fun setDetailsSeedColorsEnabled(enabled: Boolean)
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.

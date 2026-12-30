@@ -2,7 +2,6 @@ package zed.rainxch.core.presentation.components.markdown
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +32,8 @@ import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.model.ImageTransformer
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.githubstore.core.presentation.res.*
 
 private const val DETAILS_INFO_PREFIX = "ghs-details"
 
@@ -77,14 +78,14 @@ fun ExpandableDetails(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = summary.ifBlank { "Details" },
+                    text = summary.ifBlank { stringResource(Res.string.repo_card_details) },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             AnimatedVisibility(visible = expanded) {
-                val isDark = isSystemInDarkTheme()
+                val isDark = LocalPersonality.current.colors.isDark
                 Column(
                     modifier =
                         Modifier

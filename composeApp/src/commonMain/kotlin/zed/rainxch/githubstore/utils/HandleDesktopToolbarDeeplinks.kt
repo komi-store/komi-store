@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.first
 import zed.rainxch.auth.presentation.AuthDeepLinkBus
 import zed.rainxch.auth.presentation.AuthDeepLinkEvent
 import zed.rainxch.githubstore.app.deeplink.DeepLinkDestination
@@ -19,6 +20,8 @@ fun HandleDesktopToolbarDeeplinks(
     navController: NavHostController,
 ) {
     LaunchedEffect(deepLinkUris) {
+        // NavHost is composed during layout, so this effect can run before the graph is set.
+        navController.currentBackStackEntryFlow.first()
         for (uri in deepLinkUris) {
             val currentScreen = navController.currentBackStackEntry.getCurrentScreen()
             when (val destination = DeepLinkParser.parse(uri)) {
