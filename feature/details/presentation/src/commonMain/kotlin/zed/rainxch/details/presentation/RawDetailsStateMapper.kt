@@ -110,6 +110,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         aboutMeasuredHeightPx = aboutMeasuredHeightPx,
         whatsNewMeasuredHeightPx = whatsNewMeasuredHeightPx,
         aboutTranslation = aboutTranslation,
+        readmeTranslationTarget = aboutTranslation.targetLanguageCode ?: deviceLanguageCode,
         whatsNewTranslation = whatsNewTranslation,
         isLanguagePickerVisible = isLanguagePickerVisible,
         languagePickerTarget = languagePickerTarget,

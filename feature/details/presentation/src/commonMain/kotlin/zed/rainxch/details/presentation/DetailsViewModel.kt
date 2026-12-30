@@ -101,6 +101,7 @@ import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
@@ -3158,7 +3159,7 @@ class DetailsViewModel(
                         isAppManagerAvailable = isAppManagerAvailable,
                         isAppManagerEnabled = isAppManagerEnabled,
                         installedApp = installedApp,
-                        deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
+                        deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode()),
                         isComingFromUpdate = isComingFromUpdate,
                         stalledStableSinceDays = insights.stalledStableSinceDays,
                         mergedChangelog = insights.mergedChangelog,
@@ -3525,7 +3526,7 @@ class DetailsViewModel(
                 aboutTranslationJob =
                     translateContent(
                         text = readme,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
                         getCurrentState = { _state.value.aboutTranslation },
                         notifyFailure = false,
@@ -3547,7 +3548,7 @@ class DetailsViewModel(
                 whatsNewTranslationJob =
                     translateContent(
                         text = releaseNotes,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
                         getCurrentState = { _state.value.whatsNewTranslation },
                         notifyFailure = false,

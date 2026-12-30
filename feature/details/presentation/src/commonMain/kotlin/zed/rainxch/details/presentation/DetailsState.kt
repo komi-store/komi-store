@@ -73,6 +73,7 @@ data class DetailsState(
     val aboutMeasuredHeightPx: Float? = null,
     val whatsNewMeasuredHeightPx: Float? = null,
     val aboutTranslation: TranslationState = TranslationState(),
+    val readmeTranslationTarget: String = "en",
     val whatsNewTranslation: TranslationState = TranslationState(),
     val isLanguagePickerVisible: Boolean = false,
     val languagePickerTarget: TranslationTarget? = null,
