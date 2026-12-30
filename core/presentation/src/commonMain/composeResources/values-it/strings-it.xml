@@ -1025,6 +1025,7 @@
     <string name="import_stars_title">Importa repository con stella per nome utente</string>
     <string name="import_stars_subtitle">Inserisci un qualsiasi nome utente GitHub per sfogliare i suoi repository con stella pubblici e aggiungerli ai tuoi preferiti. Nessun accesso richiesto.</string>
     <string name="import_stars_hint">Nome utente GitHub</string>
+    <string name="import_stars_user_not_found">Nessun utente GitHub con questo nome.</string>
     <string name="import_stars_button">Visualizza repository con stella</string>
     <string name="import_stars_header_count">@%1$s · %2$d repository con stella</string>
     <string name="import_stars_search_hint">Cerca proprietario / repo / descrizione</string>

@@ -1023,6 +1023,7 @@
     <string name="import_stars_title">Kullanıcı adıyla yıldızlı depoları içe aktar</string>
     <string name="import_stars_subtitle">Herhangi bir GitHub kullanıcı adı gir, herkese açık yıldızlı repolarına göz at ve favorilerine ekle. Giriş yapmana gerek yok.</string>
     <string name="import_stars_hint">GitHub kullanıcı adı</string>
+    <string name="import_stars_user_not_found">Bu ada sahip bir GitHub kullanıcısı yok.</string>
     <string name="import_stars_button">Yıldızlı depoları göster</string>
     <string name="import_stars_header_count">@%1$s · %2$d yıldızlı depo</string>
     <string name="import_stars_search_hint">Sahip / repo / açıklama ara</string>

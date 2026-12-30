@@ -986,6 +986,7 @@
     <string name="import_stars_title">按使用者名稱匯入星標倉庫</string>
     <string name="import_stars_subtitle">輸入任意 GitHub 使用者名稱，瀏覽其公開星標的倉庫並新增到收藏。無需登入。</string>
     <string name="import_stars_hint">GitHub 使用者名稱</string>
+    <string name="import_stars_user_not_found">沒有使用此名稱的 GitHub 使用者。</string>
     <string name="import_stars_button">檢視星標倉庫</string>
     <string name="import_stars_header_count">@%1$s · %2$d 個星標倉庫</string>
     <string name="import_stars_search_hint">搜尋作者 / 倉庫 / 描述</string>

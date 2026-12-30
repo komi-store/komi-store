@@ -91,6 +91,8 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.domain.system.VerificationResult
 import zed.rainxch.details.domain.util.VersionHelper
+import zed.rainxch.details.presentation.components.states.ErrorKind
+import zed.rainxch.details.presentation.components.states.toErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -3198,6 +3200,7 @@ class DetailsViewModel(
                     _state.value.copy(
                         isLoading = false,
                         errorMessage = message,
+                        errorKind = ErrorKind.RATE_LIMIT,
                     )
             } catch (e: CancellationException) {
                 throw e
@@ -3206,7 +3209,8 @@ class DetailsViewModel(
                 _state.value =
                     _state.value.copy(
                         isLoading = false,
-                        errorMessage = t.message ?: getString(Res.string.failed_to_load_details),
+                        errorMessage = getString(Res.string.failed_to_load_details),
+                        errorKind = t.toErrorKind(),
                     )
             }
         }

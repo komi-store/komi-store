@@ -702,6 +702,7 @@
     <string name="import_stars_title">Import starred repos by username</string>
     <string name="import_stars_subtitle">Enter any GitHub username to browse their public starred repositories and add them to your favourites. No sign-in required.</string>
     <string name="import_stars_hint">GitHub username</string>
+    <string name="import_stars_user_not_found">No GitHub user with this name.</string>
     <string name="import_stars_button">View starred repos</string>
     <string name="import_stars_header_count">@%1$s · %2$d starred repos</string>
     <string name="import_stars_search_hint">Search owner / repo / description</string>

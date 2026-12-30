@@ -866,10 +866,11 @@ private fun zed.rainxch.details.presentation.components.sections.rememberChipPul
     - active: STABLE (primitive type)
 
 @Composable
-public fun zed.rainxch.details.presentation.components.states.ErrorState(errorMessage: kotlin.String, onAction: kotlin.Function1<zed.rainxch.details.presentation.DetailsAction, kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.details.presentation.components.states.ErrorState(kind: zed.rainxch.details.presentation.components.states.ErrorKind, errorMessage: kotlin.String, onAction: kotlin.Function1<zed.rainxch.details.presentation.DetailsAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
+    - kind: STABLE (class with no mutable properties)
     - errorMessage: STABLE (String is immutable)
     - onAction: STABLE (function type)
 

@@ -1012,6 +1012,7 @@
     <string name="import_stars_title">ইউজারনেম দিয়ে স্টার করা রিপো ইম্পোর্ট করুন</string>
     <string name="import_stars_subtitle">যেকোনো GitHub ইউজারনেম লিখুন, তাদের পাবলিক স্টার করা রিপো ব্রাউজ করুন এবং প্রিয় তালিকায় যোগ করুন। সাইন-ইন লাগবে না।</string>
     <string name="import_stars_hint">GitHub ইউজারনেম</string>
+    <string name="import_stars_user_not_found">এই নামে কোনো GitHub ইউজার নেই।</string>
     <string name="import_stars_button">স্টার করা রিপো দেখুন</string>
     <string name="import_stars_header_count">@%1$s · %2$d স্টার করা রিপো</string>
     <string name="import_stars_search_hint">মালিক / রিপো / বিবরণ অনুসন্ধান করুন</string>

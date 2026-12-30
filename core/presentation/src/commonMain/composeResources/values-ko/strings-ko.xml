@@ -1013,6 +1013,7 @@
     <string name="import_stars_title">사용자 이름으로 별표한 저장소 가져오기</string>
     <string name="import_stars_subtitle">GitHub 사용자 이름을 입력하면 공개 별표 저장소를 둘러보고 즐겨찾기에 추가할 수 있습니다. 로그인 필요 없음.</string>
     <string name="import_stars_hint">GitHub 사용자 이름</string>
+    <string name="import_stars_user_not_found">이 이름의 GitHub 사용자를 찾을 수 없습니다.</string>
     <string name="import_stars_button">별표한 저장소 보기</string>
     <string name="import_stars_header_count">@%1$s · 별표한 저장소 %2$d개</string>
     <string name="import_stars_search_hint">소유자 / 저장소 / 설명 검색</string>

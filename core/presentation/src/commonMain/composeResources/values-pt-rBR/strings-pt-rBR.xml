@@ -702,6 +702,7 @@
     <string name="import_stars_title">Importar estrelas por nome de usuário</string>
     <string name="import_stars_subtitle">Digite qualquer nome de usuário do GitHub para ver os repositórios públicos com estrela e adicioná-los aos favoritos. Não precisa de login.</string>
     <string name="import_stars_hint">Nome de usuário do GitHub</string>
+    <string name="import_stars_user_not_found">Não há nenhum usuário do GitHub com esse nome.</string>
     <string name="import_stars_button">Ver repositórios com estrela</string>
     <string name="import_stars_header_count">@%1$s · %2$d repositórios com estrela</string>
     <string name="import_stars_search_hint">Pesquisar proprietário / repositório / descrição</string>

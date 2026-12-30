@@ -20,15 +20,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.failed_to_load_repositories
+import zed.rainxch.githubstore.core.presentation.res.import_stars_user_not_found
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 class ImportStarsViewModel(
     private val starredRepository: StarredRepository,
     private val favouritesRepository: FavouritesRepository,
+    private val logger: KomiStoreLogger,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ImportStarsState())
     val state = _state.asStateFlow()
@@ -166,10 +174,16 @@ class ImportStarsViewModel(
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
+                        logger.error("Stars import failed", error)
                         _state.update {
                             it.copy(
                                 isImporting = false,
-                                errorMessage = error.message ?: "Failed to import stars",
+                                errorMessage =
+                                    if (error is UserNotFoundException) {
+                                        getString(Res.string.import_stars_user_not_found)
+                                    } else {
+                                        error.toLoadErrorMessage(Res.string.failed_to_load_repositories)
+                                    },
                             )
                         }
                     },
