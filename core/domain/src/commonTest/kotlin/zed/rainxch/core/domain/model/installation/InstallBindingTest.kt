@@ -1,5 +1,6 @@
 package zed.rainxch.core.domain.model.installation
 
+import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -66,6 +67,18 @@ class InstallBindingTest {
             versionName = versionName,
             versionCode = versionCode,
             isInstalled = true,
+            signingFingerprint = signingFingerprint,
+        )
+
+    private fun apk(
+        packageName: String = "com.example.app",
+        signingFingerprint: String? = "AAAA",
+    ): ApkPackageInfo =
+        ApkPackageInfo(
+            packageName = packageName,
+            versionName = "2.0.0",
+            versionCode = 200L,
+            appName = "App",
             signingFingerprint = signingFingerprint,
         )
 
@@ -502,5 +515,34 @@ class InstallBindingTest {
     @Test
     fun signerCaseIsInsensitiveSoAReformattingIsNotADrift() {
         assertEquals(DeviceChange.NONE, app().deviceChangeAgainst(local(signingFingerprint = "aaaa")))
+    }
+
+    @Test
+    fun an_apk_of_the_same_app_and_key_has_no_mismatch() {
+        assertEquals(null, app().mismatchWith(apk()))
+    }
+
+    @Test
+    fun another_package_is_a_mismatch_even_when_the_key_is_shared() {
+        assertEquals(
+            UpdateMismatch.PackageName("com.other.app"),
+            app().mismatchWith(apk(packageName = "com.other.app")),
+        )
+    }
+
+    @Test
+    fun the_same_package_signed_by_another_key_is_a_mismatch() {
+        assertEquals(UpdateMismatch.SigningKey, app().mismatchWith(apk(signingFingerprint = "BBBB")))
+    }
+
+    @Test
+    fun a_key_that_differs_only_in_case_is_no_mismatch() {
+        assertEquals(null, app().mismatchWith(apk(signingFingerprint = "aaaa")))
+    }
+
+    @Test
+    fun an_unknown_key_on_either_side_is_no_mismatch() {
+        assertEquals(null, app(signingFingerprint = null).mismatchWith(apk()))
+        assertEquals(null, app().mismatchWith(apk(signingFingerprint = null)))
     }
 }

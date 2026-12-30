@@ -1329,15 +1329,6 @@ private fun zed.rainxch.core.presentation.components.lists.RowTrailing(trailing:
     - trailing: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.markdown.AlertBlockQuote(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, imageTransformer: com.mikepenz.markdown.model.ImageTransformer, fallback: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - model: STABLE (marked @Stable or @Immutable)
-    - imageTransformer: UNKNOWN (interface or non-final class; concrete implementation unknown)
-    - fallback: STABLE (composable function type)
-
-@Composable
 public fun zed.rainxch.core.presentation.components.markdown.ExpandableDetails(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, encodedSummary: kotlin.String, imageTransformer: com.mikepenz.markdown.model.ImageTransformer): kotlin.Unit
   skippable: true
   restartable: true
@@ -1370,6 +1361,13 @@ public fun zed.rainxch.core.presentation.components.markdown.MarkdownImageTransf
     - link: STABLE (String is immutable)
 
 @Composable
+private fun zed.rainxch.core.presentation.components.markdown.ProvideMarkdownLabels(content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - content: STABLE (composable function type)
+
+@Composable
 public fun zed.rainxch.core.presentation.components.markdown.SyntaxHighlightedCode(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, isDark: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
@@ -1378,25 +1376,11 @@ public fun zed.rainxch.core.presentation.components.markdown.SyntaxHighlightedCo
     - isDark: STABLE (primitive type)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.markdown.defaultBlockQuoteFallback(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - model: STABLE (marked @Stable or @Immutable)
-
-@Composable
-private fun zed.rainxch.core.presentation.components.markdown.labelFor(kind: zed.rainxch.core.presentation.components.markdown.GithubAlertKind): kotlin.String
+private fun zed.rainxch.core.presentation.components.markdown.alertTitle(type: com.mikepenz.markdown.model.MarkdownAlertType): kotlin.String
   skippable: false
   restartable: false
   params:
-    - kind: STABLE (class with no mutable properties)
-
-@Composable
-private fun zed.rainxch.core.presentation.components.markdown.paletteFor(kind: zed.rainxch.core.presentation.components.markdown.GithubAlertKind): zed.rainxch.core.presentation.components.markdown.AlertPalette
-  skippable: false
-  restartable: false
-  params:
-    - kind: STABLE (class with no mutable properties)
+    - type: STABLE (class with no mutable properties)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.markdown.rememberMarkdownColors(): com.mikepenz.markdown.model.MarkdownColors

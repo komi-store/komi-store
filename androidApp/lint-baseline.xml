@@ -24,17 +24,6 @@
     </issue>
 
     <issue
-        id="MissingTranslation"
-        message="&quot;app_name&quot; is not translated in &quot;ar&quot; (Arabic), &quot;hi&quot; (Hindi), &quot;ru&quot; (Russian), &quot;ko&quot; (Korean), &quot;ja&quot; (Japanese), &quot;it&quot; (Italian), &quot;bn&quot; (Bangla), &quot;fr&quot; (French), &quot;pl&quot; (Polish), &quot;es&quot; (Spanish), &quot;tr&quot; (Turkish), &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;app_name&quot;>Komi Store&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/strings.xml"
-            line="2"
-            column="13"/>
-    </issue>
-
-    <issue
         id="ObsoleteSdkInt"
         message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
         <location

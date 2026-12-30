@@ -3,6 +3,7 @@ package zed.rainxch.core.data.services
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
@@ -22,6 +24,7 @@ import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -99,14 +102,18 @@ class DefaultDownloadOrchestrator(
                 progressPercent = null,
             )
         stateMutex.withLock {
-            val existing = _downloads.value[spec.packageName]
+            // A save takes over the repository's only entry from an installer that is just waiting.
+            val existing =
+                _downloads.value[spec.packageName]?.takeUnless {
+                    spec.installPolicy == InstallPolicy.SaveOnly && it.stage == DownloadStage.AwaitingInstall
+                }
             if (existing != null && existing.stage != DownloadStage.Failed &&
                 existing.stage != DownloadStage.Cancelled &&
                 existing.stage != DownloadStage.Paused &&
                 existing.stage != DownloadStage.Completed &&
                 !existing.lostItsFile()
             ) {
-                if (existing.installPolicy != spec.installPolicy &&
+                if (spec.installPolicy != InstallPolicy.SaveOnly &&
                     existing.installPolicy.priority < spec.installPolicy.priority
                 ) {
                     _downloads.update { state ->
@@ -190,12 +197,7 @@ class DefaultDownloadOrchestrator(
             kotlinx.coroutines.delay(QUEUE_POLL_DELAY_MS)
         }
 
-        val scopedName =
-            AssetFileName.scoped(
-                owner = spec.repoOwner,
-                repo = spec.repoName,
-                originalName = spec.asset.name,
-            )
+        var scopedName = AssetFileName.scoped(spec.repoOwner, spec.repoName, spec.asset.name)
 
         updateEntry(spec.packageName) {
             it.copy(
@@ -207,13 +209,7 @@ class DefaultDownloadOrchestrator(
 
         suspend fun streamProgress(flow: Flow<DownloadProgress>) {
             flow.collect { progress ->
-                updateEntry(spec.packageName) {
-                    it.copy(
-                        progressPercent = progress.percent,
-                        bytesDownloaded = progress.bytesDownloaded,
-                        totalBytes = progress.totalBytes ?: it.totalBytes,
-                    )
-                }
+                updateEntry(spec.packageName) { it.withProgress(progress) }
             }
         }
 
@@ -264,10 +260,12 @@ class DefaultDownloadOrchestrator(
                     "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
                         "the repository now offers it at ${refetched.releaseTag}, retrying"
                 }
+                scopedName = AssetFileName.scoped(refetched.repoOwner, refetched.repoName, refetched.asset.name)
                 updateEntry(spec.packageName) {
                     it.copy(
                         bytesDownloaded = 0L,
                         progressPercent = 0,
+                        assetName = refetched.asset.name,
                         downloadUrl = refetched.asset.downloadUrl,
                         assetSize = refetched.asset.size,
                         assetId = refetched.asset.id,
@@ -372,10 +370,50 @@ class DefaultDownloadOrchestrator(
             }
 
         when (effectivePolicy) {
-            InstallPolicy.AlwaysInstall -> runInstall(effectiveSpec, filePath)
-            InstallPolicy.InstallWhileForeground -> parkForUser(effectiveSpec, filePath, notify = false)
-            InstallPolicy.DeferUntilUserAction -> parkForUser(effectiveSpec, filePath, notify = true)
+            InstallPolicy.AlwaysInstall -> {
+                if (differsFromTrackedApp(spec.packageName, filePath)) {
+                    // Handed back to the screen that asked, and not parked: no row may offer this file.
+                    Logger.w { "Orchestrator: ${spec.asset.name} is not the tracked ${spec.packageName}, not installing it" }
+                    updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
+                } else {
+                    runInstall(effectiveSpec, filePath)
+                }
+            }
+
+            InstallPolicy.InstallWhileForeground -> {
+                parkForUser(effectiveSpec, filePath, notify = false)
+            }
+
+            InstallPolicy.DeferUntilUserAction -> {
+                parkForUser(effectiveSpec, filePath, notify = true)
+            }
+
+            InstallPolicy.SaveOnly -> {
+                saveArchive(effectiveSpec, filePath)
+            }
         }
+    }
+
+    private suspend fun saveArchive(
+        spec: DownloadSpec,
+        filePath: String,
+    ) {
+        // Pausing during a slow move to another drive would leave a finished file marked as paused.
+        withContext(NonCancellable) {
+            val savedPath = downloader.moveToArchivesDir(filePath, spec.asset.name)
+            updateEntry(spec.packageName) {
+                it.copy(filePath = savedPath, stage = DownloadStage.Completed)
+            }
+        }
+    }
+
+    private suspend fun differsFromTrackedApp(
+        packageName: String,
+        filePath: String,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(packageName) ?: return false
+        val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
+        return apkInfo != null && tracked.mismatchWith(apkInfo) != null
     }
 
     private suspend fun authenticatedGithubAssetUrl(spec: DownloadSpec): String? {
@@ -597,7 +635,8 @@ class DefaultDownloadOrchestrator(
         val shouldNotify: Boolean
         val notifySpec: NotifyData?
         stateMutex.withLock {
-            val existing = _downloads.value[packageName] ?: return
+            val existing =
+                _downloads.value[packageName]?.takeUnless { it.installPolicy == InstallPolicy.SaveOnly } ?: return
             when (existing.stage) {
                 DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
                     _downloads.update { state ->
@@ -706,7 +745,8 @@ class DefaultDownloadOrchestrator(
 
         stateMutex.withLock {
             _downloads.update { state ->
-                val current = state[packageName] ?: return@update state
+                // A saved archive stays until the screen has told the user where it went.
+                val current = state[packageName]?.takeUnless { it.isSavedArchive } ?: return@update state
                 when (current.stage) {
                     DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
                         state + (packageName to current.copy(stage = DownloadStage.Paused))
@@ -966,10 +1006,27 @@ class DefaultDownloadOrchestrator(
     private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
 }
 
+private const val COMPLETE_PERCENT = 100
+
+private fun OrchestratedDownload.withProgress(progress: DownloadProgress): OrchestratedDownload {
+    val bytes = progress.bytesDownloaded
+    val total = progress.totalBytes?.takeIf { it > 0L } ?: assetSize.takeIf { it > 0L && bytes <= it }
+    // A mirror can stream without a length. The release size is only an estimate until the downloader finishes.
+    val percent =
+        progress.percent ?: total?.let {
+            (bytes.toDouble() * COMPLETE_PERCENT / it).toInt().coerceAtMost(COMPLETE_PERCENT - 1)
+        }
+    return copy(bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
+}
+
+private val OrchestratedDownload.isSavedArchive: Boolean
+    get() = installPolicy == InstallPolicy.SaveOnly && stage == DownloadStage.Completed
+
 private val InstallPolicy.priority: Int
     get() =
         when (this) {
             InstallPolicy.DeferUntilUserAction -> 0
             InstallPolicy.InstallWhileForeground -> 1
             InstallPolicy.AlwaysInstall -> 2
+            InstallPolicy.SaveOnly -> Int.MAX_VALUE
         }

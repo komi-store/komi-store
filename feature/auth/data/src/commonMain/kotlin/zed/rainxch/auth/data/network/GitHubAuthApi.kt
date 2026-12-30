@@ -23,7 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.Json
@@ -38,7 +38,7 @@ private const val HEADER_REQUEST_ID = "X-Request-ID"
 private const val REQUEST_TIMEOUT_MS = 60_000L
 
 class GitHubAuthApi(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     appScope: CoroutineScope,
 ) {
     private val json =
@@ -47,21 +47,24 @@ class GitHubAuthApi(
             isLenient = true
         }
 
-    @Volatile
-    private var currentHttp: HttpClient = buildHttp(proxyConfigFlow.value)
+    private val startupProxyConfig = proxyConfigFlow.value
 
     @Volatile
-    private var currentValidationHttp: HttpClient = buildValidationHttp(proxyConfigFlow.value)
+    private var currentHttp: HttpClient = buildHttp()
+
+    @Volatile
+    private var currentValidationHttp: HttpClient = buildValidationHttp()
 
     init {
         proxyConfigFlow
-            .drop(1)
+            // Not drop(1): the saved proxy can load before this collector starts.
+            .dropWhile { it == startupProxyConfig }
             .distinctUntilChanged()
-            .onEach { config ->
+            .onEach { _ ->
                 val previousHttp = currentHttp
                 val previousValidationHttp = currentValidationHttp
-                currentHttp = buildHttp(config)
-                currentValidationHttp = buildValidationHttp(config)
+                currentHttp = buildHttp()
+                currentValidationHttp = buildValidationHttp()
                 previousHttp.close()
                 previousValidationHttp.close()
             }.launchIn(appScope)
@@ -71,8 +74,8 @@ class GitHubAuthApi(
 
     private val validationHttp: HttpClient get() = currentValidationHttp
 
-    private fun buildHttp(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildHttp(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) { json(json) }
 
             install(HttpTimeout) {
@@ -88,8 +91,8 @@ class GitHubAuthApi(
             }
         }
 
-    private fun buildValidationHttp(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun buildValidationHttp(): HttpClient =
+        createPlatformHttpClient(proxyConfigFlow).config {
             install(ContentNegotiation) { json(json) }
             install(HttpTimeout) {
                 requestTimeoutMillis = 10_000

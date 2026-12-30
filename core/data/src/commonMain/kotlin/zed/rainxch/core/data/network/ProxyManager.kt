@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -20,8 +21,9 @@ import zed.rainxch.core.domain.repository.ProxyRepository
 import java.util.concurrent.atomic.AtomicReference
 
 object ProxyManager {
-    private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig>> =
-        ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig>(ProxyConfig.System) }
+    // Null until the saved proxy has loaded. Nothing saved loads as System.
+    private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig?>> =
+        ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig?>(null) }
 
     private val mirror = AtomicReference<MirrorActive?>(null)
     private var mirrorCollectorJob: Job? = null
@@ -30,7 +32,7 @@ object ProxyManager {
 
     @Volatile private var seedJob: Job? = null
 
-    fun configFlow(scope: ProxyScope): StateFlow<ProxyConfig> = flows.getValue(scope).asStateFlow()
+    fun configFlow(scope: ProxyScope): StateFlow<ProxyConfig?> = flows.getValue(scope).asStateFlow()
 
     fun bootstrap(
         repository: ProxyRepository,
@@ -43,17 +45,16 @@ object ProxyManager {
                 seedJob =
                     launch {
                         ProxyScope.entries.forEach { scope ->
-                            runCatching {
-                                val cfg = repository.getProxyConfig(scope).first()
-                                flows.getValue(scope).value = cfg
-                            }
+                            flows.getValue(scope).value =
+                                repository
+                                    .getProxyConfig(scope)
+                                    .catch { emit(ProxyConfig.System) }
+                                    .first()
                         }
                     }
             }
         }
     }
-
-    fun currentConfig(scope: ProxyScope): ProxyConfig = flows.getValue(scope).value
 
     fun setConfig(
         scope: ProxyScope,
