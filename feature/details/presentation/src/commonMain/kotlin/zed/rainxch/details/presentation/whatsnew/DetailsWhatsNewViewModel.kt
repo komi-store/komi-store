@@ -18,6 +18,7 @@ import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.model.WhatsNewError
 import zed.rainxch.details.presentation.model.WhatsNewReleaseUi
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 
 class DetailsWhatsNewViewModel(
     private val repositoryId: Long,
@@ -33,7 +34,7 @@ class DetailsWhatsNewViewModel(
 
     private val _state =
         MutableStateFlow(
-            DetailsWhatsNewState(deviceLanguageCode = translationRepository.getDeviceLanguageCode()),
+            DetailsWhatsNewState(deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode())),
         )
     val state = _state.asStateFlow()
 
@@ -136,11 +137,11 @@ class DetailsWhatsNewViewModel(
         rebuild()
     }
 
-    private fun showLanguagePicker(releaseId: Long?) {
+    private fun showLanguagePicker(releaseId: Long) {
         _state.update {
             it.copy(
                 isLanguagePickerVisible = true,
-                languagePickerReleaseId = releaseId ?: it.activeTranslationReleaseId,
+                languagePickerReleaseId = releaseId,
                 languagePickerQuery = "",
                 filteredLanguages = SupportedLanguages.all.toImmutableList(),
             )
@@ -205,20 +206,6 @@ class DetailsWhatsNewViewModel(
     }
 
     private fun rebuild() {
-        val targetCode = _state.value.selectedTargetLanguageCode
-        val targetDisplayName =
-            targetCode?.let { code ->
-                SupportedLanguages.all.firstOrNull { it.code == code }?.displayName
-            }
-        val activeId = rawReleases.firstOrNull { !it.description.isNullOrBlank() }?.id
-        val activeTranslation =
-            activeId?.let { releaseTranslations[it] }
-                ?: TranslationState(
-                    targetLanguageCode = targetCode,
-                    targetLanguageDisplayName = targetDisplayName,
-                )
-        val activeError = activeId?.let { releaseTranslationErrors[it] }
-
         val releases =
             rawReleases
                 .map { release ->
@@ -239,13 +226,6 @@ class DetailsWhatsNewViewModel(
                     )
                 }.toImmutableList()
 
-        _state.update {
-            it.copy(
-                releases = releases,
-                activeTranslationReleaseId = activeId,
-                translation = activeTranslation,
-                activeTranslationError = activeError,
-            )
-        }
+        _state.update { it.copy(releases = releases) }
     }
 }

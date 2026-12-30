@@ -54,7 +54,6 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.components.LanguagePicker
-import zed.rainxch.details.presentation.components.TranslationCard
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.WhatsNewReleaseUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -111,11 +110,6 @@ private fun WhatsNewScreen(
             githubStoreMarkdownComponents(imageTransformer, isDark)
         }
     val personalityColors = LocalPersonality.current.colors
-    val activeReleaseId = state.activeTranslationReleaseId
-    val resolvedTranslationError =
-        state.activeTranslationError?.let {
-            stringResource(Res.string.translation_failed)
-        }
 
     KomiScaffold(
         modifier = modifier,
@@ -173,27 +167,6 @@ private fun WhatsNewScreen(
                             )
                         }
 
-                        if (activeReleaseId != null) {
-                            item(key = "translation_card") {
-                                TranslationCard(
-                                    state = state.translation.copy(error = resolvedTranslationError),
-                                    deviceLanguageCode = state.deviceLanguageCode,
-                                    onPickLanguage = {
-                                        onAction(DetailsWhatsNewAction.ShowLanguagePicker(activeReleaseId))
-                                    },
-                                    onTranslate = { code ->
-                                        onAction(DetailsWhatsNewAction.TranslateRelease(activeReleaseId, code))
-                                    },
-                                    onToggle = {
-                                        onAction(DetailsWhatsNewAction.ToggleReleaseTranslation(activeReleaseId))
-                                    },
-                                    onCancel = {
-                                        onAction(DetailsWhatsNewAction.ClearReleaseTranslation(activeReleaseId))
-                                    },
-                                )
-                            }
-                        }
-
                         items(items = state.releases, key = { it.id }) { release ->
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 ReleaseEntryHeader(
@@ -221,7 +194,7 @@ private fun WhatsNewScreen(
         }
     }
 
-    val pickerReleaseId = state.languagePickerReleaseId ?: activeReleaseId
+    val pickerReleaseId = state.languagePickerReleaseId
     val pickerRelease = state.releases.firstOrNull { it.id == pickerReleaseId }
     LanguagePicker(
         isVisible = state.isLanguagePickerVisible,
@@ -335,7 +308,6 @@ private fun ReleaseTranslationBar(
                         label = stringResource(Res.string.translation_card_cancel),
                         variant = KomiButtonVariant.Outline,
                         size = KomiButtonSize.Sm,
-                        loading = true,
                     )
                 }
 

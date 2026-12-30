@@ -101,6 +101,7 @@ import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
@@ -3156,7 +3157,7 @@ class DetailsViewModel(
                         isAppManagerAvailable = isAppManagerAvailable,
                         isAppManagerEnabled = isAppManagerEnabled,
                         installedApp = installedApp,
-                        deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
+                        deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode()),
                         isComingFromUpdate = isComingFromUpdate,
                         stalledStableSinceDays = insights.stalledStableSinceDays,
                         mergedChangelog = insights.mergedChangelog,

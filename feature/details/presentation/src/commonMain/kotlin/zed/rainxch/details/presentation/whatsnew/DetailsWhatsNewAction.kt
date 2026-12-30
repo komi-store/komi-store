@@ -17,7 +17,7 @@ sealed interface DetailsWhatsNewAction {
     ) : DetailsWhatsNewAction
 
     data class ShowLanguagePicker(
-        val releaseId: Long? = null,
+        val releaseId: Long,
     ) : DetailsWhatsNewAction
 
     data object DismissLanguagePicker : DetailsWhatsNewAction

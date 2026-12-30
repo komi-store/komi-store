@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 
 class DetailsWhatsNewViewModelTest {
     @Test
-    fun initial_load_populates_releases_and_targets_latest_release_with_notes() =
+    fun initial_load_populates_releases_and_marks_those_with_notes() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
@@ -42,32 +42,10 @@ class DetailsWhatsNewViewModelTest {
                 assertNull(state.loadError)
                 assertEquals("demo-app", state.repoName)
                 assertEquals(3, state.releases.size)
-                assertEquals(3L, state.activeTranslationReleaseId)
                 assertTrue(state.releases[0].hasNotes)
                 assertTrue(state.releases[1].hasNotes)
                 assertFalse(state.releases[2].hasNotes)
                 assertNull(state.releases[2].body)
-            } finally {
-                scope.cancel()
-            }
-        }
-
-    @Test
-    fun initial_load_targets_older_release_when_latest_has_no_notes() =
-        runBlocking {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-            try {
-                val releases =
-                    listOf(
-                        release(id = 2L, tagName = "v2.0.0", description = null),
-                        release(id = 1L, tagName = "v1.9.0", description = "Older notes"),
-                    )
-                val vm = createViewModel(releases = releases, scope = scope)
-
-                val state = vm.state.value
-                assertEquals(1L, state.activeTranslationReleaseId)
-                assertFalse(state.releases[0].hasNotes)
-                assertTrue(state.releases[1].hasNotes)
             } finally {
                 scope.cancel()
             }
