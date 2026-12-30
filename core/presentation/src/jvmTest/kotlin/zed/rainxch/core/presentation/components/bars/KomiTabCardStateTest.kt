@@ -40,8 +40,9 @@ class KomiTabCardStateTest {
                 KomiTabCardState().apply {
                     foldThresholdPx = 50f
                     unfoldThresholdPx = 100f
-                    folded = true
                 }
+            state.scroll(-500f)
+            assertTrue(state.folded)
 
             state.foldConnection.onPostScroll(Offset(0f, 60f), Offset.Zero, NestedScrollSource.UserInput)
             assertTrue(state.folded)
@@ -55,4 +56,64 @@ class KomiTabCardStateTest {
             state.foldConnection.onPostScroll(Offset(0f, 45f), Offset.Zero, NestedScrollSource.UserInput)
             assertFalse(state.folded)
         }
+
+    @Test
+    fun short_scroll_back_to_the_start_unfolds_dock() =
+        runBlocking {
+            val state =
+                KomiTabCardState().apply {
+                    foldThresholdPx = 50f
+                    unfoldThresholdPx = 100f
+                }
+
+            state.scroll(-60f)
+            assertTrue(state.folded)
+
+            state.scroll(30f)
+            state.foldConnection.onPostFling(Velocity.Zero, Velocity.Zero)
+            assertTrue(state.folded)
+
+            state.scroll(30f)
+            assertFalse(state.folded)
+        }
+
+    @Test
+    fun pulling_at_the_top_of_the_page_unfolds_dock() {
+        val state =
+            KomiTabCardState().apply {
+                foldThresholdPx = 50f
+                unfoldThresholdPx = 100f
+            }
+        state.scroll(-500f)
+        assertTrue(state.folded)
+
+        state.scroll(0f, leftover = 5f)
+        assertFalse(state.folded)
+    }
+
+    @Test
+    fun end_of_a_short_page_folds_dock() {
+        val state =
+            KomiTabCardState().apply {
+                foldThresholdPx = 50f
+                unfoldThresholdPx = 100f
+            }
+
+        // A page that does not scroll keeps the row.
+        state.scroll(0f, leftover = -30f)
+        assertFalse(state.folded)
+
+        state.scroll(-10f, leftover = -5f)
+        assertTrue(state.folded)
+
+        state.scroll(10f)
+        assertTrue(state.folded)
+    }
+
+    private fun KomiTabCardState.scroll(
+        consumed: Float,
+        leftover: Float = 0f,
+    ) {
+        foldConnection.onPostScroll(Offset(0f, consumed), Offset(0f, leftover), NestedScrollSource.UserInput)
+    }
 }

@@ -90,6 +90,7 @@ class KomiTabCardState {
     internal var onSelect: (String) -> Unit = {}
     internal var onSearch: () -> Unit = {}
     private var pendingScrollDelta = 0f
+    private var distanceSinceFold = 0f
     private val parts = HashMap<String, TabCardParts>()
 
     internal val foldConnection =
@@ -99,30 +100,7 @@ class KomiTabCardState {
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                val dy = consumed.y
-                if (dy == 0f) return Offset.Zero
-
-                if (!folded) {
-                    if (dy < 0f) {
-                        pendingScrollDelta += -dy
-                        if (pendingScrollDelta >= foldThresholdPx) {
-                            folded = true
-                            pendingScrollDelta = 0f
-                        }
-                    } else {
-                        pendingScrollDelta = 0f
-                    }
-                } else {
-                    if (dy > 0f) {
-                        pendingScrollDelta += dy
-                        if (pendingScrollDelta >= unfoldThresholdPx) {
-                            folded = false
-                            pendingScrollDelta = 0f
-                        }
-                    } else {
-                        pendingScrollDelta = 0f
-                    }
-                }
+                if (folded) unfold(consumed.y, available.y) else fold(consumed.y, available.y)
                 return Offset.Zero
             }
 
@@ -134,6 +112,35 @@ class KomiTabCardState {
                 return Velocity.Zero
             }
         }
+
+    // A page can end before the threshold; unfolded, the row would then stay over its last item.
+    private fun fold(
+        scrolled: Float,
+        leftover: Float,
+    ) {
+        pendingScrollDelta = if (scrolled > 0f) 0f else pendingScrollDelta - scrolled
+        val atPageEnd = pendingScrollDelta > 0f && leftover < 0f
+        if (pendingScrollDelta >= foldThresholdPx || atPageEnd) {
+            distanceSinceFold = maxOf(pendingScrollDelta, foldThresholdPx)
+            pendingScrollDelta = 0f
+            folded = true
+        }
+    }
+
+    // Below the threshold the row still returns once the content is back where the folding scroll
+    // began, or when the page is pulled at its top. Pull to refresh reports that pull as scrolled
+    // distance, not as a leftover.
+    private fun unfold(
+        scrolled: Float,
+        leftover: Float,
+    ) {
+        pendingScrollDelta = if (scrolled < 0f) 0f else pendingScrollDelta + scrolled
+        distanceSinceFold -= scrolled
+        if (pendingScrollDelta >= unfoldThresholdPx || distanceSinceFold <= 0f || leftover > 0f) {
+            pendingScrollDelta = 0f
+            folded = false
+        }
+    }
 
     fun slot(tabId: String): KomiTabCardSlot = KomiTabCardSlot(this, tabId)
 
