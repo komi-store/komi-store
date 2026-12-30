@@ -16,7 +16,6 @@ compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/gith
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/components/SessionExpiredDialog.kt
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/navigation/AppNavigation.kt
 compose:modifier-missing-check composeApp/src/commonMain/kotlin/zed/rainxch/githubstore/app/whatsnew/WhatsNewSheet.kt
-compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/AlertBlockQuote.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/ExpandableDetails.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/SyntaxHighlightedCode.kt
 compose:modifier-missing-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/personality/utils/PersonalityPreview.kt
@@ -108,7 +107,6 @@ standard:backing-property-naming feature/profile/presentation/src/commonMain/kot
 standard:function-naming composeApp/src/jvmMain/kotlin/zed/rainxch/githubstore/desktop/WindowsDarkTitleBar.kt
 standard:if-else-wrapping core/data/src/commonMain/kotlin/zed/rainxch/core/data/repository/ProxyRepositoryImpl.kt
 standard:max-line-length core/domain/src/commonTest/kotlin/zed/rainxch/core/domain/utils/AssetOwnershipTest.kt
-standard:max-line-length feature/details/presentation/src/commonMain/kotlin/zed/rainxch/details/presentation/utils/LanguageLinkInterceptor.kt
 standard:mixed-condition-operators core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/markdown/MarkdownImageTransformer.kt
 standard:package-name core/data/src/androidMain/kotlin/zed/rainxch/core/data/local/data_store/createAnnouncementsDataStore.kt
 standard:package-name core/data/src/androidMain/kotlin/zed/rainxch/core/data/local/data_store/createDataStore.kt

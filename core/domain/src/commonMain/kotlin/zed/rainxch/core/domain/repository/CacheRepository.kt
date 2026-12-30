@@ -6,4 +6,6 @@ interface CacheRepository {
     fun observeCacheSize(): Flow<Long>
 
     suspend fun clearCache()
+
+    suspend fun canSaveArchivesTo(path: String): Boolean
 }

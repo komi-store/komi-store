@@ -25,7 +25,7 @@
     <string name="updating_x_of_y">正在更新 %1$d / %2$d</string>
     <string name="currently_updating">當前：%1$s</string>
 
-    <string name="percent">%1$d%%</string>
+    <string name="percent">%1$d%</string>
 
     <string name="waiting_for_authorization">正在等待授權…</string>
     <string name="signed_in">登入成功！</string>
@@ -40,9 +40,7 @@
     <string name="unlock_full_experience">解鎖完整\n體驗</string>
 
     <string name="more_requests">更多請求</string>
-    <string name="more_requests_description">
-        登入以獲得更高的 API 限額，避免中斷。
-    </string>
+    <string name="more_requests_description">登入以獲得更高的 API 限額，避免中斷。</string>
 
     <string name="sign_in_with_github">使用 GitHub 登入</string>
 
@@ -568,6 +566,10 @@
     <string name="variant_picker_pinned_badge">已固定</string>
     <string name="assets_section_available">可用</string>
     <string name="assets_section_your_app">你的應用</string>
+    <string name="assets_section_archives">壓縮檔</string>
+    <string name="archive_save_action">儲存壓縮檔</string>
+    <string name="archive_saved">已儲存到 %1$s</string>
+    <string name="archive_save_failed">無法儲存 %1$s</string>
     <string name="variant_picker_open">選擇變體</string>
     <string name="variant_picker_open_filter">調整篩選器</string>
     <string name="variant_first_pin_toast">將來的更新將優先使用 %1$s 變體。可以隨時在應用設定中更改。</string>
@@ -984,6 +986,7 @@
     <string name="import_stars_title">按使用者名稱匯入星標倉庫</string>
     <string name="import_stars_subtitle">輸入任意 GitHub 使用者名稱，瀏覽其公開星標的倉庫並新增到收藏。無需登入。</string>
     <string name="import_stars_hint">GitHub 使用者名稱</string>
+    <string name="import_stars_user_not_found">沒有使用此名稱的 GitHub 使用者。</string>
     <string name="import_stars_button">檢視星標倉庫</string>
     <string name="import_stars_header_count">@%1$s · %2$d 個星標倉庫</string>
     <string name="import_stars_search_hint">搜尋作者 / 倉庫 / 描述</string>
@@ -1057,6 +1060,8 @@
     <string name="apps_updates_banner_title_other">%1$d 個可用更新</string>
     <string name="cd_back">返回</string>
     <string name="cd_image">圖片</string>
+    <string name="cd_markdown_quote">引用</string>
+    <string name="cd_markdown_code_block">程式碼區塊</string>
     <string name="common_see_all">檢視全部 ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d 個主機</item>
@@ -1270,6 +1275,12 @@
     <string name="tweaks_sources_mirror_default">預設 (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">我們會保留安裝包，以便更新可以快速繼續。</string>
     <string name="tweaks_storage_downloaded_apks_clear">清除</string>
+    <string name="tweaks_storage_download_dir_title">壓縮檔儲存資料夾</string>
+    <string name="tweaks_storage_download_dir_default">下載資料夾</string>
+    <string name="tweaks_storage_download_dir_pick">變更資料夾</string>
+    <string name="tweaks_storage_download_dir_pick_title">選擇壓縮檔儲存資料夾</string>
+    <string name="tweaks_storage_download_dir_reset">使用預設值</string>
+    <string name="tweaks_storage_download_dir_unavailable">無法儲存到 %1$s，壓縮檔會儲存到下載資料夾。</string>
     <string name="tweaks_storage_downloaded_apks_title">已下載的 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">佔用：%1$s</string>
@@ -1471,6 +1482,8 @@
     <string name="repo_layout_title">儲存庫版面配置</string>
     <string name="repo_layout_list">清單</string>
     <string name="repo_layout_grid">網格</string>
+    <string name="details_seed_colors_title">跟隨圖示取色</string>
+    <string name="details_seed_colors_description">詳情頁從應用圖示或擁有者頭像取得強調色</string>
     <string name="apps_tag_updates_ignored">已忽略更新</string>
     <string name="apps_tag_skipped">已略過 %1$s</string>
     <string name="apps_tag_asset_filter">資產篩選</string>

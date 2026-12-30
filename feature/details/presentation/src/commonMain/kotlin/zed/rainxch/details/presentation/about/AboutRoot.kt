@@ -1,7 +1,7 @@
 package zed.rainxch.details.presentation.about
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ import zed.rainxch.details.presentation.utils.ProvideLanguageLinkInterceptor
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.details_about_screen_title
 import zed.rainxch.githubstore.core.presentation.res.retry
+import kotlin.random.Random
 
 @Composable
 fun AboutRoot(
@@ -59,10 +61,11 @@ fun AboutRoot(
     },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val openingId = rememberSaveable { Random.nextLong() }
 
     LaunchedEffect(translateTo, state.readmeMarkdown.isNotBlank()) {
         if (translateTo != null && state.readmeMarkdown.isNotBlank()) {
-            viewModel.translate(translateTo)
+            viewModel.translateOnOpen(openingId, translateTo)
         }
     }
 
@@ -93,7 +96,7 @@ private fun AboutScreen(
     onClearTranslation: () -> Unit,
     onNavigateToMarkdownViewer: (String) -> Unit,
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalPersonality.current.colors.isDark
     val probeClient = koinInject<HttpClient>(qualifier = named("test"))
     val imageTransformer = remember(probeClient) { MarkdownImageTransformer(probeClient) }
     val colors = rememberMarkdownColors()
@@ -138,6 +141,7 @@ private fun AboutScreen(
                             modifier = Modifier
                                 .padding(8.dp)
                                 .background(personalityColors.surfaceContainerHigh)
+                                .clickable { onRetry() }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }

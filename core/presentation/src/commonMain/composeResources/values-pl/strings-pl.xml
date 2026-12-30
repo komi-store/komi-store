@@ -40,9 +40,7 @@
     <string name="unlock_full_experience">Odblokuj pełnię\nmożliwości</string>
 
     <string name="more_requests">Więcej zapytań</string>
-    <string name="more_requests_description">
-        Zaloguj się, aby uzyskać wyższe limity API i uniknąć przerw w działaniu.
-    </string>
+    <string name="more_requests_description">Zaloguj się, aby uzyskać wyższe limity API i uniknąć przerw w działaniu.</string>
 
     <string name="sign_in_with_github">Zaloguj się przez GitHub</string>
 
@@ -583,6 +581,10 @@
     <string name="variant_picker_pinned_badge">Przypięty</string>
     <string name="assets_section_available">Dostępne</string>
     <string name="assets_section_your_app">Twoja aplikacja</string>
+    <string name="assets_section_archives">Archiwa</string>
+    <string name="archive_save_action">Zapisz archiwum</string>
+    <string name="archive_saved">Zapisano w %1$s</string>
+    <string name="archive_save_failed">Nie udało się zapisać %1$s</string>
     <string name="variant_picker_open">Wybierz wariant</string>
     <string name="variant_picker_open_filter">Dostosuj filtr</string>
     <string name="variant_first_pin_toast">Przyszłe aktualizacje będą preferować wariant %1$s. Możesz to zmienić w dowolnym momencie w ustawieniach aplikacji.</string>
@@ -1014,6 +1016,7 @@
     <string name="import_stars_title">Importuj repozytoria z gwiazdką po nazwie użytkownika</string>
     <string name="import_stars_subtitle">Wpisz dowolną nazwę użytkownika GitHub, aby przejrzeć jego publiczne repozytoria z gwiazdką i dodać je do ulubionych. Logowanie nie jest wymagane.</string>
     <string name="import_stars_hint">Nazwa użytkownika GitHub</string>
+    <string name="import_stars_user_not_found">Nie ma użytkownika GitHub o tej nazwie.</string>
     <string name="import_stars_button">Pokaż repozytoria z gwiazdką</string>
     <string name="import_stars_header_count">@%1$s · %2$d repozytoriów z gwiazdką</string>
     <string name="import_stars_search_hint">Szukaj właściciela / repo / opisu</string>
@@ -1087,6 +1090,8 @@
     <string name="apps_updates_banner_title_other">Dostępnych aktualizacji: %1$d</string>
     <string name="cd_back">Wróć</string>
     <string name="cd_image">Obraz</string>
+    <string name="cd_markdown_quote">Cytat</string>
+    <string name="cd_markdown_code_block">Blok kodu</string>
     <string name="common_see_all">Zobacz wszystkie ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d host</item>
@@ -1309,6 +1314,12 @@
     <string name="tweaks_sources_mirror_default">Domyślny (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Trzymamy instalatory, aby aktualizacje były szybsze.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Wyczyść</string>
+    <string name="tweaks_storage_download_dir_title">Folder na zapisane archiwa</string>
+    <string name="tweaks_storage_download_dir_default">Folder Pobrane</string>
+    <string name="tweaks_storage_download_dir_pick">Zmień folder</string>
+    <string name="tweaks_storage_download_dir_pick_title">Wybierz folder na zapisane archiwa</string>
+    <string name="tweaks_storage_download_dir_reset">Użyj domyślnego</string>
+    <string name="tweaks_storage_download_dir_unavailable">Nie można zapisać w %1$s. Archiwa trafiają do folderu Pobrane.</string>
     <string name="tweaks_storage_downloaded_apks_title">Pobrane pliki APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">Zajmuje: %1$s</string>
@@ -1514,6 +1525,8 @@
     <string name="repo_layout_title">Układ repozytorium</string>
     <string name="repo_layout_list">Lista</string>
     <string name="repo_layout_grid">Siatka</string>
+    <string name="details_seed_colors_title">Kolory z ikony aplikacji</string>
+    <string name="details_seed_colors_description">Strona szczegółów bierze kolor akcentu z ikony aplikacji lub awatara właściciela</string>
     <string name="apps_tag_updates_ignored">Aktualizacje zignorowane</string>
     <string name="apps_tag_skipped">Pominięto %1$s</string>
     <string name="apps_tag_asset_filter">Filtr zasobów</string>

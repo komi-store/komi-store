@@ -13,6 +13,8 @@ internal class FakeFileLocations(
 
     override fun userDownloadsDir(): String = dir.absolutePath
 
+    override fun archivesDir(picked: String?): String = picked ?: dir.absolutePath
+
     override fun setExecutableIfNeeded(path: String) = Unit
 
     override fun getCacheSizeBytes(): Long = 0L
