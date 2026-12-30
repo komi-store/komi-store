@@ -58,26 +58,23 @@ class TranslationRepositoryImpl(
 
         val translator = resolveTranslator()
         val chunks = chunkText(protection.maskedText, translator.maxChunkSize)
-        val translatedParts = mutableListOf<Pair<String, String>>()
+        val translated = StringBuilder()
         var detectedLang: String? = null
 
-        for ((chunkText, delimiter) in chunks) {
-            val response = translator.translate(chunkText, targetLanguage, sourceLanguage)
-            translatedParts.add(response.translatedText to delimiter)
-            if (detectedLang == null) {
-                detectedLang = response.detectedSourceLanguage
+        for ((body, delimiter) in chunks) {
+            if (body.isBlank()) {
+                translated.append(body)
+            } else {
+                val response = translator.translate(body, targetLanguage, sourceLanguage)
+                translated.append(response.translatedText)
+                if (detectedLang == null) detectedLang = response.detectedSourceLanguage
             }
+            translated.append(delimiter)
         }
-
-        val joined =
-            translatedParts
-                .dropLast(1)
-                .joinToString("") { (text, delim) -> text + delim } +
-                translatedParts.lastOrNull()?.first.orEmpty()
 
         val result =
             TranslationResult(
-                translatedText = restoreProtectedSpans(joined, protection.spans),
+                translatedText = restoreProtectedSpans(translated.toString(), protection.spans),
                 detectedSourceLanguage = detectedLang,
             )
 
@@ -218,73 +215,6 @@ class TranslationRepositoryImpl(
                     subscriptionRegion = region,
                 )
             }
-        }
-    }
-
-    private fun chunkText(
-        text: String,
-        maxChunkSize: Int,
-    ): List<Pair<String, String>> {
-        val paragraphs = text.split("\n\n")
-        val chunks = mutableListOf<Pair<String, String>>()
-        val currentChunk = StringBuilder()
-
-        for (paragraph in paragraphs) {
-            if (paragraph.length > maxChunkSize) {
-                if (currentChunk.isNotEmpty()) {
-                    chunks.add(Pair(currentChunk.toString(), "\n\n"))
-                    currentChunk.clear()
-                }
-                chunkLargeParagraph(paragraph, chunks, maxChunkSize)
-            } else if (currentChunk.length + paragraph.length + 2 > maxChunkSize) {
-                chunks.add(Pair(currentChunk.toString(), "\n\n"))
-                currentChunk.clear()
-                currentChunk.append(paragraph)
-            } else {
-                if (currentChunk.isNotEmpty()) currentChunk.append("\n\n")
-                currentChunk.append(paragraph)
-            }
-        }
-
-        if (currentChunk.isNotEmpty()) {
-            chunks.add(Pair(currentChunk.toString(), "\n\n"))
-        }
-
-        return chunks
-    }
-
-    private fun chunkLargeParagraph(
-        paragraph: String,
-        chunks: MutableList<Pair<String, String>>,
-        maxChunkSize: Int,
-    ) {
-        val lines = paragraph.split("\n")
-        val currentChunk = StringBuilder()
-
-        for (line in lines) {
-            if (line.length > maxChunkSize) {
-                if (currentChunk.isNotEmpty()) {
-                    chunks.add(Pair(currentChunk.toString(), "\n"))
-                    currentChunk.clear()
-                }
-                var start = 0
-                while (start < line.length) {
-                    val end = minOf(start + maxChunkSize, line.length)
-                    chunks.add(Pair(line.substring(start, end), ""))
-                    start = end
-                }
-            } else if (currentChunk.length + line.length + 1 > maxChunkSize) {
-                chunks.add(Pair(currentChunk.toString(), "\n"))
-                currentChunk.clear()
-                currentChunk.append(line)
-            } else {
-                if (currentChunk.isNotEmpty()) currentChunk.append("\n")
-                currentChunk.append(line)
-            }
-        }
-
-        if (currentChunk.isNotEmpty()) {
-            chunks.add(Pair(currentChunk.toString(), "\n"))
         }
     }
 
