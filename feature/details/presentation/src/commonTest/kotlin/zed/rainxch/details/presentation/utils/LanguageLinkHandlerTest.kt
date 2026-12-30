@@ -27,6 +27,7 @@ class LanguageLinkHandlerTest {
                 "https://raw.githubusercontent.com/a/b/main/README.zh-CN.md?raw=1#install",
                 "https://github.com/a/b/blob/main/README.zh-Hans.markdown",
                 "https://github.com/a/b/blob/main/README.md",
+                "https://github.com/a/b/raw/main/docs/guide.md",
             )
         urls.forEach(handler::openUri)
         assertEquals(urls.map { "viewer $it" }, actions)
@@ -48,6 +49,13 @@ class LanguageLinkHandlerTest {
     fun bare_language_shortcuts_keep_the_translation_fallback() {
         handler.openUri("README.CN.md")
         handler.openUri("README.md")
+        assertEquals(listOf("translate zh-CN", "clear"), actions)
+    }
+
+    @Test
+    fun language_links_on_other_forges_keep_the_translation_fallback() {
+        handler.openUri("https://codeberg.org/a/b/src/branch/main/docs/README.zh-CN.md")
+        handler.openUri("https://codeberg.org/a/b/src/branch/main/README.md#install")
         assertEquals(listOf("translate zh-CN", "clear"), actions)
     }
 }

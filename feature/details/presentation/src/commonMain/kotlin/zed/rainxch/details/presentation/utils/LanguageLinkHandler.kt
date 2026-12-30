@@ -17,7 +17,8 @@ internal class LanguageLinkHandler(
             return
         }
 
-        val shortcut = path.removePrefix("./")
+        // The viewer can't open files from other forges, so a language link there still translates.
+        val shortcut = if ("/src/branch/" in path) path.substringAfterLast('/') else path.removePrefix("./")
         val language = languageShortcut.matchEntire(shortcut)?.let { resolveLanguage(it.groupValues[1]) }
         when {
             shortcut.equals("README.md", ignoreCase = true) && onClearTranslation != null -> onClearTranslation.invoke()
@@ -47,7 +48,7 @@ internal class LanguageLinkHandler(
     private companion object {
         val markdownFile =
             Regex(
-                """https://(?:github\.com/[^/]+/[^/]+/blob|raw\.githubusercontent\.com/[^/]+/[^/]+)/[^/]+/.+\.(?:md|markdown)""",
+                """https://(?:github\.com/[^/]+/[^/]+/(?:blob|raw)|raw\.githubusercontent\.com/[^/]+/[^/]+)/[^/]+/.+\.(?:md|markdown)""",
                 RegexOption.IGNORE_CASE,
             )
         val languageShortcut = Regex("""README[-._]([a-z]{2}(?:-[a-z]{2})?)\.md""", RegexOption.IGNORE_CASE)

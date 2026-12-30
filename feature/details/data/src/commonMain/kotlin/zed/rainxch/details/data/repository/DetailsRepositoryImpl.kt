@@ -1032,7 +1032,7 @@ class DetailsRepositoryImpl(
             if (rawMarkdown != null) {
                 val match =
                     Regex(
-                        """https://(?:raw\.githubusercontent\.com|github\.com)/([^/]+)/([^/]+)/(?:blob/)?([^/]+)/(.*)""",
+                        """https://(?:raw\.githubusercontent\.com|github\.com)/([^/]+)/([^/]+)/(?:(?:blob|raw)/)?([^/]+)/(.*)""",
                     ).find(url)
                 if (match != null) {
                     val owner = match.groupValues[1]
