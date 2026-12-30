@@ -61,6 +61,35 @@ class ResumeAgainstServerTest {
         }
 
     @Test
+    fun an_unknown_total_cannot_turn_a_partial_response_into_a_finished_file() =
+        runBlocking {
+            withServer(Mode.UNKNOWN_TOTAL) { server ->
+                withTempDownloadsDir { dir ->
+                    val unknownSize = identity.copy(digest = null, size = -1L)
+                    writeResumablePartial(dir, unknownSize)
+                    newDownloader(dir).download(server.url, scopedName, identity = unknownSize).toList()
+
+                    assertContentEquals(body, File(dir, scopedName).readBytes())
+                    assertEquals(listOf("bytes=$resumeFrom-", null), server.ranges)
+                }
+            }
+        }
+
+    @Test
+    fun a_known_asset_size_allows_a_complete_resume_with_a_wildcard_total() =
+        runBlocking {
+            withServer(Mode.WILDCARD_TAIL) { server ->
+                withTempDownloadsDir { dir ->
+                    writeResumablePartial(dir)
+                    newDownloader(dir).download(server.url, scopedName, identity = identity).toList()
+
+                    assertContentEquals(body, File(dir, scopedName).readBytes())
+                    assertEquals(listOf("bytes=$resumeFrom-"), server.ranges)
+                }
+            }
+        }
+
+    @Test
     fun a_206_naming_a_different_span_restarts_instead_of_splicing() =
         runBlocking {
             withServer(Mode.ANSWER_206_FOR_THE_WRONG_SPAN) { server ->
@@ -216,6 +245,10 @@ class ResumeAgainstServerTest {
     private enum class Mode {
         HONOUR_RANGE,
 
+        UNKNOWN_TOTAL,
+
+        WILDCARD_TAIL,
+
         ANSWER_206_FOR_THE_WRONG_SPAN,
 
         IGNORE_RANGE,
@@ -287,6 +320,16 @@ class ResumeAgainstServerTest {
                 return
             }
             when (mode) {
+                Mode.UNKNOWN_TOTAL, Mode.WILDCARD_TAIL -> {
+                    val end = if (mode == Mode.UNKNOWN_TOTAL) body.size / 2 else body.size
+                    send(
+                        exchange,
+                        206,
+                        body.copyOfRange(requested.toInt(), end),
+                        contentRange = "bytes $requested-${end - 1}/*",
+                    )
+                }
+
                 Mode.ANSWER_206_FOR_THE_WRONG_SPAN -> {
                     send(exchange, 206, body, contentRange = "bytes 0-${body.size - 1}/${body.size}")
                 }
@@ -327,10 +370,13 @@ class ResumeAgainstServerTest {
         }
     }
 
-    private fun writeResumablePartial(dir: File) {
+    private fun writeResumablePartial(
+        dir: File,
+        asset: AssetIdentity = identity,
+    ) {
         File(dir, PartialNaming.part(scopedName)).writeBytes(body.copyOfRange(0, resumeFrom.toInt()))
         File(dir, PartialNaming.meta(scopedName)).writeText(
-            PartialIdentity(assetId = 42L, digest = identity.digest, size = identity.size)
+            PartialIdentity(assetId = asset.assetId, digest = asset.digest, size = asset.size)
                 .serialize(),
         )
     }
