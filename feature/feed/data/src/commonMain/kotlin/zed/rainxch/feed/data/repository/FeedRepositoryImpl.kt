@@ -14,6 +14,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.dto.BackendFeedResponse
+import zed.rainxch.core.data.dto.BackendOfflineFeedResponse
 import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.DiscoveryClientProvider
@@ -89,7 +90,7 @@ class FeedRepositoryImpl(
             }
         if (responses.isEmpty()) return null
 
-        val merged = responses.flatMap { it.items }.distinctBy { it.id }
+        val merged = responses.flatMap { it.repositories }.distinctBy { it.id }
         return FeedPage(
             items = merged.map { it.toSummary(platform) },
             page = 1,
@@ -100,7 +101,7 @@ class FeedRepositoryImpl(
         )
     }
 
-    private suspend fun fetchOfflineFile(slug: String): BackendFeedResponse? =
+    private suspend fun fetchOfflineFile(slug: String): BackendOfflineFeedResponse? =
         try {
             val url = "$OFFLINE_MIRROR_BASE/cached-data/feed/$slug.json"
             val response =
@@ -112,7 +113,7 @@ class FeedRepositoryImpl(
                     }
                 }
             if (response.status.isSuccess()) {
-                json.decodeFromString<BackendFeedResponse>(response.bodyAsText())
+                json.decodeFromString<BackendOfflineFeedResponse>(response.bodyAsText())
             } else {
                 logger.error("Feed offline fetch HTTP ${response.status.value} from $url")
                 null

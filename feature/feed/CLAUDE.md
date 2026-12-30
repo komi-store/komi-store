@@ -27,6 +27,8 @@ feature/feed/
 - The screen body is core's `DiscoveryFeed` (`components/discovery`), shared with Top Charts: the category chips, the grid with its loading / error / empty / offline / load-more / end states, and pull to refresh; `FeedRoot` brings the cards and its empty state with Reset. The only top-bar action is `DiscoveryPlatformButton`, which opens `DiscoveryPlatformPicker`. On Desktop the sidebar holds categories and platform, so the chips and the button are hidden there.
 - `DiscoveryPlatformPicker` offers every `DiscoveryPlatform` except iOS: `/v1/feed` rejects `platform=ios` and its items carry no iOS data. The Desktop sidebar leaves iOS out too, so Feed never receives it; iOS discovery is in Search.
 - List or grid comes from `TweaksRepository.getRepoGridLayout`, set in Tweaks (Look & feel).
+- The offline mirror files keep the repos under `repositories` (`BackendOfflineFeedResponse`), not under `items` like `/v1/feed`.
+- `FeedEvent.OnScrollToTop` goes out after the new list is in the state: right after `rebuild()` for a category, after the reload for a platform. Sent earlier, the grid follows its first card (by key) to its place in the new list.
 - Long-press opens `DiscoveryRepoCard`'s built-in action sheet (Share / Open on GitHub / seen toggle / Hide), unlike Home's VM-driven `RepositoryActionsSheet`. Hidden repos, and seen ones when hide-seen is on, are filtered in `rebuild()`.
 - Search is not a tab: in Manga (no tab card, `LocalTabCardSlot` null) the top bar also has `DiscoverySearchButton`, which sends `FeedAction.OnSearchClick`; `FeedRoot` opens Search.
 - Unused: `FeedPlatformBar`, and `FeedAction.OnProfileClick` (handled by `FeedRoot`, never dispatched).
