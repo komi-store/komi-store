@@ -44,7 +44,6 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
-import zed.rainxch.core.domain.model.installation.isParkedBuildOutdated
 import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
@@ -189,6 +188,7 @@ class DefaultDownloadOrchestrator(
 
     private fun InstalledApp.toWaitingDownload(): OrchestratedDownload? =
         pendingInstallFilePath?.let { path ->
+            val isBuildOnOffer = pendingInstallAssetId != null && pendingInstallAssetId == latestAssetId
             OrchestratedDownload(
                 id = generateId(),
                 packageName = packageName,
@@ -200,12 +200,13 @@ class DefaultDownloadOrchestrator(
                 repoDescription = repoDescription,
                 displayAppName = appName,
                 assetName = pendingInstallAssetName ?: File(path).name,
-                assetSize = latestAssetSize?.takeUnless { isParkedBuildOutdated } ?: 0L,
+                assetSize = latestAssetSize?.takeIf { isBuildOnOffer } ?: 0L,
                 assetId = pendingInstallAssetId ?: 0L,
                 assetDigest = pendingInstallAssetDigest,
-                downloadUrl = latestAssetUrl?.takeUnless { isParkedBuildOutdated }.orEmpty(),
+                downloadUrl = latestAssetUrl?.takeIf { isBuildOnOffer }.orEmpty(),
                 releaseTag = pendingInstallVersion.orEmpty(),
                 releaseId = pendingInstallReleaseId,
+                releasePublishedAt = pendingInstallReleasePublishedAt,
                 filePath = path,
                 installPolicy = InstallPolicy.DeferUntilUserAction,
                 stage = DownloadStage.AwaitingInstall,
@@ -312,6 +313,7 @@ class DefaultDownloadOrchestrator(
             downloadUrl = spec.asset.downloadUrl,
             releaseTag = spec.releaseTag,
             releaseId = spec.releaseId,
+            releasePublishedAt = spec.releasePublishedAt,
             filePath = null,
             installPolicy = spec.installPolicy,
             stage = DownloadStage.Queued,
@@ -470,6 +472,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = finalSpec.asset.digest,
                 releaseTag = finalSpec.releaseTag,
                 releaseId = finalSpec.releaseId,
+                releasePublishedAt = finalSpec.releasePublishedAt,
                 isFileReplaced = finalSpec.replacesFileOf(spec),
             )
         }
@@ -594,6 +597,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = refetched.asset.digest,
                 releaseTag = refetched.releaseTag,
                 releaseId = refetched.releaseId,
+                releasePublishedAt = refetched.releasePublishedAt,
                 isFileReplaced = refetched.replacesFileOf(spec),
             )
         }
@@ -749,6 +753,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = targetSpec.asset.digest,
                 releaseTag = targetSpec.releaseTag,
                 releaseId = targetSpec.releaseId,
+                releasePublishedAt = targetSpec.releasePublishedAt,
             )
         }
         val sourceUrl = authenticatedGithubAssetUrl(targetSpec) ?: targetSpec.asset.downloadUrl
@@ -1023,6 +1028,7 @@ class DefaultDownloadOrchestrator(
                 assetUrl = spec.asset.downloadUrl,
                 assetSize = spec.asset.size.takeIf { it > 0L },
                 assetDigest = spec.asset.digest,
+                releasePublishedAt = spec.releasePublishedAt,
                 versionName = apkInfo.versionName,
                 versionCode = apkInfo.versionCode,
                 startedAt = startedAt,
@@ -1046,9 +1052,10 @@ class DefaultDownloadOrchestrator(
         val existingRow = tryNonCancel { installedAppsRepository.getAppByPackage(spec.packageName) }
         val previousParkedPath = existingRow?.pendingInstallFilePath
         val releasePublishedAt =
-            existingRow
-                ?.takeIf { spec.releaseId != null && it.latestReleaseId == spec.releaseId }
-                ?.latestReleasePublishedAt
+            spec.releasePublishedAt
+                ?: existingRow
+                    ?.takeIf { spec.releaseId != null && it.latestReleaseId == spec.releaseId }
+                    ?.latestReleasePublishedAt
         val parkedVersionCode = parkedVersionCode(filePath, spec.packageName)
         try {
             installedAppsRepository.stageInstall(
@@ -1266,6 +1273,7 @@ class DefaultDownloadOrchestrator(
             installPolicy = InstallPolicy.DeferUntilUserAction,
             releaseTag = releaseTag,
             releaseId = releaseId,
+            releasePublishedAt = releasePublishedAt,
             targetDirSnapshot = targetDirSnapshot,
             enforceTargetPackage = enforceTargetPackage,
             allowDowngrade = allowDowngrade,
@@ -1294,30 +1302,10 @@ class DefaultDownloadOrchestrator(
                 Logger.w(e) { "Orchestrator: cancelDownload failed for $scopedName" }
             }
 
-            if (entry.stage == DownloadStage.AwaitingInstall) {
+            if (entry.stage == DownloadStage.AwaitingInstall && ownsPendingRecord(entry)) {
                 // Cancelling the park must drop the parked identity and its start time too:
                 // a leftover would be adopted by the next unrelated install.
-                try {
-                    installedAppsRepository.updatePendingStatus(packageName, false)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
-                }
-                try {
-                    installedAppsRepository.setPendingInstallFilePath(packageName, null)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear pending path on cancel" }
-                }
-                try {
-                    pendingInstallNotifier.clearPending(packageName)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear notification on cancel" }
-                }
+                clearPendingRecordOnDiscard(packageName)
             }
         }
 
@@ -1376,6 +1364,7 @@ class DefaultDownloadOrchestrator(
                 installPolicy = entry.installPolicy,
                 releaseTag = entry.releaseTag,
                 releaseId = entry.releaseId,
+                releasePublishedAt = entry.releasePublishedAt,
                 targetDirSnapshot = entry.targetDirSnapshot,
                 enforceTargetPackage = entry.enforceTargetPackage,
                 allowDowngrade = entry.allowDowngrade,
@@ -1390,6 +1379,8 @@ class DefaultDownloadOrchestrator(
         stateMutex.withLock {
             _downloads.update { it - packageName }
         }
+        // The background worker announces a waiting file without an entry here.
+        if (entry == null) clearPendingNotification(packageName)
         if (entry != null) {
             val scopedName =
                 AssetFileName.scoped(entry.repoOwner, entry.repoName, entry.assetName)
@@ -1416,10 +1407,16 @@ class DefaultDownloadOrchestrator(
                     }
                 }
             }
-            if (entry.stage == DownloadStage.Failed) {
+            if (entry.stage == DownloadStage.Failed && ownsPendingRecord(entry)) {
                 clearPendingRecordOnDiscard(packageName)
             }
         }
+    }
+
+    // A download that failed or was refused never replaced an older file that still waits in the row.
+    private suspend fun ownsPendingRecord(entry: OrchestratedDownload): Boolean {
+        val waitingPath = tryNonCancel { installedAppsRepository.getAppByPackage(entry.packageName) }?.pendingInstallFilePath
+        return waitingPath == null || waitingPath == entry.filePath
     }
 
     // cancel() only clears the pending record of a park that reached AwaitingInstall, so a park

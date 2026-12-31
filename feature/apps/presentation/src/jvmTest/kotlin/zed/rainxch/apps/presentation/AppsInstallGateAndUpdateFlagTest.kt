@@ -15,15 +15,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.apps.domain.repository.AppsRepository
 import zed.rainxch.apps.presentation.mappers.toUi
 import zed.rainxch.apps.presentation.model.InstalledAppUi
+import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
+import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -43,6 +47,7 @@ import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
@@ -51,8 +56,10 @@ import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.utils.ResolvedRelease
 import java.io.File
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.reflect.KClass
@@ -65,6 +72,7 @@ import kotlin.test.assertTrue
 
 class AppsInstallGateAndUpdateFlagTest {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val pendingStatusWrites = CopyOnWriteArrayList<Boolean>()
 
     @AfterTest
     fun tearDown() {
@@ -167,18 +175,144 @@ class AppsInstallGateAndUpdateFlagTest {
             }
         }
 
+    @Test
+    fun cancellingUpdateAllKeepsTheWaitingFileOfAFailedInstall() =
+        runBlocking {
+            val waiting =
+                sampleDomainApp().copy(
+                    isPendingInstall = true,
+                    pendingInstallFilePath = "/tmp/app.apk",
+                    pendingInstallVersion = "v3.14.0",
+                )
+            val updating = sampleDomainApp().copy(packageName = "dev.bikram.other", repoId = 2L)
+            val env = buildEnv(waiting, "/tmp/app.apk", apkOf(waiting, 400L), listed = listOf(waiting, updating)) {}
+            val collectJob = launch { env.vm.state.collect {} }
+            try {
+                env.downloads.value =
+                    mapOf(
+                        waiting.packageName to
+                            download(waiting, DownloadStage.Failed).copy(installFailureReason = InstallFailureReason.STORAGE),
+                        updating.packageName to download(updating, DownloadStage.Downloading),
+                    )
+                withTimeout(5_000L) {
+                    env.vm.state.first { state ->
+                        state.apps.any { it.updateState is UpdateState.Error } &&
+                            state.apps.any { it.updateState is UpdateState.Downloading }
+                    }
+                }
+
+                env.vm.onAction(AppsAction.OnCancelUpdateAll)
+
+                val left = withTimeout(5_000L) { env.downloads.first { updating.packageName !in it } }
+                assertEquals(setOf(waiting.packageName), left.keys)
+            } finally {
+                collectJob.cancel()
+                env.store.clear()
+            }
+        }
+
+    @Test
+    fun anUpdateThatFailsBeforeItsDownloadLeavesTheOlderWaitingFileAlone() =
+        runBlocking {
+            val waiting =
+                sampleDomainApp().copy(
+                    latestAssetId = null,
+                    isPendingInstall = true,
+                    pendingInstallFilePath = "/tmp/app.apk",
+                    pendingInstallVersion = "v3.13.0",
+                )
+            assertTrue(waiting.toUi().hasActualUpdate)
+            val rateLimit = RateLimitException(RateLimitInfo(limit = 60, remaining = 0, resetTimestamp = 0))
+            listOf(rateLimit, IllegalStateException("connection lost")).forEach { failure ->
+                val env = buildEnv(waiting, "/tmp/app.apk", apkOf(waiting, 400L), lookupFailure = failure) {}
+                try {
+                    env.vm.onAction(AppsAction.OnUpdateApp(waiting.toUi()))
+                    val message = withTimeout(5_000L) { env.vm.events.first() }
+                    assertTrue(message is AppsEvent.ShowError)
+                } finally {
+                    env.store.clear()
+                }
+            }
+            assertTrue(pendingStatusWrites.isEmpty())
+        }
+
+    @Test
+    fun aRefusedOlderFileIsExplainedAndItsErrorGoesAwayWithTheFile() =
+        runBlocking {
+            val waitingFile = File.createTempFile("komi-older-", ".apk")
+            val waiting =
+                sampleDomainApp().copy(
+                    installedVersionCode = 500L,
+                    isPendingInstall = true,
+                    pendingInstallFilePath = waitingFile.absolutePath,
+                    pendingInstallVersion = "v3.14.0",
+                )
+            val env = buildEnv(waiting, waitingFile.absolutePath, apkOf(waiting, 400L), listed = listOf(waiting)) {}
+            val collectJob = launch { env.vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { env.vm.state.first { it.apps.isNotEmpty() } }
+
+                env.vm.onAction(AppsAction.OnInstallPendingApp(waiting.toUi()))
+                val message = withTimeout(5_000L) { env.vm.events.first() }
+                assertTrue(message is AppsEvent.ShowError)
+                assertTrue(waitingFile.exists())
+                withTimeout(5_000L) { env.vm.state.first { it.apps.single().updateState is UpdateState.Error } }
+
+                env.vm.onAction(AppsAction.OnConfirmDiscardPendingInstall(waiting.toUi()))
+                val settled = withTimeout(5_000L) { env.vm.state.first { it.apps.single().updateState == UpdateState.Idle } }
+                assertNull(settled.apps.single().error)
+            } finally {
+                waitingFile.delete()
+                collectJob.cancel()
+                env.store.clear()
+            }
+        }
+
+    private fun apkOf(
+        app: InstalledApp,
+        versionCode: Long,
+    ) = ApkPackageInfo(
+        packageName = app.packageName,
+        versionName = "3.14.0",
+        versionCode = versionCode,
+        appName = app.appName,
+        signingFingerprint = null,
+    )
+
+    private fun download(
+        app: InstalledApp,
+        stage: DownloadStage,
+    ) = OrchestratedDownload(
+        id = app.packageName,
+        packageName = app.packageName,
+        repoOwner = app.repoOwner,
+        repoName = app.repoName,
+        displayAppName = app.appName,
+        assetName = "app.apk",
+        assetSize = 1024L,
+        downloadUrl = "https://dl/app.apk",
+        releaseTag = "v3.14.0",
+        filePath = null,
+        installPolicy = InstallPolicy.InstallWhileForeground,
+        stage = stage,
+        progressPercent = null,
+    )
+
     private class TestEnv(
         val vm: AppsViewModel,
         val store: ViewModelStore,
         val installCalls: AtomicInteger,
         val lastSpec: AtomicReference<DownloadSpec?>,
         val rowUpdated: CompletableDeferred<Unit>,
+        val downloads: MutableStateFlow<Map<String, OrchestratedDownload>>,
     )
 
     private fun buildEnv(
         initial: InstalledApp,
         filePath: String,
         apkInfo: ApkPackageInfo,
+        listed: List<InstalledApp> = emptyList(),
+        lookupFailure: Exception? = null,
         onUpdateRow: (InstalledApp) -> Unit,
     ): TestEnv {
         val installCalls = AtomicInteger(0)
@@ -195,15 +329,24 @@ class AppsInstallGateAndUpdateFlagTest {
                     onUpdateRow(app)
                     rowUpdated.complete(Unit)
                 }
+
+                override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? = lookupFailure?.let { throw it }
+
+                override suspend fun updatePendingStatus(
+                    packageName: String,
+                    isPending: Boolean,
+                ) {
+                    pendingStatusWrites += isPending
+                }
             }
         val appsRepo =
             object : AppsRepository by proxyStub(AppsRepository::class.java) {
-                override suspend fun getApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
+                override suspend fun getApps(): Flow<List<InstalledApp>> = flowOf(listed)
             }
         val installer = stubInstaller(apkInfo, installCalls)
         val orchestrator = stubOrchestrator(downloadFlow, filePath, lastSpec)
         val vm = createViewModel(appsRepo, installedRepo, installer, orchestrator)
-        return TestEnv(vm, attachToStore(vm), installCalls, lastSpec, rowUpdated)
+        return TestEnv(vm, attachToStore(vm), installCalls, lastSpec, rowUpdated, downloadFlow)
     }
 
     private fun createViewModel(
@@ -321,7 +464,7 @@ class AppsInstallGateAndUpdateFlagTest {
 
             override suspend fun retry(packageName: String) = Unit
 
-            override suspend fun discard(packageName: String) = Unit
+            override suspend fun discard(packageName: String) = flow.update { it - packageName }
 
             override suspend fun installPending(packageName: String) = null
 

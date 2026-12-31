@@ -1734,7 +1734,10 @@ class AppsViewModel(
                                 if (target.fromStoredMatch) storedMatchFailures += app.packageName
                                 updateAppState(
                                     app.packageName,
-                                    UpdateState.Error(orchestratorResult.message ?: getString(Res.string.download_failed), orchestratorResult.reason),
+                                    UpdateState.Error(
+                                        orchestratorResult.message ?: getString(Res.string.download_failed),
+                                        orchestratorResult.reason,
+                                    ),
                                 )
                                 return@launch
                             }
@@ -1866,7 +1869,8 @@ class AppsViewModel(
                 } catch (_: RateLimitException) {
                     logger.debug("Rate limited during update for ${app.packageName}")
                     try {
-                        installedAppsRepository.updatePendingStatus(app.packageName, false)
+                        // An older file that waited before this update keeps waiting.
+                        if (!app.isPendingInstall) installedAppsRepository.updatePendingStatus(app.packageName, false)
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on rate limit: ${clearEx.message}")
                     }
@@ -1886,7 +1890,7 @@ class AppsViewModel(
                         logger.warn("Failed to discard orchestrator download on update error: ${discardEx.message}")
                     }
                     try {
-                        installedAppsRepository.updatePendingStatus(app.packageName, false)
+                        if (!app.isPendingInstall) installedAppsRepository.updatePendingStatus(app.packageName, false)
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on error: ${clearEx.message}")
                     }
@@ -2015,8 +2019,10 @@ class AppsViewModel(
 
         viewModelScope.launch {
             _state.value.apps.forEach { appItem ->
+                // A failed row is not running any more, and its waiting file stays for the next try.
                 if (appItem.updateState != UpdateState.Idle &&
-                    appItem.updateState != UpdateState.Success
+                    appItem.updateState != UpdateState.Success &&
+                    appItem.updateState !is UpdateState.Error
                 ) {
                     try {
                         downloadOrchestrator.discard(appItem.installedApp.packageName)
@@ -2334,7 +2340,10 @@ class AppsViewModel(
         val tracked = installedAppsRepository.getAppByPackage(app.packageName) ?: app.toDomain()
         val decision = ApkInstallGate.evaluate(expectedPackageName = null, existingTarget = tracked, apkInfo = apkInfo)
         if (decision !is ApkInstallDecision.VersionCodeDowngrade) return false
-        updateAppState(app.packageName, UpdateState.Error(getString(Res.string.update_downgrade_blocked)))
+        val message = getString(Res.string.update_downgrade_blocked)
+        updateAppState(app.packageName, UpdateState.Error(message))
+        // The entry of the waiting file resets the row to Idle right after this.
+        _events.send(AppsEvent.ShowError(message))
         return true
     }
 
@@ -2539,6 +2548,7 @@ class AppsViewModel(
             } catch (t: Throwable) {
                 logger.warn("discardPendingInstall: orchestrator discard failed: ${t.message}")
             }
+            updateAppState(app.packageName, UpdateState.Idle)
 
             // A row that was never installed is only a placeholder and can be removed. An
             // installed app keeps its installed_apps row even when its parked update is discarded.

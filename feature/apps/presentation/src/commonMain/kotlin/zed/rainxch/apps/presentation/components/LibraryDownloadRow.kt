@@ -113,36 +113,38 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
         }
 
         DownloadStage.Failed -> {
-            val message =
-                when (val conflict = gateConflict) {
-                    is ApkInstallDecision.PackageMismatch -> {
-                        stringResource(
-                            Res.string.update_package_mismatch,
-                            conflict.actualPackageName,
-                            conflict.expectedPackageName,
-                        )
-                    }
-
-                    is ApkInstallDecision.SignerConflict -> {
-                        stringResource(Res.string.update_signing_key_mismatch)
-                    }
-
-                    is ApkInstallDecision.VersionCodeDowngrade -> {
-                        stringResource(Res.string.update_downgrade_blocked)
-                    }
-
-                    ApkInstallDecision.Proceed, null -> {
-                        installFailureReason?.let { stringResource(it.messageResource) }
-                            ?: failureCode.downloadFailureResource()?.let { stringResource(it) }
-                            ?: errorMessage
-                            ?: stringResource(Res.string.download_failed)
-                    }
-                }
-            stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
+            stringResource(Res.string.error_with_message, failureText()) to LibraryStatusTone.Error
         }
 
         DownloadStage.Completed, DownloadStage.Cancelled -> {
             versionText(installedVersion) to LibraryStatusTone.Plain
+        }
+    }
+
+@Composable
+private fun OrchestratedDownload.failureText(): String =
+    when (val conflict = gateConflict) {
+        is ApkInstallDecision.PackageMismatch -> {
+            stringResource(
+                Res.string.update_package_mismatch,
+                conflict.actualPackageName,
+                conflict.expectedPackageName,
+            )
+        }
+
+        is ApkInstallDecision.SignerConflict -> {
+            stringResource(Res.string.update_signing_key_mismatch)
+        }
+
+        is ApkInstallDecision.VersionCodeDowngrade -> {
+            stringResource(Res.string.update_downgrade_blocked)
+        }
+
+        ApkInstallDecision.Proceed, null -> {
+            installFailureReason?.let { stringResource(it.messageResource) }
+                ?: failureCode.downloadFailureResource()?.let { stringResource(it) }
+                ?: errorMessage
+                ?: stringResource(Res.string.download_failed)
         }
     }
 

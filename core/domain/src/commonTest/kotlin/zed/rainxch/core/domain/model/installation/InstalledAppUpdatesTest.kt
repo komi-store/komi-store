@@ -1638,4 +1638,43 @@ class InstalledAppUpdatesTest {
         assertEquals(false, rebuilt.copy(latestAssetName = "app-arm64.apk").hasActualUpdate())
         assertEquals(true, parked.copy(pendingInstallAssetId = 1L, latestAssetId = 2L).hasActualUpdate())
     }
+
+    @Test
+    fun a_waiting_file_newer_than_the_last_check_is_never_hidden_by_the_older_offer() {
+        val digestA = "sha256:" + "a".repeat(64)
+        val digestB = "sha256:" + "b".repeat(64)
+        val waiting =
+            app(installedVersion = "1.0.0", latestVersion = "1.1.0").copy(
+                isUpdateAvailable = true,
+                isPendingInstall = true,
+                latestAssetName = "app.apk",
+                latestReleasePublishedAt = "2026-12-01T00:00:00Z",
+                pendingInstallVersion = "1.2.0-beta1",
+                pendingInstallAssetName = "app.apk",
+            )
+        assertEquals(false, waiting.hasActualUpdate(), "the release was picked in Details, its time is unknown")
+        assertEquals(
+            false,
+            waiting.copy(pendingInstallReleasePublishedAt = "2026-11-01T00:00:00Z").hasActualUpdate(),
+            "a later patch of the older line does not replace the newer version",
+        )
+        assertEquals(true, waiting.copy(latestVersion = "1.2.0").hasActualUpdate())
+
+        val unordered = waiting.copy(latestVersion = "build-abc", pendingInstallVersion = "build-xyz")
+        assertEquals(false, unordered.hasActualUpdate(), "nothing says which one is newer")
+        assertEquals(true, unordered.copy(pendingInstallReleasePublishedAt = "2026-11-01T00:00:00Z").hasActualUpdate())
+
+        val rebuilt =
+            waiting.copy(
+                latestVersion = "nightly",
+                pendingInstallVersion = "nightly",
+                latestAssetId = 100L,
+                latestAssetDigest = digestA,
+                pendingInstallAssetId = 200L,
+                pendingInstallAssetDigest = digestB,
+            )
+        assertEquals(false, rebuilt.isParkedBuildRepublished, "the waiting file is the replacement")
+        assertEquals(false, rebuilt.hasActualUpdate())
+        assertEquals(true, rebuilt.copy(latestAssetId = 300L).hasActualUpdate())
+    }
 }

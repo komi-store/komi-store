@@ -300,6 +300,21 @@ class SystemInstallReconcileTest {
         }
 
     @Test
+    fun a_failure_of_a_file_newer_than_the_offer_does_not_take_the_offers_link() =
+        runBlocking {
+            withFixture { file, repo, _, _, _, orchestrator ->
+                repo.apps[PKG] = pendingApp(file).copy(latestVersion = "v3.4.0", latestAssetId = 6L)
+
+                orchestrator.reportInstallFailure(PKG, InstallFailureReason.STORAGE, "no space")
+
+                val entry = orchestrator.downloads.value.getValue(PKG)
+                assertEquals("v3.4.1", entry.releaseTag)
+                assertEquals("", entry.downloadUrl)
+                assertEquals(0L, entry.assetSize)
+            }
+        }
+
+    @Test
     fun a_cancelled_install_waits_again_without_an_error() =
         runBlocking {
             withFixture { file, repo, _, _, _, orchestrator ->

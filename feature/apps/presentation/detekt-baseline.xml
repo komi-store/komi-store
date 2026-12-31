@@ -58,6 +58,7 @@
     <ID>TooGenericExceptionCaught:AppsViewModel.kt$AppsViewModel$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:ExternalImportViewModel.kt$ExternalImportViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StarredPickerViewModel.kt$StarredPickerViewModel$e: Exception</ID>
+    <ID>TooManyFunctions:AppsDownloadMirror.kt$zed.rainxch.apps.presentation.AppsDownloadMirror.kt</ID>
     <ID>TooManyFunctions:AppsViewModel.kt$AppsViewModel : ViewModel</ID>
     <ID>TooManyFunctions:ExternalImportViewModel.kt$ExternalImportViewModel : ViewModel</ID>
     <ID>UnusedPrivateMember:AppsViewModel.kt$AppsViewModel$private fun parseGithubUrl(input: String): Pair&lt;String, String&gt;?</ID>

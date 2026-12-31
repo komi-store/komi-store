@@ -275,6 +275,41 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun discarding_a_newer_download_leaves_the_older_waiting_file_alone() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked =
+                trackedRow().copy(
+                    installedVersionCode = 9_999L,
+                    isPendingInstall = true,
+                    pendingInstallFilePath = "/tmp/komi-older-waiting-file.apk",
+                )
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED)
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier, installer = installer)
+
+            assertEquals(DownloadStage.Failed, orchestrator.settle(InstallPolicy.DeferUntilUserAction).stage)
+            orchestrator.discard("net.cozic.joplin")
+            assertEquals(DownloadStage.AwaitingInstall, orchestrator.settle(InstallPolicy.AlwaysInstall).stage)
+            orchestrator.discard("net.cozic.joplin")
+
+            assertTrue(repository.pendingStatusWrites.isEmpty())
+            assertTrue(repository.pendingInstallFilePathWrites.isEmpty())
+            assertTrue(notifier.cleared.isEmpty())
+        }
+
+    @Test
+    fun discarding_without_an_entry_takes_the_notification_away() =
+        runBlocking {
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(FakeInstalledAppsRepository(), scope = this, notifier = notifier)
+
+            orchestrator.discard("net.cozic.joplin")
+
+            assertEquals(listOf("net.cozic.joplin"), notifier.cleared)
+        }
+
+    @Test
     fun cancelling_a_parked_download_clears_the_pending_identity_and_path() =
         runBlocking {
             val repository = FakeInstalledAppsRepository()
@@ -575,6 +610,26 @@ class DefaultDownloadOrchestratorParkTest {
             val write = repository.awaitingInstallWrites.single()
             assertEquals(99L, write.releaseId)
             assertEquals(null, write.releasePublishedAt)
+        }
+
+    @Test
+    fun a_park_keeps_the_timestamp_the_page_knew() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked =
+                trackedApp(
+                    latestReleaseId = 100L,
+                    latestReleasePublishedAt = "2026-10-02T00:00:00Z",
+                )
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(
+                spec(InstallPolicy.InstallWhileForeground)
+                    .copy(releaseId = 101L, releasePublishedAt = "2026-10-05T00:00:00Z"),
+            )
+            withTimeout(AWAIT_PARK_MS) { repository.parked.await() }
+
+            assertEquals("2026-10-05T00:00:00Z", repository.awaitingInstallWrites.single().releasePublishedAt)
         }
 
     @Test

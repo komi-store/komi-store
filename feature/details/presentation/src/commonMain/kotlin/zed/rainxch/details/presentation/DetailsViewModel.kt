@@ -1774,6 +1774,7 @@ class DetailsViewModel(
                 installPolicy = InstallPolicy.ExternalHandoff,
                 releaseTag = release.tagName,
                 releaseId = release.id,
+                releasePublishedAt = effectivePublishedAt(release.tagName, primary),
             )
         } else {
             null
@@ -2695,6 +2696,7 @@ class DetailsViewModel(
                             installPolicy = policy,
                             releaseTag = payload.releaseTag,
                             releaseId = findReleaseForTag(payload.releaseTag)?.id,
+                            releasePublishedAt = effectivePublishedAt(payload.releaseTag, asset),
                             enforceTargetPackage = payload.request.isUpdate,
                             allowDowngrade = payload.request.allowDowngrade,
                         ),
@@ -3239,6 +3241,17 @@ class DetailsViewModel(
         _state.value.selectedRelease?.takeIf { it.tagName == releaseTag }
             ?: _state.value.allReleases.firstOrNull { it.tagName == releaseTag }
 
+    private fun effectivePublishedAt(
+        releaseTag: String,
+        asset: GithubAsset?,
+    ): String? =
+        VersionMath.resolveEffectivePublishedAt(
+            tagName = releaseTag,
+            releasePublishedAt = findReleaseForTag(releaseTag)?.publishedAt,
+            assetUpdatedAt = asset?.updatedAt,
+            assetCreatedAt = asset?.createdAt,
+        )
+
     private suspend fun evaluateDetailsApkGate(
         apkInfo: ApkPackageInfo,
         filePath: String,
@@ -3596,13 +3609,7 @@ class DetailsViewModel(
         val releaseId = sourceRelease?.id.takeIf { identityKnown }
         val assetId = sourceAsset?.id.takeIf { identityKnown }
         val resolvedDigest = sourceAsset?.digest.takeIf { identityKnown } ?: fallbackAssetDigest
-        val effectiveReleasePublishedAt =
-            VersionMath.resolveEffectivePublishedAt(
-                tagName = releaseTag,
-                releasePublishedAt = sourceRelease?.publishedAt,
-                assetUpdatedAt = sourceAsset?.updatedAt,
-                assetCreatedAt = sourceAsset?.createdAt,
-            )
+        val effectiveReleasePublishedAt = effectivePublishedAt(releaseTag, sourceAsset)
 
         if (isUpdate) {
             installationManager.updateInstalledAppVersion(
@@ -3739,6 +3746,7 @@ class DetailsViewModel(
                             installPolicy = InstallPolicy.DeferUntilUserAction,
                             releaseTag = releaseTag,
                             releaseId = findReleaseForTag(releaseTag)?.id,
+                            releasePublishedAt = effectivePublishedAt(releaseTag, asset),
                             enforceTargetPackage = false,
                             allowDowngrade = false,
                         ),
