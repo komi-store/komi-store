@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -28,6 +29,7 @@ import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -183,12 +185,18 @@ fun TweaksRoot(
 
             is TweaksEvent.OnArchiveExportFinished -> {
                 coroutineScope.launch {
-                    toastState.success(
-                        getString(
-                            TweaksRes.string.tweaks_archive_destination_export_done,
-                            event.count,
-                        ),
-                    )
+                    if (event.exported == event.total) {
+                        toastState.success(
+                            getString(
+                                TweaksRes.string.tweaks_archive_destination_export_done,
+                                event.exported,
+                            ),
+                        )
+                    } else {
+                        toastState.warning(
+                            getString(Res.string.tweaks_archive_export_partial, event.exported, event.total),
+                        )
+                    }
                 }
             }
 
@@ -205,7 +213,9 @@ fun TweaksRoot(
             TweaksEvent.OnScrollToConnectivity -> {
                 if (!isDesktop()) {
                     coroutineScope.launch {
-                        mobileScrollState.animateScrollTo(connectivityOffsetY)
+                        // The event can arrive before the first layout, when the offset is still 0.
+                        val offsetY = snapshotFlow { connectivityOffsetY }.first { it > 0 }
+                        mobileScrollState.animateScrollTo(offsetY)
                     }
                 }
             }

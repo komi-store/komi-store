@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -49,7 +50,9 @@ import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.UpdateScheduleManager
 import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerAction
+import zed.rainxch.tweaks.presentation.mirror.MirrorPickerEvent
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel
+import zed.rainxch.tweaks.presentation.mirror.MirrorRoutingMode
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
@@ -58,6 +61,7 @@ import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class TweaksAndMirrorControlTest {
@@ -133,6 +137,138 @@ class TweaksAndMirrorControlTest {
     }
 
     @Test
+    fun mirror_picker_keeps_a_removed_mirror_notice_until_it_was_shown() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            val notice = MirrorRemoved(displayName = "ghfast.top")
+            repository.removed.emit(notice)
+
+            val event = withTimeout(5_000L) { vm.events.first() }
+            assertEquals(MirrorPickerEvent.MirrorRemovedNotice(notice), event)
+            assertTrue(repository.shownNotices.isEmpty(), "sending the event is not showing it yet")
+
+            vm.onAction(MirrorPickerAction.OnRemovedNoticeShown(notice))
+            withTimeout(5_000L) { while (repository.shownNotices.isEmpty()) delay(10L) }
+            assertEquals(listOf(notice), repository.shownNotices.toList())
+        }
+    }
+
+    @Test
+    fun pinned_waits_for_a_choice_instead_of_picking_a_mirror() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.PINNED_SINGLE))
+
+            assertEquals(MirrorRoutingMode.PINNED_SINGLE, vm.state.value.routingMode)
+            assertTrue(vm.state.value.isChoosingPinnedMirror)
+            delay(50L)
+            assertEquals(MirrorPreference.DirectOnly, repository.observePreference().first())
+
+            vm.onAction(MirrorPickerAction.OnPinMirror("m1"))
+            withTimeout(5_000L) { while (vm.state.value.isChoosingPinnedMirror) delay(10L) }
+            assertEquals(MirrorPreference.PinnedSingle("m1"), repository.observePreference().first())
+        }
+    }
+
+    @Test
+    fun leaving_pinned_before_a_choice_keeps_the_saved_mode() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.PINNED_SINGLE))
+            vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.DIRECT_ONLY))
+
+            assertEquals(MirrorRoutingMode.DIRECT_ONLY, vm.state.value.routingMode)
+            assertFalse(vm.state.value.isChoosingPinnedMirror)
+        }
+    }
+
+    @Test
+    fun switching_from_pinned_to_the_auto_pool_keeps_the_own_mirror() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            // The first switch has no saved pool, the second one has a pool without the mirror.
+            repeat(2) {
+                repository.setPreference(MirrorPreference.PinnedSingle("m1"))
+                withTimeout(5_000L) {
+                    while (vm.state.value.routingMode != MirrorRoutingMode.PINNED_SINGLE) delay(10L)
+                }
+
+                vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.AUTO_POOL))
+                withTimeout(5_000L) {
+                    while (vm.state.value.routingMode != MirrorRoutingMode.AUTO_POOL) delay(10L)
+                }
+                assertEquals(
+                    MirrorPreference.AutoPool(setOf("m1", MirrorConfig.DIRECT_ID)),
+                    repository.observePreference().first(),
+                )
+
+                repository.setPreference(MirrorPreference.AutoPool(setOf(MirrorConfig.DIRECT_ID)))
+                withTimeout(5_000L) {
+                    while (vm.state.value.preference != MirrorPreference.AutoPool(setOf(MirrorConfig.DIRECT_ID))) {
+                        delay(10L)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun pick_fastest_says_which_mirror_it_chose() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(mapOf("direct" to 300, "m1" to 80)) })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnPickFastest)
+
+            val event = withTimeout(5_000L) { vm.events.first() }
+            val chosen = assertIs<MirrorPickerEvent.FastestMirrorChosen>(event)
+            assertEquals("m1", chosen.mirror.id)
+            assertEquals(80, chosen.latencyMs)
+            assertEquals(MirrorPreference.PinnedSingle("m1"), repository.observePreference().first())
+        }
+    }
+
+    @Test
+    fun pick_fastest_says_when_no_mirror_answers_and_changes_nothing() {
+        val results =
+            ArrayDeque<Result<Map<String, Int>>>(
+                listOf(Result.success(mapOf("m1" to 80)), Result.success(emptyMap())),
+            )
+        val repository = FakeMirrorRepository(onMeasure = { results.removeFirst() })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnMeasureLatencies)
+            withTimeout(5_000L) {
+                while (vm.state.value.measuredLatencies.isEmpty() || vm.state.value.isMeasuringLatencies) delay(10L)
+            }
+            vm.onAction(MirrorPickerAction.OnPickFastest)
+
+            assertEquals(MirrorPickerEvent.NoMirrorResponded, withTimeout(5_000L) { vm.events.first() })
+            assertEquals(MirrorPreference.DirectOnly, repository.observePreference().first())
+        }
+    }
+
+    private fun withMirrorPicker(
+        repository: FakeMirrorRepository,
+        block: suspend (MirrorPickerViewModel) -> Unit,
+    ) {
+        runBlocking {
+            val client = HttpClient(MockEngine { respond("ok", HttpStatusCode.OK) })
+            val vm =
+                MirrorPickerViewModel(
+                    mirrorRepository = repository,
+                    auxClientProvider = DiscoveryAuxClientProvider.fixed(client),
+                    logger = NoOpLogger,
+                )
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) { while (vm.state.value.mirrors.isEmpty()) delay(10L) }
+                block(vm)
+            } finally {
+                store.clear()
+                client.close()
+            }
+        }
+    }
+
+    @Test
     fun test_g_tweaks_vm_cancels_proxy_tests_on_collapse_switch_dismiss_clear_and_wires_soft_reset() {
         runBlocking {
             val probeHarness = HangingProxyTesterHarness()
@@ -192,7 +328,7 @@ class TweaksAndMirrorControlTest {
                 withTimeout(2_000L) { while (vm.state.value.maxConcurrentRequests != 16) delay(10L) }
 
                 vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(0))
-                awaitPersistedThreads(vm, persisted, expectedCount = 1, expectedValue = 1)
+                awaitPersistedThreads(vm, persisted, expectedCount = 1, expectedValue = 2)
 
                 vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(64))
                 awaitPersistedThreads(vm, persisted, expectedCount = 2, expectedValue = 32)
@@ -476,7 +612,8 @@ class TweaksAndMirrorControlTest {
         private val pref = MutableStateFlow<MirrorPreference>(MirrorPreference.DirectOnly)
         private val customTemplate = MutableStateFlow("")
         private val latencies = MutableStateFlow<Map<String, Int>>(emptyMap())
-        private val removed = MutableSharedFlow<MirrorRemoved>()
+        val removed = MutableSharedFlow<MirrorRemoved>(replay = 1)
+        val shownNotices = CopyOnWriteArrayList<MirrorRemoved>()
 
         override fun observeCatalog(): Flow<List<MirrorConfig>> = catalog
 
@@ -503,6 +640,10 @@ class TweaksAndMirrorControlTest {
         }
 
         override fun observeRemovedNotices(): Flow<MirrorRemoved> = removed
+
+        override suspend fun markRemovedNoticeShown(notice: MirrorRemoved) {
+            shownNotices += notice
+        }
     }
 
     private object NoOpLogger : KomiStoreLogger {

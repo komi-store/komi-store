@@ -1,5 +1,7 @@
 package zed.rainxch.tweaks.presentation.mirror
 
+import zed.rainxch.core.domain.model.mirror.MirrorRemoved
+
 sealed interface MirrorPickerAction {
     data object OnNavigateBack : MirrorPickerAction
 
@@ -40,4 +42,8 @@ sealed interface MirrorPickerAction {
     data object OnRefreshCatalog : MirrorPickerAction
 
     data object OnDeployYourOwnClicked : MirrorPickerAction
+
+    data class OnRemovedNoticeShown(
+        val notice: MirrorRemoved,
+    ) : MirrorPickerAction
 }

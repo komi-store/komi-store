@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.merge
 import zed.rainxch.core.data.download.DownloadDirectoryFallbackKeys
-import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.secure.safeGetFlow
 import zed.rainxch.core.domain.system.FileLocationsProvider
 import java.io.File
@@ -176,47 +175,18 @@ class AndroidFileLocationsProvider(
 
     }
 
-    // Keep cache clearing strictly isolated from download directories so clearing app cache
-    // never deletes in-flight .part files or completed packages.
-    private fun tempCacheDir(): File = File(context.cacheDir, TEMP_CACHE_SUBDIR)
-
-    override fun getCacheSizeBytes(): Long = calculateDirSize(tempCacheDir())
-
-    override fun clearCacheFiles(): Boolean = deleteDirectoryContents(tempCacheDir())
-
-    // Cache clearing may scan both the external default and the internal fallback download
-    // directories, but it must only remove partial transfer artifacts (.part / .part.meta).
-    // Completed downloads and pending/parked APKs are never touched.
-    override fun clearDownloadCacheFiles(): Boolean {
-        val dirs =
-            buildSet {
-                add(internalDownloadsDirFile())
-                runCatching { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) }.getOrNull()?.let(::add)
-                runCatching {
-                    context.getExternalFilesDir(null)?.let { File(it, "downloads") }
-                }.getOrNull()?.let(::add)
-                _lastKnownExternalDir?.let { add(File(it)) }
-                _cachedDownloadsDir?.let { add(File(it)) }
-            }
-        var allDeleted = true
-        for (dir in dirs) {
-            if (!deletePartialArtifacts(dir)) allDeleted = false
-        }
-        return allDeleted
-    }
-
-    private fun deletePartialArtifacts(dir: File): Boolean {
-        if (!dir.isDirectory) return true
-        var allDeleted = true
-        dir.listFiles()?.forEach { file ->
-            if (file.isDirectory) {
-                if (!deletePartialArtifacts(file)) allDeleted = false
-            } else if (PartialNaming.isPartFile(file.name) || PartialNaming.isMetaFile(file.name)) {
-                if (!file.delete()) allDeleted = false
-            }
-        }
-        return allDeleted
-    }
+    override fun clearableFiles(): List<String> =
+        buildSet<File> {
+            add(File(context.cacheDir, TEMP_CACHE_SUBDIR))
+            add(internalDownloadsDirFile())
+            runCatching { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) }.getOrNull()?.let(::add)
+            runCatching {
+                context.getExternalFilesDir(null)?.let { File(it, "downloads") }
+            }.getOrNull()?.let(::add)
+            _lastKnownExternalDir?.let { add(File(it)) }
+            _cachedDownloadsDir?.let { add(File(it)) }
+        }.flatMap { dir -> dir.walkTopDown().filter { it.isFile } }
+            .map { it.absolutePath }
 
     private fun internalDownloadsDirFile(): File = File(context.filesDir, "downloads")
 
@@ -227,29 +197,6 @@ class AndroidFileLocationsProvider(
                 false,
             )
         }.getOrDefault(false)
-
-    private fun calculateDirSize(dir: File): Long {
-        if (!dir.exists()) return 0L
-        var size = 0L
-        dir.listFiles()?.forEach { file ->
-            size += if (file.isDirectory) calculateDirSize(file) else file.length()
-        }
-        return size
-    }
-
-    private fun deleteDirectoryContents(dir: File): Boolean {
-        if (!dir.exists()) return true
-        var allDeleted = true
-        dir.listFiles()?.forEach { file ->
-            if (file.isDirectory) {
-                if (!deleteDirectoryContents(file)) allDeleted = false
-                if (!file.delete()) allDeleted = false
-            } else {
-                if (!file.delete()) allDeleted = false
-            }
-        }
-        return allDeleted
-    }
 
     private companion object {
         const val TAG = "AndroidFileLocations"

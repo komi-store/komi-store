@@ -25,12 +25,6 @@ object BundledMirrors {
                 trafficKinds = RAW_FILE_ONLY,
             ),
             entry(
-                id = "ghfast_top",
-                name = "ghfast.top",
-                template = "https://ghfast.top/{url}",
-                type = MirrorType.COMMUNITY,
-            ),
-            entry(
                 id = "gh_proxy_com",
                 name = "gh-proxy.com",
                 template = "https://gh-proxy.com/{url}",

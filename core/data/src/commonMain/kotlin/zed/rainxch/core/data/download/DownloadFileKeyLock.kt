@@ -9,6 +9,7 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 // Serializes concurrent writes to the same destination/partial key before requesting a network
@@ -109,5 +110,10 @@ class DownloadFileKeyLock(
         const val FALLBACK_FILE_KEY_STUCK = "DownloadFileKeyStuck"
         const val STAGE_L1 = 1
         const val STAGE_L2 = 2
+
+        fun fileKey(
+            dir: File,
+            safeName: String,
+        ): String = "${dir.absolutePath}|$safeName"
     }
 }

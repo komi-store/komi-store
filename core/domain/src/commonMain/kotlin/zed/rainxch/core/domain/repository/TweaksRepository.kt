@@ -267,6 +267,8 @@ interface TweaksRepository {
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.
 const val SYSTEM_DEFAULT_DISPLAY_MODE_ID = 0
-const val MIN_CONCURRENT_REQUESTS = 1
+
+// With a limit of 1, a running download would block every other request.
+const val MIN_CONCURRENT_REQUESTS = 2
 const val MAX_CONCURRENT_REQUESTS = 32
 const val DEFAULT_MAX_CONCURRENT_REQUESTS = 12

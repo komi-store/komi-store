@@ -991,7 +991,9 @@ fun AppNavigation(
                                     onNavigateBack = { navController.popBackStack() },
                                     onOpenConnectivitySettings = {
                                         TweaksDeepLinkBus.requestConnectivitySection()
-                                        navController.navigate(GithubStoreGraph.TweaksScreen)
+                                        if (!navController.popBackStack<GithubStoreGraph.TweaksScreen>(inclusive = false)) {
+                                            navController.navigate(GithubStoreGraph.TweaksScreen)
+                                        }
                                     },
                                 )
                             }

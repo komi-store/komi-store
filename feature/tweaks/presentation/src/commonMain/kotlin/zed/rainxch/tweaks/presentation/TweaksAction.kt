@@ -372,4 +372,6 @@ sealed interface TweaksAction {
     data object OnExportCompletedDownloads : TweaksAction
 
     data object OnPickDownloadDirectory : TweaksAction
+
+    data object OnResetArchiveDirectory : TweaksAction
 }

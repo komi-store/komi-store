@@ -27,15 +27,34 @@ import kotlin.test.assertTrue
 
 class ProxyRepositorySingleKeyMigrationTest {
     @Test
-    fun fresh_install_returns_null_master_and_system_scope_defaults() =
+    fun fresh_install_makes_every_scope_follow_the_main_connection() =
         withTempEnv("proxy_fresh") { ksafe, dataStore ->
             val repo = ProxyRepositoryImpl(ksafe, dataStore, NoopLogger)
 
-            assertNull(repo.getMasterProxyConfig().first())
+            assertEquals(ProxyConfig.System, repo.getMasterProxyConfig().first())
             for (scope in ProxyScope.entries) {
                 assertEquals(ProxyConfig.System, repo.getProxyConfig(scope).first())
+                assertTrue(repo.getUseMaster(scope).first(), "$scope must follow the main connection")
             }
             assertTrue(ksafe.safeGet(ProxyRepositoryImpl.MIGRATION_MARKER_V3, false))
+        }
+
+    @Test
+    fun update_from_main_keeps_the_saved_choice_of_every_scope() =
+        withTempEnv("proxy_keep_flags") { ksafe, dataStore ->
+            ksafe.safePut(ProxyRepositoryImpl.MIGRATION_MARKER_V1, true)
+            ksafe.safePut(ProxyRepositoryImpl.MIGRATION_MARKER_MASTER_V2, true)
+            writeLegacyFiveKeys(ksafe, ProxyRepositoryImpl.LEGACY_MASTER_KEYS, type = "system")
+            ksafe.safePut(ProxyRepositoryImpl.useMasterKeyFor(ProxyScope.DISCOVERY), true)
+            ksafe.safePut(ProxyRepositoryImpl.useMasterKeyFor(ProxyScope.DOWNLOAD), false)
+            ksafe.safePut(ProxyRepositoryImpl.useMasterKeyFor(ProxyScope.TRANSLATION), true)
+
+            val repo = ProxyRepositoryImpl(ksafe, dataStore, NoopLogger)
+
+            assertEquals(ProxyConfig.System, repo.getMasterProxyConfig().first())
+            assertTrue(repo.getUseMaster(ProxyScope.DISCOVERY).first())
+            assertFalse(repo.getUseMaster(ProxyScope.DOWNLOAD).first())
+            assertTrue(repo.getUseMaster(ProxyScope.TRANSLATION).first())
         }
 
     @Test

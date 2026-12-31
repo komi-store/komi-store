@@ -27,6 +27,8 @@ import zed.rainxch.core.data.scheduling.createInMemoryNetworkGateway
 import zed.rainxch.core.data.secure.safePut
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorPreference
+import zed.rainxch.core.domain.model.mirror.MirrorStatus
+import zed.rainxch.core.domain.model.mirror.MirrorType
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
@@ -39,6 +41,17 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RouteSelectorTest {
+    private val secondMirror =
+        MirrorConfig(
+            id = "second_mirror",
+            name = "second.test",
+            urlTemplate = "https://second.test/{url}",
+            type = MirrorType.COMMUNITY,
+            status = MirrorStatus.OK,
+            latencyMs = null,
+            lastCheckedAt = null,
+        )
+
     @Test
     fun validate_custom_template_and_supported_kinds_are_consistent() {
         assertEquals(CustomTemplateValidationError.MUST_USE_HTTPS, MirrorRewriter.validateCustomTemplate("http://m.test/{url}"))
@@ -73,16 +86,16 @@ class RouteSelectorTest {
         assertEquals(listOf(MirrorConfig.DIRECT_ID), directAssetRoutes.map { it.id })
         assertEquals(listOf("github.com", "objects.githubusercontent.com"), directAssetRoutes.single().healthHosts)
 
-        val pinnedWithFallback = RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top"))
+        val pinnedWithFallback = RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com"))
         assertEquals(
-            listOf("ghfast_top", MirrorConfig.DIRECT_ID),
+            listOf("gh_proxy_com", MirrorConfig.DIRECT_ID),
             RouteSelector.compileAllowedRoutes(pinnedWithFallback, TrafficKind.RELEASE_ASSET).map { it.id },
         )
 
         val pinnedSnapshot =
-            RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true))
+            RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com", onlyThisMirror = true))
         val pinnedAssetRoutes = RouteSelector.compileAllowedRoutes(pinnedSnapshot, TrafficKind.RELEASE_ASSET)
-        assertEquals(listOf("ghfast_top"), pinnedAssetRoutes.map { it.id })
+        assertEquals(listOf("gh_proxy_com"), pinnedAssetRoutes.map { it.id })
         assertFalse(pinnedAssetRoutes.any { it.isDirect }, "onlyThisMirror PinnedSingle must never append Direct fallback")
 
         assertFalse(
@@ -116,12 +129,12 @@ class RouteSelectorTest {
             val gateway = createInMemoryNetworkGateway(clock)
             val snapshot =
                 RoutePlanSnapshot(
-                    preference = MirrorPreference.AutoPool(setOf("ghfast_top", "gh_proxy_com", "direct")),
-                    catalog = BundledMirrors.ALL,
+                    preference = MirrorPreference.AutoPool(setOf("second_mirror", "gh_proxy_com", "direct")),
+                    catalog = BundledMirrors.ALL + secondMirror,
                     measuredLatencies =
                         mapOf(
                             "direct" to 120,
-                            "ghfast_top" to 260,
+                            "second_mirror" to 260,
                             "gh_proxy_com" to 80,
                         ),
                 )
@@ -132,9 +145,9 @@ class RouteSelectorTest {
                     snapshot = snapshot,
                     kind = TrafficKind.RELEASE_ASSET,
                     gateway = gateway,
-                    stickyRouteId = "ghfast_top",
+                    stickyRouteId = "second_mirror",
                 )
-            assertEquals(listOf("ghfast_top", "gh_proxy_com", "direct"), stickyFirst.map { it.id })
+            assertEquals(listOf("second_mirror", "gh_proxy_com", "direct"), stickyFirst.map { it.id })
 
             // Suspend objects.githubusercontent.com -> Direct RELEASE_ASSET drops to Tier 2.
             val objectsEgress =
@@ -159,15 +172,15 @@ class RouteSelectorTest {
                     gateway = gateway,
                     stickyRouteId = "direct",
                 )
-            assertEquals(listOf("gh_proxy_com", "ghfast_top", "direct"), withUnhealthyDirect.map { it.id })
+            assertEquals(listOf("gh_proxy_com", "second_mirror", "direct"), withUnhealthyDirect.map { it.id })
 
-            // Physical exclusion: unchecking direct and gh_proxy_com leaves only ghfast_top.
+            // Physical exclusion: unchecking direct and gh_proxy_com leaves only second_mirror.
             val restricted =
                 snapshot.copy(
-                    preference = MirrorPreference.AutoPool(setOf("ghfast_top")),
+                    preference = MirrorPreference.AutoPool(setOf("second_mirror")),
                 )
             val onlyAllowed = RouteSelector.compileAllowedRoutes(restricted, TrafficKind.RELEASE_ASSET, gateway)
-            assertEquals(listOf("ghfast_top"), onlyAllowed.map { it.id })
+            assertEquals(listOf("second_mirror"), onlyAllowed.map { it.id })
         }
 
     @Test
@@ -197,8 +210,8 @@ class RouteSelectorTest {
                         scope = dataStoreScope,
                         produceFile = { File(tempDir, "prefs.preferences_pb") },
                     )
-                // Legacy KSafe state: Pinned ghfast_top + saved custom template.
-                ksafe.safePut("mirror_preferred_id", "ghfast_top")
+                // Legacy KSafe state: Pinned gh_proxy_com + saved custom template.
+                ksafe.safePut("mirror_preferred_id", "gh_proxy_com")
                 ksafe.safePut("mirror_custom_template", "https://my.mirror.test/{url}")
 
                 val repo =
@@ -211,7 +224,7 @@ class RouteSelectorTest {
                     )
 
                 assertEquals(
-                    MirrorPreference.PinnedSingle("ghfast_top"),
+                    MirrorPreference.PinnedSingle("gh_proxy_com"),
                     withTimeout(3_000L) { repo.observePreference().first() },
                 )
                 assertEquals(
@@ -228,26 +241,26 @@ class RouteSelectorTest {
                 assertEquals("https://my.mirror.test/{url}", repo.observeCustomTemplate().first())
                 val _ = repo.measureLatencies(userInitiated = true).getOrThrow()
                 assertTrue(MirrorConfig.DIRECT_ID in probedIds.last())
-                assertTrue("ghfast_top" in probedIds.last())
+                assertTrue("gh_proxy_com" in probedIds.last())
                 assertTrue(MirrorConfig.CUSTOM_ID in probedIds.last())
 
                 // AutoPool measureLatencies ("Pick fastest") probes all effective mirrors so the user can pick the fastest.
-                repo.setPreference(MirrorPreference.AutoPool(setOf("ghfast_top", MirrorConfig.CUSTOM_ID)))
+                repo.setPreference(MirrorPreference.AutoPool(setOf("gh_proxy_com", MirrorConfig.CUSTOM_ID)))
                 assertEquals(
-                    MirrorPreference.AutoPool(setOf("ghfast_top", MirrorConfig.CUSTOM_ID)),
+                    MirrorPreference.AutoPool(setOf("gh_proxy_com", MirrorConfig.CUSTOM_ID)),
                     withTimeout(3_000L) {
                         repo.observePreference().first { it is MirrorPreference.AutoPool }
                     },
                 )
                 val _ = repo.measureLatencies(userInitiated = true).getOrThrow()
-                assertTrue("ghfast_top" in probedIds.last())
+                assertTrue("gh_proxy_com" in probedIds.last())
                 assertTrue(MirrorConfig.CUSTOM_ID in probedIds.last())
                 assertTrue(MirrorConfig.DIRECT_ID in probedIds.last())
 
                 // Attempting to remove the last RELEASE_ASSET route (keeping only RAW_FILE fastly_jsdelivr) must be rejected.
                 repo.setPreference(MirrorPreference.AutoPool(setOf("fastly_jsdelivr")))
                 assertEquals(
-                    MirrorPreference.AutoPool(setOf("ghfast_top", MirrorConfig.CUSTOM_ID)),
+                    MirrorPreference.AutoPool(setOf("gh_proxy_com", MirrorConfig.CUSTOM_ID)),
                     repo.observePreference().first(),
                 )
             } finally {

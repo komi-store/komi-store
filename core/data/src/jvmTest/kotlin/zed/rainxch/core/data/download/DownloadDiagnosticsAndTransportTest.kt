@@ -375,10 +375,6 @@ class DownloadDiagnosticsAndTransportTest {
         override fun setInternalDownloadFallbackActive(active: Boolean) = Unit
 
         override fun setExecutableIfNeeded(path: String) = Unit
-
-        override fun getCacheSizeBytes(): Long = 0L
-
-        override fun clearCacheFiles(): Boolean = true
     }
 
     private object NoOpVerifier : DigestVerifier {

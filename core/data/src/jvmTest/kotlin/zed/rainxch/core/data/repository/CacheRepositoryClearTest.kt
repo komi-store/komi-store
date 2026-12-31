@@ -1,0 +1,194 @@
+package zed.rainxch.core.data.repository
+
+import eu.anifantakis.lib.ksafe.KSafe
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import zed.rainxch.core.data.cache.CacheManager
+import zed.rainxch.core.data.download.CustomFolderDownloads
+import zed.rainxch.core.data.download.DownloadFileKeyLock
+import zed.rainxch.core.data.download.PartialNaming
+import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
+import zed.rainxch.core.data.services.DesktopFileLocationsProvider
+import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.system.DownloadOrchestrator
+import zed.rainxch.core.domain.system.DownloadSpec
+import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.InstallOutcome
+import zed.rainxch.core.domain.system.InstallPolicy
+import zed.rainxch.core.domain.system.OrchestratedDownload
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class CacheRepositoryClearTest {
+    @Test
+    fun clear_deletes_finished_installers_and_the_size_matches() =
+        withFixture {
+            val installer = file(downloads, "owner_repo_app.exe", size = 100)
+            val leftover = file(downloads, PartialNaming.part("owner_repo_old.exe"), size = 20)
+            val old = file(appDownloads, "owner_repo_older.exe", size = 3)
+
+            assertEquals(123L, repository().observeCacheSize().first())
+            assertTrue(repository().clearCache())
+
+            assertFalse(installer.exists())
+            assertFalse(leftover.exists())
+            assertFalse(old.exists())
+            assertEquals(0L, repository().observeCacheSize().first())
+        }
+
+    @Test
+    fun clear_keeps_what_is_downloading_or_waiting_to_be_installed() =
+        withFixture {
+            val waiting = file(downloads, "owner_repo_waiting.apk")
+            db.installedAppDao.insertApp(testApp().copy(pendingInstallFilePath = waiting.absolutePath))
+            val paused = file(downloads, PartialNaming.part("owner_repo_paused.exe"))
+            val pausedMeta = file(downloads, PartialNaming.meta("owner_repo_paused.exe"))
+            val ready = file(downloads, "owner_repo_ready.exe")
+            val done = file(downloads, "owner_repo_done.exe")
+            orchestrator.downloads.value =
+                listOf(
+                    download("paused.exe", DownloadStage.Paused),
+                    download("ready.exe", DownloadStage.AwaitingInstall, ready),
+                    download("done.exe", DownloadStage.Completed, done),
+                ).associateBy { it.packageName }
+            val running = file(downloads, PartialNaming.part("owner_repo_running.exe"))
+
+            fileKeyLock.withFileKeyLock(DownloadFileKeyLock.fileKey(downloads, "owner_repo_running.exe")) {
+                assertEquals(done.length(), repository().observeCacheSize().first())
+                assertTrue(repository().clearCache())
+            }
+
+            listOf(waiting, paused, pausedMeta, ready, running).forEach { assertTrue(it.exists(), it.name) }
+            assertFalse(done.exists())
+        }
+
+    @Test
+    fun clear_deletes_only_komis_own_files_in_a_custom_folder() =
+        withFixture {
+            val ownFile = file(customFolder, "holiday.mp4", size = 500)
+            val installer = file(customFolder, "owner_repo_app.exe", size = 40)
+            customFolderDownloads.add(installer)
+
+            assertEquals(40L, repository().observeCacheSize().first())
+            assertTrue(repository().clearCache())
+
+            assertTrue(ownFile.exists())
+            assertFalse(installer.exists())
+            assertEquals(emptyList(), customFolderDownloads.paths())
+        }
+
+    @Test
+    fun one_locked_file_does_not_stop_clear() =
+        withFixture {
+            val files = listOf("a.exe", "b.exe", "c.exe").map { file(downloads, it, size = 10) }
+            val repository = repository(deleteFile = { it.name != "b.exe" && it.delete() })
+
+            assertFalse(repository.clearCache())
+
+            assertEquals(listOf(false, true, false), files.map { it.exists() })
+            assertEquals(10L, repository.observeCacheSize().first())
+        }
+
+    private fun withFixture(block: suspend Fixture.() -> Unit) =
+        runBlocking {
+            val fixture = Fixture(Files.createTempDirectory("komi-clear").toFile())
+            try {
+                fixture.block()
+            } finally {
+                fixture.close()
+            }
+        }
+
+    private class Fixture(
+        private val root: File,
+    ) {
+        val downloads = File(root, "downloads").apply { mkdirs() }
+        val appDownloads = File(root, "app-downloads").apply { mkdirs() }
+        val customFolder = File(root, "custom").apply { mkdirs() }
+        val db = inMemoryDatabase()
+        val orchestrator = FakeOrchestrator()
+        val fileKeyLock = DownloadFileKeyLock()
+        private val ksafe = KSafe(fileName = "clear_prefs", baseDir = root)
+        private val files =
+            DesktopFileLocationsProvider(
+                platform = Platform.WINDOWS,
+                appDownloadsDirOverride = appDownloads,
+                userDownloadsDirOverride = downloads,
+                tempCacheDirOverride = File(root, "temp"),
+            )
+        val customFolderDownloads = CustomFolderDownloads(ksafe, files)
+
+        fun repository(deleteFile: (File) -> Boolean = { it.delete() }) =
+            CacheRepositoryImpl(
+                logger = NoopLogger,
+                fileLocationsProvider = files,
+                cacheManager = CacheManager(db.cacheDao),
+                installedAppsDao = db.installedAppDao,
+                downloadOrchestrator = orchestrator,
+                fileKeyLock = fileKeyLock,
+                customFolderDownloads = customFolderDownloads,
+                deleteFile = deleteFile,
+            )
+
+        fun file(
+            dir: File,
+            name: String,
+            size: Int = 8,
+        ): File = File(dir, name).apply { writeBytes(ByteArray(size)) }
+
+        fun download(
+            assetName: String,
+            stage: DownloadStage,
+            file: File? = null,
+        ): OrchestratedDownload =
+            OrchestratedDownload(
+                id = assetName,
+                packageName = assetName,
+                repoOwner = "owner",
+                repoName = "repo",
+                displayAppName = "App",
+                assetName = assetName,
+                assetSize = 8L,
+                downloadUrl = "https://example.test/$assetName",
+                releaseTag = "v1",
+                filePath = file?.absolutePath,
+                installPolicy = InstallPolicy.DeferUntilUserAction,
+                stage = stage,
+                progressPercent = null,
+            )
+
+        fun close() {
+            db.close()
+            ksafe.close()
+            root.deleteRecursively()
+        }
+    }
+
+    private class FakeOrchestrator : DownloadOrchestrator {
+        override val downloads = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
+
+        override fun observe(packageName: String): Flow<OrchestratedDownload?> = MutableStateFlow(null)
+
+        override suspend fun enqueue(spec: DownloadSpec): String = spec.packageName
+
+        override suspend fun downgradeToDeferred(packageName: String) = Unit
+
+        override suspend fun cancel(packageName: String) = Unit
+
+        override suspend fun resume(packageName: String) = Unit
+
+        override suspend fun retry(packageName: String) = Unit
+
+        override suspend fun discard(packageName: String) = Unit
+
+        override suspend fun installPending(packageName: String): InstallOutcome? = null
+
+        override fun dismiss(packageName: String) = Unit
+    }
+}

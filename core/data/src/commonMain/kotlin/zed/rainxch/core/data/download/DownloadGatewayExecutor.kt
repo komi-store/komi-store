@@ -50,7 +50,7 @@ class DownloadGatewayExecutor(
         emit: suspend (DownloadProgress) -> Unit,
         evictConnections: () -> Unit = {},
     ) {
-        val fileKey = "${request.targetDir.absolutePath}|${request.safeName}"
+        val fileKey = DownloadFileKeyLock.fileKey(request.targetDir, request.safeName)
         val queued = queuedProgress(request, bytesOnDisk = 0L)
         var waited = false
         fileKeyLock.withFileKeyLock(

@@ -23,12 +23,15 @@ data class MirrorPickerState(
     val isTesting: Boolean = false,
     val testResult: TestResult? = null,
     val isRefreshing: Boolean = false,
+    // Pinned was tapped but no mirror is picked yet, so the saved preference still applies.
+    val isChoosingPinnedMirror: Boolean = false,
 ) {
     val routingMode: MirrorRoutingMode
         get() =
-            when (preference) {
-                MirrorPreference.DirectOnly -> MirrorRoutingMode.DIRECT_ONLY
-                is MirrorPreference.AutoPool -> MirrorRoutingMode.AUTO_POOL
-                is MirrorPreference.PinnedSingle -> MirrorRoutingMode.PINNED_SINGLE
+            when {
+                isChoosingPinnedMirror -> MirrorRoutingMode.PINNED_SINGLE
+                preference is MirrorPreference.AutoPool -> MirrorRoutingMode.AUTO_POOL
+                preference is MirrorPreference.PinnedSingle -> MirrorRoutingMode.PINNED_SINGLE
+                else -> MirrorRoutingMode.DIRECT_ONLY
             }
 }

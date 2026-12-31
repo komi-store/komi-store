@@ -22,6 +22,7 @@ class AtomicFileFinalizer(
     private val backoffDelaysMs: List<Long> = DEFAULT_BACKOFF_DELAYS_MS,
     private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
     private val moveAction: (File, File) -> Unit = DownloadTransferSupport::moveAtomicDefault,
+    private val onFinalized: suspend (File) -> Unit = {},
 ) {
     @Suppress("CyclomaticComplexMethod", "ThrowsCount", "InstanceOfCheckForException")
     suspend fun finalizePart(
@@ -48,6 +49,7 @@ class AtomicFileFinalizer(
             try {
                 moveAction(partFile, destination)
                 metaFile.delete()
+                onFinalized(destination)
                 return
             } catch (e: CancellationException) {
                 throw e

@@ -48,6 +48,7 @@ import zed.rainxch.githubstore.core.presentation.res.mirror_custom_configured
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_dialog_title
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_label
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_not_configured
+import zed.rainxch.githubstore.core.presentation.res.mirror_fastest_chosen
 import zed.rainxch.githubstore.core.presentation.res.mirror_latency_local
 import zed.rainxch.githubstore.core.presentation.res.mirror_measure_active
 import zed.rainxch.githubstore.core.presentation.res.mirror_measure_active_sub
@@ -59,10 +60,12 @@ import zed.rainxch.githubstore.core.presentation.res.mirror_mode_direct_only
 import zed.rainxch.githubstore.core.presentation.res.mirror_mode_direct_only_desc
 import zed.rainxch.githubstore.core.presentation.res.mirror_mode_pinned_single
 import zed.rainxch.githubstore.core.presentation.res.mirror_mode_pinned_single_desc
+import zed.rainxch.githubstore.core.presentation.res.mirror_no_mirror_responded
 import zed.rainxch.githubstore.core.presentation.res.mirror_open_connectivity_settings
 import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest
 import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest_sub
 import zed.rainxch.githubstore.core.presentation.res.mirror_picker_title
+import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_choose_hint
 import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_only_this_mirror
 import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_only_this_mirror_desc
 import zed.rainxch.githubstore.core.presentation.res.mirror_pool_min_release_hint
@@ -107,9 +110,28 @@ fun MirrorPickerRoot(
                     toastState.warning(
                         getString(
                             Res.string.mirror_removed_toast,
-                            event.displayName,
+                            event.notice.displayName,
                         ),
                     )
+                    viewModel.onAction(MirrorPickerAction.OnRemovedNoticeShown(event.notice))
+                }
+            }
+
+            is MirrorPickerEvent.FastestMirrorChosen -> {
+                coroutineScope.launch {
+                    val name =
+                        if (event.mirror.id == MirrorConfig.CUSTOM_ID) {
+                            getString(Res.string.mirror_custom_dialog_title)
+                        } else {
+                            event.mirror.name
+                        }
+                    toastState.success(getString(Res.string.mirror_fastest_chosen, name, event.latencyMs))
+                }
+            }
+
+            MirrorPickerEvent.NoMirrorResponded -> {
+                coroutineScope.launch {
+                    toastState.warning(getString(Res.string.mirror_no_mirror_responded))
                 }
             }
 
@@ -177,7 +199,12 @@ fun MirrorPickerRoot(
             )
 
             KomiText(
-                text = modeDescription(mode),
+                text =
+                    if (state.isChoosingPinnedMirror) {
+                        stringResource(Res.string.mirror_pinned_choose_hint)
+                    } else {
+                        modeDescription(mode)
+                    },
                 role = KomiTextRole.Body,
                 color = colors.onSurfaceVariant,
             )

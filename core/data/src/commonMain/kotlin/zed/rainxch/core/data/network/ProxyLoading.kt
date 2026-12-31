@@ -31,7 +31,6 @@ fun createPlatformHttpClient(
     proxyConfigFlow: StateFlow<ProxyConfig?>,
     maxRequests: Int? = null,
     maxRequestsPerHost: Int? = null,
-    trustUserCertificates: Boolean = false,
 ): HttpClient {
     val loaded = proxyConfigFlow.value
     if (loaded != null) {
@@ -39,11 +38,10 @@ fun createPlatformHttpClient(
             proxyConfig = loaded,
             maxRequests = maxRequests,
             maxRequestsPerHost = maxRequestsPerHost,
-            trustUserCertificates = trustUserCertificates,
         )
     }
 
-    val engine = ProxyLoadingEngine(proxyConfigFlow, maxRequests, maxRequestsPerHost, trustUserCertificates)
+    val engine = ProxyLoadingEngine(proxyConfigFlow, maxRequests, maxRequestsPerHost)
     return HttpClient(engine) { install(waitForProxy(engine)) }
 }
 
@@ -71,7 +69,6 @@ private class ProxyLoadingEngine(
     private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     private val maxRequests: Int?,
     private val maxRequestsPerHost: Int?,
-    private val trustUserCertificates: Boolean,
 ) : HttpClientEngineBase("proxy-loading") {
     override val config = HttpClientEngineConfig()
     override val supportedCapabilities = setOf(HttpTimeoutCapability)
@@ -89,7 +86,6 @@ private class ProxyLoadingEngine(
                     proxyConfig = proxyConfigFlow.awaitLoaded(),
                     maxRequests = maxRequests,
                     maxRequestsPerHost = maxRequestsPerHost,
-                    trustUserCertificates = trustUserCertificates,
                 ).engine.also { loadedEngine = it }
         }
 }

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,8 +31,10 @@ import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.UpdateScheduleManager
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -158,9 +161,114 @@ class TweaksDownloadDirectoryTest {
             }
         }
 
+    @Test
+    fun eachFolderResetClearsOnlyItsOwnSetting() =
+        runBlocking {
+            val calls = CopyOnWriteArrayList<String>()
+            val tweaks =
+                Proxy.newProxyInstance(
+                    TweaksRepository::class.java.classLoader,
+                    arrayOf(TweaksRepository::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "setDownloadDirectory" -> {
+                            calls += "archives=${args[0]}"
+                            Unit
+                        }
+
+                        "setCustomDownloadDirectory", "resetDownloadDirectoryToDefault" -> {
+                            calls += "downloads"
+                            Unit
+                        }
+
+                        else -> {
+                            null
+                        }
+                    }
+                } as TweaksRepository
+            val resolver =
+                object : DownloadTargetResolver {
+                    override suspend fun resolveForNewDownload(): DownloadTargetSnapshot = DownloadTargetSnapshot(directoryPath = "default")
+
+                    override suspend fun verifyWritable(snapshot: DownloadTargetSnapshot): TargetDirectoryStatus =
+                        TargetDirectoryStatus.Ready
+
+                    override fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = flowOf(DownloadDirectoryStatus())
+                }
+            val viewModel = createViewModel(tweaks = tweaks, resolver = resolver)
+            val store = attachToStore(viewModel)
+            try {
+                viewModel.onAction(TweaksAction.OnResetArchiveDirectory)
+                withTimeout(5_000L) {
+                    while (calls.isEmpty()) delay(10L)
+                }
+                assertEquals(listOf("archives=null"), calls.toList())
+
+                viewModel.onAction(TweaksAction.OnResetDownloadDirectory)
+                withTimeout(5_000L) {
+                    while (calls.size < 2) delay(10L)
+                }
+                assertEquals(listOf("archives=null", "downloads"), calls.toList())
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun archiveExportCountsTheFilesThatCouldNotBeCopied() =
+        runBlocking {
+            val root = Files.createTempDirectory("komi-tweaks-export").toFile()
+            try {
+                val downloads = File(root, "downloads").apply { mkdirs() }
+                listOf("first.apk", "locked.apk", "third.apk").forEach { File(downloads, it).writeText("apk") }
+                val resolver =
+                    object : DownloadTargetResolver {
+                        override suspend fun resolveForNewDownload(): DownloadTargetSnapshot =
+                            DownloadTargetSnapshot(directoryPath = downloads.absolutePath)
+
+                        override suspend fun verifyWritable(snapshot: DownloadTargetSnapshot): TargetDirectoryStatus =
+                            TargetDirectoryStatus.Ready
+
+                        override fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = flowOf(DownloadDirectoryStatus())
+                    }
+                val exporter =
+                    object : DownloadArchiveExporter {
+                        override suspend fun exportCompletedDownload(
+                            sourceFilePath: String,
+                            destinationUri: String,
+                        ): Result<Unit> =
+                            if (sourceFilePath.endsWith("locked.apk")) {
+                                Result.failure(IOException("locked"))
+                            } else {
+                                Result.success(Unit)
+                            }
+                    }
+                val savedDestination = loadArchiveDestinationUri()
+                val viewModel =
+                    createViewModel(
+                        tweaks = stub(TweaksRepository::class.java),
+                        resolver = resolver,
+                        exporter = exporter,
+                    )
+                val store = attachToStore(viewModel)
+                try {
+                    viewModel.onAction(TweaksAction.OnArchiveDestinationPicked(File(root, "archive").absolutePath))
+                    viewModel.onAction(TweaksAction.OnExportCompletedDownloads)
+                    val event = withTimeout(5_000L) { viewModel.events.first() }
+                    assertEquals(TweaksEvent.OnArchiveExportFinished(exported = 2, total = 3), event)
+                } finally {
+                    store.clear()
+                    saveArchiveDestinationUri(savedDestination)
+                }
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
     private fun createViewModel(
         tweaks: TweaksRepository,
         resolver: DownloadTargetResolver,
+        exporter: DownloadArchiveExporter = stub(DownloadArchiveExporter::class.java),
     ): TweaksViewModel =
         TweaksViewModel(
             tweaksRepository = tweaks,
@@ -178,7 +286,7 @@ class TweaksDownloadDirectoryTest {
             shareManager = stub(ShareManager::class.java),
             updateTasks = stub(UpdateTasks::class.java),
             downloadTargetResolver = resolver,
-            downloadArchiveExporter = stub(DownloadArchiveExporter::class.java),
+            downloadArchiveExporter = exporter,
             fileLocationsProvider = stub(FileLocationsProvider::class.java),
         )
 

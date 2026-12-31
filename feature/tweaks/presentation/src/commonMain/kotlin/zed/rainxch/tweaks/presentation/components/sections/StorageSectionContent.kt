@@ -68,7 +68,7 @@ fun storageSectionContent(
                             )
                             if (folder != null) {
                                 KomiButton(
-                                    onClick = { onAction(TweaksAction.OnResetDownloadDirectory) },
+                                    onClick = { onAction(TweaksAction.OnResetArchiveDirectory) },
                                     label = stringResource(Res.string.tweaks_storage_download_dir_reset),
                                     variant = KomiButtonVariant.Text,
                                     size = KomiButtonSize.Sm,

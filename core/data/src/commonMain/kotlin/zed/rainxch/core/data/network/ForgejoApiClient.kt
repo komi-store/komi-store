@@ -34,7 +34,7 @@ class ForgejoApiClient private constructor(
         hostTokenRepository: HostTokenRepository,
     ) : this(
         baseUrl = baseUrlFor(host),
-        client = buildForgejoClient(host, baseUrlFor(host), proxyConfig, hostTokenRepository),
+        client = buildForgejoClient(baseUrlFor(host), proxyConfig, hostTokenRepository),
     )
 
     constructor(
@@ -44,10 +44,7 @@ class ForgejoApiClient private constructor(
     ) : this(
         baseUrl = baseUrlFor(host),
         client =
-            createPlatformHttpClient(
-                proxyConfigFlow = proxyConfigFlow,
-                trustUserCertificates = CustomForgeTlsPolicy.allowsUserCa(host),
-            ).config {
+            createPlatformHttpClient(proxyConfigFlow).config {
                 configureForgejoClient(baseUrlFor(host), hostTokenRepository)
             },
     )
@@ -125,15 +122,11 @@ class ForgejoApiClient private constructor(
         private fun baseUrlFor(host: String): String = "https://$host/api/v1"
 
         private fun buildForgejoClient(
-            host: String,
             baseUrl: String,
             proxyConfig: ProxyConfig,
             hostTokenRepository: HostTokenRepository,
         ): HttpClient =
-            createPlatformHttpClient(
-                proxyConfig = proxyConfig,
-                trustUserCertificates = CustomForgeTlsPolicy.allowsUserCa(host),
-            ).config {
+            createPlatformHttpClient(proxyConfig).config {
                 configureForgejoClient(baseUrl, hostTokenRepository)
             }
 

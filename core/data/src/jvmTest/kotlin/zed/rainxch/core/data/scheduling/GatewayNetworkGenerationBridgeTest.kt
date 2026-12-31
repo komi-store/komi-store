@@ -61,7 +61,7 @@ class GatewayNetworkGenerationBridgeTest {
 
                 ProxyManager.setRoutePlan(
                     RoutePlanSnapshot(
-                        preference = MirrorPreference.PinnedSingle("ghfast_top"),
+                        preference = MirrorPreference.PinnedSingle("gh_proxy_com"),
                     ),
                 )
                 withTimeout(2_000L) {
@@ -97,7 +97,7 @@ class GatewayNetworkGenerationBridgeTest {
             assertEquals(ProxyManager.REASON_PROXY_CHANGED, gateway.reasons.lastOrNull())
 
             ProxyManager.setRoutePlan(
-                RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top")),
+                RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com")),
             )
             dispatcher.runAll()
             assertEquals(before + 2, gateway.generation)

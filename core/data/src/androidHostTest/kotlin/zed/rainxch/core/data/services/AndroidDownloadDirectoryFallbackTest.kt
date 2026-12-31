@@ -6,7 +6,9 @@ import android.content.Context
 import android.net.Uri
 import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -19,23 +21,31 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.download.CustomFolderDownloads
 import zed.rainxch.core.data.download.DownloadDirectoryFallbackKinds
 import zed.rainxch.core.data.download.DownloadFailureException
+import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.data.local.db.dao.CacheDao
+import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
+import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.repository.CacheRepositoryImpl
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.FileLocationsProvider
+import zed.rainxch.core.domain.system.OrchestratedDownload
 import java.io.File
+import java.lang.reflect.Proxy
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -98,7 +108,7 @@ class AndroidDownloadDirectoryFallbackTest {
     }
 
     @Test
-    fun clear_cache_removes_leftovers_from_old_external_and_internal_directories() {
+    fun clearable_files_come_from_the_external_and_the_internal_directory() {
         val provider = AndroidFileLocationsProvider(context, ksafe)
         val external = File(provider.appDownloadsDir()).apply { mkdirs() }
         val internal = File(provider.internalDownloadsDir()).apply { mkdirs() }
@@ -111,17 +121,12 @@ class AndroidDownloadDirectoryFallbackTest {
         val oldInternalPart =
             File(internal, PartialNaming.part("owner_repo_parked.apk")).apply { writeBytes(ByteArray(8)) }
 
-        assertTrue(provider.clearDownloadCacheFiles())
-
-        assertTrue(oldExternal.exists(), "completed APKs must survive clearCache")
-        assertTrue(oldInternal.exists(), "pending/parked APKs must survive clearCache")
-        assertFalse(oldExternalPart.exists(), "orphan external .part files must be cleaned")
-        assertFalse(oldExternalMeta.exists(), "orphan external .part.meta files must be cleaned")
-        assertFalse(oldInternalPart.exists(), "orphan internal .part files must be cleaned")
+        val expected = listOf(oldExternal, oldInternal, oldExternalPart, oldExternalMeta, oldInternalPart)
+        assertTrue(provider.clearableFiles().containsAll(expected.map { it.absolutePath }))
     }
 
     @Test
-    fun cache_repository_clear_cache_never_deletes_completed_or_parked_apks() =
+    fun clear_cache_deletes_completed_apks_and_keeps_parked_ones() =
         runBlocking {
             val provider = AndroidFileLocationsProvider(context, ksafe)
             val external = File(provider.appDownloadsDir()).apply { mkdirs() }
@@ -139,12 +144,21 @@ class AndroidDownloadDirectoryFallbackTest {
                     logger = NoOpLogger,
                     fileLocationsProvider = provider,
                     cacheManager = CacheManager(FakeCacheDao()),
+                    installedAppsDao =
+                        stub<InstalledAppDao>("getAllInstalledApps", flowOf(listOf(parkedApp(parked.absolutePath)))),
+                    downloadOrchestrator =
+                        stub<DownloadOrchestrator>(
+                            "getDownloads",
+                            MutableStateFlow(emptyMap<String, OrchestratedDownload>()),
+                        ),
+                    fileKeyLock = DownloadFileKeyLock(),
+                    customFolderDownloads = CustomFolderDownloads(ksafe, provider),
                 )
 
-            repository.clearCache()
+            assertTrue(repository.clearCache())
 
-            assertTrue(completed.exists(), "completed APK must survive clearCache")
-            assertTrue(parked.exists(), "pending/parked APK must survive clearCache")
+            assertFalse(completed.exists(), "a finished APK must be deleted")
+            assertTrue(parked.exists(), "an APK that waits to be installed must survive clearCache")
             assertFalse(externalPart.exists(), "old external orphan partial must be cleaned")
             assertFalse(internalPart.exists(), "internal orphan partial must be cleaned")
             assertFalse(internalMeta.exists(), "internal orphan sidecar must be cleaned")
@@ -454,6 +468,44 @@ private object NoOpDigestVerifier : DigestVerifier {
     ): String? = null
 }
 
+private inline fun <reified T : Any> stub(
+    getter: String,
+    value: Any,
+): T =
+    Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
+        check(method.name == getter) { "Unexpected call: ${method.name}" }
+        value
+    } as T
+
+private fun parkedApp(path: String) =
+    InstalledAppEntity(
+        packageName = "com.example.app",
+        repoId = 42L,
+        repoName = "repo",
+        repoOwner = "owner",
+        repoOwnerAvatarUrl = "",
+        repoDescription = null,
+        primaryLanguage = null,
+        repoUrl = "https://example.test/owner/repo",
+        installedVersion = "1.0.0",
+        installedAssetName = null,
+        installedAssetUrl = null,
+        latestVersion = null,
+        latestAssetName = null,
+        latestAssetUrl = null,
+        latestAssetSize = null,
+        appName = "App",
+        installSource = InstallSource.THIS_APP,
+        signingFingerprint = null,
+        installedAt = 0L,
+        lastCheckedAt = 0L,
+        lastUpdatedAt = 0L,
+        isUpdateAvailable = false,
+        systemArchitecture = "AARCH64",
+        fileExtension = "apk",
+        pendingInstallFilePath = path,
+    )
+
 private class TwoDirectoryFileLocations(
     private val external: File,
     private val internal: File,
@@ -479,10 +531,6 @@ private class TwoDirectoryFileLocations(
     }
 
     override fun setExecutableIfNeeded(path: String) = Unit
-
-    override fun getCacheSizeBytes(): Long = 0L
-
-    override fun clearCacheFiles(): Boolean = true
 }
 
 private class RecordingFallbackReporter : DiagnosticReporter {

@@ -775,7 +775,7 @@ class TweaksRepositoryImpl(
         private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"
         private const val K_INTERNAL_DOWNLOAD_FALLBACK =
             DownloadDirectoryFallbackKeys.INTERNAL_FALLBACK_ACTIVE
-        private const val K_CUSTOM_DOWNLOAD_DIRECTORY = "custom_download_directory"
+        private const val K_CUSTOM_DOWNLOAD_DIRECTORY = "live_download_directory"
         private const val K_CONTENT_WIDTH = "content_width"
         private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
         private const val K_MAX_CONCURRENT_REQUESTS = "max_concurrent_requests"

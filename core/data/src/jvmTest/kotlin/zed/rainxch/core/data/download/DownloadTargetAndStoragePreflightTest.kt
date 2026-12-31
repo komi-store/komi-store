@@ -3,11 +3,9 @@ package zed.rainxch.core.data.download
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
 import zed.rainxch.core.data.services.DesktopDownloader
-import zed.rainxch.core.data.services.DesktopFileLocationsProvider
 import zed.rainxch.core.data.services.FakeFileLocations
 import zed.rainxch.core.data.services.FakeTokenStore
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
-import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.network.DownloadTargetSnapshot
 import zed.rainxch.core.domain.network.TargetDirectoryStatus
 import zed.rainxch.core.domain.scheduling.FailureCode
@@ -222,6 +220,7 @@ class DownloadTargetAndStoragePreflightTest {
                 val meta1 = File(dir, PartialNaming.meta("win.exe")).apply { writeText("size=6") }
                 val delays1 = CopyOnWriteArrayList<Long>()
                 val tries1 = AtomicInteger(0)
+                val finished = CopyOnWriteArrayList<File>()
                 val finalizer1 =
                     AtomicFileFinalizer(
                         delayFn = { delays1.add(it) },
@@ -231,12 +230,14 @@ class DownloadTargetAndStoragePreflightTest {
                             }
                             DownloadTransferSupport.moveAtomicDefault(src, dst)
                         },
+                        onFinalized = { finished.add(it) },
                     )
                 finalizer1.finalizePart(part1, dest1, meta1, "win-1")
                 assertEquals(listOf(100L, 300L), delays1)
                 assertTrue(dest1.exists())
                 assertFalse(part1.exists())
                 assertFalse(meta1.exists())
+                assertEquals(listOf(dest1), finished.toList())
 
                 // Case 2: Persistent lock exhausts all 3 retries (100, 300, 800), keeps .part, reports WARN.
                 val part2 = File(dir, PartialNaming.part("stuck.exe")).apply { writeBytes("keep-me".toByteArray()) }
@@ -269,34 +270,4 @@ class DownloadTargetAndStoragePreflightTest {
                 dir.deleteRecursively()
             }
         }
-
-    @Test
-    fun clearCacheFilesNeverDeletesDownloadDirectoriesOrInFlightPartFiles() {
-        val root = Files.createTempDirectory("komi-cache-isolation").toFile()
-        try {
-            val appDownloads = File(root, "app-downloads").apply { mkdirs() }
-            val userDownloads = File(root, "user-downloads").apply { mkdirs() }
-            val tempCache = File(root, "temp-cache").apply { mkdirs() }
-
-            val activePart = File(userDownloads, "app.apk.part").apply { writeBytes(ByteArray(128)) }
-            val completedApp = File(appDownloads, "installed.apk").apply { writeBytes(ByteArray(256)) }
-            val tempFile = File(tempCache, "scratch.tmp").apply { writeBytes(ByteArray(64)) }
-
-            val provider =
-                DesktopFileLocationsProvider(
-                    platform = Platform.WINDOWS,
-                    appDownloadsDirOverride = appDownloads,
-                    userDownloadsDirOverride = userDownloads,
-                    tempCacheDirOverride = tempCache,
-                )
-
-            assertEquals(64L, provider.getCacheSizeBytes(), "Cache size must count only temp cache dir")
-            assertTrue(provider.clearCacheFiles())
-            assertFalse(tempFile.exists(), "Temp cache must be cleared")
-            assertTrue(activePart.exists(), "In-flight .part in userDownloadsDir must remain untouched")
-            assertTrue(completedApp.exists(), "Files in appDownloadsDir must remain untouched")
-        } finally {
-            root.deleteRecursively()
-        }
-    }
 }

@@ -146,7 +146,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
             val dir = Files.createTempDirectory("komi-digest-no-direct").toFile()
             try {
                 ProxyManager.setRoutePlan(
-                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true)),
+                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com", onlyThisMirror = true)),
                 )
                 val corruptFile = File(dir, "laurent22_joplin_joplin-3.4.1.apk").apply { writeText("bad-bytes") }
                 val downloader =

@@ -1,7 +1,9 @@
 package zed.rainxch.core.data.di
 
 import org.koin.core.module.Module
+import org.koin.core.qualifier.named
 import zed.rainxch.core.data.download.AtomicFileFinalizer
+import zed.rainxch.core.data.download.CustomFolderDownloads
 import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.network.CoilHttpClientProvider
@@ -152,8 +154,17 @@ private fun Module.registerSceneAndMediaPolicies() {
     }
 
     single {
+        CustomFolderDownloads(
+            ksafe = get(qualifier = named("prefs")),
+            fileLocationsProvider = get(),
+        )
+    }
+
+    single {
+        val customFolderDownloads = get<CustomFolderDownloads>()
         AtomicFileFinalizer(
             reporter = get(),
+            onFinalized = { file -> customFolderDownloads.add(file) },
         )
     }
 }
