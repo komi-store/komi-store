@@ -253,6 +253,10 @@ class HomeViewModel(
         sceneScope.launch { _events.send(HomeEvent.OnScrollToListTop) }
         if (!cache.getValue(chart).loaded) {
             loadChart(chart, isRefresh = false)
+        } else {
+            // These belong to the chart that was left and would keep this one from loading more.
+            loadMoreJob?.cancel()
+            _state.update { it.copy(isLoading = false, isRefreshing = false, isLoadingMore = false, errorMessage = null) }
         }
     }
 
@@ -289,7 +293,7 @@ class HomeViewModel(
     private fun loadMore() {
         val c = cache.getValue(selectedChart)
         if (!c.hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
-        _state.update { it.copy(isLoadingMore = true) }
+        _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
         loadMoreJob =
             sceneScope.launch {
                 fetchPage(selectedChart, page = c.nextPage, replace = false, forceRefresh = false)
@@ -347,8 +351,7 @@ class HomeViewModel(
                         isLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
-                        errorMessage =
-                            it.errorMessage ?: t.toLoadErrorMessage(Res.string.home_failed_to_load_repositories),
+                        errorMessage = t.toLoadErrorMessage(Res.string.home_failed_to_load_repositories),
                     )
                 }
             }

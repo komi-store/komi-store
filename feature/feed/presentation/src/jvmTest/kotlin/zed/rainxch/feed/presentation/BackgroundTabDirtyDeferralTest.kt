@@ -42,6 +42,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -281,6 +282,91 @@ class BackgroundTabDirtyDeferralTest {
                 store.clear()
             }
         }
+
+    @Test
+    fun aFailedNextPageKeepsTheCardsShowsAnErrorAndLoadsOnRetry() =
+        runBlocking {
+            val requestedPages = CopyOnWriteArrayList<Int>()
+            val feedRepo =
+                object : FeedRepository {
+                    override suspend fun getFeed(
+                        platform: DiscoveryPlatform,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Result<FeedPage> {
+                        requestedPages += page
+                        if (requestedPages.size == 2) return Result.failure(IOException("offline"))
+                        return Result.success(
+                            FeedPage(items = listOf(repo(page.toLong())), page = page, hasMore = page == 1, rotation = "r1"),
+                        )
+                    }
+
+                    override suspend fun markShown(repoIds: List<Long>) = Unit
+                }
+            val vm = createFeedViewModel(feedRepo, InMemoryFilterStore(), FakeSceneRegistry())
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading || vm.state.value.repos.size != 1) delay(10L)
+                }
+
+                vm.onAction(FeedAction.OnLoadMore)
+                withTimeout(5_000L) {
+                    while (vm.state.value.errorMessage == null) delay(10L)
+                }
+                assertEquals(1, vm.state.value.repos.size)
+                assertTrue(vm.state.value.hasMore)
+                assertTrue(!vm.state.value.isLoadingMore)
+
+                vm.onAction(FeedAction.OnLoadMore)
+                withTimeout(5_000L) {
+                    while (vm.state.value.repos.size != 2) delay(10L)
+                }
+                assertNull(vm.state.value.errorMessage)
+                assertEquals(listOf(1, 2, 2), requestedPages.toList())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    private class InMemoryFilterStore : BrowseFilterStore {
+        override val platform = MutableStateFlow(DiscoveryPlatform.All)
+        override val category = MutableStateFlow(FeedCategory.All)
+
+        override fun setPlatform(platform: DiscoveryPlatform) {
+            this.platform.value = platform
+        }
+
+        override fun setCategory(category: FeedCategory) {
+            this.category.value = category
+        }
+    }
+
+    private fun repo(id: Long) =
+        GithubRepoSummary(
+            id = id,
+            name = "app-$id",
+            fullName = "acme/app-$id",
+            owner =
+                GithubUser(
+                    id = 1L,
+                    login = "acme",
+                    avatarUrl = "https://example.invalid/a.png",
+                    htmlUrl = "https://github.com/acme",
+                ),
+            description = "Sample app",
+            defaultBranch = "main",
+            htmlUrl = "https://github.com/acme/app-$id",
+            stargazersCount = 10,
+            forksCount = 1,
+            language = "Kotlin",
+            topics = emptyList(),
+            releasesUrl = "https://api.github.com/repos/acme/app-$id/releases",
+            updatedAt = "2026-01-01T00:00:00Z",
+        )
 
     private fun createFeedViewModel(
         feedRepo: FeedRepository,

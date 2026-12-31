@@ -201,26 +201,36 @@ private fun LazyStaggeredGridScope.feedItems(
         }
     } else if (status.errorMessage != null) {
         item(key = "discovery_load_more_error", span = StaggeredGridItemSpan.FullLine) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                KomiText(
-                    text = status.errorMessage,
-                    role = KomiTextRole.Body,
-                    color = LocalPersonality.current.colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                KomiButton(
-                    onClick = onLoadMore,
-                    label = stringResource(Res.string.home_retry),
-                    variant = KomiButtonVariant.Outline,
-                )
-            }
+            DiscoveryLoadMoreError(message = status.errorMessage, onRetry = onLoadMore)
         }
     } else if (!status.hasMore) {
         item(key = "discovery_end_cap", span = StaggeredGridItemSpan.FullLine) { DiscoveryEndCap() }
+    }
+}
+
+// The end of a list that could not load more: it asks again only when Retry is tapped.
+@Composable
+fun DiscoveryLoadMoreError(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        KomiText(
+            text = message,
+            role = KomiTextRole.Body,
+            color = LocalPersonality.current.colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        KomiButton(
+            onClick = onRetry,
+            label = stringResource(Res.string.home_retry),
+            variant = KomiButtonVariant.Outline,
+        )
     }
 }
 

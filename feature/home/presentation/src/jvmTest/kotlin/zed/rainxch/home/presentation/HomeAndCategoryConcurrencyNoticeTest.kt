@@ -55,6 +55,8 @@ import zed.rainxch.home.domain.model.TopicCategory
 import zed.rainxch.home.domain.repository.HomeRepository
 import zed.rainxch.home.presentation.categorylist.CategoryListAction
 import zed.rainxch.home.presentation.categorylist.CategoryListViewModel
+import zed.rainxch.home.presentation.model.ChartTab
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -451,6 +453,110 @@ class HomeAndCategoryConcurrencyNoticeTest {
                     requestedPlatforms.toList(),
                 )
                 assertTrue(!registry.isDirty(SceneSlot.ChartsTab))
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun aFailedNextPageShowsAnErrorOnItsChartOnlyAndLoadsOnRetry() =
+        runBlocking {
+            val trendingPages = CopyOnWriteArrayList<Int>()
+            val homeRepo =
+                object : HomeRepository {
+                    override fun getTrendingRepositories(
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> =
+                        flow {
+                            trendingPages += page
+                            if (trendingPages.size == 2) throw IOException("offline")
+                            emit(
+                                PaginatedDiscoveryRepositories(
+                                    repos = listOf(sampleRepo(page.toLong())),
+                                    hasMore = true,
+                                    nextPageIndex = page + 1,
+                                ),
+                            )
+                        }
+
+                    override fun getHotReleaseRepositories(
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> =
+                        flowOf(
+                            PaginatedDiscoveryRepositories(
+                                repos = listOf(sampleRepo(50L)),
+                                hasMore = true,
+                                nextPageIndex = 2,
+                            ),
+                        )
+
+                    override fun getMostPopular(
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override fun searchByTopic(
+                        searchKeywords: String,
+                        platforms: Set<DiscoveryPlatform>,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override fun getTopicRepositories(
+                        topic: TopicCategory,
+                        platforms: Set<DiscoveryPlatform>,
+                        forceRefresh: Boolean,
+                    ): Flow<PaginatedDiscoveryRepositories> = emptyFlow()
+
+                    override suspend fun getRepositoryById(id: Long): GithubRepoSummary? = null
+                }
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow: StateFlow<GatewayUiStatus> = MutableStateFlow(GatewayUiStatus())
+                }
+            val vm = createHomeViewModel(homeRepo, observer)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+
+            suspend fun awaitCards(vararg ids: Long) =
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading ||
+                        vm.state.value.isLoadingMore ||
+                        vm.state.value.repos
+                            .map { it.id } != ids.toList()
+                    ) {
+                        delay(10L)
+                    }
+                }
+            try {
+                awaitCards(1L)
+                vm.onAction(HomeAction.OnChartSelected(ChartTab.Releases))
+                awaitCards(50L)
+                vm.onAction(HomeAction.OnChartSelected(ChartTab.Trending))
+                awaitCards(1L)
+
+                vm.onAction(HomeAction.OnLoadMore)
+                withTimeout(5_000L) {
+                    while (vm.state.value.errorMessage == null) delay(10L)
+                }
+                awaitCards(1L)
+                assertTrue(vm.state.value.hasMore)
+
+                vm.onAction(HomeAction.OnChartSelected(ChartTab.Releases))
+                awaitCards(50L)
+                assertNull(vm.state.value.errorMessage)
+
+                vm.onAction(HomeAction.OnChartSelected(ChartTab.Trending))
+                vm.onAction(HomeAction.OnLoadMore)
+                awaitCards(1L, 2L)
+                assertNull(vm.state.value.errorMessage)
+                assertEquals(listOf(1, 2, 2), trendingPages.toList())
             } finally {
                 collectJob.cancel()
                 store.clear()
