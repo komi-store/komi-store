@@ -27,7 +27,6 @@ expect fun createPlatformHttpClient(
     proxyConfig: ProxyConfig,
     maxRequests: Int? = null,
     maxRequestsPerHost: Int? = null,
-    trustUserCertificates: Boolean = false,
 ): HttpClient
 
 internal const val DEFAULT_USER_AGENT = "GithubStore/1.0 (KMP)"

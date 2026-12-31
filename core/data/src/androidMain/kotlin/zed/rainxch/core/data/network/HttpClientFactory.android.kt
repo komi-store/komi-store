@@ -12,17 +12,11 @@ actual fun createPlatformHttpClient(
     proxyConfig: ProxyConfig,
     maxRequests: Int?,
     maxRequestsPerHost: Int?,
-    trustUserCertificates: Boolean,
 ): HttpClient =
     HttpClient(OkHttp) {
         engine {
             config {
                 applyPlatformTls()
-                if (trustUserCertificates) {
-                    AndroidUserCaTrustManager.getOrNull()?.let { chain ->
-                        sslSocketFactory(chain.socketFactory, chain.trustManager)
-                    }
-                }
                 OkHttpClientSupport.configureProxy(this, proxyConfig)
                 if (maxRequests != null || maxRequestsPerHost != null) {
                     val customDispatcher =
