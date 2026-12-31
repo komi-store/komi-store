@@ -172,9 +172,9 @@ class DetailsApkGateTest {
                     }
                 }
 
-                withTimeout(5_000L) {
-                    env.vm.state.first { st -> st.installLogs.any { it.result == LogResult.Error("no space") } }
-                }
+                val failed =
+                    withTimeout(5_000L) { env.vm.state.first { st -> st.installLogs.any { it.result is LogResult.Error } } }
+                assertTrue(failed.installLogs.any { it.result == LogResult.Error("no space") })
             } finally {
                 collectJob.cancel()
                 env.store.clear()
