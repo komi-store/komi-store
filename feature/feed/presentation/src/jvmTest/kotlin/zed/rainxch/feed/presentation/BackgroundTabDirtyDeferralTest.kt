@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -40,6 +41,7 @@ import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import java.io.IOException
@@ -339,6 +341,7 @@ class BackgroundTabDirtyDeferralTest {
     fun aFailedNextPageKeepsTheCardsShowsAnErrorAndLoadsOnRetry() =
         runBlocking {
             val requestedPages = CopyOnWriteArrayList<Int>()
+            val retries = CopyOnWriteArrayList<Boolean>()
             val feedRepo =
                 object : FeedRepository {
                     override suspend fun getFeed(
@@ -347,6 +350,7 @@ class BackgroundTabDirtyDeferralTest {
                         forceRefresh: Boolean,
                     ): Result<FeedPage> {
                         requestedPages += page
+                        retries += currentCoroutineContext()[UserRetry] != null
                         if (requestedPages.size == 2) return Result.failure(IOException("offline"))
                         return Result.success(
                             FeedPage(items = listOf(repo(page.toLong())), page = page, hasMore = page == 1, rotation = "r1"),
@@ -378,6 +382,7 @@ class BackgroundTabDirtyDeferralTest {
                 }
                 assertNull(vm.state.value.errorMessage)
                 assertEquals(listOf(1, 2, 2), requestedPages.toList())
+                assertEquals(listOf(false, false, true), retries.toList())
             } finally {
                 collectJob.cancel()
                 store.clear()
