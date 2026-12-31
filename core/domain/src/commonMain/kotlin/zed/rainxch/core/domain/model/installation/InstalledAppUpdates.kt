@@ -173,7 +173,7 @@ private fun InstalledApp.sameTagRebuildStillPending(
     landedDigest: String?,
 ): Boolean {
     val eligible =
-        detectAssetRebuildsInRelease &&
+        (detectAssetRebuildsInRelease || VersionCoordinate.classify(landedTag).isMutableRollingSlot) &&
             !VersionMath.isExactSameVersion(latestVersion, skippedReleaseTag) &&
             VersionMath.isExactSameVersion(landedTag, latestVersion)
     val assetIdDelta = if (eligible) sameReleaseAssetIdDelta(landedReleaseId, landedAssetId) else null
