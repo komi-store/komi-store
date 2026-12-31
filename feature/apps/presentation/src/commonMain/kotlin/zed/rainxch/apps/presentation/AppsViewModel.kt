@@ -104,7 +104,7 @@ import zed.rainxch.core.presentation.utils.CoalescedProgressDispatcher
 import zed.rainxch.core.presentation.utils.DEFAULT_PROGRESS_COALESCE_WINDOW_MS
 import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
 import zed.rainxch.core.presentation.utils.formatFileSize
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.io.File
 import kotlin.time.Clock
@@ -796,11 +796,12 @@ class AppsViewModel(
                             throw e
                         } catch (e: Exception) {
                             logger.warn("Smart match retry failed for ${app.packageName}: ${e.message}")
+                            val message = e.toLoadErrorMessage(Res.string.link_smart_search_failed)
                             _state.update {
                                 it.copy(
                                     linkSearchLoading = false,
                                     linkWaitingForNetwork = false,
-                                    linkSearchError = e.message ?: "search failed",
+                                    linkSearchError = message,
                                 )
                             }
                         }
@@ -1690,7 +1691,7 @@ class AppsViewModel(
                                 if (target.fromStoredMatch) storedMatchFailures += app.packageName
                                 updateAppState(
                                     app.packageName,
-                                    UpdateState.Error(orchestratorResult.message ?: "Download failed"),
+                                    UpdateState.Error(orchestratorResult.message ?: getString(Res.string.download_failed)),
                                 )
                                 return@launch
                             }
@@ -1759,9 +1760,10 @@ class AppsViewModel(
                                 } catch (revertEx: Exception) {
                                     logger.error("Failed to revert handoff timestamp: ${revertEx.message}")
                                 }
+                                logger.error("Update failed for ${app.packageName}: ${e.message}")
                                 updateAppState(
                                     app.packageName,
-                                    UpdateState.Error(e.message ?: "Update failed"),
+                                    UpdateState.Error(e.toLoadErrorMessage(Res.string.reviews_error_generic)),
                                 )
                                 return@launch
                             }
@@ -1847,18 +1849,10 @@ class AppsViewModel(
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on error: ${clearEx.message}")
                     }
-                    updateAppState(
-                        app.packageName,
-                        UpdateState.Error(e.message ?: "Update failed"),
-                    )
+                    val message = e.toLoadErrorMessage(Res.string.reviews_error_generic)
+                    updateAppState(app.packageName, UpdateState.Error(message))
                     _events.send(
-                        AppsEvent.ShowError(
-                            getString(
-                                Res.string.failed_to_update,
-                                app.appName,
-                                e.message ?: "",
-                            ),
-                        ),
+                        AppsEvent.ShowError(getString(Res.string.failed_to_update, app.appName, message)),
                     )
                 } finally {
                     activeUpdates.remove(app.packageName)
@@ -1928,7 +1922,7 @@ class AppsViewModel(
                         AppsEvent.ShowError(
                             getString(
                                 Res.string.update_all_failed,
-                                e.toUserMessage(Res.string.error_unknown),
+                                e.toLoadErrorMessage(Res.string.reviews_error_generic),
                             ),
                         ),
                     )
@@ -2357,7 +2351,7 @@ class AppsViewModel(
                             if (target.fromStoredMatch) storedMatchFailures += app.packageName
                             updateAppState(
                                 app.packageName,
-                                UpdateState.Error(result.message ?: "Download failed"),
+                                UpdateState.Error(result.message ?: getString(Res.string.download_failed)),
                             )
                         }
 
@@ -2380,7 +2374,7 @@ class AppsViewModel(
                     reportMissingRelease(app, e)
                 } catch (e: Exception) {
                     logger.error("Downloading ${app.packageName} again failed: ${e.message}")
-                    updateAppState(app.packageName, UpdateState.Error(e.message ?: "Download failed"))
+                    updateAppState(app.packageName, UpdateState.Error(e.toLoadErrorMessage(Res.string.download_failed)))
                 } finally {
                     activeUpdates.remove(app.packageName)
                     syncAppsWithOrchestratorSnapshot()
@@ -2572,11 +2566,12 @@ class AppsViewModel(
                     throw e
                 } catch (e: Exception) {
                     logger.warn("Smart match failed for ${app.packageName}: ${e.message}")
+                    val message = e.toLoadErrorMessage(Res.string.link_smart_search_failed)
                     _state.update {
                         it.copy(
                             linkSearchLoading = false,
                             linkWaitingForNetwork = false,
-                            linkSearchError = e.message ?: "search failed",
+                            linkSearchError = message,
                         )
                     }
                 }
@@ -2915,12 +2910,13 @@ class AppsViewModel(
                 throw e
             } catch (e: Exception) {
                 logger.error("Failed to link app: ${e.message}")
+                val message = e.toLoadErrorMessage(Res.string.external_import_error_link_failed)
                 _state.update {
                     it.copy(
                         linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
+                        repoValidationError = message,
                     )
                 }
             }
@@ -2966,7 +2962,7 @@ class AppsViewModel(
                     AppsEvent.ShowError(
                         getString(
                             Res.string.export_failed,
-                            e.message ?: "",
+                            getString(Res.string.reviews_error_generic),
                         ),
                     ),
                 )
@@ -2995,7 +2991,8 @@ class AppsViewModel(
             throw e
         } catch (e: Exception) {
             logger.error("Import failed: ${e.message}")
-            _events.send(AppsEvent.ShowError(getString(Res.string.import_failed, e.message ?: "")))
+            val message = e.toLoadErrorMessage(Res.string.reviews_error_generic)
+            _events.send(AppsEvent.ShowError(getString(Res.string.import_failed, message)))
         } finally {
             _state.update { it.copy(isImporting = false) }
         }
@@ -3014,7 +3011,7 @@ class AppsViewModel(
                 logger.error("Obtainium export failed: ${e.message}")
                 _events.send(
                     AppsEvent.ShowError(
-                        getString(Res.string.export_failed, e.message ?: ""),
+                        getString(Res.string.export_failed, getString(Res.string.reviews_error_generic)),
                     ),
                 )
             } finally {

@@ -42,6 +42,7 @@ import zed.rainxch.core.domain.system.RepoMatchResult
 import zed.rainxch.core.domain.system.RepoMatchSource
 import zed.rainxch.core.domain.system.RepoMatchSuggestion
 import zed.rainxch.core.domain.utils.RepositoryUrlParser
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.external_import_error_link_failed
 import zed.rainxch.githubstore.core.presentation.res.external_import_error_link_network
@@ -217,7 +218,7 @@ class ExternalImportViewModel(
                         logger.warn("Retry match session failed: ${e.message}")
                         _events.send(
                             ExternalImportEvent.ShowError(
-                                e.message ?: getString(Res.string.external_import_error_scan_failed_default),
+                                e.toLoadErrorMessage(Res.string.external_import_error_scan_failed_default),
                             ),
                         )
                     }
@@ -457,21 +458,18 @@ class ExternalImportViewModel(
                     throw e
                 } catch (e: Exception) {
                     logger.error("External import scan failed: ${e.message}")
+                    val message = e.toLoadErrorMessage(Res.string.external_import_error_scan_failed_default)
                     _state.update {
                         it.copy(
                             phase = ImportPhase.Idle,
-                            errorMessage = e.message,
+                            errorMessage = message,
                             scanStartedAtMs = null,
                             isSkipAvailable = false,
                             isWaitingForNetwork = false,
                             waitingForNetworkCount = 0,
                         )
                     }
-                    _events.send(
-                        ExternalImportEvent.ShowError(
-                            e.message ?: getString(Res.string.external_import_error_scan_failed_default),
-                        ),
-                    )
+                    _events.send(ExternalImportEvent.ShowError(message))
                 } finally {
                     skipRevealJob?.cancel()
                     skipRevealJob = null
@@ -610,14 +608,14 @@ class ExternalImportViewModel(
                     onFailure = { e ->
                         if (e is CancellationException) throw e
                         logger.error("Search override failed for '$query': ${e.message}")
-                        val fallback = getString(Res.string.external_import_search_error_default)
+                        val message = e.toLoadErrorMessage(Res.string.external_import_search_error_default)
                         _state.update {
                             if (it.activeSearchPackage != packageName) {
                                 it
                             } else {
                                 it.copy(
                                     isSearching = false,
-                                    searchError = e.message ?: fallback,
+                                    searchError = message,
                                     searchResults = persistentListOf(),
                                 )
                             }

@@ -1,6 +1,7 @@
 package zed.rainxch.core.presentation.utils
 
 import kotlinx.coroutines.runBlocking
+import zed.rainxch.core.domain.model.error.InstallPermissionException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.FailureCode
@@ -10,6 +11,7 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
+import zed.rainxch.githubstore.core.presentation.res.install_permission_needed
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
 import java.io.IOException
@@ -90,5 +92,6 @@ class ErrorMessagesTest {
         assertSame(Res.string.gateway_auth_required_message, auth.loadErrorResource(Res.string.failed_to_load))
         assertSame(Res.string.gateway_cooldown_active_message_short, busy.loadErrorResource(Res.string.failed_to_load))
         assertSame(Res.string.failed_to_load, server.loadErrorResource(Res.string.failed_to_load))
+        assertSame(Res.string.install_permission_needed, InstallPermissionException().loadErrorResource(Res.string.failed_to_load))
     }
 }

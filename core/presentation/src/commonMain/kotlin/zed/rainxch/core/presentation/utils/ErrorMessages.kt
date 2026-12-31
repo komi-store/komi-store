@@ -2,6 +2,7 @@ package zed.rainxch.core.presentation.utils
 
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.model.error.InstallPermissionException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
@@ -10,6 +11,7 @@ import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offlin
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
+import zed.rainxch.githubstore.core.presentation.res.install_permission_needed
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
 import java.io.IOException
@@ -118,6 +120,10 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
 
         this is GatewayAccessDeniedException -> {
             notice.toMessageResource()
+        }
+
+        this is InstallPermissionException -> {
+            Res.string.install_permission_needed
         }
 
         rawMessage != null && rawMessage.contains("anonDirectRestricted") -> {

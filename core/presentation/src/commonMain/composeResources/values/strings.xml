@@ -299,6 +299,7 @@
 
     <!-- External installer -->
     <string name="install_permission_unavailable">Install permission unavailable</string>
+    <string name="install_permission_needed">Allow Komi Store to install apps in the settings, then try again.</string>
     <string name="install_permission_blocked_message">The APK was downloaded successfully but this device doesn't allow direct installation. Would you like to open it with an external installer?</string>
     <string name="open_with_external_installer">Open with external installer</string>
     <string name="external_installer_description">Use a third-party app to install the APK</string>

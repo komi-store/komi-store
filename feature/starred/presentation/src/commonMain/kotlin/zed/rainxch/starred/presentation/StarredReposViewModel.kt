@@ -25,7 +25,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.starred.presentation.mappers.toStarredRepositoryUi
 import zed.rainxch.starred.presentation.model.StarredRepositoryUi
@@ -205,7 +205,7 @@ class StarredReposViewModel(
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
                         val subtitle = lastSyncSubtitle(_state.value.lastSyncTime)
-                        val message = error.toUserMessage(Res.string.sync_starred_failed)
+                        val message = error.toLoadErrorMessage(Res.string.sync_starred_failed)
                         _state.update {
                             it.copy(
                                 isSyncing = false,
@@ -242,7 +242,7 @@ class StarredReposViewModel(
                         }
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
-                        val message = error.toUserMessage(StarredRes.string.starred_load_more_failed)
+                        val message = error.toLoadErrorMessage(StarredRes.string.starred_load_more_failed)
                         _state.update {
                             it.copy(
                                 isLoadingMore = false,
