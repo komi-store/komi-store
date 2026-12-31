@@ -317,6 +317,8 @@ class BackgroundTabDirtyDeferralTest {
                 withTimeout(5_000L) {
                     while (requestedPlatforms.size < 2) delay(10L)
                 }
+                // The request can arrive before the page has noted that it is loading.
+                delay(80L)
                 vm.onSceneInvisible()
                 assertTrue(
                     vm.state.value.repos

@@ -2,6 +2,7 @@ package zed.rainxch.favourites.presentation.import
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -73,7 +74,13 @@ class ImportStarsAddAllTest {
             assertEquals(setOf(1L), favourites.ids())
 
             limited = false
-            viewModel.onAction(ImportStarsAction.OnAddAll)
+            // The paused run may still be finishing, and a tap does nothing until it has.
+            withTimeout(TIMEOUT_MS) {
+                while (viewModel.state.value.isAddAllPaused) {
+                    viewModel.onAction(ImportStarsAction.OnAddAll)
+                    delay(10L)
+                }
+            }
             val done = awaitState { !it.isBulkAdding && !it.hasMore }
             assertFalse(done.isAddAllPaused)
             assertFalse(done.rateLimited)
