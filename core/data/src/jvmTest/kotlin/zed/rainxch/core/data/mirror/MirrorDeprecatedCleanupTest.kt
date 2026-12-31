@@ -125,6 +125,24 @@ class MirrorDeprecatedCleanupTest {
         }
 
     @Test
+    fun a_dead_mirror_that_was_pinned_before_the_auto_pool_leaves_the_pool_alone() =
+        runBlocking {
+            withMirrorFixture(
+                prepare = { ksafe ->
+                    ksafe.safePut("mirror_routing_mode", "auto_pool")
+                    ksafe.safePut("mirror_auto_pool_ids", "direct,gh_proxy_com")
+                    ksafe.safePut("mirror_preferred_id", "ghfast_top")
+                },
+            ) { repository, ksafe ->
+                val _ = withTimeout(3_000L) { repository.observeCatalog().first { it.isNotEmpty() } }
+
+                assertEquals(MirrorPreference.AutoPool(setOf("direct", "gh_proxy_com")), repository.observePreference().first())
+                assertEquals("direct", ksafe.safeGet("mirror_preferred_id", ""))
+                assertNull(withTimeoutOrNull(200L) { repository.observeRemovedNotices().first() })
+            }
+        }
+
+    @Test
     fun a_custom_mirror_on_a_dead_host_is_reset_with_a_notice() =
         runBlocking {
             for (host in listOf("ghfast.top", "github.moeyy.xyz", "ghps.cc", "gh.api.99988866.xyz")) {
