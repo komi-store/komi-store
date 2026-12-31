@@ -28,6 +28,8 @@ internal interface SqlRow {
     fun text(column: Int): String
 
     fun int(column: Int): Int
+
+    fun long(column: Int): Long
 }
 
 internal inline fun <T> SqlConnection.useConnection(block: (SqlConnection) -> T): T =
@@ -46,6 +48,9 @@ internal fun SqlConnection.columnsOf(
             while (rows.step()) add(rows.text(1))
         }
     }
+
+internal fun SqlConnection.hasRows(table: String): Boolean =
+    query(DatabaseSql.hasRows(table)) { rows -> rows.step() && rows.int(0) == 1 }
 
 private class BundledSqlConnection(
     private val connection: SQLiteConnection,
@@ -66,6 +71,8 @@ private class BundledSqlConnection(
                     override fun text(column: Int): String = statement.getText(column)
 
                     override fun int(column: Int): Int = statement.getInt(column)
+
+                    override fun long(column: Int): Long = statement.getLong(column)
                 },
             )
         }

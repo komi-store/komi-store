@@ -1,6 +1,5 @@
 package zed.rainxch.core.data.local.db.compat
 
-@Suppress("TooGenericExceptionCaught")
 internal class SqliteTableCopier(
     private val openConnection: (String) -> SqlConnection,
 ) : DatabaseTableCopier {
@@ -29,29 +28,41 @@ internal class SqliteTableCopier(
                 targetColumns = tables.associateWith { table -> connection.columnsOf(TARGET_SCHEMA, table) },
                 sourceColumns = tables.associateWith { table -> connection.columnsOf(SOURCE_SCHEMA, table) },
             )
-        val unreadable =
+        val incomplete =
             plan.copiedTables
                 .zip(plan.statements)
-                .filterNot { (_, statement) -> copyTable(connection, statement) }
+                .filterNot { (table, statement) -> copyTable(connection, table, statement) }
                 .map { (table, _) -> table }
-        return TableCopyResult(plan.copiedTables - unreadable.toSet(), plan.skippedTables + unreadable)
+        return TableCopyResult(
+            copiedTables = plan.copiedTables - incomplete.toSet(),
+            skippedTables = plan.skippedTables + incomplete,
+            filledTables = plan.copiedTables.filterTo(mutableSetOf()) { table -> connection.hasRows(table) },
+        )
     }
 
-    // One transaction per table: after a damaged page SQLite refuses every further write in the same
-    // transaction, and a damaged table must not cost the readable ones.
+    // Every statement commits on its own: after a damaged page SQLite refuses each further write in the same
+    // transaction, and what is damaged must not cost what can be read.
     private fun copyTable(
         connection: SqlConnection,
+        table: String,
         statement: String,
     ): Boolean {
+        if (succeeds { connection.execute(statement) }) return true
         connection.execute(DatabaseSql.BEGIN_TRANSACTION)
-        return try {
-            connection.execute(statement)
-            connection.execute(DatabaseSql.COMMIT_TRANSACTION)
-            true
-        } catch (failure: Exception) {
-            val _ = runCatching { connection.execute(DatabaseSql.ROLLBACK_TRANSACTION) }
-            if (failure.isStorageFailure()) throw failure
-            false
-        }
+        val stretches = connection.readableRowIds(table)
+        val _ = runCatching { connection.execute(DatabaseSql.ROLLBACK_TRANSACTION) }
+        stretches.forEach { rowIds -> copyRows(connection, statement, rowIds) }
+        return false
+    }
+
+    // The content of a long row lies on pages of its own, so a listed row can still be unreadable.
+    private fun copyRows(
+        connection: SqlConnection,
+        statement: String,
+        rowIds: List<Long>,
+    ) {
+        val isCopied = succeeds { connection.execute(DatabaseSql.onlyRows(statement, rowIds)) }
+        if (isCopied || rowIds.size == 1) return
+        rowIds.chunked((rowIds.size + 1) / 2).forEach { half -> copyRows(connection, statement, half) }
     }
 }

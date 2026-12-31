@@ -9,8 +9,7 @@ internal object DatabaseSql {
 
     // Without it SQLite rejects a cut off file as a whole, although most of its tables can still be read.
     const val TOLERATE_DAMAGE = "PRAGMA writable_schema = ON"
-    const val BEGIN_TRANSACTION = "BEGIN IMMEDIATE"
-    const val COMMIT_TRANSACTION = "COMMIT"
+    const val BEGIN_TRANSACTION = "BEGIN"
     const val ROLLBACK_TRANSACTION = "ROLLBACK"
 
     const val TABLE_NAMES =
@@ -37,6 +36,22 @@ internal object DatabaseSql {
         return "INSERT INTO $TARGET_SCHEMA.$quotedTable ($quotedColumns) " +
             "SELECT $quotedColumns FROM $SOURCE_SCHEMA.$quotedTable"
     }
+
+    // Without the limit SQLite looks for one more row, and after the last row before a damaged page that fails.
+    fun onlyRows(
+        insert: String,
+        rowIds: List<Long>,
+    ): String = "$insert WHERE rowid BETWEEN ${rowIds.first()} AND ${rowIds.last()} LIMIT ${rowIds.size}"
+
+    fun rowIds(
+        table: String,
+        range: LongRange,
+        isAscending: Boolean,
+    ): String =
+        "SELECT rowid FROM $SOURCE_SCHEMA.${quote(table)} WHERE rowid BETWEEN ${range.first} AND ${range.last} " +
+            "ORDER BY rowid ${if (isAscending) "ASC" else "DESC"}"
+
+    fun hasRows(table: String): String = "SELECT EXISTS (SELECT 1 FROM $TARGET_SCHEMA.${quote(table)})"
 
     private fun quote(identifier: String): String = "\"${identifier.replace("\"", "\"\"")}\""
 }
