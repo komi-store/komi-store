@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
@@ -833,16 +834,9 @@ class DefaultDownloadOrchestratorParkTest {
         val notified = mutableListOf<String>()
         val hosts = mutableListOf<String?>()
 
-        override fun notifyPending(
-            packageName: String,
-            repoOwner: String,
-            repoName: String,
-            sourceHost: String?,
-            appName: String,
-            versionTag: String,
-        ) {
-            notified += packageName
-            hosts += sourceHost
+        override fun notifyPending(notice: PendingInstallNotice) {
+            notified += notice.packageName
+            hosts += notice.sourceHost
         }
 
         override fun clearPending(packageName: String) = Unit
