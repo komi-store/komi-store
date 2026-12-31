@@ -355,7 +355,7 @@ internal class GatewayBucketLedger(
         holderJob: Job?,
     ): NetworkGateway.Admission {
         val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
-        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindowFor(egress.source)
+        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindowFor(egress)
         val requestWindowMs = dynamicProfile?.requestWindowMs ?: config.requestWindowMs
         checkRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)?.let { deferAtMs ->
             return NetworkGateway.Admission.DeferUntil(monotonicAtMs = deferAtMs, reason = "requestWindow")

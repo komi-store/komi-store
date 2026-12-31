@@ -122,6 +122,23 @@ class NetworkGatewayTest {
         }
 
     @Test
+    fun an_update_check_of_a_big_library_leaves_the_backend_open_for_a_page_with_many_requests() =
+        runBlocking {
+            val gateway = gateway(clock = FakeMonotonicClock(initialMonotonicMs = 1_000L))
+            val check = egress(host = "backend.test", group = "backend", source = NetworkSource.UpdateCheck)
+            val page = egress(host = "backend.test", group = "backend", source = NetworkSource.Details)
+            val github = egress(host = "api.github.com", group = "github-core:auth#1", source = NetworkSource.Details)
+
+            repeat(135) { gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(check, CONTEXT)).lease) }
+            assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(check, CONTEXT))
+            repeat(45) { gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(page, CONTEXT)).lease) }
+            assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(page, CONTEXT))
+
+            repeat(60) { gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(github, CONTEXT)).lease) }
+            assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(github, CONTEXT))
+        }
+
+    @Test
     fun control_pool_is_isolated_from_full_data_pool_and_business_zombies() =
         runBlocking {
             val gateway =
