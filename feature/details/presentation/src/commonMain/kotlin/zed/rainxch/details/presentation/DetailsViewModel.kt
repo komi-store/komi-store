@@ -522,6 +522,7 @@ class DetailsViewModel(
 
             DetailsAction.OnDismissDowngradeWarning -> {
                 dismissDowngradeWarning()
+                dropDeclinedDownload()
             }
 
             DetailsAction.OnConfirmDowngradeInstall -> {
@@ -554,6 +555,7 @@ class DetailsViewModel(
             DetailsAction.OnConfirmDowngradeUninstall -> {
                 val warning = _state.value.downgradeWarning ?: return
                 dismissDowngradeWarning()
+                dropDeclinedDownload()
                 uninstallPackage(warning.packageName)
             }
 
@@ -2496,6 +2498,14 @@ class DetailsViewModel(
         }
     }
 
+    // A held download that was turned down would show up as failed in the Library once the page is left.
+    private fun dropDeclinedDownload() {
+        val key = orchestratorKey()
+        if (downloadOrchestrator.downloads.value[key]?.gateConflict != null) {
+            downloadOrchestrator.dismiss(key)
+        }
+    }
+
     private data class DetailsInstallRequest(
         val isUpdate: Boolean,
         val allowDowngrade: Boolean = false,
@@ -3191,18 +3201,16 @@ class DetailsViewModel(
             }
 
             is ApkInstallDecision.PackageMismatch -> {
-                _state.value =
-                    _state.value.copy(
-                        downloadStage = DownloadStage.IDLE,
-                        installError =
-                            getString(
-                                Res.string.update_package_mismatch,
-                                gateDecision.actualPackageName,
-                                gateDecision.expectedPackageName,
-                            ),
+                val message =
+                    getString(
+                        Res.string.update_package_mismatch,
+                        gateDecision.actualPackageName,
+                        gateDecision.expectedPackageName,
                     )
+                _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE, installError = message)
                 currentAssetName = null
                 appendLog(payload.assetName, payload.sizeBytes, payload.releaseTag, Error("Package name mismatch"))
+                _events.send(DetailsEvent.OnMessage(message))
             }
 
             is ApkInstallDecision.SignerConflict -> {

@@ -27,6 +27,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -71,6 +72,8 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.presentation.model.LogResult
 import java.lang.reflect.Proxy
+import java.util.Queue
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.reflect.KClass
@@ -130,6 +133,12 @@ class DetailsApkGateTest {
                 assertTrue(spec.enforceTargetPackage)
                 assertNotNull(warned.downgradeWarning)
                 assertEquals(0, env.installCalls.get())
+
+                env.downloads.update { state ->
+                    state.mapValues { (_, entry) -> entry.copy(gateConflict = ApkInstallDecision.VersionCodeDowngrade(500L, 400L)) }
+                }
+                env.vm.onAction(DetailsAction.OnDismissDowngradeWarning)
+                assertTrue("com.acme.demo" in env.dismissed, "a declined download must not fail later")
             } finally {
                 collectJob.cancel()
                 env.store.clear()
@@ -179,6 +188,7 @@ class DetailsApkGateTest {
         val installInvoked: CompletableDeferred<Unit>,
         val installCalls: AtomicInteger,
         val downloads: MutableStateFlow<Map<String, OrchestratedDownload>>,
+        val dismissed: Queue<String>,
     )
 
     private fun buildEnv(
@@ -217,10 +227,11 @@ class DetailsApkGateTest {
                     }
                 }
             }
-        val orchestrator = stubOrchestrator(downloadFlow, enqueuedSpec, lastSpec)
+        val dismissed = ConcurrentLinkedQueue<String>()
+        val orchestrator = stubOrchestrator(downloadFlow, enqueuedSpec, lastSpec, dismissed)
         val installer = stubInstaller(installCalls, installInvoked, installOutcome)
         val (vm, store) = createViewModel(installedRepo, installManager, orchestrator, installer, releaseTag)
-        return TestEnv(vm, store, enqueuedSpec, installInvoked, installCalls, downloadFlow)
+        return TestEnv(vm, store, enqueuedSpec, installInvoked, installCalls, downloadFlow, dismissed)
     }
 
     private fun createViewModel(
@@ -362,6 +373,7 @@ class DetailsApkGateTest {
         flow: MutableStateFlow<Map<String, OrchestratedDownload>>,
         enqueuedSpec: CompletableDeferred<DownloadSpec>,
         lastSpec: AtomicReference<DownloadSpec?>,
+        dismissed: Queue<String>,
     ): DownloadOrchestrator =
         object : DownloadOrchestrator {
             override val downloads: StateFlow<Map<String, OrchestratedDownload>> = flow
@@ -405,7 +417,9 @@ class DetailsApkGateTest {
 
             override suspend fun installPending(packageName: String) = null
 
-            override fun dismiss(packageName: String) = Unit
+            override fun dismiss(packageName: String) {
+                dismissed += packageName
+            }
         }
 
     private fun stubInstaller(

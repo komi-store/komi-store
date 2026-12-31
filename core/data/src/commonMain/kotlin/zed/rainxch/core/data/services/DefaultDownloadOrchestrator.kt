@@ -166,6 +166,7 @@ class DefaultDownloadOrchestrator(
                             stage = DownloadStage.Failed,
                             installOutcome = null,
                             installFailureReason = reason,
+                            gateConflict = null,
                             errorMessage = detail,
                         )
                 )
@@ -395,7 +396,10 @@ class DefaultDownloadOrchestrator(
 
         when (effectivePolicy) {
             InstallPolicy.AlwaysInstall -> {
-                if (differsFromTrackedApp(spec.packageName, verified.filePath)) {
+                val gateDecision = evaluateDownloadedApkGateDecision(verified.spec, verified.filePath)
+                if (gateDecision != ApkInstallDecision.Proceed) {
+                    handleGateConflict(verified.spec, verified.filePath, id, gateDecision)
+                } else if (differsFromTrackedApp(spec.packageName, verified.filePath)) {
                     // Handed back to the screen that asked, and not parked: no row may offer this file.
                     Logger.w {
                         "Orchestrator: ${verified.spec.asset.name} is not the tracked " +
@@ -905,13 +909,6 @@ class DefaultDownloadOrchestrator(
         var delegated = false
         var parkedTarget = false
         try {
-            val gateFailure = evaluateDownloadedApkGate(spec, filePath)
-            if (gateFailure != null) {
-                Logger.w { "Orchestrator: blocking install for ${spec.packageName}: $gateFailure" }
-                deleteParkedFile(filePath)
-                markFailed(spec.packageName, gateFailure, onlyId = id)
-                return
-            }
             installer.ensurePermissionsOrThrow(ext)
             val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
             parkedTarget = parkTargetIdentity(spec, filePath, handoffStartedAt)
@@ -984,11 +981,6 @@ class DefaultDownloadOrchestrator(
     private suspend fun resolveEffectiveGateTarget(packageName: String): InstalledApp? =
         installedAppsRepository.getAppByPackage(packageName)
 
-    private suspend fun evaluateDownloadedApkGate(
-        spec: DownloadSpec,
-        filePath: String,
-    ): String? = installGateFailureMessage(evaluateDownloadedApkGateDecision(spec, filePath), spec.displayAppName)
-
     private fun buildParkedInstallApp(
         app: zed.rainxch.core.domain.model.installation.InstalledApp,
         spec: DownloadSpec,
@@ -1020,7 +1012,7 @@ class DefaultDownloadOrchestrator(
     ) {
         val gateDecision = evaluateDownloadedApkGateDecision(spec, filePath)
         if (gateDecision != ApkInstallDecision.Proceed) {
-            handleParkGateDecision(spec, filePath, id, gateDecision)
+            handleGateConflict(spec, filePath, id, gateDecision)
             return
         }
         val downloadedDigest =
@@ -1070,7 +1062,7 @@ class DefaultDownloadOrchestrator(
         updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.AwaitingInstall) }
     }
 
-    private suspend fun handleParkGateDecision(
+    private suspend fun handleGateConflict(
         spec: DownloadSpec,
         filePath: String,
         id: String,
@@ -1082,12 +1074,11 @@ class DefaultDownloadOrchestrator(
                 if (current != null && current.id != id) return
                 current?.installPolicy ?: spec.installPolicy
             }
-        val interactiveOverrideEligible =
-            currentPolicy == InstallPolicy.InstallWhileForeground &&
-                (gateDecision is ApkInstallDecision.SignerConflict || gateDecision is ApkInstallDecision.VersionCodeDowngrade)
-        if (interactiveOverrideEligible) {
+        val hasWaitingScreen =
+            currentPolicy == InstallPolicy.InstallWhileForeground || currentPolicy == InstallPolicy.AlwaysInstall
+        if (hasWaitingScreen) {
             Logger.w {
-                "Orchestrator: holding foreground gate conflict ($gateDecision) for ${spec.packageName} without parking"
+                "Orchestrator: holding gate conflict ($gateDecision) for ${spec.packageName} without parking"
             }
             updateEntry(spec.packageName, onlyId = id) {
                 it.copy(
@@ -1098,10 +1089,9 @@ class DefaultDownloadOrchestrator(
             }
             return
         }
-        val gateFailure = installGateFailureMessage(gateDecision, spec.displayAppName)
-        Logger.w { "Orchestrator: blocking park for ${spec.packageName}: $gateFailure" }
+        Logger.w { "Orchestrator: blocking park for ${spec.packageName}: $gateDecision" }
         deleteParkedFile(filePath)
-        markFailed(spec.packageName, gateFailure, onlyId = id)
+        markFailed(spec.packageName, message = null, onlyId = id, gateConflict = gateDecision)
     }
 
     private fun deleteSupersededParkedFile(
@@ -1132,7 +1122,7 @@ class DefaultDownloadOrchestrator(
     override suspend fun downgradeToDeferred(packageName: String) {
         val notice: PendingInstallNotice?
         var externalHandoffToPark: ExternalHandoffParkData? = null
-        var unconfirmedConflictToDrop: Pair<String?, String?>? = null
+        var conflictFileToDrop: String? = null
         stateMutex.withLock {
             val existing =
                 _downloads.value[packageName]?.takeUnless {
@@ -1152,21 +1142,17 @@ class DefaultDownloadOrchestrator(
                 }
 
                 DownloadStage.AwaitingInstall -> {
-                    val conflict = existing.gateConflict
-                    if (conflict != null) {
-                        val failureMsg = installGateFailureMessage(conflict, existing.displayAppName)
+                    if (existing.gateConflict != null) {
                         _downloads.update { state ->
                             state + (
                                 packageName to
                                     existing.copy(
                                         installPolicy = InstallPolicy.DeferUntilUserAction,
                                         stage = DownloadStage.Failed,
-                                        errorMessage = failureMsg,
-                                        gateConflict = null,
                                     )
                             )
                         }
-                        unconfirmedConflictToDrop = existing.filePath to failureMsg
+                        conflictFileToDrop = existing.filePath
                         notice = null
                     } else {
                         val wasExternalHandoff = existing.installPolicy == InstallPolicy.ExternalHandoff
@@ -1216,9 +1202,8 @@ class DefaultDownloadOrchestrator(
                 }
             }
         }
-        val droppedConflict = unconfirmedConflictToDrop
-        if (droppedConflict != null) {
-            deleteParkedFile(droppedConflict.first)
+        if (conflictFileToDrop != null) {
+            deleteParkedFile(conflictFileToDrop)
             return
         }
         val parkData = externalHandoffToPark
@@ -1950,11 +1935,14 @@ class DefaultDownloadOrchestrator(
                 allowDowngrade = entry?.allowDowngrade ?: false,
                 allowSignerOverride = entry?.allowSignerOverride ?: false,
             )
-        val gateFailure = installGateFailureMessage(decision, entry?.displayAppName ?: trackedTarget.appName) ?: return false
-        Logger.w { "Orchestrator: blocking standalone install for $packageName: $gateFailure" }
-        deleteParkedFile(filePath)
-        clearPendingRecordOnDiscard(packageName)
-        if (entryId != null) markFailed(packageName, gateFailure, onlyId = entryId)
+        if (decision == ApkInstallDecision.Proceed) return false
+        Logger.w { "Orchestrator: blocking standalone install for $packageName: $decision" }
+        // An older version stays: the app's page asks about it and can still install this file.
+        if (decision !is ApkInstallDecision.VersionCodeDowngrade) {
+            deleteParkedFile(filePath)
+            clearPendingRecordOnDiscard(packageName)
+        }
+        if (entryId != null) markFailed(packageName, message = null, onlyId = entryId, gateConflict = decision)
         return true
     }
 
@@ -2185,6 +2173,7 @@ class DefaultDownloadOrchestrator(
         message: String?,
         onlyId: String? = null,
         reason: InstallFailureReason? = null,
+        gateConflict: ApkInstallDecision? = null,
     ) {
         stateMutex.withLock {
             _downloads.update { state ->
@@ -2196,6 +2185,7 @@ class DefaultDownloadOrchestrator(
                             stage = DownloadStage.Failed,
                             errorMessage = message,
                             installFailureReason = reason,
+                            gateConflict = gateConflict,
                         )
                 )
             }
@@ -2240,25 +2230,3 @@ private val InstallPolicy.priority: Int
             InstallPolicy.AlwaysInstall -> 2
             InstallPolicy.SaveOnly -> Int.MAX_VALUE
         }
-
-private fun installGateFailureMessage(
-    decision: ApkInstallDecision,
-    displayAppName: String,
-): String? =
-    when (decision) {
-        ApkInstallDecision.Proceed -> {
-            null
-        }
-
-        is ApkInstallDecision.PackageMismatch -> {
-            "Package mismatch for $displayAppName: expected ${decision.expectedPackageName}, got ${decision.actualPackageName}"
-        }
-
-        is ApkInstallDecision.SignerConflict -> {
-            "Signing certificate mismatch for $displayAppName"
-        }
-
-        is ApkInstallDecision.VersionCodeDowngrade -> {
-            "Downgrade blocked for $displayAppName: versionCode ${decision.candidateVersionCode} < ${decision.installedVersionCode}"
-        }
-    }

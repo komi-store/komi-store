@@ -735,6 +735,7 @@
     <string name="import_failed">Import failed: %1$s</string>
     <string name="update_package_mismatch">Package mismatch: the APK is %1$s, but the installed app is %2$s. Update blocked.</string>
     <string name="update_signing_key_mismatch">Signing key mismatch: the update was signed by a different developer. Update blocked.</string>
+    <string name="update_downgrade_blocked">This version is older than the installed one. You can still install it from the app's page.</string>
     <string name="install_failed_conflict">The install conflicts with an app already on this device, often the same app from another source.</string>
     <string name="install_failed_storage">Not enough free storage for the install. Free up some space and try again.</string>
     <string name="install_failed_incompatible">This app doesn't work on this device or its Android version.</string>

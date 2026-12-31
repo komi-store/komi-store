@@ -2042,7 +2042,7 @@ class AppsViewModel(
                 if (baseRow != null) {
                     installedAppsRepository.updateApp(baseRow.copy(advisory = UpdateAdvisory.SIGNER_CONFLICT))
                 }
-                updateAppState(packageName, UpdateState.Error("Signing key mismatch"))
+                updateAppState(packageName, UpdateState.Error(getString(Res.string.update_signing_key_mismatch)))
             }
 
             is ApkInstallDecision.VersionCodeDowngrade -> {
@@ -2054,12 +2054,10 @@ class AppsViewModel(
                         ),
                     )
                 }
-                updateAppState(
-                    packageName,
-                    UpdateState.Error(
-                        "Downgrade blocked (${decision.candidateVersionCode} < ${decision.installedVersionCode})",
-                    ),
-                )
+                val message = getString(Res.string.update_downgrade_blocked)
+                updateAppState(packageName, UpdateState.Error(message))
+                // The row's error goes away together with its update.
+                _events.send(AppsEvent.ShowError(message))
             }
 
             ApkInstallDecision.Proceed -> {
@@ -2272,18 +2270,30 @@ class AppsViewModel(
 
     private suspend fun installParked(app: InstalledAppUi) {
         updateAppState(app.packageName, UpdateState.Installing)
-        val filePath =
-            downloadOrchestrator.downloads.value[app.packageName]?.filePath
-                ?: app.pendingInstallFilePath
+        val waiting = downloadOrchestrator.downloads.value[app.packageName]
+        val filePath = waiting?.filePath ?: app.pendingInstallFilePath
         if (filePath != null) {
             val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
             if (blockIfMismatched(app, filePath, apkInfo)) return
+            if (waiting?.allowDowngrade != true && blockIfOlder(app, apkInfo)) return
         }
         val outcome = downloadOrchestrator.installPending(app.packageName)
         updateAppState(
             app.packageName,
             if (outcome == null) UpdateState.Error(getString(Res.string.install_failed_unknown)) else UpdateState.Idle,
         )
+    }
+
+    // The waiting file stays: the app's page asks about the older version and can install it.
+    private suspend fun blockIfOlder(
+        app: InstalledAppUi,
+        apkInfo: ApkPackageInfo?,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(app.packageName) ?: app.toDomain()
+        val decision = ApkInstallGate.evaluate(expectedPackageName = null, existingTarget = tracked, apkInfo = apkInfo)
+        if (decision !is ApkInstallDecision.VersionCodeDowngrade) return false
+        updateAppState(app.packageName, UpdateState.Error(getString(Res.string.update_downgrade_blocked)))
+        return true
     }
 
     private suspend fun blockIfMismatched(

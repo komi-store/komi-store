@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.apps.presentation.isVersionDowngrade
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -33,6 +34,9 @@ import zed.rainxch.githubstore.core.presentation.res.paused
 import zed.rainxch.githubstore.core.presentation.res.ready_to_install
 import zed.rainxch.githubstore.core.presentation.res.resume
 import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.githubstore.core.presentation.res.update_downgrade_blocked
+import zed.rainxch.githubstore.core.presentation.res.update_package_mismatch
+import zed.rainxch.githubstore.core.presentation.res.update_signing_key_mismatch
 
 // A download in the Library, whoever started it: the same row as a tracked app, with the
 // download's stage as its status, a progress bar, and the stage's actions.
@@ -101,9 +105,29 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
 
         DownloadStage.Failed -> {
             val message =
-                installFailureReason?.let { stringResource(it.messageResource) }
-                    ?: errorMessage
-                    ?: stringResource(Res.string.download_failed)
+                when (val conflict = gateConflict) {
+                    is ApkInstallDecision.PackageMismatch -> {
+                        stringResource(
+                            Res.string.update_package_mismatch,
+                            conflict.actualPackageName,
+                            conflict.expectedPackageName,
+                        )
+                    }
+
+                    is ApkInstallDecision.SignerConflict -> {
+                        stringResource(Res.string.update_signing_key_mismatch)
+                    }
+
+                    is ApkInstallDecision.VersionCodeDowngrade -> {
+                        stringResource(Res.string.update_downgrade_blocked)
+                    }
+
+                    ApkInstallDecision.Proceed, null -> {
+                        installFailureReason?.let { stringResource(it.messageResource) }
+                            ?: errorMessage
+                            ?: stringResource(Res.string.download_failed)
+                    }
+                }
             stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
         }
 
