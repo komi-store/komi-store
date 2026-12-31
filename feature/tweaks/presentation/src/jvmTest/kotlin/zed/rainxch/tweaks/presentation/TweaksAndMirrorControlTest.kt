@@ -61,6 +61,7 @@ import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class TweaksAndMirrorControlTest {
@@ -208,6 +209,39 @@ class TweaksAndMirrorControlTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun pick_fastest_says_which_mirror_it_chose() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(mapOf("direct" to 300, "m1" to 80)) })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnPickFastest)
+
+            val event = withTimeout(5_000L) { vm.events.first() }
+            val chosen = assertIs<MirrorPickerEvent.FastestMirrorChosen>(event)
+            assertEquals("m1", chosen.mirror.id)
+            assertEquals(80, chosen.latencyMs)
+            assertEquals(MirrorPreference.PinnedSingle("m1"), repository.observePreference().first())
+        }
+    }
+
+    @Test
+    fun pick_fastest_says_when_no_mirror_answers_and_changes_nothing() {
+        val results =
+            ArrayDeque<Result<Map<String, Int>>>(
+                listOf(Result.success(mapOf("m1" to 80)), Result.success(emptyMap())),
+            )
+        val repository = FakeMirrorRepository(onMeasure = { results.removeFirst() })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnMeasureLatencies)
+            withTimeout(5_000L) {
+                while (vm.state.value.measuredLatencies.isEmpty() || vm.state.value.isMeasuringLatencies) delay(10L)
+            }
+            vm.onAction(MirrorPickerAction.OnPickFastest)
+
+            assertEquals(MirrorPickerEvent.NoMirrorResponded, withTimeout(5_000L) { vm.events.first() })
+            assertEquals(MirrorPreference.DirectOnly, repository.observePreference().first())
         }
     }
 

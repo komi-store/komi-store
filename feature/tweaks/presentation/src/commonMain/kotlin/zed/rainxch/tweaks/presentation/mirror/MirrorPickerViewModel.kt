@@ -360,25 +360,21 @@ class MirrorPickerViewModel(
             viewModelScope.launch {
                 _state.update { it.copy(isPickingFastest = true, isMeasuringLatencies = true) }
                 try {
-                    val measured =
-                        mirrorRepository
-                            .measureLatencies(userInitiated = true)
-                            .getOrNull()
-                            ?: state.value.measuredLatencies
-                    val eligibleIds =
+                    val measured = mirrorRepository.measureLatencies(userInitiated = true).getOrNull().orEmpty()
+                    val fastest =
                         state.value.mirrors
                             .filter { TrafficKind.RELEASE_ASSET in it.trafficKinds }
-                            .mapTo(HashSet()) { it.id }
-                    val fastestId =
-                        measured
-                            .entries
-                            .filter { (id, latency) -> id in eligibleIds && latency >= 0 }
-                            .minByOrNull { it.value }
-                            ?.key
-                    if (fastestId != null) {
+                            .mapNotNull { mirror -> measured[mirror.id]?.let { latency -> mirror to latency } }
+                            .filter { (_, latency) -> latency >= 0 }
+                            .minByOrNull { (_, latency) -> latency }
+                    if (fastest == null) {
+                        _events.send(MirrorPickerEvent.NoMirrorResponded)
+                    } else {
+                        val (mirror, latencyMs) = fastest
                         mirrorRepository.setPreference(
-                            MirrorPreference.PinnedSingle(id = fastestId, onlyThisMirror = false),
+                            MirrorPreference.PinnedSingle(id = mirror.id, onlyThisMirror = false),
                         )
+                        _events.send(MirrorPickerEvent.FastestMirrorChosen(mirror, latencyMs))
                     }
                 } finally {
                     _state.update { it.copy(isPickingFastest = false, isMeasuringLatencies = false) }

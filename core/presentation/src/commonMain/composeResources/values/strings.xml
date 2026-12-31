@@ -1733,7 +1733,7 @@
     <string name="mirror_mode_pinned_single">Pinned</string>
     <string name="mirror_mode_direct_only_desc">Connect directly to GitHub. Zero requests are sent to third-party mirrors.</string>
     <string name="mirror_mode_auto_pool_desc">Pick allowed routes below. Active transfers stay on a working route and switch only on failure. Unchecked routes are never contacted.</string>
-    <string name="mirror_mode_pinned_single_desc">Lock transfers to one route with no automatic fallback.</string>
+    <string name="mirror_mode_pinned_single_desc">Downloads try your mirror first. If it fails, they try GitHub directly.</string>
     <string name="mirror_pool_min_release_hint">Keep at least one release-download route enabled.</string>
     <string name="mirror_raw_only_badge">Files only (not for release assets)</string>
     <string name="mirror_raw_only_pinned_hint">Files only - use Auto pool with a release route</string>
@@ -1742,8 +1742,8 @@
     <string name="mirror_custom_validation_invalid">Use https:// with {url} once or {owner}/{repo}/{ref}/{path}</string>
     <string name="mirror_custom_clear">Clear</string>
     <string name="mirror_open_connectivity_settings">Proxy &amp; connection settings</string>
-    <string name="mirror_measure_active">Measure active routes</string>
-    <string name="mirror_measure_active_sub">Probes only routes allowed by the current mode</string>
+    <string name="mirror_measure_active">Test all mirrors</string>
+    <string name="mirror_measure_active_sub">Times GitHub and every mirror, no matter which mode is on</string>
 
     <string name="gateway_escape_connection_settings">Routes &amp; connection</string>
     <string name="apps_local_ahead_title">Installed version is ahead of remote</string>
