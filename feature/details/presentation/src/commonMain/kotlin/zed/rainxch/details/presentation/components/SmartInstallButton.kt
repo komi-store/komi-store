@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.account.github.GithubAsset
-import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.presentation.components.buttons.KomiSoftIconButton
@@ -159,9 +158,7 @@ fun SmartInstallButton(
         !enabled && primaryAsset == null -> stringResource(Res.string.not_available)
         primaryAsset != null && isArchiveAsset(primaryAsset.name) -> stringResource(Res.string.archive_save_action)
         state.isPendingInstallReady -> stringResource(Res.string.install_ready)
-        showUpdateAffordance &&
-            (state.installedApp?.isRebuiltUpdate == true ||
-                (normInstalled != null && normSelected != null && isEquivalentTag(normInstalled, normSelected))) ->
+        showUpdateAffordance && cta.isRebuiltUpdate ->
             stringResource(Res.string.apps_rebuilt_same_version)
         showUpdateAffordance -> stringResource(
             Res.string.update_to_version,

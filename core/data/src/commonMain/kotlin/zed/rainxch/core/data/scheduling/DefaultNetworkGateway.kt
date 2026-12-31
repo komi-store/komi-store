@@ -59,6 +59,7 @@ internal class DefaultNetworkGateway(
     private val waitQueue = GatewayWaitQueue(this)
 
     private var observedSleepWakeGen = monotonicClock.sleepWakeGeneration.value
+    private var observedProxySignal = ProxyManager.networkChangeSignal.value
 
     @Volatile
     private var networkGen = 0L
@@ -265,6 +266,7 @@ internal class DefaultNetworkGateway(
 
     override suspend fun notifyNetworkChanged(reason: String) =
         mutex.withLock {
+            observedProxySignal = ProxyManager.networkChangeSignal.value
             val nowMs = syncClockAndFencesLocked().first
             advanceNetworkGenerationLocked()
             if (reason != ProxyManager.REASON_MIRROR_CHANGED) {
@@ -532,6 +534,20 @@ internal class DefaultNetworkGateway(
             advanceNetworkGenerationLocked()
             unlocked = true
             NetworkGatewayDiagnostics.reportSleepWakeCompensation(reporter, monotonicClock.lastSleepCompensationDeltaMs(), networkGen)
+            availabilitySignalsMutable.tryEmit(Unit)
+        }
+        val proxySignal = ProxyManager.networkChangeSignal.value
+        if (proxySignal != observedProxySignal) {
+            observedProxySignal = proxySignal
+            val reason = ProxyManager.lastNetworkChangeReason
+            advanceNetworkGenerationLocked()
+            if (reason != ProxyManager.REASON_MIRROR_CHANGED) {
+                ProxyManager.clearAllStickyRoutes()
+                cooldownSource.clearNonAccountCooldowns()
+            }
+            waitQueue.clearDeferredReadinessLocked()
+            unlocked = true
+            NetworkGatewayDiagnostics.reportNetworkGenerationAdvanced(reporter, reason, networkGen, ProxyManager.proxyTypeSummary())
             availabilitySignalsMutable.tryEmit(Unit)
         }
         val (freezeExpired, adapterExpired) = cooldownAndFreeze.syncExpired(nowMs)

@@ -4,6 +4,8 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
+import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.details.presentation.DetailsState
 import zed.rainxch.details.presentation.SectionsLoadPhase
@@ -15,6 +17,7 @@ internal data class SmartInstallButtonState(
     val displaySelected: String?,
     val isSameVersionInstalled: Boolean,
     val showUpdateAffordance: Boolean,
+    val isRebuiltUpdate: Boolean,
     val deferredLoadPending: Boolean,
     val deferredLoadReady: Boolean,
     val isAwaitingReleaseData: Boolean,
@@ -62,6 +65,10 @@ internal fun resolveSmartInstallCtaState(
             liveSignal.hasRebuildUpdate -> true
             else -> isUpdateAvailable && selectedIsLatest
         }
+    val isRollingSlot = normSelected != null && VersionCoordinate.classify(normSelected).isMutableRollingSlot
+    val isRebuiltUpdate =
+        !isRollingSlot &&
+            (liveSignal.hasRebuildUpdate || (installedApp?.isRebuiltUpdate == true && selectedIsLatest))
     val phase = state.sectionsLoad.phase
     val deferredLoadPending = primaryAsset == null && phase != SectionsLoadPhase.Loaded
     return SmartInstallButtonState(
@@ -71,6 +78,7 @@ internal fun resolveSmartInstallCtaState(
         displaySelected = displaySelected,
         isSameVersionInstalled = isSameVersionInstalled,
         showUpdateAffordance = showUpdateAffordance,
+        isRebuiltUpdate = isRebuiltUpdate,
         deferredLoadPending = deferredLoadPending,
         deferredLoadReady = deferredLoadPending && phase != SectionsLoadPhase.Loading,
         isAwaitingReleaseData = isAwaitingReleaseData(primaryAsset, state.areSectionsPending, phase),
@@ -131,13 +139,10 @@ private fun evaluateLiveSameTagBuild(
     val assetIdDelta = sameReleaseAssetIdDelta(installedApp, selectedReleaseId, primaryAsset?.id)
     val regressedAsset = assetIdDelta != null && assetIdDelta < 0L
     val matchesInstalled = installedDigest != null && installedDigest == primaryDigest
-    val rebuildsEnabled =
-        installedApp.detectAssetRebuildsInRelease &&
-            !isEquivalentTag(normSelected, installedApp.skippedReleaseTag)
-    val buildMovedForward =
-        (installedDigest != null && primaryDigest != null && installedDigest != primaryDigest) ||
-            (assetIdDelta != null && assetIdDelta > 0L)
-    val hasRebuildUpdate = rebuildsEnabled && !regressedAsset && !matchesInstalled && buildMovedForward
+    val hasRebuildUpdate =
+        !regressedAsset &&
+            !matchesInstalled &&
+            hasEligibleLiveRebuild(installedApp, normSelected, installedDigest, primaryDigest, assetIdDelta)
     val storedUnboundUpdate =
         installedApp.installedAssetId == null &&
             installedDigest == null &&
@@ -149,6 +154,23 @@ private fun evaluateLiveSameTagBuild(
         hasRebuildUpdate = hasRebuildUpdate,
         storedUnboundUpdate = storedUnboundUpdate,
     )
+}
+
+private fun hasEligibleLiveRebuild(
+    installedApp: InstalledApp,
+    normSelected: String,
+    installedDigest: String?,
+    primaryDigest: String?,
+    assetIdDelta: Long?,
+): Boolean {
+    val eligible =
+        !VersionCoordinate.classify(normSelected).isMutableRollingSlot &&
+            installedApp.detectAssetRebuildsInRelease &&
+            !isEquivalentTag(normSelected, installedApp.skippedReleaseTag)
+    val movedForward =
+        (installedDigest != null && primaryDigest != null && installedDigest != primaryDigest) ||
+            (assetIdDelta != null && assetIdDelta > 0L)
+    return eligible && movedForward
 }
 
 private fun sameReleaseAssetIdDelta(

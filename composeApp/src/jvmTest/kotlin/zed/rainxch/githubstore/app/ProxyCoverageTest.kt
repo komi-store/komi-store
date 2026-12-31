@@ -21,7 +21,6 @@ import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.ConnectivityJudge
 import zed.rainxch.core.data.scheduling.DesktopMonotonicClock
 import zed.rainxch.core.data.scheduling.MonotonicClock
-import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -128,7 +127,7 @@ class ProxyCoverageTest {
     @Test
     fun the_home_fallback_follows_the_proxy() =
         assertFollowsProxy(RAW_GITHUB) {
-            koin.get<CachedRepositoriesDataSource>().getCachedTrendingRepos(DiscoveryPlatform.Windows, forceRefresh = true)
+            koin.get<CachedRepositoriesDataSource>().getCachedTrendingRepos(DiscoveryPlatform.Windows)
         }
 
     @Test
@@ -143,7 +142,6 @@ class ProxyCoverageTest {
     ) = runBlocking {
         repeat(2) {
             FakeProxy().use { proxy ->
-                koin.get<NetworkGateway>().resetSoftState()
                 ProxyManager.setConfig(ProxyScope.DISCOVERY, proxy.config)
                 request()
                 assertContains(proxy.requestLines, requestLine)

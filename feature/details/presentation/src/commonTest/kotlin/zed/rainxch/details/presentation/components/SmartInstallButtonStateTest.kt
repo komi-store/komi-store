@@ -4,6 +4,7 @@ import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.details.presentation.DetailsState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -216,6 +217,52 @@ class SmartInstallButtonStateTest {
             )
         assertFalse(resolveSmartInstallCtaState(disabledCheck, a).showUpdateAffordance)
         assertEquals(null, headerStatusOf(disabledCheck.installedApp, showAppSwitcher = true))
+    }
+
+    @Test
+    fun rolling_tag_update_is_not_labeled_as_rebuilt_same_version() {
+        val asset = asset(id = 200L, digest = DIGEST_B)
+        val rollingState =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = 50L,
+                        installedAssetId = 100L,
+                        installedAssetDigest = DIGEST_A,
+                        latestVersion = "nightly",
+                        isUpdateAvailable = true,
+                    ).copy(
+                        installedVersion = "nightly",
+                        detectAssetRebuildsInRelease = true,
+                        updateReason = UpdateReason.SAME_VERSION_REPUBLISHED,
+                    ),
+                selectedRelease = release(id = 50L, tag = "nightly", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+
+        val rollingCta = resolveSmartInstallCtaState(rollingState, asset)
+        assertFalse(rollingCta.isSameVersionInstalled)
+        assertTrue(rollingCta.showUpdateAffordance)
+        assertFalse(rollingCta.isRebuiltUpdate)
+
+        val fixedState =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = 50L,
+                        installedAssetId = 100L,
+                        installedAssetDigest = DIGEST_A,
+                        latestVersion = "v1.0.0",
+                        isUpdateAvailable = false,
+                    ).copy(detectAssetRebuildsInRelease = true),
+                selectedRelease = release(id = 50L, tag = "v1.0.0", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+
+        val fixedCta = resolveSmartInstallCtaState(fixedState, asset)
+        assertFalse(fixedCta.isSameVersionInstalled)
+        assertTrue(fixedCta.showUpdateAffordance)
+        assertTrue(fixedCta.isRebuiltUpdate)
     }
 
     private fun asset(

@@ -19,14 +19,12 @@ import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import kotlin.time.Clock
 
-/**
- * App-scope owner for the single automatic update check of a process lifetime.
- *
- * The first-frame or first-library-entry signal claims the one trigger; the actual work runs in
- * [appScope] so leaving the library screen never cancels it. Cold-start sync is chained before
- * the [AppsUpdateCheckPolicy] gate: update-check switch enabled, oldest tracked check older than
- * the threshold, and no failure backoff active.
- */
+// App-scope owner for the single automatic update check of a process lifetime.
+//
+// The first-frame or first-library-entry signal claims the one trigger; the actual work runs in
+// appScope so leaving the library screen never cancels it. Cold-start sync is chained before
+// the AppsUpdateCheckPolicy gate: update-check switch enabled, oldest tracked check older than
+// the threshold, and no failure backoff active.
 class AppsAutoUpdateCheckController(
     private val appScope: CoroutineScope,
     private val syncInstalledAppsUseCase: () -> SyncInstalledAppsUseCase,
@@ -67,10 +65,8 @@ class AppsAutoUpdateCheckController(
         }
     }
 
-    /**
-     * Claims the process-lifetime trigger and runs at most one automatic check for it.
-     * Returns true when a check actually ran (the gate passed).
-     */
+    // Claims the process-lifetime trigger and runs at most one automatic check for it.
+    // Returns true when a check actually ran (the gate passed).
     suspend fun runAutoCheckOnce(trigger: Trigger): Boolean {
         val claimed =
             triggerGate.withLock {
