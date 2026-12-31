@@ -20,7 +20,7 @@ The contract covers active source, migrations, exported schemas, persistence cod
 ## Compatibility and data safety
 
 - Android and JVM share one schema and one set of migrations. Both platforms must open the same database file shape.
-- Back up the database file set before a destructive action. An unreadable database is backed up and reported, never silently deleted.
+- Back up the database file set before a destructive action. A damaged database is backed up and reported, never silently deleted. A database that only storage keeps from opening (locked, full, not writable) stays as it is.
 - A failed migration or import must leave the previous database usable, or report a recoverable failure with the backup path.
 - Preserve NULL semantics. Never backfill a new field from a semantically different old field.
 - A table rebuild must copy the declared columns from `PRAGMA table_info`; do not maintain a second hand-written column list.

@@ -318,6 +318,19 @@ class DatabaseBootstrapTest {
     }
 
     @Test
+    fun a_file_that_is_no_database_is_replaced_once_and_kept_as_a_copy() {
+        val dbFile = File(tmp.root, "github_store.db").also { it.writeText("not a sqlite database") }
+        val bootstrap = bootstrap(dbFile = dbFile)
+
+        bootstrap.openBlocking().close()
+        bootstrap(dbFile = dbFile).openBlocking().close()
+
+        assertEquals(DatabaseRecoverySource.Outcome.STARTED_EMPTY, bootstrap.recoveryNotice.value?.outcome)
+        assertEquals("not a sqlite database", File(onlyBackupDir(), dbFile.name).readText())
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+    }
+
+    @Test
     fun an_incompatible_newer_database_is_backed_up_and_replaced() {
         val dbFile = File(tmp.root, "github_store.db")
         createIncompatibleNewerDatabase(dbFile)

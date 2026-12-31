@@ -197,5 +197,10 @@ class DbJournalRecoverySafetyTest {
         ) {
             files[path] = text.encodeToByteArray()
         }
+
+        override fun sameContent(
+            firstPath: String,
+            secondPath: String,
+        ): Boolean = files[firstPath].contentEquals(files[secondPath])
     }
 }

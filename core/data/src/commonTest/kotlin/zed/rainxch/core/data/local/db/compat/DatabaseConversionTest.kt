@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DatabaseConversionTest {
@@ -99,7 +99,7 @@ class DatabaseConversionTest {
                         override fun inspect(path: String): SchemaInventory = error("current database must not be fully inspected")
                     },
                 files = files,
-                backupRoot = { error("backupRoot must not be evaluated on the fast path") },
+                backupRoots = { error("the backup roots must not be evaluated on the fast path") },
                 salvage =
                     DatabaseSalvage(
                         targetFactory = { path -> files.events += "create:$path" },
@@ -259,7 +259,7 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun an_unreadable_database_is_backed_up_before_blocking() {
+    fun an_unreadable_database_is_left_alone_without_one_more_copy() {
         val files = RecordingFiles()
 
         val failure =
@@ -280,8 +280,80 @@ class DatabaseConversionTest {
             DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
             failure.reason,
         )
-        assertEquals(listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"), files.events)
-        assertNotNull(failure.backupPath)
+        assertTrue(files.events.isEmpty())
+        assertNull(failure.backupPath)
+    }
+
+    @Test
+    fun a_file_that_is_no_database_gives_way_to_a_fresh_one_and_keeps_a_copy() {
+        val files = RecordingFiles()
+        val conversion =
+            conversion(
+                files = files,
+                inspector =
+                    object : DatabaseFileInspector {
+                        override fun probe(path: String): DatabaseProbe = DatabaseProbe.Damaged
+
+                        override fun inspect(path: String): SchemaInventory =
+                            SchemaInventory(userVersion = 0, tables = emptyMap(), integrityOk = false)
+                    },
+            )
+
+        val result = conversion.convert(TEST_DATABASE)
+
+        assertEquals(TEST_BACKUP, assertIs<DatabaseConversionResult.Recreated>(result).backupPath)
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            files.events,
+        )
+    }
+
+    @Test
+    fun a_backup_that_fails_in_the_first_folder_goes_to_the_next_one() {
+        val files = RecordingFiles(failingBackupRoots = setOf("/external/backups"))
+        val conversion =
+            conversion(
+                files = files,
+                inventory = SchemaInventory(21, validTables()),
+                backupRoots = listOf("/external/backups", TEST_BACKUP_ROOT),
+            )
+
+        val result = conversion.convert(TEST_DATABASE)
+
+        assertEquals(DatabaseConversionResult.BackedUpForUpgrade(sourceVersion = 21, backupPath = TEST_BACKUP), result)
+        assertEquals(
+            listOf("backup:$TEST_DATABASE->/external/backups", "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT"),
+            files.events,
+        )
+    }
+
+    @Test
+    fun a_locked_file_that_could_not_be_deleted_is_recovered_at_the_next_start() {
+        val files = RecordingFiles(isLocked = true)
+        val damaged = SchemaInventory(CURRENT, emptyMap(), integrityOk = false)
+
+        assertFailsWith<DatabaseConversionBlockedException> {
+            conversion(files = files, inventory = damaged).recoverAfterOpenFailure(TEST_DATABASE)
+        }
+        files.isLocked = false
+
+        val nextStart = conversion(files = files, inventory = damaged)
+        assertIs<DatabaseConversionResult.Recreated>(nextStart.convert(TEST_DATABASE))
+        assertNull(files.readText("$TEST_DATABASE.recover"))
+    }
+
+    @Test
+    fun a_locked_file_that_could_not_be_replaced_is_recovered_at_the_next_start() {
+        val files = RecordingFiles(isLocked = true)
+
+        assertFailsWith<DatabaseConversionBlockedException> {
+            conversion(files = files, inventory = currentInventory()).recoverAfterOpenFailure(TEST_DATABASE)
+        }
+        files.isLocked = false
+
+        val nextStart = conversion(files = files, inventory = currentInventory())
+        assertIs<DatabaseConversionResult.SalvagedFromNewer>(nextStart.convert(TEST_DATABASE))
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), nextStart.convert(TEST_DATABASE))
     }
 
     @Test
@@ -401,7 +473,12 @@ class DatabaseConversionTest {
 
     private fun conversion(
         files: RecordingFiles,
-        inventory: SchemaInventory?,
+        inventory: SchemaInventory? = null,
+        inspector: DatabaseFileInspector =
+            DatabaseFileInspector.inspectOnly {
+                inventory ?: error("inspector must not be called for a missing file")
+            },
+        backupRoots: List<String> = listOf(TEST_BACKUP_ROOT),
         copier: DatabaseTableCopier =
             DatabaseTableCopier { source, target, tables ->
                 files.events += "copy:$source->$target"
@@ -410,12 +487,9 @@ class DatabaseConversionTest {
     ): DatabaseConversion =
         DatabaseConversion(
             schema = DatabaseSchema(version = CURRENT, contract = contract),
-            inspector =
-                DatabaseFileInspector.inspectOnly {
-                    inventory ?: error("inspector must not be called for a missing file")
-                },
+            inspector = inspector,
             files = files,
-            backupRoot = TEST_BACKUP_ROOT,
+            backupRoots = { backupRoots },
             salvage =
                 DatabaseSalvage(
                     targetFactory = { path -> files.events += "create:$path" },

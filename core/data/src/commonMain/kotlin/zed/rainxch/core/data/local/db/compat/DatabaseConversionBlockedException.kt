@@ -20,9 +20,8 @@ internal class DatabaseConversionBlockedException(
             }
 
             Reason.UNREADABLE_DATABASE -> {
-                "Database conversion blocked: the database could not be inspected, so the live " +
-                    "database was left untouched and Room was not opened; " +
-                    "backup at ${backupPath ?: "unavailable"}"
+                "Database conversion blocked: the database could not be read, so the live " +
+                    "database was left untouched and Room was not opened"
             }
         },
         cause,

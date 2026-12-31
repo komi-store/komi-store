@@ -177,7 +177,7 @@ private class TestResources(
                         schema = DatabaseSchema.CURRENT,
                         inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection),
                         files = files,
-                        backupRoot = { File(tempDir, "backups").absolutePath },
+                        backupRoots = { listOf(File(tempDir, "backups").absolutePath) },
                         salvage =
                             DatabaseSalvage(
                                 targetFactory = JvmDatabaseTargetFactory(),

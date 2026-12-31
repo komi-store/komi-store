@@ -43,6 +43,11 @@ internal interface LocalFileSystem {
         path: String,
         text: String,
     )
+
+    fun sameContent(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean
 }
 
 @Suppress("TooManyFunctions")
@@ -54,12 +59,41 @@ internal class LocalDatabaseFileOperations(
 
     override fun fileLength(path: String): Long = fs.fileLength(path)
 
-    @Suppress("TooGenericExceptionCaught")
     override fun copyBackup(
         path: String,
         backupRoot: String,
     ): String? {
         if (!fs.exists(path)) return null
+        return identicalBackup(path, backupRoot) ?: newBackup(path, backupRoot)
+    }
+
+    // A start that fails like the one before must not add one more copy of the same database.
+    private fun identicalBackup(
+        path: String,
+        backupRoot: String,
+    ): String? =
+        backupDirectories(path, backupRoot).firstOrNull { directory ->
+            val copy = fs.childPath(directory, fileNameOf(path))
+            runCatching {
+                fs.sameContent(path, copy) &&
+                    DATABASE_RECOVERY_SIDECAR_SUFFIXES.all { suffix -> fs.sameContent("$path$suffix", "$copy$suffix") }
+            }.getOrDefault(false)
+        }
+
+    private fun backupDirectories(
+        path: String,
+        backupRoot: String,
+    ): List<String> =
+        fs
+            .listEntries(backupRoot)
+            .filter { entry -> entry.startsWith("${nameWithoutExtensionOf(path)}-") }
+            .map { entry -> fs.childPath(backupRoot, entry) }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun newBackup(
+        path: String,
+        backupRoot: String,
+    ): String? {
         val baseName = "${nameWithoutExtensionOf(path)}-${now()}"
         val backupDir = availableBackupDirectory(backupRoot, baseName)
         return try {
@@ -333,5 +367,22 @@ private class JvmFileSystem : LocalFileSystem {
         text: String,
     ) {
         File(path).writeText(text)
+    }
+
+    override fun sameContent(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean {
+        val first = File(firstPath)
+        val second = File(secondPath)
+        if (first.length() != second.length()) return false
+        return first.length() == 0L ||
+            first.inputStream().buffered().use { left ->
+                second.inputStream().buffered().use { right ->
+                    var byte = left.read()
+                    while (byte != -1 && byte == right.read()) byte = left.read()
+                    byte == -1
+                }
+            }
     }
 }

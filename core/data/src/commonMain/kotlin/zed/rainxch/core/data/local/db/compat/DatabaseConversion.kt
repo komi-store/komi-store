@@ -1,10 +1,11 @@
 package zed.rainxch.core.data.local.db.compat
 
+@Suppress("TooManyFunctions")
 internal class DatabaseConversion(
     private val schema: DatabaseSchema,
     private val inspector: DatabaseFileInspector,
     private val files: DatabaseFileOperations,
-    private val backupRoot: () -> String,
+    private val backupRoots: () -> List<String>,
     private val salvage: DatabaseSalvage,
 ) {
     constructor(
@@ -13,19 +14,33 @@ internal class DatabaseConversion(
         files: DatabaseFileOperations,
         backupRoot: String,
         salvage: DatabaseSalvage,
-    ) : this(schema, inspector, files, { backupRoot }, salvage)
+    ) : this(schema, inspector, files, { listOf(backupRoot) }, salvage)
 
     fun convert(path: String): DatabaseConversionResult {
         val _ = files.restorePreviousIfOrphaned(path)
+        val marker = unfinishedRecoveryMarker(path)
+        if (files.readText(marker) == null) return convertStored(path)
+        val result =
+            if (files.exists(path)) {
+                repairHotJournalIfPresent(path)
+                recoverAfterOpenFailure(path)
+            } else {
+                convertStored(path)
+            }
+        files.delete(marker)
+        return result
+    }
+
+    private fun convertStored(path: String): DatabaseConversionResult {
         if (!files.exists(path)) {
             // An interrupted swap left the database under its other name and it could not be moved back yet.
-            if (files.exists("$path.previous")) throw unreadableFailure(path)
+            if (files.exists("$path.previous")) throw unreadableFailure()
             return DatabaseConversionResult.NoConversion(sourceVersion = 0)
         }
         repairHotJournalIfPresent(path)
         return when (val probe = inspector.probe(path)) {
             DatabaseProbe.Unreadable -> {
-                throw unreadableFailure(path)
+                throw unreadableFailure()
             }
 
             DatabaseProbe.Damaged -> {
@@ -101,7 +116,7 @@ internal class DatabaseConversion(
             }
 
             CompatibilityPlan.Unreadable -> {
-                throw unreadableFailure(path, inventory.userVersion)
+                throw unreadableFailure(inventory.userVersion)
             }
         }
     }
@@ -121,7 +136,7 @@ internal class DatabaseConversion(
             }
 
             CompatibilityPlan.Unreadable -> {
-                throw unreadableFailure(path, inventory.userVersion)
+                throw unreadableFailure(inventory.userVersion)
             }
 
             else -> {
@@ -130,18 +145,12 @@ internal class DatabaseConversion(
         }
     }
 
-    private fun unreadableFailure(
-        path: String,
-        sourceVersion: Int = 0,
-    ): DatabaseConversionBlockedException {
-        val backupPath = files.copyBackup(path, backupRoot())
-        return DatabaseConversionBlockedException(
+    private fun unreadableFailure(sourceVersion: Int = 0): DatabaseConversionBlockedException =
+        DatabaseConversionBlockedException(
             sourceVersion = sourceVersion,
             plan = CompatibilityPlan.Unreadable,
             reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
-            backupPath = backupPath,
         )
-    }
 
     private fun recover(
         path: String,
@@ -171,12 +180,21 @@ internal class DatabaseConversion(
 
             is DatabaseSalvageOutcome.Failed -> {
                 if (inventory.integrityOk || !outcome.cause.isDatabaseDamage()) {
+                    finishAtNextStart(path)
                     throw salvageFailure(inventory, plan, backupPath, outcome.cause)
                 }
                 recreate(path, inventory, plan, backupPath)
             }
         }
     }
+
+    // Windows keeps a file locked that Room failed to open, until the process ends. It can then be neither
+    // replaced nor deleted, so the next start takes up the recovery before Room opens the file again.
+    private fun finishAtNextStart(path: String) {
+        files.writeText(unfinishedRecoveryMarker(path), "")
+    }
+
+    private fun unfinishedRecoveryMarker(path: String): String = "$path.recover"
 
     // Only a file that SQLite calls damaged, or one without a single table this app knows, may give
     // way to an empty database. Anything else still holds data that a later start can read.
@@ -208,6 +226,10 @@ internal class DatabaseConversion(
     ): DatabaseConversionResult.Recreated {
         val recreatePlan = plan as? CompatibilityPlan.Recreate
         files.delete(path)
+        if (files.exists(path)) {
+            finishAtNextStart(path)
+            throw salvageFailure(inventory, plan, backupPath)
+        }
         return DatabaseConversionResult.Recreated(
             sourceVersion = inventory.userVersion,
             backupPath = backupPath,
@@ -224,6 +246,6 @@ internal class DatabaseConversion(
         sourceVersion: Int,
         plan: CompatibilityPlan,
     ): String =
-        files.copyBackup(path, backupRoot())
+        backupRoots().firstNotNullOfOrNull { root -> files.copyBackup(path, root) }
             ?: throw DatabaseConversionBlockedException(sourceVersion, plan)
 }

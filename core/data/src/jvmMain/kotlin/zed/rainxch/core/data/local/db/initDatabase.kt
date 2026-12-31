@@ -32,7 +32,7 @@ internal fun createDatabaseBootstrap(reporter: DiagnosticReporter = NoOpDiagnost
             schema = DatabaseSchema.CURRENT,
             inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection, ::openBundledConnection),
             files = files,
-            backupRoot = { File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path },
+            backupRoots = { listOf(File(DesktopAppDataPaths.appDataDir(), BACKUP_DIRECTORY_NAME).path) },
             salvage =
                 DatabaseSalvage(
                     targetFactory = JvmDatabaseTargetFactory(),

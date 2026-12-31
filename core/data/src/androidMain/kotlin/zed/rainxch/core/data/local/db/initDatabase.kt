@@ -36,7 +36,7 @@ internal fun createDatabaseBootstrap(
             schema = DatabaseSchema.CURRENT,
             inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection, ::openBundledConnection),
             files = files,
-            backupRoot = { backupRoot(appContext).path },
+            backupRoots = { backupRoots(appContext) },
             salvage =
                 DatabaseSalvage(
                     targetFactory = AndroidDatabaseTargetFactory(appContext),
@@ -55,9 +55,11 @@ internal fun createDatabaseBootstrap(
     )
 }
 
-private fun backupRoot(context: Context): File =
-    context.getExternalFilesDir(BACKUP_DIRECTORY_NAME)
-        ?: File(context.filesDir, BACKUP_DIRECTORY_NAME)
+private fun backupRoots(context: Context): List<String> =
+    listOfNotNull(
+        context.getExternalFilesDir(BACKUP_DIRECTORY_NAME),
+        File(context.filesDir, BACKUP_DIRECTORY_NAME),
+    ).map { root -> root.path }
 
 @Suppress("SpreadOperator")
 private fun buildDatabase(

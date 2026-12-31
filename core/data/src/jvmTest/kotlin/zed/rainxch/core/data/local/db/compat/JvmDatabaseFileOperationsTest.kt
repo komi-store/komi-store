@@ -66,6 +66,24 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun an_unchanged_database_is_not_copied_again() {
+        val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("same") }
+        val wal = File("${databaseFile.path}-wal").also { it.writeText("wal") }
+        val backupRoot = File(tmp.root, "app-backups")
+        var time = 1L
+        val operations = LocalDatabaseFileOperations(now = { time++ })
+
+        val first = operations.copyBackup(databaseFile.path, backupRoot.path)
+        val second = operations.copyBackup(databaseFile.path, backupRoot.path)
+        wal.writeText("new")
+        val third = assertNotNull(operations.copyBackup(databaseFile.path, backupRoot.path))
+
+        assertEquals(assertNotNull(first), second)
+        assertNotEquals(first, third)
+        assertEquals("new", File(third, "github_store.db-wal").readText())
+    }
+
+    @Test
     fun delete_removes_the_database_and_its_sidecars() {
         val databaseFile = File(tmp.root, "github_store.db").also { it.writeText("db") }
         val wal = File("${databaseFile.path}-wal").also { it.writeText("wal") }
@@ -206,4 +224,9 @@ private class StuckSidecarFileSystem(
     ) {
         File(path).writeText(text)
     }
+
+    override fun sameContent(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean = false
 }
