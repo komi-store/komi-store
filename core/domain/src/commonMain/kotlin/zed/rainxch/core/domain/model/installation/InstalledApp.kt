@@ -96,9 +96,21 @@ val InstalledApp.isParkedBuildOutdated: Boolean
         when {
             !isPendingInstall || !isReallyInstalled() || pendingInstallVersion == null || latestVersion == null -> false
             VersionMath.isExactSameVersion(pendingInstallVersion, latestVersion) -> isParkedBuildRepublished
-            // The user can pick a release in Details that the last update check did not know yet.
-            else -> !VersionMath.isPublishedAtAfter(pendingInstallReleasePublishedAt, latestReleasePublishedAt)
+            else -> isOfferNewerThanParkedBuild
         }
+
+// The user can pick a release in Details that the last update check did not know yet, so the file
+// stays unless a time or a version proves the offer newer and neither says the opposite.
+private val InstalledApp.isOfferNewerThanParkedBuild: Boolean
+    get() {
+        val isOfferNewer =
+            VersionMath.isPublishedAtAfter(latestReleasePublishedAt, pendingInstallReleasePublishedAt) ||
+                VersionMath.isVersionNewer(latestVersion, pendingInstallVersion)
+        val isParkedNewer =
+            VersionMath.isPublishedAtAfter(pendingInstallReleasePublishedAt, latestReleasePublishedAt) ||
+                VersionMath.isVersionNewer(pendingInstallVersion, latestVersion)
+        return isOfferNewer && !isParkedNewer
+    }
 
 // The release still has the tag of the waiting file, but its file was replaced since the download.
 val InstalledApp.isParkedBuildRepublished: Boolean
@@ -111,6 +123,8 @@ val InstalledApp.isParkedBuildRepublished: Boolean
         val offeredId = latestAssetId?.takeIf { it > 0L }
         return when {
             ArtifactDigest.matches(pendingInstallAssetDigest, latestAssetDigest) -> false
+            // Downloaded after the last update check: the waiting file is the replacement.
+            parkedId != null && offeredId != null && parkedId > offeredId -> false
             ArtifactDigest.contradicts(pendingInstallAssetDigest, latestAssetDigest) -> true
             else -> parkedId != null && offeredId != null && parkedId != offeredId
         }

@@ -578,6 +578,26 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun a_park_keeps_the_timestamp_the_page_knew() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked =
+                trackedApp(
+                    latestReleaseId = 100L,
+                    latestReleasePublishedAt = "2026-10-02T00:00:00Z",
+                )
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(
+                spec(InstallPolicy.InstallWhileForeground)
+                    .copy(releaseId = 101L, releasePublishedAt = "2026-10-05T00:00:00Z"),
+            )
+            withTimeout(AWAIT_PARK_MS) { repository.parked.await() }
+
+            assertEquals("2026-10-05T00:00:00Z", repository.awaitingInstallWrites.single().releasePublishedAt)
+        }
+
+    @Test
     fun a_saved_archive_is_moved_and_never_parked() =
         runBlocking {
             val repository = FakeInstalledAppsRepository()

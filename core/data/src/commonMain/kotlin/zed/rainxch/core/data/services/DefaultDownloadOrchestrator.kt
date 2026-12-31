@@ -44,7 +44,6 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
-import zed.rainxch.core.domain.model.installation.isParkedBuildOutdated
 import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
@@ -189,6 +188,7 @@ class DefaultDownloadOrchestrator(
 
     private fun InstalledApp.toWaitingDownload(): OrchestratedDownload? =
         pendingInstallFilePath?.let { path ->
+            val isBuildOnOffer = pendingInstallAssetId != null && pendingInstallAssetId == latestAssetId
             OrchestratedDownload(
                 id = generateId(),
                 packageName = packageName,
@@ -200,12 +200,13 @@ class DefaultDownloadOrchestrator(
                 repoDescription = repoDescription,
                 displayAppName = appName,
                 assetName = pendingInstallAssetName ?: File(path).name,
-                assetSize = latestAssetSize?.takeUnless { isParkedBuildOutdated } ?: 0L,
+                assetSize = latestAssetSize?.takeIf { isBuildOnOffer } ?: 0L,
                 assetId = pendingInstallAssetId ?: 0L,
                 assetDigest = pendingInstallAssetDigest,
-                downloadUrl = latestAssetUrl?.takeUnless { isParkedBuildOutdated }.orEmpty(),
+                downloadUrl = latestAssetUrl?.takeIf { isBuildOnOffer }.orEmpty(),
                 releaseTag = pendingInstallVersion.orEmpty(),
                 releaseId = pendingInstallReleaseId,
+                releasePublishedAt = pendingInstallReleasePublishedAt,
                 filePath = path,
                 installPolicy = InstallPolicy.DeferUntilUserAction,
                 stage = DownloadStage.AwaitingInstall,
@@ -312,6 +313,7 @@ class DefaultDownloadOrchestrator(
             downloadUrl = spec.asset.downloadUrl,
             releaseTag = spec.releaseTag,
             releaseId = spec.releaseId,
+            releasePublishedAt = spec.releasePublishedAt,
             filePath = null,
             installPolicy = spec.installPolicy,
             stage = DownloadStage.Queued,
@@ -1023,6 +1025,7 @@ class DefaultDownloadOrchestrator(
                 assetUrl = spec.asset.downloadUrl,
                 assetSize = spec.asset.size.takeIf { it > 0L },
                 assetDigest = spec.asset.digest,
+                releasePublishedAt = spec.releasePublishedAt,
                 versionName = apkInfo.versionName,
                 versionCode = apkInfo.versionCode,
                 startedAt = startedAt,
@@ -1046,9 +1049,10 @@ class DefaultDownloadOrchestrator(
         val existingRow = tryNonCancel { installedAppsRepository.getAppByPackage(spec.packageName) }
         val previousParkedPath = existingRow?.pendingInstallFilePath
         val releasePublishedAt =
-            existingRow
-                ?.takeIf { spec.releaseId != null && it.latestReleaseId == spec.releaseId }
-                ?.latestReleasePublishedAt
+            spec.releasePublishedAt
+                ?: existingRow
+                    ?.takeIf { spec.releaseId != null && it.latestReleaseId == spec.releaseId }
+                    ?.latestReleasePublishedAt
         val parkedVersionCode = parkedVersionCode(filePath, spec.packageName)
         try {
             installedAppsRepository.stageInstall(
@@ -1266,6 +1270,7 @@ class DefaultDownloadOrchestrator(
             installPolicy = InstallPolicy.DeferUntilUserAction,
             releaseTag = releaseTag,
             releaseId = releaseId,
+            releasePublishedAt = releasePublishedAt,
             targetDirSnapshot = targetDirSnapshot,
             enforceTargetPackage = enforceTargetPackage,
             allowDowngrade = allowDowngrade,
@@ -1376,6 +1381,7 @@ class DefaultDownloadOrchestrator(
                 installPolicy = entry.installPolicy,
                 releaseTag = entry.releaseTag,
                 releaseId = entry.releaseId,
+                releasePublishedAt = entry.releasePublishedAt,
                 targetDirSnapshot = entry.targetDirSnapshot,
                 enforceTargetPackage = entry.enforceTargetPackage,
                 allowDowngrade = entry.allowDowngrade,

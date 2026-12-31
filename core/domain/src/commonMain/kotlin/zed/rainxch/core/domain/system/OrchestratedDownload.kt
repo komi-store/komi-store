@@ -20,6 +20,7 @@ data class OrchestratedDownload(
     val downloadUrl: String,
     val releaseTag: String,
     val releaseId: Long? = null,
+    val releasePublishedAt: String? = null,
     val filePath: String?,
     val installPolicy: InstallPolicy,
     val stage: DownloadStage,

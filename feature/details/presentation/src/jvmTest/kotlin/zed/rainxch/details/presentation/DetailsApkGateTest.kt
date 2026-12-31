@@ -131,6 +131,7 @@ class DetailsApkGateTest {
                 val spec = withTimeout(5_000L) { env.enqueuedSpec.await() }
                 val warned = withTimeout(5_000L) { env.vm.state.first { it.downgradeWarning != null } }
                 assertTrue(spec.enforceTargetPackage)
+                assertEquals("2026-02-01T00:00:00Z", spec.releasePublishedAt)
                 assertNotNull(warned.downgradeWarning)
                 assertEquals(0, env.installCalls.get())
 

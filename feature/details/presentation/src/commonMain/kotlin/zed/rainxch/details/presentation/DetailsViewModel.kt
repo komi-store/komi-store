@@ -1781,6 +1781,7 @@ class DetailsViewModel(
                 installPolicy = InstallPolicy.ExternalHandoff,
                 releaseTag = release.tagName,
                 releaseId = release.id,
+                releasePublishedAt = effectivePublishedAt(release, primary),
             )
         } else {
             null
@@ -2687,6 +2688,7 @@ class DetailsViewModel(
             sceneScope.launch {
                 try {
                     val policy = resolveForegroundInstallPolicy()
+                    val release = findReleaseForTag(payload.releaseTag)
 
                     downloadOrchestrator.enqueue(
                         DownloadSpec(
@@ -2701,7 +2703,8 @@ class DetailsViewModel(
                             displayAppName = repository.name,
                             installPolicy = policy,
                             releaseTag = payload.releaseTag,
-                            releaseId = findReleaseForTag(payload.releaseTag)?.id,
+                            releaseId = release?.id,
+                            releasePublishedAt = release?.let { effectivePublishedAt(it, asset) },
                             enforceTargetPackage = payload.request.isUpdate,
                             allowDowngrade = payload.request.allowDowngrade,
                         ),
@@ -3246,6 +3249,17 @@ class DetailsViewModel(
         _state.value.selectedRelease?.takeIf { it.tagName == releaseTag }
             ?: _state.value.allReleases.firstOrNull { it.tagName == releaseTag }
 
+    private fun effectivePublishedAt(
+        release: GithubRelease,
+        asset: GithubAsset?,
+    ): String? =
+        VersionMath.resolveEffectivePublishedAt(
+            tagName = release.tagName,
+            releasePublishedAt = release.publishedAt,
+            assetUpdatedAt = asset?.updatedAt,
+            assetCreatedAt = asset?.createdAt,
+        )
+
     private suspend fun evaluateDetailsApkGate(
         apkInfo: ApkPackageInfo,
         filePath: String,
@@ -3603,13 +3617,7 @@ class DetailsViewModel(
         val releaseId = sourceRelease?.id.takeIf { identityKnown }
         val assetId = sourceAsset?.id.takeIf { identityKnown }
         val resolvedDigest = sourceAsset?.digest.takeIf { identityKnown } ?: fallbackAssetDigest
-        val effectiveReleasePublishedAt =
-            VersionMath.resolveEffectivePublishedAt(
-                tagName = releaseTag,
-                releasePublishedAt = sourceRelease?.publishedAt,
-                assetUpdatedAt = sourceAsset?.updatedAt,
-                assetCreatedAt = sourceAsset?.createdAt,
-            )
+        val effectiveReleasePublishedAt = sourceRelease?.let { effectivePublishedAt(it, sourceAsset) }
 
         if (isUpdate) {
             installationManager.updateInstalledAppVersion(
@@ -3732,6 +3740,7 @@ class DetailsViewModel(
         currentDownloadJob =
             sceneScope.launch {
                 try {
+                    val release = findReleaseForTag(releaseTag)
                     downloadOrchestrator.enqueue(
                         DownloadSpec(
                             packageName = packageKey,
@@ -3745,7 +3754,8 @@ class DetailsViewModel(
                             displayAppName = repository.name,
                             installPolicy = InstallPolicy.DeferUntilUserAction,
                             releaseTag = releaseTag,
-                            releaseId = findReleaseForTag(releaseTag)?.id,
+                            releaseId = release?.id,
+                            releasePublishedAt = release?.let { effectivePublishedAt(it, asset) },
                             enforceTargetPackage = false,
                             allowDowngrade = false,
                         ),
