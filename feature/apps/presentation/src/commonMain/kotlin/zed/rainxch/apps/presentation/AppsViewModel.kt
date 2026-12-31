@@ -215,7 +215,7 @@ class AppsViewModel(
     }
 
     private val initialSyncInFlight = MutableStateFlow(true)
-    private val recheckPendingPackages = MutableStateFlow<Set<String>>(emptySet())
+    private val recheckPendingPackages = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     private val _state = MutableStateFlow(AppsState(isLoading = true))
 
@@ -407,7 +407,11 @@ class AppsViewModel(
                     val apps = snapshot.apps
                     val sortRule = snapshot.sortRule
                     val syncInFlight = snapshot.syncInFlight
-                    val pendingRechecks = snapshot.pendingRechecks
+                    val pendingRechecks =
+                        apps
+                            .filter { it.lastCheckedAt < (snapshot.pendingRechecks[it.packageName] ?: Long.MIN_VALUE) }
+                            .map { it.packageName }
+                            .toSet()
                     val existingByPkg = _state.value.apps.associateBy { it.installedApp.packageName }
                     val appItems =
                         apps
@@ -515,7 +519,7 @@ class AppsViewModel(
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
                         if (summary.failed == 0) {
-                            recheckPendingPackages.value = emptySet()
+                            recheckPendingPackages.value = emptyMap()
                         }
                         logger.info(
                             "Library update check: ${summary.total} checked, ${summary.updated} updates, " +
@@ -561,7 +565,7 @@ class AppsViewModel(
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
                         if (summary.failed == 0) {
-                            recheckPendingPackages.value = emptySet()
+                            recheckPendingPackages.value = emptyMap()
                         }
                         logger.info(
                             "Library refresh: ${summary.total} checked, ${summary.updated} updates, " +
@@ -1123,8 +1127,9 @@ class AppsViewModel(
         }
     }
 
+    // Any later check moves lastCheckedAt past this mark, no matter who started it.
     private fun markRecheckPending(packageName: String) {
-        recheckPendingPackages.update { it + packageName }
+        recheckPendingPackages.update { it + (packageName to Clock.System.now().toEpochMilliseconds()) }
     }
 
     private fun clearRecheckPending(packageName: String) {
@@ -1512,7 +1517,7 @@ class AppsViewModel(
         val apps: List<InstalledApp>,
         val sortRule: AppSortRule,
         val syncInFlight: Boolean,
-        val pendingRechecks: Set<String>,
+        val pendingRechecks: Map<String, Long>,
     )
 
     private data class UpdateTarget(
@@ -1526,7 +1531,7 @@ class AppsViewModel(
         storedUpdateTarget(app.packageName) ?: lookUpUpdateTarget(app)
 
     private suspend fun storedUpdateTarget(packageName: String): UpdateTarget? {
-        if (packageName in storedMatchFailures || packageName in recheckPendingPackages.value) return null
+        if (packageName in storedMatchFailures) return null
         val row =
             try {
                 installedAppsRepository.getAppByPackage(packageName)
@@ -1536,6 +1541,8 @@ class AppsViewModel(
                 logger.warn("Could not read the stored update match for $packageName: ${e.message}")
                 null
             } ?: return null
+        val recheckPendingSince = recheckPendingPackages.value[packageName]
+        if (recheckPendingSince != null && row.lastCheckedAt < recheckPendingSince) return null
         val tag = row.latestVersion ?: return null
         val name = row.latestAssetName?.takeIf { installer.isAssetInstallable(it) } ?: return null
         val url = row.latestAssetUrl?.takeIf { it.isNotBlank() } ?: return null

@@ -141,9 +141,10 @@ class AppsAdvisoryAndFilterTest {
         }
 
     @Test
-    fun aSettingChangeWithoutAnAnswerIsMarkedAsRecheckPending() =
+    fun aSettingChangeWithoutAnAnswerIsMarkedUntilAnyLaterCheck() =
         runBlocking {
             val stored = sampleAppUi(advisory = null).toDomain()
+            val apps = MutableStateFlow(listOf(stored))
             val installedRepo =
                 object : InstalledAppsRepository by proxyInstalledRepo() {
                     override suspend fun setIncludePreReleases(
@@ -159,16 +160,20 @@ class AppsAdvisoryAndFilterTest {
 
                     override suspend fun getAppByPackage(packageName: String): InstalledApp = stored
                 }
-            val vm = createAppsViewModel(installedRepo = installedRepo)
+            val vm = createAppsViewModel(installedRepo = installedRepo, apps = apps)
             val store = attachToStore(vm)
             val collectJob = launch { vm.state.collect {} }
             try {
-                withTimeout(5_000L) { vm.state.first { !it.isLoading } }
+                withTimeout(5_000L) { vm.state.first { it.apps.isNotEmpty() } }
 
                 vm.onAction(AppsAction.OnTogglePreReleases(stored.packageName, true))
 
                 val pending = withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isNotEmpty() } }
                 assertEquals(setOf(stored.packageName), pending.recheckPendingPackages.toSet())
+
+                apps.value = listOf(stored.copy(lastCheckedAt = Long.MAX_VALUE))
+
+                withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isEmpty() } }
             } finally {
                 collectJob.cancel()
                 store.clear()
@@ -193,10 +198,13 @@ class AppsAdvisoryAndFilterTest {
             override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
         }
 
-    private fun createAppsViewModel(installedRepo: InstalledAppsRepository): AppsViewModel {
+    private fun createAppsViewModel(
+        installedRepo: InstalledAppsRepository,
+        apps: Flow<List<InstalledApp>> = flowOf(emptyList()),
+    ): AppsViewModel {
         val appsRepo =
             object : AppsRepository by proxyStub(AppsRepository::class.java) {
-                override suspend fun getApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
+                override suspend fun getApps(): Flow<List<InstalledApp>> = apps
             }
         val tweaksRepo =
             object : TweaksRepository by proxyStub(TweaksRepository::class.java) {
