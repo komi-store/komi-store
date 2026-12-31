@@ -43,6 +43,11 @@ internal interface EgressCooldownSource {
     fun activeCooldownExpiriesMs(nowMonotonicMs: Long): List<Long> = emptyList()
 
     fun clearNonAccountCooldowns() {}
+
+    fun announceExhausted(
+        egress: NetworkEgress,
+        nowMonotonicMs: Long,
+    ) {}
 }
 
 @Suppress("TooManyFunctions")
@@ -98,6 +103,21 @@ internal class DefaultEgressCooldownSource(
                 githubSearchSlot.clear()
             }
         }
+    }
+
+    // The last allowed answer already starts the pause, so no 403 follows that would announce it.
+    override fun announceExhausted(
+        egress: NetworkEgress,
+        nowMonotonicMs: Long,
+    ) {
+        val info =
+            synchronized(lock) {
+                githubSlotsFor(egress)
+                    .firstOrNull { it.isActiveAt(nowMonotonicMs) && !it.isAnnounced }
+                    ?.also { it.isAnnounced = true }
+                    ?.lastInfo
+            }
+        if (info != null) rateLimitRepository.updateRateLimit(info, notifyExhausted = true)
     }
 
     private fun cooldownForLocked(
@@ -186,12 +206,7 @@ internal class DefaultEgressCooldownSource(
         consumeClampReport: Boolean,
     ): ActiveCooldown? {
         syncRepoProjectionLocked(rateLimitRepository.getCurrentRateLimit(), nowMonotonicMs)
-        // GitHub counts searches on their own, so a used up search limit only pauses searches.
-        val slots =
-            if (egress.source == NetworkSource.Search) listOf(githubRepoSlot, githubSearchSlot) else listOf(githubRepoSlot)
-        return slots
-            // Logging in or rotating a token changes the credential generation, isolating old cooldowns.
-            .filter { it.originGroup == egress.credentialGroup }
+        return githubSlotsFor(egress)
             .mapNotNull { slot ->
                 // GitHub's own quota exhaustion always waits and shows reset time even on manual Retry.
                 val isGithubQuotaExhausted = slot.lastInfo?.let { it.isExhausted && it.remaining <= 0 } == true
@@ -201,6 +216,14 @@ internal class DefaultEgressCooldownSource(
                     consumeClampReport = consumeClampReport,
                 )
             }.maxByOrNull { it.untilMonotonicMs }
+    }
+
+    private fun githubSlotsFor(egress: NetworkEgress): List<CachedCooldownSlot> {
+        // GitHub counts searches on their own, so a used up search limit only pauses searches.
+        val slots =
+            if (egress.source == NetworkSource.Search) listOf(githubRepoSlot, githubSearchSlot) else listOf(githubRepoSlot)
+        // Logging in or rotating a token changes the credential generation, isolating old cooldowns.
+        return slots.filter { it.originGroup == egress.credentialGroup }
     }
 
     private fun backendCooldownLocked(
@@ -271,6 +294,7 @@ internal class DefaultEgressCooldownSource(
         slot.lastInfo = current
         slot.originGroup = originGroup
         slot.clampReported = false
+        slot.isAnnounced = false
         if (!current.isExhausted) {
             slot.untilMonotonicMs = null
             slot.wasClamped = false
@@ -334,6 +358,7 @@ internal class DefaultEgressCooldownSource(
         var wasClamped: Boolean = false
         var clampReason: String? = null
         var clampReported: Boolean = false
+        var isAnnounced: Boolean = false
 
         fun clear() {
             lastInfo = null
@@ -342,6 +367,7 @@ internal class DefaultEgressCooldownSource(
             wasClamped = false
             clampReason = null
             clampReported = false
+            isAnnounced = false
         }
 
         fun isActiveAt(nowMonotonicMs: Long): Boolean = untilMonotonicMs?.let { nowMonotonicMs < it } == true

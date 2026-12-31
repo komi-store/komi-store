@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.data.scheduling.NetworkGateway.Admission
 import zed.rainxch.core.data.scheduling.NetworkGateway.Lease
 import zed.rainxch.core.data.scheduling.NetworkGateway.LeaseOutcome
@@ -29,6 +30,7 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import kotlin.concurrent.Volatile
 
@@ -167,7 +169,7 @@ internal class DefaultNetworkGateway(
             val nowMs = syncBeforeEntryLocked()
             val holder = currentCoroutineContext()[Job]
             tryAdmitLocked(egress, context, holder, nowMs, true).also { refreshStatusLocked(nowMs) }
-        }
+        }.also { announceRateLimit(egress, context, it) }
 
     override suspend fun <T> withLease(
         egress: NetworkEgress,
@@ -177,9 +179,26 @@ internal class DefaultNetworkGateway(
         block: suspend () -> T,
     ): LeaseOutcome<T> =
         when (val grant = waitQueue.awaitLease(egress, context, onWait)) {
-            is LeaseOutcome.Refused -> LeaseOutcome.Refused(offlineBeforeSignIn(grant.admission))
-            is LeaseOutcome.Executed -> LeaseOutcome.Executed(useGrantedLease(grant.value, onGranted) { block() })
+            is LeaseOutcome.Refused -> {
+                announceRateLimit(egress, context, grant.admission)
+                LeaseOutcome.Refused(offlineBeforeSignIn(grant.admission))
+            }
+
+            is LeaseOutcome.Executed -> {
+                LeaseOutcome.Executed(useGrantedLease(grant.value, onGranted) { block() })
+            }
         }
+
+    private suspend fun announceRateLimit(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext,
+        admission: Admission,
+    ) {
+        if (admission !is Admission.FailFast || admission.code != FailureCode.CooldownActive) return
+        val isSpare = context.effectiveDemand() == TaskDemand.SpareCapacityOnly
+        if (isSpare || currentCoroutineContext().isBackgroundRequestActive()) return
+        cooldownSource.announceExhausted(egress, monotonicClock.nowMs())
+    }
 
     // An anonymous GitHub request is refused before it reaches the network, so no failure ever reports a lost connection.
     private suspend fun offlineBeforeSignIn(refusal: Admission): Admission {
