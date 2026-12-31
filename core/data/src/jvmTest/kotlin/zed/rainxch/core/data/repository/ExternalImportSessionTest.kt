@@ -44,6 +44,7 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
+import zed.rainxch.core.domain.system.ExternalLinkState
 import zed.rainxch.core.domain.system.InstallerKind
 import zed.rainxch.core.domain.system.RepoMatchResult
 import java.io.File
@@ -379,6 +380,34 @@ class ExternalImportSessionTest {
             }
         }
 
+    @Test
+    fun only_a_scan_the_user_starts_offers_a_removed_app_again() =
+        runBlocking {
+            val candidate = candidates(1).single()
+            val env = fixture(singleCandidate = candidate)
+            try {
+                env.repository.markRemoved(candidate.packageName)
+
+                assertEquals(0, env.repository.runDeltaScan(setOf(candidate.packageName)).pendingReview)
+                val scan = env.repository.runFullScan(includeUnverified = true)
+                assertEquals(listOf(candidate), scan.removedCandidates)
+                assertEquals(0, scan.pendingReview, "a removed app must not count as waiting for review")
+
+                env.repository.skipPackage(candidate.packageName)
+                assertEquals(ExternalLinkState.REMOVED, env.repository.snapshotDecision(candidate.packageName)?.state)
+
+                env.repository.skipPackage(candidate.packageName, neverAsk = true)
+                assertTrue(
+                    env.repository
+                        .runFullScan(includeUnverified = true)
+                        .removedCandidates
+                        .isEmpty(),
+                )
+            } finally {
+                env.close()
+            }
+        }
+
     private fun scannerFor(singleCandidate: ExternalAppCandidate?): ExternalAppScanner =
         object : ExternalAppScanner {
             override suspend fun isPermissionGranted(): Boolean = true
@@ -390,7 +419,7 @@ class ExternalImportSessionTest {
                     permissionGranted = true,
                 )
 
-            override suspend fun snapshot(): List<ExternalAppCandidate> = emptyList()
+            override suspend fun snapshot(): List<ExternalAppCandidate> = listOfNotNull(singleCandidate)
 
             override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? =
                 singleCandidate?.takeIf { it.packageName == packageName }

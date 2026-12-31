@@ -948,7 +948,7 @@
     <string name="confirm_discard_pending_message">Odrzucić zaparkowany instalator dla %1$s i usunąć wiersz z listy aplikacji? Pobrany APK zostanie usunięty.</string>
     <string name="confirm_discard_staged_update_title">Odrzucić oczekującą aktualizację?</string>
     <string name="confirm_discard_staged_update_message">Odrzucić pobraną już aktualizację dla %1$s? Pobrany APK zostanie usunięty, a aplikacja pozostanie w Twojej bibliotece.</string>
-    <string name="remove_from_library_message">Komi Store przestanie śledzić %1$s i nie będzie już proponować tej aplikacji. Pozostanie ona na urządzeniu i w każdej chwili możesz połączyć ją ręcznie. Jej pobrane pliki zostaną usunięte, także aktualizacja oczekująca na instalację.</string>
+    <string name="remove_from_library_message">Komi Store przestanie śledzić %1$s i nie będzie już sam proponować tej aplikacji. Pozostanie ona na urządzeniu i w każdej chwili możesz połączyć ją ponownie ręcznie lub przez skanowanie. Jej pobrane pliki zostaną usunięte, także aktualizacja oczekująca na instalację.</string>
     <string name="remove_from_library_done">Usunięto %1$s z biblioteki</string>
     <string name="confirm_discard_pending_title">Odrzucić oczekującą instalację?</string>
     <string name="dhizuku_grant_permission">Udziel uprawnienia</string>

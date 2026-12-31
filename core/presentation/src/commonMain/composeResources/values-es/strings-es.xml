@@ -921,7 +921,7 @@
     <string name="confirm_discard_pending_message">¿Descartar el instalador aparcado de %1$s y quitar la fila de tu lista de apps? El APK descargado se eliminará.</string>
     <string name="confirm_discard_staged_update_title">¿Descartar la actualización descargada?</string>
     <string name="confirm_discard_staged_update_message">¿Descartar la actualización de %1$s que ya está descargada? El APK descargado se eliminará y la app seguirá en tu biblioteca.</string>
-    <string name="remove_from_library_message">Komi Store dejará de rastrear %1$s y no volverá a sugerirla. La app permanece en tu dispositivo y puedes vincularla a mano cuando quieras. Se eliminarán sus descargas, incluida cualquier actualización pendiente de instalar.</string>
+    <string name="remove_from_library_message">Komi Store dejará de rastrear %1$s y no volverá a sugerirla por su cuenta. La app permanece en tu dispositivo y puedes volver a vincularla a mano o con un análisis cuando quieras. Se eliminarán sus descargas, incluida cualquier actualización pendiente de instalar.</string>
     <string name="remove_from_library_done">%1$s se quitó de tu biblioteca</string>
     <string name="confirm_discard_pending_title">¿Descartar instalación pendiente?</string>
     <string name="dhizuku_grant_permission">Conceder permiso</string>

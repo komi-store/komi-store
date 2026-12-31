@@ -16,7 +16,7 @@ suspend fun InstalledAppsRepository.removeFromLibrary(
     val decision = externalImportRepository.snapshotDecision(packageName)
     deleteInstalledApp(packageName)
     externalImportRepository.unlink(packageName)
-    externalImportRepository.skipPackage(packageName, neverAsk = true)
+    externalImportRepository.markRemoved(packageName)
     return restorable?.let { RemovedLibraryApp(it, decision) }
 }
 

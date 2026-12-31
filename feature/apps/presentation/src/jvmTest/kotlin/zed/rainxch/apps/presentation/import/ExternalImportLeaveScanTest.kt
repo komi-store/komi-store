@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.apps.domain.repository.AppsRepository
+import zed.rainxch.apps.presentation.import.model.ImportPhase
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalDecisionSnapshot
@@ -25,7 +26,9 @@ import kotlin.test.assertTrue
 class ExternalImportLeaveScanTest {
     private val repository = FakeExternalImportRepository()
     private val appsRepositoryCalls = CopyOnWriteArrayList<String>()
-    private val viewModel =
+    private val viewModel = viewModel(repository)
+
+    private fun viewModel(repository: ExternalImportRepository) =
         ExternalImportViewModel(
             externalImportRepository = repository,
             appsRepository =
@@ -64,31 +67,46 @@ class ExternalImportLeaveScanTest {
             assertEquals(emptyList(), appsRepositoryCalls.toList())
         }
 
+    @Test
+    fun a_removed_app_is_asked_about_and_never_linked_by_itself() =
+        runBlocking {
+            val repository = FakeExternalImportRepository(isRemoved = true)
+            val viewModel = viewModel(repository)
+
+            viewModel.onAction(ExternalImportAction.OnStart)
+            withTimeout(TIMEOUT_MS) { repository.searching.await() }
+            repository.finishSearch()
+
+            val review = withTimeout(TIMEOUT_MS) { viewModel.state.first { it.phase == ImportPhase.AwaitingReview } }
+            assertEquals(listOf(PACKAGE_NAME), review.cards.map { it.packageName })
+            assertEquals(emptyList(), appsRepositoryCalls.toList())
+        }
+
     private suspend fun startScan() {
         viewModel.onAction(ExternalImportAction.OnStart)
         withTimeout(TIMEOUT_MS) { repository.searching.await() }
     }
 
-    private class FakeExternalImportRepository : ExternalImportRepository {
+    private class FakeExternalImportRepository(
+        private val isRemoved: Boolean = false,
+    ) : ExternalImportRepository {
         val searching = CompletableDeferred<Unit>()
         val closed = CompletableDeferred<Unit>()
         private val results = CompletableDeferred<List<RepoMatchResult>>()
 
-        override fun pendingCandidatesFlow(): Flow<List<ExternalAppCandidate>> =
-            flowOf(
-                listOf(
-                    ExternalAppCandidate(
-                        packageName = PACKAGE_NAME,
-                        appLabel = "Alpha",
-                        versionName = "1.0",
-                        versionCode = 1L,
-                        signingFingerprint = null,
-                        installerKind = InstallerKind.SIDELOAD,
-                        manifestHint = null,
-                        firstSeenAt = 0L,
-                    ),
-                ),
+        private val candidate =
+            ExternalAppCandidate(
+                packageName = PACKAGE_NAME,
+                appLabel = "Alpha",
+                versionName = "1.0",
+                versionCode = 1L,
+                signingFingerprint = null,
+                installerKind = InstallerKind.SIDELOAD,
+                manifestHint = null,
+                firstSeenAt = 0L,
             )
+
+        override fun pendingCandidatesFlow(): Flow<List<ExternalAppCandidate>> = flowOf(listOfNotNull(candidate.takeUnless { isRemoved }))
 
         override suspend fun startMatchSession(candidates: List<ExternalAppCandidate>): List<RepoMatchResult> {
             searching.complete(Unit)
@@ -97,6 +115,11 @@ class ExternalImportLeaveScanTest {
 
         override suspend fun closeMatchSession() {
             // Like the real session: whoever waits for it gets what was found so far.
+            finishSearch()
+            closed.complete(Unit)
+        }
+
+        fun finishSearch() {
             results.complete(
                 listOf(
                     RepoMatchResult(
@@ -105,7 +128,6 @@ class ExternalImportLeaveScanTest {
                     ),
                 ),
             )
-            closed.complete(Unit)
         }
 
         override suspend fun runFullScan(includeUnverified: Boolean): ScanResult =
@@ -116,6 +138,7 @@ class ExternalImportLeaveScanTest {
                 pendingReview = 1,
                 durationMillis = 0L,
                 permissionGranted = true,
+                removedCandidates = listOfNotNull(candidate.takeIf { isRemoved }),
             )
 
         override suspend fun runDeltaScan(changedPackageNames: Set<String>): ScanResult = runFullScan(includeUnverified = false)
@@ -136,6 +159,8 @@ class ExternalImportLeaveScanTest {
             neverAsk: Boolean,
         ) = Unit
 
+        override suspend fun markRemoved(packageName: String) = Unit
+
         override suspend fun unlink(packageName: String) = Unit
 
         override suspend fun snapshotDecision(packageName: String): ExternalDecisionSnapshot? = null
@@ -143,6 +168,8 @@ class ExternalImportLeaveScanTest {
         override suspend fun restoreDecision(snapshot: ExternalDecisionSnapshot) = Unit
 
         override suspend fun rescanSinglePackage(packageName: String): RepoMatchResult? = null
+
+        override suspend fun candidateFor(packageName: String): ExternalAppCandidate? = null
 
         override suspend fun searchRepos(query: String): Result<List<RepoMatchSuggestion>> = Result.success(emptyList())
 

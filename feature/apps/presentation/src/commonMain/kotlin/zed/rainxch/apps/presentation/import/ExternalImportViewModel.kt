@@ -377,9 +377,9 @@ class ExternalImportViewModel(
                         )
                     }
 
-                    externalImportRepository.runFullScan(includeUnverified = true)
+                    val removed = externalImportRepository.runFullScan(includeUnverified = true).removedCandidates
 
-                    val candidates = externalImportRepository.pendingCandidatesFlow().first()
+                    val candidates = externalImportRepository.pendingCandidatesFlow().first() + removed
                     candidatesByPackage = candidates.associateBy { it.packageName }
 
                     _state.update {
@@ -391,7 +391,9 @@ class ExternalImportViewModel(
 
                     val matches = externalImportRepository.startMatchSession(candidates)
                     lastResolvedMatches = matches
-                    val autoLinked = autoMaterialize(matches)
+                    // What the user took out of the Library comes back only when they pick it.
+                    val removedPackages = removed.map { it.packageName }.toSet()
+                    val autoLinked = autoMaterialize(matches.filterNot { it.packageName in removedPackages })
                     val autoLinkedPackages = autoLinked.toSet()
 
                     val reviewCandidates =

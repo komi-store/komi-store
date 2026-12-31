@@ -955,7 +955,7 @@
     <string name="confirm_discard_pending_message">Scartare l'installer parcheggiato per %1$s e rimuovere la riga dalla tua lista app? L'APK scaricato verrà eliminato.</string>
     <string name="confirm_discard_staged_update_title">Scartare l'aggiornamento scaricato?</string>
     <string name="confirm_discard_staged_update_message">Scartare l'aggiornamento di %1$s già scaricato? L'APK scaricato verrà eliminato e l'app resterà nella tua libreria.</string>
-    <string name="remove_from_library_message">Komi Store smetterà di tracciare %1$s e non la suggerirà più. L'app rimane sul dispositivo e puoi collegarla a mano in qualsiasi momento. I suoi download verranno eliminati, compreso un eventuale aggiornamento in attesa di installazione.</string>
+    <string name="remove_from_library_message">Komi Store smetterà di tracciare %1$s e non la suggerirà più di sua iniziativa. L'app rimane sul dispositivo e puoi ricollegarla a mano o con una scansione in qualsiasi momento. I suoi download verranno eliminati, compreso un eventuale aggiornamento in attesa di installazione.</string>
     <string name="remove_from_library_done">%1$s è stata rimossa dalla tua libreria</string>
     <string name="confirm_discard_pending_title">Scartare l'installazione in attesa?</string>
     <string name="dhizuku_grant_permission">Concedi permesso</string>

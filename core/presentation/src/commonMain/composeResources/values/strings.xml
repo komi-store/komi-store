@@ -747,7 +747,7 @@
     <string name="confirm_discard_staged_update_title">Discard staged update?</string>
     <string name="confirm_discard_staged_update_message">Discard the downloaded staged update for %1$s? The downloaded APK will be deleted, and the app will remain in your library.</string>
 
-    <string name="remove_from_library_message">Komi Store will stop tracking %1$s and won't suggest it again. The app stays on your device, and you can link it by hand at any time. Its downloads are deleted, including an update that waits to be installed.</string>
+    <string name="remove_from_library_message">Komi Store will stop tracking %1$s and won't suggest it on its own. The app stays on your device, and you can link it again by hand or with a scan at any time. Its downloads are deleted, including an update that waits to be installed.</string>
     <string name="remove_from_library_done">Removed %1$s from your library</string>
 
     <string name="invalid_github_url">Invalid GitHub URL. Use format: github.com/owner/repo</string>

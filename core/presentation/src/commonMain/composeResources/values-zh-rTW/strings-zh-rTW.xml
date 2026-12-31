@@ -912,7 +912,7 @@
     <string name="confirm_discard_pending_message">放棄 %1$s 的暫存安裝包並從應用列表中移除該行？已下載的 APK 將被刪除。</string>
     <string name="confirm_discard_staged_update_title">放棄待安裝的更新？</string>
     <string name="confirm_discard_staged_update_message">要放棄 %1$s 已下載、待安裝的更新嗎？已下載的 APK 將被刪除，應用程式仍會保留在應用庫中。</string>
-    <string name="remove_from_library_message">Komi Store 將停止追蹤 %1$s，之後也不會再建議關聯它。應用程式仍保留在裝置上，你可以隨時手動關聯。它的下載檔案會被刪除，包括等待安裝的更新。</string>
+    <string name="remove_from_library_message">Komi Store 將停止追蹤 %1$s，之後也不會再主動建議關聯它。應用程式仍保留在裝置上，你可以隨時手動或透過掃描重新關聯。它的下載檔案會被刪除，包括等待安裝的更新。</string>
     <string name="remove_from_library_done">已將 %1$s 從應用庫中移除</string>
     <string name="confirm_discard_pending_title">放棄待安裝項？</string>
     <string name="dhizuku_grant_permission">授予許可權</string>

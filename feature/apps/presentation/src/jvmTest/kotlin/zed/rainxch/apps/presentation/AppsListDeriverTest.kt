@@ -656,7 +656,7 @@ class AppsListDeriverTest {
         }
 
     @Test
-    fun removeFromLibraryRunsDiscardThenDeleteThenSkipInOrder() =
+    fun removeFromLibraryDiscardsThenDeletesThenMarksTheAppRemoved() =
         runBlocking {
             val events = CopyOnWriteArrayList<String>()
             val pendingPath = "/tmp/com.demo.alpha.apk"
@@ -675,7 +675,7 @@ class AppsListDeriverTest {
                     installedRow = { domain },
                     onDiscardParked = { _, _ -> events += "parked" },
                     onDeleteInstalled = { events += "delete" },
-                    onSkipPackage = { _, neverAsk -> events += "skip:$neverAsk" },
+                    onMarkRemoved = { events += "removed" },
                     onOrchestratorDiscard = { events += "discard" },
                 )
             val store = attachToStore(vm)
@@ -695,9 +695,9 @@ class AppsListDeriverTest {
                 vm.onAction(AppsAction.OnRemoveFromLibrary(app))
                 vm.onAction(AppsAction.OnConfirmRemoveFromLibrary(app))
                 withTimeout(5_000L) {
-                    while ("skip:true" !in events) delay(10L)
+                    while ("removed" !in events) delay(10L)
                 }
-                assertEquals(listOf("discard", "parked", "delete", "skip:true"), events.toList())
+                assertEquals(listOf("discard", "parked", "delete", "removed"), events.toList())
             } finally {
                 collectJob.cancel()
                 store.clear()
@@ -954,7 +954,7 @@ class AppsListDeriverTest {
         onDeleteInstalled: (String) -> Unit = { _ -> },
         onSaveInstalled: (InstalledApp) -> Unit = { _ -> },
         onUnlink: (String) -> Unit = { _ -> },
-        onSkipPackage: (String, Boolean) -> Unit = { _, _ -> },
+        onMarkRemoved: (String) -> Unit = { _ -> },
         onOrchestratorDiscard: (String) -> Unit = { _ -> },
         onOrchestratorDowngrade: (String) -> Unit = { _ -> },
         onCheckForUpdates: (String) -> Unit = { _ -> },
@@ -1054,8 +1054,8 @@ class AppsListDeriverTest {
                         Unit
                     }
 
-                    "skipPackage" -> {
-                        onSkipPackage(args[0] as String, args[1] as Boolean)
+                    "markRemoved" -> {
+                        onMarkRemoved(args[0] as String)
                         Unit
                     }
 

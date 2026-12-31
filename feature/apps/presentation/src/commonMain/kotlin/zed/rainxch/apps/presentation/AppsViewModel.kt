@@ -2545,19 +2545,20 @@ class AppsViewModel(
             viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident)) {
                 try {
                     val candidate =
-                        zed.rainxch.core.domain.system.ExternalAppCandidate(
-                            packageName = app.packageName,
-                            appLabel = app.appName,
-                            versionName = app.versionName,
-                            versionCode = app.versionCode,
-                            signingFingerprint = app.signingFingerprint,
-                            installerKind = zed.rainxch.core.domain.system.InstallerKind.UNKNOWN,
-                            manifestHint = null,
-                            firstSeenAt =
-                                kotlin.time.Clock.System
-                                    .now()
-                                    .toEpochMilliseconds(),
-                        )
+                        externalImportRepository.candidateFor(app.packageName)
+                            ?: zed.rainxch.core.domain.system.ExternalAppCandidate(
+                                packageName = app.packageName,
+                                appLabel = app.appName,
+                                versionName = app.versionName,
+                                versionCode = app.versionCode,
+                                signingFingerprint = app.signingFingerprint,
+                                installerKind = zed.rainxch.core.domain.system.InstallerKind.UNKNOWN,
+                                manifestHint = null,
+                                firstSeenAt =
+                                    kotlin.time.Clock.System
+                                        .now()
+                                        .toEpochMilliseconds(),
+                            )
                     val results = externalImportRepository.startMatchSession(listOf(candidate))
                     val suggestions =
                         results

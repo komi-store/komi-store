@@ -922,7 +922,7 @@
     <string name="confirm_discard_pending_message">Abandonner l'installeur en attente pour %1$s et retirer la ligne de votre liste d'apps ? L'APK téléchargé sera supprimé.</string>
     <string name="confirm_discard_staged_update_title">Abandonner la mise à jour en attente ?</string>
     <string name="confirm_discard_staged_update_message">Abandonner la mise à jour déjà téléchargée pour %1$s ? L'APK téléchargé sera supprimé, et l'app restera dans votre bibliothèque.</string>
-    <string name="remove_from_library_message">Komi Store ne suivra plus %1$s et ne vous proposera plus cette app. Elle reste sur votre appareil, et vous pouvez la lier manuellement à tout moment. Ses téléchargements seront supprimés, y compris une éventuelle mise à jour en attente d'installation.</string>
+    <string name="remove_from_library_message">Komi Store ne suivra plus %1$s et ne vous proposera plus cette app de lui-même. Elle reste sur votre appareil, et vous pouvez la lier à nouveau à tout moment, manuellement ou par une analyse. Ses téléchargements seront supprimés, y compris une éventuelle mise à jour en attente d'installation.</string>
     <string name="remove_from_library_done">Retiré de votre bibliothèque : %1$s</string>
     <string name="confirm_discard_pending_title">Abandonner l'installation en attente ?</string>
     <string name="dhizuku_grant_permission">Accorder la permission</string>

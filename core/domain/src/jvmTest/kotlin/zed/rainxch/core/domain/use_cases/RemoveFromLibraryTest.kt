@@ -58,8 +58,8 @@ class RemoveFromLibraryTest {
                     Unit
                 }
 
-                "skipPackage" -> {
-                    decision = snapshot(ExternalLinkState.NEVER_ASK, owner = null)
+                "markRemoved" -> {
+                    decision = snapshot(ExternalLinkState.REMOVED, owner = null)
                     Unit
                 }
 
@@ -91,7 +91,7 @@ class RemoveFromLibraryTest {
             val removed = installedApps.removeFromLibrary(PACKAGE_NAME, externalImport)
 
             assertNull(row)
-            assertEquals(ExternalLinkState.NEVER_ASK, decision?.state)
+            assertEquals(ExternalLinkState.REMOVED, decision?.state)
 
             installedApps.undoRemoveFromLibrary(assertNotNull(removed), externalImport)
 

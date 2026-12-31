@@ -953,7 +953,7 @@
     <string name="confirm_discard_pending_message">%1$s के लिए पार्क किए गए इंस्टॉलर को छोड़ें और अपनी ऐप्स सूची से पंक्ति हटाएँ? डाउनलोड किया गया APK हटा दिया जाएगा।</string>
     <string name="confirm_discard_staged_update_title">डाउनलोड किया गया अपडेट हटाएँ?</string>
     <string name="confirm_discard_staged_update_message">%1$s का डाउनलोड किया गया, इंस्टॉल के लिए तैयार अपडेट हटाएँ? डाउनलोड किया गया APK हटा दिया जाएगा और ऐप आपकी लाइब्रेरी में बना रहेगा।</string>
-    <string name="remove_from_library_message">Komi Store %1$s को ट्रैक करना बंद कर देगा और इसका सुझाव फिर नहीं देगा। ऐप आपके डिवाइस पर रहेगा, और आप इसे कभी भी मैन्युअल रूप से लिंक कर सकते हैं। इसके डाउनलोड हटा दिए जाएँगे, इंस्टॉल की प्रतीक्षा कर रहा अपडेट भी।</string>
+    <string name="remove_from_library_message">Komi Store %1$s को ट्रैक करना बंद कर देगा और अपने आप इसका सुझाव फिर नहीं देगा। ऐप आपके डिवाइस पर रहेगा, और आप इसे कभी भी मैन्युअल रूप से या स्कैन से फिर लिंक कर सकते हैं। इसके डाउनलोड हटा दिए जाएँगे, इंस्टॉल की प्रतीक्षा कर रहा अपडेट भी।</string>
     <string name="remove_from_library_done">%1$s को आपकी लाइब्रेरी से हटा दिया गया</string>
     <string name="confirm_discard_pending_title">लंबित इंस्टॉल छोड़ें?</string>
     <string name="dhizuku_grant_permission">अनुमति दें</string>

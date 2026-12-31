@@ -79,6 +79,8 @@ interface ExternalImportRepository {
         neverAsk: Boolean = false,
     )
 
+    suspend fun markRemoved(packageName: String)
+
     suspend fun unlink(packageName: String)
 
     suspend fun snapshotDecision(packageName: String): ExternalDecisionSnapshot?
@@ -86,6 +88,9 @@ interface ExternalImportRepository {
     suspend fun restoreDecision(snapshot: ExternalDecisionSnapshot)
 
     suspend fun rescanSinglePackage(packageName: String): RepoMatchResult?
+
+    // The app as a scan sees it, with its signing key and the repo its manifest names.
+    suspend fun candidateFor(packageName: String): ExternalAppCandidate?
 
     suspend fun searchRepos(query: String): Result<List<zed.rainxch.core.domain.system.RepoMatchSuggestion>>
 

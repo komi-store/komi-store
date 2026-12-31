@@ -913,7 +913,7 @@
     <string name="confirm_discard_pending_message">%1$sの保留中インストーラーを破棄してアプリ一覧から行を削除しますか？ダウンロード済みのAPKは削除されます。</string>
     <string name="confirm_discard_staged_update_title">ダウンロード済みの更新を破棄しますか？</string>
     <string name="confirm_discard_staged_update_message">%1$s のダウンロード済みの更新を破棄しますか？ダウンロードした APK は削除されますが、アプリはライブラリに残ります。</string>
-    <string name="remove_from_library_message">Komi Store は %1$s の追跡を停止し、今後は候補として提示しません。アプリはデバイスに残り、いつでも手動でリンクできます。インストール待ちの更新を含め、このアプリのダウンロードは削除されます。</string>
+    <string name="remove_from_library_message">Komi Store は %1$s の追跡を停止し、今後は自動で候補に出しません。アプリはデバイスに残り、手動またはスキャンでいつでもリンクし直せます。インストール待ちの更新を含め、このアプリのダウンロードは削除されます。</string>
     <string name="remove_from_library_done">%1$s をライブラリから削除しました</string>
     <string name="confirm_discard_pending_title">保留中のインストールを破棄しますか？</string>
     <string name="dhizuku_grant_permission">権限を付与</string>

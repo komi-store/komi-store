@@ -974,7 +974,7 @@
     <string name="confirm_discard_pending_message">إسقاط المثبِّت المحفوظ لـ %1$s وإزالة الصف من قائمة تطبيقاتك؟ سيتم حذف ملف APK الذي تم تنزيله.</string>
     <string name="confirm_discard_staged_update_title">حذف التحديث المنزَّل؟</string>
     <string name="confirm_discard_staged_update_message">هل تريد حذف التحديث المنزَّل والجاهز للتثبيت لـ %1$s؟ سيُحذف ملف APK الذي تم تنزيله، ويبقى التطبيق في مكتبتك.</string>
-    <string name="remove_from_library_message">سيتوقف Komi Store عن تتبّع %1$s ولن يقترحه مرة أخرى. يبقى التطبيق على جهازك، ويمكنك ربطه يدويًا في أي وقت. ستُحذف ملفاته التي تم تنزيلها، بما في ذلك أي تحديث ينتظر التثبيت.</string>
+    <string name="remove_from_library_message">سيتوقف Komi Store عن تتبّع %1$s ولن يقترحه من تلقاء نفسه. يبقى التطبيق على جهازك، ويمكنك ربطه من جديد يدويًا أو عبر الفحص في أي وقت. ستُحذف ملفاته التي تم تنزيلها، بما في ذلك أي تحديث ينتظر التثبيت.</string>
     <string name="remove_from_library_done">تمت إزالة %1$s من مكتبتك</string>
     <string name="confirm_discard_pending_title">إسقاط التثبيت المعلّق؟</string>
     <string name="dhizuku_grant_permission">منح الإذن</string>

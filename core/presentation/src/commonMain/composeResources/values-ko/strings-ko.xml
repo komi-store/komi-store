@@ -942,7 +942,7 @@
     <string name="confirm_discard_pending_message">%1$s의 보관된 설치 프로그램을 삭제하고 앱 목록에서 행을 제거하시겠습니까? 다운로드된 APK가 삭제됩니다.</string>
     <string name="confirm_discard_staged_update_title">다운로드한 업데이트를 삭제할까요?</string>
     <string name="confirm_discard_staged_update_message">다운로드한 %1$s 업데이트를 삭제하시겠습니까? 다운로드된 APK는 삭제되고 앱은 라이브러리에 그대로 남습니다.</string>
-    <string name="remove_from_library_message">Komi Store가 %1$s 추적을 중단하고 다시 제안하지 않습니다. 앱은 기기에 그대로 남으며 언제든 직접 연결할 수 있습니다. 설치 대기 중인 업데이트를 포함해 이 앱의 다운로드는 삭제됩니다.</string>
+    <string name="remove_from_library_message">Komi Store가 %1$s 추적을 중단하고 먼저 제안하지 않습니다. 앱은 기기에 그대로 남으며 언제든 직접 또는 스캔으로 다시 연결할 수 있습니다. 설치 대기 중인 업데이트를 포함해 이 앱의 다운로드는 삭제됩니다.</string>
     <string name="remove_from_library_done">%1$s을(를) 라이브러리에서 제거했습니다</string>
     <string name="confirm_discard_pending_title">대기 중인 설치를 삭제할까요?</string>
     <string name="dhizuku_grant_permission">권한 부여</string>

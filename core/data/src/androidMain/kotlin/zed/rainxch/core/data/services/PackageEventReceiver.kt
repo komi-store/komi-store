@@ -272,7 +272,8 @@ class PackageEventReceiver() :
         val link = runCatching { getExternalLinkDao().get(packageName) }.getOrNull()
         val state = link?.state ?: return true
         return state != ExternalLinkState.MATCHED.name &&
-            state != ExternalLinkState.NEVER_ASK.name
+            state != ExternalLinkState.NEVER_ASK.name &&
+            state != ExternalLinkState.REMOVED.name
     }
 
     private suspend fun handleTrackedInstall(

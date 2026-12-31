@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import zed.rainxch.apps.domain.repository.AppsRepository
 import zed.rainxch.apps.presentation.mappers.toDomain
 import zed.rainxch.apps.presentation.mappers.toUi
+import zed.rainxch.apps.presentation.model.DeviceAppUi
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -41,9 +42,12 @@ import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
+import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.Installer
+import zed.rainxch.core.domain.system.InstallerKind
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.RepoMatchResult
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
@@ -198,6 +202,52 @@ class AppsAdvisoryAndFilterTest {
             }
         }
 
+    @Test
+    fun linkingByHandSearchesWithTheSigningKeyOfTheApp() =
+        runBlocking {
+            val scanned =
+                ExternalAppCandidate(
+                    packageName = "org.example.calculator",
+                    appLabel = "Calculator",
+                    versionName = "1.4.0",
+                    versionCode = 14L,
+                    signingFingerprint = "AA:BB",
+                    installerKind = InstallerKind.SIDELOAD,
+                    manifestHint = null,
+                    firstSeenAt = 0L,
+                )
+            val searched = CompletableDeferred<List<ExternalAppCandidate>>()
+            val externalImport =
+                object : ExternalImportRepository by proxyStub(ExternalImportRepository::class.java) {
+                    override fun pendingCandidateCountFlow(): Flow<Int> = flowOf(0)
+
+                    override suspend fun candidateFor(packageName: String): ExternalAppCandidate? =
+                        scanned.takeIf { it.packageName == packageName }
+
+                    override suspend fun startMatchSession(candidates: List<ExternalAppCandidate>): List<RepoMatchResult> {
+                        searched.complete(candidates)
+                        return emptyList()
+                    }
+                }
+            val vm = createAppsViewModel(installedRepo = proxyInstalledRepo(), externalImport = externalImport)
+            val store = attachToStore(vm)
+            try {
+                val picked =
+                    DeviceAppUi(
+                        packageName = scanned.packageName,
+                        appName = scanned.appLabel,
+                        versionName = scanned.versionName,
+                        versionCode = scanned.versionCode,
+                        signingFingerprint = null,
+                    )
+                vm.onAction(AppsAction.OnDeviceAppSelected(picked))
+
+                assertEquals(listOf(scanned), withTimeout(5_000L) { searched.await() })
+            } finally {
+                store.clear()
+            }
+        }
+
     private fun <T> proxyStub(clazz: Class<T>): T =
         clazz.cast(
             Proxy.newProxyInstance(clazz.classLoader, arrayOf(clazz)) { _, method, _ ->
@@ -219,6 +269,7 @@ class AppsAdvisoryAndFilterTest {
     private fun createAppsViewModel(
         installedRepo: InstalledAppsRepository,
         apps: Flow<List<InstalledApp>> = flowOf(emptyList()),
+        externalImport: ExternalImportRepository? = null,
     ): AppsViewModel {
         val appsRepo =
             object : AppsRepository by proxyStub(AppsRepository::class.java) {
@@ -231,9 +282,10 @@ class AppsAdvisoryAndFilterTest {
                 override fun getCustomForgeHosts(): Flow<Set<String>> = flowOf(emptySet())
             }
         val externalImportRepo =
-            object : ExternalImportRepository by proxyStub(ExternalImportRepository::class.java) {
-                override fun pendingCandidateCountFlow(): Flow<Int> = flowOf(0)
-            }
+            externalImport
+                ?: object : ExternalImportRepository by proxyStub(ExternalImportRepository::class.java) {
+                    override fun pendingCandidateCountFlow(): Flow<Int> = flowOf(0)
+                }
         val reviewsRepo =
             object : ReviewsRepository by proxyStub(ReviewsRepository::class.java) {
                 override suspend fun getSummaries(targets: List<zed.rainxch.core.domain.model.reviews.ReviewTarget>) =

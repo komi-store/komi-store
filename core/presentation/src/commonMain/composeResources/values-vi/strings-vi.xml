@@ -671,7 +671,7 @@
     <string name="confirm_discard_pending_message">Bỏ tệp cài đặt đang chờ của %1$s và xóa ứng dụng này khỏi danh sách? APK đã tải sẽ bị xóa.</string>
     <string name="confirm_discard_staged_update_title">Hủy bản cập nhật chờ cài đặt?</string>
     <string name="confirm_discard_staged_update_message">Hủy bản cập nhật đã tải và đang chờ cài đặt của %1$s? APK đã tải sẽ bị xóa, còn ứng dụng vẫn ở trong thư viện của bạn.</string>
-    <string name="remove_from_library_message">Komi Store sẽ ngừng theo dõi %1$s và không gợi ý lại nữa. Ứng dụng vẫn ở trên thiết bị của bạn và bạn có thể tự liên kết lại bất cứ lúc nào. Các tệp đã tải của ứng dụng sẽ bị xóa, kể cả bản cập nhật đang chờ cài đặt.</string>
+    <string name="remove_from_library_message">Komi Store sẽ ngừng theo dõi %1$s và không tự gợi ý lại nữa. Ứng dụng vẫn ở trên thiết bị của bạn và bạn có thể liên kết lại bằng tay hoặc bằng cách quét bất cứ lúc nào. Các tệp đã tải của ứng dụng sẽ bị xóa, kể cả bản cập nhật đang chờ cài đặt.</string>
     <string name="remove_from_library_done">Đã xóa %1$s khỏi thư viện</string>
 
     <string name="invalid_github_url">URL GitHub không hợp lệ. Dùng định dạng: github.com/owner/repo</string>

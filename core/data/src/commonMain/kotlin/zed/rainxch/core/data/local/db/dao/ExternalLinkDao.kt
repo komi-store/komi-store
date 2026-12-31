@@ -20,7 +20,7 @@ interface ExternalLinkDao {
     @Query("SELECT COUNT(*) FROM external_links WHERE state = 'PENDING_REVIEW'")
     fun observePendingReviewCount(): Flow<Int>
 
-    @Query("SELECT packageName FROM external_links WHERE state IN ('MATCHED','NEVER_ASK')")
+    @Query("SELECT packageName FROM external_links WHERE state IN ('MATCHED','NEVER_ASK','REMOVED')")
     suspend fun getDoNotRescanPackageNames(): List<String>
 
     @Query("SELECT packageName FROM external_links WHERE state = 'SKIPPED' AND skipExpiresAt > :now")

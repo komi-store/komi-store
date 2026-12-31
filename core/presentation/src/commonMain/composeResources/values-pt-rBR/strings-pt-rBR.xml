@@ -744,7 +744,7 @@
     <string name="confirm_discard_pending_message">Descartar o instalador guardado de %1$s e remover o item da lista de apps? O APK baixado será excluído.</string>
     <string name="confirm_discard_staged_update_title">Descartar a atualização baixada?</string>
     <string name="confirm_discard_staged_update_message">Descartar a atualização de %1$s que já foi baixada? O APK baixado será excluído, e o app continuará na sua biblioteca.</string>
-    <string name="remove_from_library_message">O Komi Store vai parar de acompanhar %1$s e não vai mais sugerir esse app. Ele continua no dispositivo, e você pode vinculá-lo manualmente quando quiser. Os downloads dele serão excluídos, inclusive uma atualização que esteja aguardando instalação.</string>
+    <string name="remove_from_library_message">O Komi Store vai parar de acompanhar %1$s e não vai mais sugerir esse app por conta própria. Ele continua no dispositivo, e você pode vinculá-lo de novo manualmente ou com uma análise quando quiser. Os downloads dele serão excluídos, inclusive uma atualização que esteja aguardando instalação.</string>
     <string name="remove_from_library_done">%1$s foi removido da sua biblioteca</string>
 
     <string name="invalid_github_url">URL do GitHub inválida. Use o formato: github.com/owner/repo</string>

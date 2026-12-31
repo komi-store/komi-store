@@ -953,7 +953,7 @@
     <string name="confirm_discard_pending_message">%1$s için park edilmiş yükleyiciyi silip uygulama listenizden satırı kaldırmak istiyor musunuz? İndirilen APK silinecek.</string>
     <string name="confirm_discard_staged_update_title">İndirilen güncelleme silinsin mi?</string>
     <string name="confirm_discard_staged_update_message">%1$s için indirilen güncelleme silinsin mi? İndirilen APK silinecek, uygulama kütüphanenizde kalacak.</string>
-    <string name="remove_from_library_message">Komi Store, %1$s uygulamasını takip etmeyi bırakır ve bir daha önermez. Uygulama cihazınızda kalır, istediğiniz zaman elle bağlayabilirsiniz. Kurulmayı bekleyen güncelleme dahil, uygulamanın indirmeleri silinir.</string>
+    <string name="remove_from_library_message">Komi Store, %1$s uygulamasını takip etmeyi bırakır ve bir daha kendiliğinden önermez. Uygulama cihazınızda kalır, istediğiniz zaman elle veya taramayla yeniden bağlayabilirsiniz. Kurulmayı bekleyen güncelleme dahil, uygulamanın indirmeleri silinir.</string>
     <string name="remove_from_library_done">%1$s kütüphanenizden kaldırıldı</string>
     <string name="confirm_discard_pending_title">Bekleyen kurulum silinsin mi?</string>
     <string name="dhizuku_grant_permission">İzin ver</string>

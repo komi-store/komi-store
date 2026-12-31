@@ -171,6 +171,7 @@ class ExternalImportRepositoryImpl(
         var newCandidates = 0
         var pendingReview = 0
         var preservedDecisions = 0
+        val removedCandidates = mutableListOf<ExternalAppCandidate>()
 
         candidates.forEach { candidate ->
             val existing = externalLinkDao.get(candidate.packageName)
@@ -178,6 +179,7 @@ class ExternalImportRepositoryImpl(
             if (existing == null) newCandidates++
             if (updated.state == ExternalLinkState.PENDING_REVIEW.name) pendingReview++
             if (existing != null && updated.state != ExternalLinkState.PENDING_REVIEW.name) preservedDecisions++
+            if (updated.state == ExternalLinkState.REMOVED.name) removedCandidates += candidate
             externalLinkDao.upsert(updated)
         }
 
@@ -194,6 +196,7 @@ class ExternalImportRepositoryImpl(
             pendingReview = pendingReview,
             durationMillis = durationMs,
             permissionGranted = granted,
+            removedCandidates = removedCandidates,
         )
     }
 
@@ -712,10 +715,27 @@ class ExternalImportRepositoryImpl(
         packageName: String,
         neverAsk: Boolean,
     ) {
+        // A skip runs out, and background scans would then offer a removed app again.
+        val staysRemoved = externalLinkDao.get(packageName)?.state == ExternalLinkState.REMOVED.name
+        val state =
+            when {
+                neverAsk -> ExternalLinkState.NEVER_ASK
+                staysRemoved -> ExternalLinkState.REMOVED
+                else -> ExternalLinkState.SKIPPED
+            }
+        val skipExpiresAt = (nowMillis() + SKIP_TTL_MILLIS).takeIf { state == ExternalLinkState.SKIPPED }
+        saveDecision(packageName, state, skipExpiresAt)
+    }
+
+    override suspend fun markRemoved(packageName: String) = saveDecision(packageName, ExternalLinkState.REMOVED)
+
+    private suspend fun saveDecision(
+        packageName: String,
+        state: ExternalLinkState,
+        skipExpiresAt: Long? = null,
+    ) {
         val existing = externalLinkDao.get(packageName)
-        val state = if (neverAsk) ExternalLinkState.NEVER_ASK else ExternalLinkState.SKIPPED
         val now = nowMillis()
-        val skipExpiresAt = if (neverAsk) null else now + SKIP_TTL_MILLIS
         val row =
             existing?.copy(
                 state = state.name,
@@ -793,6 +813,8 @@ class ExternalImportRepositoryImpl(
         mergeResultIntoMatchSession(result)
         return result
     }
+
+    override suspend fun candidateFor(packageName: String): ExternalAppCandidate? = scanner.snapshotSingle(packageName)
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "ThrowsCount")
     private suspend fun matchSingleCandidate(candidate: ExternalAppCandidate): RepoMatchResult {

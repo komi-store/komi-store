@@ -942,7 +942,7 @@
     <string name="confirm_discard_pending_message">%1$s এর পার্ক করা ইনস্টলার বাদ দিয়ে আপনার অ্যাপের তালিকা থেকে সারিটি সরাবেন? ডাউনলোড করা APK মুছে ফেলা হবে।</string>
     <string name="confirm_discard_staged_update_title">ডাউনলোড করা আপডেট বাদ দেবেন?</string>
     <string name="confirm_discard_staged_update_message">%1$s-এর ডাউনলোড করা, ইনস্টলের জন্য প্রস্তুত আপডেটটি বাদ দেবেন? ডাউনলোড করা APK মুছে ফেলা হবে, আর অ্যাপটি আপনার লাইব্রেরিতে থাকবে।</string>
-    <string name="remove_from_library_message">Komi Store %1$s ট্র্যাক করা বন্ধ করবে এবং এটি আর সাজেস্ট করবে না। অ্যাপটি আপনার ডিভাইসে থাকবে, আর আপনি যেকোনো সময় ম্যানুয়ালি এটি লিঙ্ক করতে পারবেন। এর ডাউনলোডগুলো মুছে ফেলা হবে, ইনস্টলের অপেক্ষায় থাকা আপডেটও।</string>
+    <string name="remove_from_library_message">Komi Store %1$s ট্র্যাক করা বন্ধ করবে এবং নিজে থেকে এটি আর সাজেস্ট করবে না। অ্যাপটি আপনার ডিভাইসে থাকবে, আর আপনি যেকোনো সময় ম্যানুয়ালি বা স্ক্যান করে এটি আবার লিঙ্ক করতে পারবেন। এর ডাউনলোডগুলো মুছে ফেলা হবে, ইনস্টলের অপেক্ষায় থাকা আপডেটও।</string>
     <string name="remove_from_library_done">%1$s আপনার লাইব্রেরি থেকে সরানো হয়েছে</string>
     <string name="confirm_discard_pending_title">মুলতুবি ইনস্টল বাদ দেবেন?</string>
     <string name="dhizuku_grant_permission">অনুমতি দিন</string>

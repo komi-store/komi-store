@@ -948,7 +948,7 @@
     <string name="confirm_discard_pending_message">Отбросить отложенный установщик для %1$s и удалить строку из списка приложений? Загруженный APK будет удалён.</string>
     <string name="confirm_discard_staged_update_title">Отбросить ожидающее обновление?</string>
     <string name="confirm_discard_staged_update_message">Отбросить уже загруженное обновление для %1$s? Загруженный APK будет удалён, а приложение останется в твоей библиотеке.</string>
-    <string name="remove_from_library_message">Komi Store перестанет отслеживать %1$s и больше не будет предлагать это приложение. Оно останется на устройстве, и ты сможешь привязать его вручную в любое время. Его загрузки будут удалены, в том числе обновление, ожидающее установки.</string>
+    <string name="remove_from_library_message">Komi Store перестанет отслеживать %1$s и больше не будет сам предлагать это приложение. Оно останется на устройстве, и ты сможешь снова привязать его вручную или через сканирование в любое время. Его загрузки будут удалены, в том числе обновление, ожидающее установки.</string>
     <string name="remove_from_library_done">Убрано из библиотеки: %1$s</string>
     <string name="confirm_discard_pending_title">Отбросить ожидающую установку?</string>
     <string name="dhizuku_grant_permission">Предоставить разрешение</string>

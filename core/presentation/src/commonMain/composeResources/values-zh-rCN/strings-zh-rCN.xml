@@ -893,7 +893,7 @@
     <string name="confirm_discard_pending_message">放弃 %1$s 的待安装文件并从应用库中移除？已下载的 APK 将被删除。</string>
     <string name="confirm_discard_staged_update_title">放弃待装更新？</string>
     <string name="confirm_discard_staged_update_message">放弃 %1$s 已下载的待装更新？已下载的 APK 将被删除，应用仍保留在应用库中。</string>
-    <string name="remove_from_library_message">Komi Store 将停止追踪 %1$s，以后也不再建议关联它。应用仍保留在设备上，你可以随时手动关联。它的下载文件会被删除，包括等待安装的更新。</string>
+    <string name="remove_from_library_message">Komi Store 将停止追踪 %1$s，以后也不再主动建议关联它。应用仍保留在设备上，你可以随时手动或通过扫描重新关联。它的下载文件会被删除，包括等待安装的更新。</string>
     <string name="remove_from_library_done">已将 %1$s 移出应用库</string>
     <string name="confirm_discard_pending_title">放弃待安装项？</string>
     <string name="dhizuku_grant_permission">授予权限</string>
