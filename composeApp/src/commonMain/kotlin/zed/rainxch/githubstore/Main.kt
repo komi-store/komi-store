@@ -28,7 +28,6 @@ import zed.rainxch.core.data.network.CoilHttpClientProvider
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.presentation.ProfileAvatarSpec
-import zed.rainxch.core.presentation.components.createKomiImageLoader
 import zed.rainxch.core.presentation.locals.applyBackgroundResidentMedia
 import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
 import zed.rainxch.core.presentation.personality.classicPersonality
@@ -39,6 +38,7 @@ import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+import zed.rainxch.githubstore.app.images.appImageLoader
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.AppNavigation
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
@@ -70,10 +70,7 @@ fun App(
 
     val coilHttpClientProvider: CoilHttpClientProvider = koinInject()
     setSingletonImageLoaderFactory { context ->
-        createKomiImageLoader(
-            context = context,
-            httpClientProvider = { coilHttpClientProvider.client },
-        )
+        appImageLoader(context) { coilHttpClientProvider.client }
     }
 
     if (!mainState.isAppearanceLoaded) {
