@@ -52,6 +52,7 @@ import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerAction
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerEvent
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel
+import zed.rainxch.tweaks.presentation.mirror.MirrorRoutingMode
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
@@ -148,6 +149,65 @@ class TweaksAndMirrorControlTest {
             vm.onAction(MirrorPickerAction.OnRemovedNoticeShown(notice))
             withTimeout(5_000L) { while (repository.shownNotices.isEmpty()) delay(10L) }
             assertEquals(listOf(notice), repository.shownNotices.toList())
+        }
+    }
+
+    @Test
+    fun pinned_waits_for_a_choice_instead_of_picking_a_mirror() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.PINNED_SINGLE))
+
+            assertEquals(MirrorRoutingMode.PINNED_SINGLE, vm.state.value.routingMode)
+            assertTrue(vm.state.value.isChoosingPinnedMirror)
+            delay(50L)
+            assertEquals(MirrorPreference.DirectOnly, repository.observePreference().first())
+
+            vm.onAction(MirrorPickerAction.OnPinMirror("m1"))
+            withTimeout(5_000L) { while (vm.state.value.isChoosingPinnedMirror) delay(10L) }
+            assertEquals(MirrorPreference.PinnedSingle("m1"), repository.observePreference().first())
+        }
+    }
+
+    @Test
+    fun leaving_pinned_before_a_choice_keeps_the_saved_mode() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.PINNED_SINGLE))
+            vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.DIRECT_ONLY))
+
+            assertEquals(MirrorRoutingMode.DIRECT_ONLY, vm.state.value.routingMode)
+            assertFalse(vm.state.value.isChoosingPinnedMirror)
+        }
+    }
+
+    @Test
+    fun switching_from_pinned_to_the_auto_pool_keeps_the_own_mirror() {
+        val repository = FakeMirrorRepository(onMeasure = { Result.success(emptyMap()) })
+        withMirrorPicker(repository) { vm ->
+            // The first switch has no saved pool, the second one has a pool without the mirror.
+            repeat(2) {
+                repository.setPreference(MirrorPreference.PinnedSingle("m1"))
+                withTimeout(5_000L) {
+                    while (vm.state.value.routingMode != MirrorRoutingMode.PINNED_SINGLE) delay(10L)
+                }
+
+                vm.onAction(MirrorPickerAction.OnSelectMode(MirrorRoutingMode.AUTO_POOL))
+                withTimeout(5_000L) {
+                    while (vm.state.value.routingMode != MirrorRoutingMode.AUTO_POOL) delay(10L)
+                }
+                assertEquals(
+                    MirrorPreference.AutoPool(setOf("m1", MirrorConfig.DIRECT_ID)),
+                    repository.observePreference().first(),
+                )
+
+                repository.setPreference(MirrorPreference.AutoPool(setOf(MirrorConfig.DIRECT_ID)))
+                withTimeout(5_000L) {
+                    while (vm.state.value.preference != MirrorPreference.AutoPool(setOf(MirrorConfig.DIRECT_ID))) {
+                        delay(10L)
+                    }
+                }
+            }
         }
     }
 

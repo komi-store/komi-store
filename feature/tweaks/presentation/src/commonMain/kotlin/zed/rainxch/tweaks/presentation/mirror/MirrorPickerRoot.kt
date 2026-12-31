@@ -63,6 +63,7 @@ import zed.rainxch.githubstore.core.presentation.res.mirror_open_connectivity_se
 import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest
 import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest_sub
 import zed.rainxch.githubstore.core.presentation.res.mirror_picker_title
+import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_choose_hint
 import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_only_this_mirror
 import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_only_this_mirror_desc
 import zed.rainxch.githubstore.core.presentation.res.mirror_pool_min_release_hint
@@ -178,7 +179,12 @@ fun MirrorPickerRoot(
             )
 
             KomiText(
-                text = modeDescription(mode),
+                text =
+                    if (state.isChoosingPinnedMirror) {
+                        stringResource(Res.string.mirror_pinned_choose_hint)
+                    } else {
+                        modeDescription(mode)
+                    },
                 role = KomiTextRole.Body,
                 color = colors.onSurfaceVariant,
             )

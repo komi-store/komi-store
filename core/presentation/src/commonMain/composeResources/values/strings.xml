@@ -1754,6 +1754,7 @@
     <string name="apps_detect_rebuilds_in_release">Detect rebuilt releases</string>
     <string name="apps_rebuilt_same_version">Rebuilt, same version</string>
     <string name="apps_recheck_pending">Recheck pending</string>
+    <string name="mirror_pinned_choose_hint">Pick the mirror you want to use below. Until then, nothing changes.</string>
     <string name="mirror_pinned_only_this_mirror">Only this mirror</string>
     <string name="mirror_pinned_only_this_mirror_desc">Never fall back to direct GitHub when this mirror fails.</string>
     <string name="tweaks_auto_update_default_title">Background updates (default installer)</string>
