@@ -173,7 +173,8 @@ class AppsAdvisoryAndFilterTest {
 
                 apps.value = listOf(stored.copy(lastCheckedAt = Long.MAX_VALUE))
 
-                withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isEmpty() } }
+                val settled = withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isEmpty() } }
+                assertEquals(emptySet<String>(), settled.recheckPendingPackages.toSet())
             } finally {
                 collectJob.cancel()
                 store.clear()

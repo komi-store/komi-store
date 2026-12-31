@@ -387,7 +387,7 @@ class PackageEventReceiverPhase2Test {
             receiver.handlePackageEvent(Intent.ACTION_PACKAGE_REPLACED, pkg)
 
             assertEquals(150L, updatedApp?.installedVersionCode)
-            assertEquals(emptyList(), checkedPackages, "Check automatically is off")
+            assertTrue(checkedPackages.isEmpty(), "Check automatically is off")
 
             checksEnabled.value = true
             PackageEventReceiver.clearEventDedupForTests()
