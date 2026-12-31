@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -19,10 +18,10 @@ import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import kotlin.time.Clock
 
-// App-scope owner for the single automatic update check of a process lifetime.
+// App-scope owner for the automatic update checks while the app is open.
 //
-// The first-frame or first-library-entry signal claims the one trigger; the actual work runs in
-// appScope so leaving the library screen never cancels it. Cold-start sync is chained before
+// The first frame and every visit to the library ask for a check, one at a time; the actual work
+// runs in appScope so leaving the library screen never cancels it. Cold-start sync is chained before
 // the AppsUpdateCheckPolicy gate: update-check switch enabled, oldest tracked check older than
 // the threshold, and no failure backoff active.
 class AppsAutoUpdateCheckController(
@@ -44,8 +43,8 @@ class AppsAutoUpdateCheckController(
         val lastCheckedTimestamp: Long? = null,
     )
 
-    private val triggerGate = Mutex()
-    private var triggerClaimed = false
+    private val runGate = Mutex()
+    private var hasSynced = false
     private var cooldownState = AppsUpdateCheckPolicy.CooldownState()
 
     private val _state = MutableStateFlow(State())
@@ -61,40 +60,27 @@ class AppsAutoUpdateCheckController(
 
     private fun request(trigger: Trigger) {
         appScope.launch {
-            runAutoCheckOnce(trigger)
+            runAutoCheckIfDue(trigger)
         }
     }
 
-    // Claims the process-lifetime trigger and runs at most one automatic check for it.
-    // Returns true when a check actually ran (the gate passed).
-    suspend fun runAutoCheckOnce(trigger: Trigger): Boolean {
-        val claimed =
-            triggerGate.withLock {
-                if (triggerClaimed) {
-                    false
-                } else {
-                    triggerClaimed = true
-                    true
-                }
-            }
-        if (!claimed) return false
-        logger.debug("Auto update check trigger claimed: $trigger")
-        return runClaimedAutoCheck(trigger)
-    }
-
-    private suspend fun runClaimedAutoCheck(trigger: Trigger): Boolean =
-        withContext(Dispatchers.IO) {
-            runClaimedAutoCheckOnIo(trigger)
+    // Returns true when a check actually ran (the gate passed). A trigger that comes while another
+    // one is still running is dropped.
+    suspend fun runAutoCheckIfDue(trigger: Trigger): Boolean {
+        if (!runGate.tryLock()) return false
+        return try {
+            withContext(Dispatchers.IO) { runAutoCheckOnIo(trigger) }
+        } finally {
+            runGate.unlock()
         }
+    }
 
     @Suppress("LongMethod", "ReturnCount", "TooGenericExceptionCaught")
-    private suspend fun runClaimedAutoCheckOnIo(trigger: Trigger): Boolean {
+    private suspend fun runAutoCheckOnIo(trigger: Trigger): Boolean {
         var checkStarted = false
         try {
-            val syncResult = syncInstalledAppsUseCase()()
-            syncResult.onFailure { error ->
-                logger.warn("Auto update check: installed-app sync failed; continuing with persisted rows: ${error.message}")
-            }
+            val isColdStart = !hasSynced
+            if (isColdStart) syncInstalledApps()
 
             val updateCheckEnabled = tweaksRepository.getUpdateCheckEnabled().first()
             if (!updateCheckEnabled) {
@@ -114,6 +100,7 @@ class AppsAutoUpdateCheckController(
                 logger.debug("Skipping auto-check: cooldown or failure backoff still active")
                 return false
             }
+            if (!isColdStart) syncInstalledApps()
 
             checkStarted = true
             _state.value = _state.value.copy(isCheckingForUpdates = true)
@@ -151,5 +138,12 @@ class AppsAutoUpdateCheckController(
                 _state.value = _state.value.copy(isCheckingForUpdates = false)
             }
         }
+    }
+
+    private suspend fun syncInstalledApps() {
+        syncInstalledAppsUseCase()().onFailure { error ->
+            logger.warn("Auto update check: installed-app sync failed; continuing with persisted rows: ${error.message}")
+        }
+        hasSynced = true
     }
 }

@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.services
 
 import android.content.Context
+import android.net.ConnectivityManager
 import co.touchlab.kermit.Logger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.installation.ApkInstallDecision
@@ -34,6 +35,12 @@ internal data class VerifiedAssetFile(
     val filePath: String,
     val asset: ResolvedAutoUpdateAsset,
 )
+
+internal fun Context.isActiveNetworkMetered(): Boolean =
+    runCatching {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        cm?.isActiveNetworkMetered == true
+    }.getOrDefault(false)
 
 internal fun buildInitialAutoUpdateAsset(
     app: InstalledApp,

@@ -584,9 +584,7 @@ internal object WindowRegressionGuard {
         val isAuthoritativeSource =
             (recordUnmatched || userInitiated) &&
                 (sourceKind == SourceKind.GITHUB_DIRECT || sourceKind == SourceKind.FORGEJO)
-        val storedAgedOut = isStoredReleaseAgedOut(app, nowMs)
-        val bypassAgeLimit = recordUnmatched && storedAgedOut
-        val guardableSource = !isAuthoritativeSource && !bypassAgeLimit
+        val guardableSource = !isAuthoritativeSource && !isStoredReleaseAgedOut(app, nowMs)
         val hasGuardTarget = app.isUpdateAvailable || sourceKind == SourceKind.KOMI_BACKEND
         return forced == null && guardableSource && hasGuardTarget
     }
@@ -667,10 +665,7 @@ internal object WindowRegressionGuard {
         val storedPublishedAt = VersionMath.publishedAtOrNull(app.latestReleasePublishedAt)
         val timeRegressed =
             storedPublishedAt != null &&
-                batch.releases.none { release ->
-                    val releasePublishedAt = VersionMath.publishedAtOrNull(release.effectivePublishedAt)
-                    releasePublishedAt != null && !VersionMath.isPublishedAtAfter(storedPublishedAt, releasePublishedAt)
-                }
+                batch.releases.none { release -> reachesStoredTime(app, release, storedPublishedAt) }
         val storedReleaseId = app.latestReleaseId
         val idRegressed =
             idsAreMonotonic &&
@@ -731,6 +726,29 @@ private fun findStoredLatestRelease(
         (app.latestReleaseId != null && release.id == app.latestReleaseId) ||
             VersionMath.isExactSameVersion(release.tagName, latestTag)
     }
+
+// A rolling release keeps its first publish date while its files are replaced. The stored time is the time of
+// the file, so it has to be compared with the same file here.
+private fun reachesStoredTime(
+    app: InstalledAppEntity,
+    release: ReleaseCandidate,
+    storedPublishedAt: String,
+): Boolean {
+    val storedAssetId = app.latestAssetId?.takeIf { it > 0L }
+    val storedDigest = ArtifactDigest.canonical(app.latestAssetDigest)
+    val storedName = app.latestAssetName?.takeIf { it.isNotBlank() }
+    val files =
+        release.assets
+            .filter { matchesStoredAsset(it, storedAssetId, storedDigest, storedName) }
+            .ifEmpty { release.assets }
+    val times =
+        files
+            .map { ScopeNarrower.effectiveSortTime(release, it).first }
+            .ifEmpty { listOf(release.effectivePublishedAt) }
+    return times.any { time ->
+        VersionMath.publishedAtOrNull(time) != null && !VersionMath.isPublishedAtAfter(storedPublishedAt, time)
+    }
+}
 
 private fun matchesStoredAsset(
     asset: AssetCandidate,

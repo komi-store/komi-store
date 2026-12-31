@@ -328,7 +328,7 @@ class ModularVerdictDataStressTest {
         }
 
     @Test
-    fun all_four_policy_writes_clear_latest_snapshot_without_changing_last_checked_at_and_overwrite_clears_advisory() =
+    fun all_four_policy_writes_keep_the_known_update_and_last_checked_at_and_overwrite_clears_advisory() =
         runBlocking {
             val db = inMemoryDatabase()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -365,11 +365,11 @@ class ModularVerdictDataStressTest {
                     assertTrue(op(), "policy op #$idx should report changed")
                     val row = assertNotNull(db.installedAppDao.getAppByPackage("com.example.app"))
                     assertEquals(baseCheckedAt, row.lastCheckedAt, "policy op #$idx must not mutate lastCheckedAt")
-                    assertNull(row.latestVersion)
-                    assertNull(row.latestReleaseId)
-                    assertNull(row.latestAssetId)
-                    assertNull(row.updateCheckMetadataJson)
-                    assertEquals(false, row.isUpdateAvailable)
+                    assertEquals("2.0.0", row.latestVersion)
+                    assertEquals(200L, row.latestReleaseId)
+                    assertEquals(2000L, row.latestAssetId)
+                    assertEquals(advisoryJson, row.updateCheckMetadataJson)
+                    assertTrue(row.isUpdateAvailable)
                 }
 
                 seedApp()

@@ -78,10 +78,12 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskOutcome
+import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -218,7 +220,7 @@ class AppsViewModel(
     }
 
     private val initialSyncInFlight = MutableStateFlow(true)
-    private val recheckPendingPackages = MutableStateFlow<Set<String>>(emptySet())
+    private val recheckPendingPackages = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     private val _state = MutableStateFlow(AppsState(isLoading = true))
 
@@ -410,7 +412,11 @@ class AppsViewModel(
                     val apps = snapshot.apps
                     val sortRule = snapshot.sortRule
                     val syncInFlight = snapshot.syncInFlight
-                    val pendingRechecks = snapshot.pendingRechecks
+                    val pendingRechecks =
+                        apps
+                            .filter { it.lastCheckedAt < (snapshot.pendingRechecks[it.packageName] ?: Long.MIN_VALUE) }
+                            .map { it.packageName }
+                            .toSet()
                     val existingByPkg = _state.value.apps.associateBy { it.installedApp.packageName }
                     val appItems =
                         apps
@@ -518,7 +524,7 @@ class AppsViewModel(
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
                         if (summary.failed == 0) {
-                            recheckPendingPackages.value = emptySet()
+                            recheckPendingPackages.value = emptyMap()
                         }
                         logger.info(
                             "Library update check: ${summary.total} checked, ${summary.updated} updates, " +
@@ -534,6 +540,7 @@ class AppsViewModel(
                         logger.info("Library update check cancelled")
                     }
                 }
+                if (userInitiated) reportBlockedCheck(outcome)
                 settlement.updatedLastCheckedTimestamp?.let { ts ->
                     _state.update { it.copy(lastCheckedTimestamp = ts) }
                 }
@@ -563,7 +570,7 @@ class AppsViewModel(
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
                         if (summary.failed == 0) {
-                            recheckPendingPackages.value = emptySet()
+                            recheckPendingPackages.value = emptyMap()
                         }
                         logger.info(
                             "Library refresh: ${summary.total} checked, ${summary.updated} updates, " +
@@ -579,6 +586,7 @@ class AppsViewModel(
                         logger.info("Refresh cancelled")
                     }
                 }
+                reportBlockedCheck(outcome)
                 settlement.updatedLastCheckedTimestamp?.let { ts ->
                     _state.update { it.copy(lastCheckedTimestamp = ts) }
                 }
@@ -590,6 +598,16 @@ class AppsViewModel(
                 _state.update { it.copy(isRefreshing = false) }
             }
         }
+    }
+
+    private suspend fun reportBlockedCheck(outcome: TaskOutcome<UpdateSummary>) {
+        val message =
+            when (AppsUpdateCheckPolicy.blockedReason(outcome)) {
+                FailureCode.NetworkUnreachable -> Res.string.reviews_error_network
+                FailureCode.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+                else -> return
+            }
+        _events.send(AppsEvent.ShowError(getString(message)))
     }
 
     fun onAction(action: AppsAction) {
@@ -1060,6 +1078,7 @@ class AppsViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setIncludePreReleases(packageName, enabled)
                 installedAppsRepository.checkForUpdates(
@@ -1067,7 +1086,7 @@ class AppsViewModel(
                     demand = TaskDemand.ForegroundNeeded,
                     userInitiated = true,
                 )
-                syncRecheckPendingFromLastResult(packageName)
+                syncRecheckPendingFromLastResult(packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1082,9 +1101,10 @@ class AppsViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
-                syncRecheckPendingFromLastResult(packageName)
+                syncRecheckPendingFromLastResult(packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1094,19 +1114,27 @@ class AppsViewModel(
         }
     }
 
-    private suspend fun syncRecheckPendingFromLastResult(packageName: String) {
+    private suspend fun syncRecheckPendingFromLastResult(
+        packageName: String,
+        changedAt: Long,
+    ) {
+        // Without an answer the check leaves the stored result alone, so it still belongs to the old setting.
+        val app = installedAppsRepository.getAppByPackage(packageName)
+        val isUnanswered = app != null && app.updateCheckEnabled && app.lastCheckedAt < changedAt
         val result =
             runCatching { installedAppsRepository.getUpdateCheckResult(packageName) }
                 .getOrNull()
         when {
+            isUnanswered -> markRecheckPending(packageName)
             result == null -> Unit
             result.availability is UpdateAvailability.Unknown -> markRecheckPending(packageName)
             else -> clearRecheckPending(packageName)
         }
     }
 
+    // Any later check moves lastCheckedAt past this mark, no matter who started it.
     private fun markRecheckPending(packageName: String) {
-        recheckPendingPackages.update { it + packageName }
+        recheckPendingPackages.update { it + (packageName to Clock.System.now().toEpochMilliseconds()) }
     }
 
     private fun clearRecheckPending(packageName: String) {
@@ -1348,12 +1376,13 @@ class AppsViewModel(
         val resume = _state.value.variantPickerResumeUpdateAfterPick
 
         viewModelScope.launch {
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setPreferredVariant(
                     packageName = app.packageName,
                     variant = variant,
                 )
-                syncRecheckPendingFromLastResult(app.packageName)
+                syncRecheckPendingFromLastResult(app.packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1398,13 +1427,14 @@ class AppsViewModel(
 
         viewModelScope.launch {
             _state.update { it.copy(advancedSavingFilter = true) }
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setAssetFilter(
                     packageName = app.packageName,
                     regex = draftFilter.takeIf { it.isNotEmpty() },
                     fallbackToOlderReleases = draftFallback,
                 )
-                syncRecheckPendingFromLastResult(app.packageName)
+                syncRecheckPendingFromLastResult(app.packageName, changedAt)
                 _state.update {
                     it.copy(
                         advancedSettingsApp = null,
@@ -1492,7 +1522,7 @@ class AppsViewModel(
         val apps: List<InstalledApp>,
         val sortRule: AppSortRule,
         val syncInFlight: Boolean,
-        val pendingRechecks: Set<String>,
+        val pendingRechecks: Map<String, Long>,
     )
 
     private data class UpdateTarget(
@@ -1516,6 +1546,8 @@ class AppsViewModel(
                 logger.warn("Could not read the stored update match for $packageName: ${e.message}")
                 null
             } ?: return null
+        val recheckPendingSince = recheckPendingPackages.value[packageName]
+        if (recheckPendingSince != null && row.lastCheckedAt < recheckPendingSince) return null
         val tag = row.latestVersion ?: return null
         val name = row.latestAssetName?.takeIf { installer.isAssetInstallable(it) } ?: return null
         val url = row.latestAssetUrl?.takeIf { it.isNotBlank() } ?: return null

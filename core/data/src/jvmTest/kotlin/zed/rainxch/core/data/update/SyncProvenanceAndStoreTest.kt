@@ -391,6 +391,51 @@ class SyncProvenanceAndStoreTest {
             )
         }
 
+    @Test
+    fun a_rolling_release_asks_github_only_when_the_backend_copy_has_an_older_file() =
+        withGateway { db, store, _ ->
+            val pkg = "com.example.rolling"
+            val uploadedAt = "2026-06-10T12:00:00Z"
+            db.installedAppDao.insertApp(
+                testApp(packageName = pkg).copy(
+                    installedVersion = "nightly",
+                    includePreReleases = true,
+                    latestVersion = "nightly",
+                    latestReleaseId = 100L,
+                    latestAssetId = 1002L,
+                    latestAssetName = "app.apk",
+                    latestReleasePublishedAt = uploadedAt,
+                ),
+            )
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(pkg))
+            val nowMs = Instant.parse(uploadedAt).toEpochMilliseconds() + 3_600_000L
+
+            fun backendCopy(
+                assetId: Long,
+                fileTime: String,
+            ) = admitBatch(
+                SourceContractProfile.komiBackend(),
+                listOf(
+                    testRelease(
+                        id = 100L,
+                        tag = "nightly",
+                        publishedAt = "2024-01-01T00:00:00Z",
+                        assets = listOf(testAsset(id = assetId, tag = "nightly", name = "app.apk").copy(updatedAt = fileTime)),
+                    ),
+                ),
+            )
+
+            assertFalse(WindowRegressionGuard.shouldDirectQueryGitHub(row, backendCopy(1002L, uploadedAt), matched = null, nowMs = nowMs))
+            assertTrue(
+                WindowRegressionGuard.shouldDirectQueryGitHub(
+                    row,
+                    backendCopy(1001L, "2026-06-09T12:00:00Z"),
+                    matched = null,
+                    nowMs = nowMs,
+                ),
+            )
+        }
+
     private fun withGateway(block: suspend (AppDatabase, UpdateStore, UpdateGateway) -> Unit) =
         runBlocking {
             val db = inMemoryDatabase()

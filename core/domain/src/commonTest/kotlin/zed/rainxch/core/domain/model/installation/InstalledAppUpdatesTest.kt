@@ -501,6 +501,31 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun a_rolling_tag_replaced_during_the_install_stays_offered_with_the_rebuild_switch_off() {
+        val offered = { tag: String ->
+            app(latestVersion = tag, latestVersionCode = null, isUpdateAvailable = true)
+                .copy(
+                    detectAssetRebuildsInRelease = false,
+                    latestReleaseId = 100L,
+                    latestAssetId = 102L,
+                ).confirmInstall(
+                    tag = tag,
+                    releaseId = 100L,
+                    assetId = 101L,
+                    assetName = "a",
+                    assetUrl = "u",
+                    versionName = "26.09.01",
+                    versionCode = 500L,
+                    signingFingerprint = null,
+                    at = 1L,
+                ).isUpdateAvailable
+        }
+
+        assertTrue(offered("nightly"))
+        assertFalse(offered("v2.0.0"))
+    }
+
+    @Test
     fun a_stable_installed_over_a_nightly_snapshot_does_not_lend_it_its_version_code() {
         val result =
             app(

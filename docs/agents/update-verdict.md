@@ -62,21 +62,26 @@ Konsist (`UpdateVerdictCouplingRulesTest`) and unit tests enforce these invarian
      unbound same-tag fixed-version or Split APK hash mismatches abstain rather than issuing a
      hard veto so missing anchors do not mask valid timeline evidence, while bound multi-APK
      releases where the bound asset still exists in `release.assets` and filename version order
-     did not advance never trigger false in-place rebuild updates.
+     did not advance never trigger false in-place rebuild updates. A stable tag offered to its own
+     nightly (`nightly-2.7.1 -> 2.7.1`) is a new version, not a rebuild
+     (`VersionMath.isRebuildCandidate`), and the timeline decides.
    - For mutable rolling tags (`nightly`, `latest`, `continuous`, etc.), updates always apply
      regardless of `detectAssetRebuildsInRelease` and never carry the rebuilt reason
      (`UpdateReason.SAME_VERSION_REPUBLISHED`): single-APK rolling checks verify file size (across
      all fetched installable assets including hashless variants) and digest before publish time,
      keeping updates offered whenever bytes are proven different even if remote timestamps did not
-     change.
+     change. This holds only when the offered tag is rolling too: a fixed tag offered to a rolling
+     install always has other bytes, so the timeline decides, and without a known baseline it stays
+     silent.
 6. **Single persistence owner (`UpdateStore` + `UpdateFenceDao` CAS)**:
    - `UpdateStore` is the sole persistence owner for update-verdict mutations
-     (`updateVersionInfo`, `clearLatestObservationSnapshot`, `setSkippedReleaseTag`) and
-     `UpdateFenceDao` revision advances.
+     (`updateVersionInfo`, `setSkippedReleaseTag`) and `UpdateFenceDao` revision advances.
    - `feature:*` and `composeApp` never import `zed.rainxch.core.data.update.*`, `InstalledAppDao`,
      or `UpdateFenceDao`. ViewModels mutate skip/filter/channel settings through
      `InstalledAppsRepository`, which delegates to transactional `UpdateStore` commands that bump
-     the per-package fence revision atomically.
+     the per-package fence revision atomically. A filter, variant or channel change keeps the stored
+     latest release until a check under the new setting succeeds, so a change made without a
+     connection never hides a known update.
 
 ### Class B: evolvable engineering forms
 

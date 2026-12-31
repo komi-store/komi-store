@@ -1286,6 +1286,7 @@ class TweaksViewModel(
             is TweaksAction.OnAutoUpdateAllowMeteredToggled -> {
                 viewModelScope.launch {
                     tweaksRepository.setAutoUpdateAllowMetered(action.enabled)
+                    updateScheduleManager.applyAutoUpdateNetworkRule(action.enabled)
                 }
             }
 

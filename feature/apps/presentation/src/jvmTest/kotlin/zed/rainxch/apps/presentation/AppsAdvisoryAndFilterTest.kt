@@ -140,6 +140,47 @@ class AppsAdvisoryAndFilterTest {
             }
         }
 
+    @Test
+    fun aSettingChangeWithoutAnAnswerIsMarkedUntilAnyLaterCheck() =
+        runBlocking {
+            val stored = sampleAppUi(advisory = null).toDomain()
+            val apps = MutableStateFlow(listOf(stored))
+            val installedRepo =
+                object : InstalledAppsRepository by proxyInstalledRepo() {
+                    override suspend fun setIncludePreReleases(
+                        packageName: String,
+                        enabled: Boolean,
+                    ) = Unit
+
+                    override suspend fun checkForUpdates(
+                        packageName: String,
+                        demand: TaskDemand?,
+                        userInitiated: Boolean,
+                    ): Boolean = false
+
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp = stored
+                }
+            val vm = createAppsViewModel(installedRepo = installedRepo, apps = apps)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.apps.isNotEmpty() } }
+
+                vm.onAction(AppsAction.OnTogglePreReleases(stored.packageName, true))
+
+                val pending = withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isNotEmpty() } }
+                assertEquals(setOf(stored.packageName), pending.recheckPendingPackages.toSet())
+
+                apps.value = listOf(stored.copy(lastCheckedAt = Long.MAX_VALUE))
+
+                val settled = withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isEmpty() } }
+                assertEquals(emptySet<String>(), settled.recheckPendingPackages.toSet())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     private fun <T> proxyStub(clazz: Class<T>): T =
         clazz.cast(
             Proxy.newProxyInstance(clazz.classLoader, arrayOf(clazz)) { _, method, _ ->
@@ -158,10 +199,13 @@ class AppsAdvisoryAndFilterTest {
             override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
         }
 
-    private fun createAppsViewModel(installedRepo: InstalledAppsRepository): AppsViewModel {
+    private fun createAppsViewModel(
+        installedRepo: InstalledAppsRepository,
+        apps: Flow<List<InstalledApp>> = flowOf(emptyList()),
+    ): AppsViewModel {
         val appsRepo =
             object : AppsRepository by proxyStub(AppsRepository::class.java) {
-                override suspend fun getApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
+                override suspend fun getApps(): Flow<List<InstalledApp>> = apps
             }
         val tweaksRepo =
             object : TweaksRepository by proxyStub(TweaksRepository::class.java) {

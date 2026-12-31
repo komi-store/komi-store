@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -133,22 +132,21 @@ class AutoUpdateWorker(
                 }
             }
             val packageMonitor = runCatching { getKoin().getOrNull<PackageMonitor>() }.getOrNull()
-            val appsWithUpdates =
+            // Rebuilt apps are never installed here, but every notice names them: it replaces the one
+            // UpdateCheckWorker posted.
+            val (rebuiltUpdates, appsWithUpdates) =
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { app ->
-                        app.hasActualUpdate() &&
-                            !app.isRebuiltUpdate &&
-                            !isPackageArchived(packageMonitor, app.packageName)
-                    }
+                    .filter { app -> app.hasActualUpdate() && !isPackageArchived(packageMonitor, app.packageName) }
+                    .partition { it.isRebuiltUpdate }
 
             if (!autoUpdateEnabled || (!silentReady && !unattendedDefaultReady)) {
                 if (autoUpdateEnabled && silentBackend && appsWithUpdates.isNotEmpty()) {
                     val shown =
                         UpdateNotificationHelper.showUpdatesAvailable(
                             context = applicationContext,
-                            appsWithUpdates = appsWithUpdates,
+                            appsWithUpdates = appsWithUpdates + rebuiltUpdates,
                             tag = "AutoUpdateWorker",
                         )
                     diagnostics.report(
@@ -177,7 +175,7 @@ class AutoUpdateWorker(
                 return Result.success()
             }
 
-            if (!allowMetered && isActiveNetworkMetered()) {
+            if (!allowMetered && applicationContext.isActiveNetworkMetered()) {
                 Logger.i { "AutoUpdateWorker: Active network is metered and metered updates are disabled; retrying later" }
                 return Result.retry()
             }
@@ -192,7 +190,7 @@ class AutoUpdateWorker(
                         val _ =
                             UpdateNotificationHelper.showUpdatesAvailable(
                                 context = applicationContext,
-                                appsWithUpdates = unowned,
+                                appsWithUpdates = unowned + rebuiltUpdates,
                                 tag = "AutoUpdateWorker",
                             )
                     }
@@ -302,12 +300,6 @@ class AutoUpdateWorker(
         } catch (_: Exception) {
             false
         }
-
-    private fun isActiveNetworkMetered(): Boolean =
-        runCatching {
-            val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
-            cm?.isActiveNetworkMetered == true
-        }.getOrDefault(false)
 
     private suspend fun isSilentInstallerReady(installerType: InstallerType): Boolean =
         when (installerType) {

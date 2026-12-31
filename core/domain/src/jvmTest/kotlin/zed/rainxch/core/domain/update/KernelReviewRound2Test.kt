@@ -377,7 +377,7 @@ class KernelReviewRound2Test {
             )
         val aheadInput =
             UpdateEvaluationInput(
-                app = sampleApp(installedVersion = "v2.0.0", installedVersionName = "2.1.0"),
+                app = sampleApp(installedVersion = "v2.0.0", installedVersionName = "2.0.0"),
                 binding = InstallBindingState.Unbound,
                 systemVersionCode = 210L,
                 systemVersionName = "2.1.0",
@@ -387,6 +387,103 @@ class KernelReviewRound2Test {
             assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(ScopeNarrower.narrow(aheadBatch, aheadInput, apkMatcher), aheadInput))
         assertEquals(UpdateAvailability.UpToDate, aheadDecision.result.availability)
         assertEquals(UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE, aheadDecision.result.advisory)
+    }
+
+    @Test
+    fun an_apk_with_its_own_numbering_close_to_the_tags_still_gets_updates() {
+        val batch =
+            admit(
+                listOf(
+                    release(id = 61L, tag = "v1.3.0", publishedAt = "2026-06-05T00:00:00Z"),
+                    release(id = 60L, tag = "v1.2.0", publishedAt = "2026-06-01T00:00:00Z"),
+                ),
+            )
+        val input =
+            UpdateEvaluationInput(
+                app = sampleApp(installedVersion = "v1.2.0", installedVersionName = "1.45.0"),
+                binding = InstallBindingState.Unbound,
+                systemVersionCode = 145L,
+                systemVersionName = "1.45.0",
+                canReadInstalledFile = false,
+            )
+
+        val decision = assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(ScopeNarrower.narrow(batch, input, apkMatcher), input))
+
+        assertEquals(UpdateAvailability.UpdateAvailable, decision.result.availability)
+        assertNull(decision.result.advisory)
+    }
+
+    @Test
+    fun a_dated_nightly_installed_outside_komi_is_recognised_by_its_file() {
+        val installedDigest = "sha256:" + "a".repeat(64)
+        val otherDigest = "sha256:" + "b".repeat(64)
+        val batch =
+            admit(
+                listOf(
+                    release(
+                        id = 62L,
+                        tag = "nightly-20261201",
+                        publishedAt = "2026-12-01T00:00:00Z",
+                        assets = listOf(asset(id = 620L, name = "app.apk", size = 10_000L, digest = installedDigest)),
+                    ),
+                ),
+            )
+        val input =
+            UpdateEvaluationInput(
+                app = sampleApp(installedVersion = "nightly-20261130", installedVersionName = "1.5.0", includePreReleases = true),
+                binding = InstallBindingState.Unbound,
+                systemVersionCode = 100L,
+                systemVersionName = "1.5.0",
+                canReadInstalledFile = true,
+            )
+        val narrowed = ScopeNarrower.narrow(batch, input, apkMatcher)
+        assertIs<ArbiterDecision.NeedsLocalProbe>(UpdateArbiter.decide(narrowed, input))
+
+        val sameFile =
+            assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(narrowed, input, LocalProbeResult(localDigest = installedDigest)))
+        assertEquals(UpdateAvailability.UpToDate, sameFile.result.availability)
+
+        val olderFile =
+            assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(narrowed, input, LocalProbeResult(localDigest = otherDigest)))
+        assertEquals(UpdateAvailability.UpdateAvailable, olderFile.result.availability)
+    }
+
+    @Test
+    fun a_stable_after_its_own_nightly_is_a_new_version_and_not_a_rebuild() {
+        val verdictFor = { stablePublishedAt: String ->
+            val batch =
+                admit(
+                    listOf(
+                        release(
+                            id = 71L,
+                            tag = "2.7.1",
+                            publishedAt = stablePublishedAt,
+                            assets = listOf(asset(id = 710L, name = "app.apk", size = 10_000L, digest = "sha256:" + "b".repeat(64))),
+                        ),
+                    ),
+                )
+            val input =
+                UpdateEvaluationInput(
+                    app = sampleApp(installedVersion = "nightly-2.7.1", detectAssetRebuildsInRelease = false),
+                    binding =
+                        InstallBindingState.VerifiedBound(
+                            releaseId = 70L,
+                            assetId = 700L,
+                            assetDigest = "sha256:" + "a".repeat(64),
+                            releasePublishedAt = "2026-06-01T00:00:00Z",
+                            boundAt = 1_000L,
+                        ),
+                    systemVersionCode = 271L,
+                    canReadInstalledFile = false,
+                )
+            assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(ScopeNarrower.narrow(batch, input, apkMatcher), input)).result
+        }
+
+        val newer = verdictFor("2026-06-05T00:00:00Z")
+        assertEquals(UpdateAvailability.UpdateAvailable, newer.availability)
+        assertEquals(UpdateReason.VERSION_ADVANCED, newer.reason)
+
+        assertEquals(UpdateAvailability.UpToDate, verdictFor("2026-05-20T00:00:00Z").availability)
     }
 
     @Test

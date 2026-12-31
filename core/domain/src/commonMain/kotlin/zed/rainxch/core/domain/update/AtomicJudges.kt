@@ -172,6 +172,16 @@ internal object AtomicJudges {
         state: UpdateEvaluationInput,
     ): JudgeSignal = TimelineJudge.judge(narrowed, matched, state)
 
+    fun isStoredUpdateStillPending(
+        matched: SelectedAssetMatch,
+        app: InstalledApp,
+    ): Boolean =
+        app.isUpdateAvailable &&
+            (
+                VersionMath.isExactSameVersion(matched.release.tagName, app.latestVersion) ||
+                    !VersionMath.isPublishedAtAfter(app.latestReleasePublishedAt, matched.effectiveSortTimeIso)
+            )
+
     private fun isSkipSuperseded(
         matched: SelectedAssetMatch,
         state: UpdateEvaluationInput,
@@ -284,9 +294,7 @@ private object SameSlotJudge {
                 ?.tagName
                 ?.takeUnless { VersionCoordinate.classify(it).isMutableRollingSlot }
                 ?: app.installedVersion
-        val sameTag =
-            VersionMath.isExactSameVersion(matched.release.tagName, effectiveInstalledTag) ||
-                VersionMath.isSameVersion(matched.release.tagName, effectiveInstalledTag)
+        val sameTag = VersionMath.isRebuildCandidate(matched.release.tagName, effectiveInstalledTag)
         val isRollingSlot =
             VersionCoordinate.classify(app.installedVersion).isMutableRollingSlot ||
                 VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot
@@ -319,7 +327,10 @@ private object SameSlotJudge {
                 JudgeSignal.NeedsLocalProbe
             }
 
-            localProbe?.isSplitApk != true &&
+            // Other bytes only mean newer inside the same rolling slot. A stable tag offered to a nightly build
+            // always has other bytes, however old it is, so there the timeline decides.
+            VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot &&
+                localProbe?.isSplitApk != true &&
                 JudgeEvidence.hasProvenDifferentBytes(narrowed, matched, state.binding, localProbe) -> {
                 JudgeSignal.ProveUpdate(UpdateReason.VERSION_ADVANCED)
             }
@@ -345,6 +356,10 @@ private object SameSlotJudge {
         return when {
             earlierDifferentRelease -> {
                 JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
+            }
+
+            !sameRelease && !VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot -> {
+                JudgeSignal.Abstain
             }
 
             sameRelease && isSurvivingSiblingWithoutVersionAdvance(matched, state, bound) -> {
@@ -559,9 +574,7 @@ private object TimelineJudge {
         val isRollingSlot =
             VersionCoordinate.classify(state.app.installedVersion).isMutableRollingSlot ||
                 VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot
-        val sameTag =
-            VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion) ||
-                VersionMath.isSameVersion(matched.release.tagName, state.app.installedVersion)
+        val sameTag = VersionMath.isRebuildCandidate(matched.release.tagName, state.app.installedVersion)
         if (!isRollingSlot && sameTag && !state.app.detectAssetRebuildsInRelease) {
             return JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
         }
@@ -640,7 +653,7 @@ private object TimelineJudge {
                 storedRowTime == null &&
                 anchorTime == null &&
                 isOpaqueOrRolling &&
-                state.app.isUpdateAvailable &&
+                AtomicJudges.isStoredUpdateStillPending(matched, state.app) &&
                 matched.effectiveSortTimeMs != null
         return boundTime
             ?: storedRowTime

@@ -15,6 +15,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 class DigestSovereigntyReplayTest {
     @Test
@@ -64,7 +66,7 @@ class DigestSovereigntyReplayTest {
                     latestReleaseId = 100L,
                     latestAssetId = 900L,
                     latestAssetDigest = DIGEST_B,
-                    latestReleasePublishedAt = OCT_2,
+                    latestReleasePublishedAt = (Clock.System.now() - 1.hours).toString(),
                     isUpdateAvailable = true,
                 ),
             )

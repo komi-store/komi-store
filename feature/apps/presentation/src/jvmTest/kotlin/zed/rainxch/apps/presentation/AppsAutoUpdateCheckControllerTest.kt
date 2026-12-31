@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -16,7 +17,9 @@ import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskHandle
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
@@ -31,17 +34,49 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AppsAutoUpdateCheckControllerTest {
-    private val now = 10_000_000L
+    private var now = 10_000_000L
 
     @Test
-    fun disabledSwitchSkipsTheCheckAndConsumesTheSingleTrigger() =
+    fun disabledSwitchSkipsTheCheckUntilItIsTurnedOn() =
         runBlocking {
             val tasks = RecordingUpdateTasks()
-            val controller = controller(enabled = false, tasks = tasks)
-            assertFalse(controller.runAutoCheckOnce(AppsAutoUpdateCheckController.Trigger.FirstFrame))
+            val switch = MutableStateFlow(false)
+            val controller = controller(enabled = switch, tasks = tasks)
+            assertFalse(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.FirstFrame))
             assertEquals(0, tasks.checkAllCalls)
-            assertFalse(controller.runAutoCheckOnce(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
-            assertEquals(0, tasks.checkAllCalls)
+
+            switch.value = true
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+            assertEquals(1, tasks.checkAllCalls)
+        }
+
+    @Test
+    fun aLibraryVisitChecksAgainOnceTheLastCheckIsOldEnough() =
+        runBlocking {
+            val tasks = RecordingUpdateTasks()
+            val controller = controller(enabled = flowOf(true), tasks = tasks)
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.FirstFrame))
+
+            now += AppsUpdateCheckPolicy.UPDATE_CHECK_COOLDOWN_MS - 1L
+            assertFalse(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+
+            now += 1L
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+            assertEquals(2, tasks.checkAllCalls)
+        }
+
+    @Test
+    fun aFailedCheckIsTriedAgainOnALaterLibraryVisit() =
+        runBlocking {
+            val tasks = RecordingUpdateTasks()
+            tasks.outcome = TaskOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable))
+            val controller = controller(enabled = flowOf(true), tasks = tasks)
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.FirstFrame))
+            assertEquals(null, controller.state.value.lastCheckedTimestamp)
+
+            now += AppsUpdateCheckPolicy.AUTO_FAILURE_BACKOFF_MS
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+            assertEquals(2, tasks.checkAllCalls)
         }
 
     @Test
@@ -50,15 +85,15 @@ class AppsAutoUpdateCheckControllerTest {
             val tasks = RecordingUpdateTasks()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             try {
-                val controller = controller(enabled = true, tasks = tasks, scope = scope)
-                assertTrue(controller.runAutoCheckOnce(AppsAutoUpdateCheckController.Trigger.FirstFrame))
-                assertFalse(controller.runAutoCheckOnce(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+                val controller = controller(enabled = flowOf(true), tasks = tasks, scope = scope)
+                assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.FirstFrame))
+                assertFalse(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
                 assertEquals(1, tasks.checkAllCalls)
                 assertEquals(TaskDemand.NormalProgress, tasks.lastDemand)
                 assertEquals(false, tasks.lastUserInitiated)
                 assertEquals(now, controller.state.value.lastCheckedTimestamp)
                 assertFalse(controller.state.value.isCheckingForUpdates)
-                assertFalse(controller.runAutoCheckOnce(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+                assertFalse(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
                 assertEquals(1, tasks.checkAllCalls)
             } finally {
                 scope.cancel()
@@ -120,7 +155,7 @@ class AppsAutoUpdateCheckControllerTest {
             val tasks = RecordingUpdateTasks()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
-                val controller = controller(enabled = true, tasks = tasks, scope = scope)
+                val controller = controller(enabled = flowOf(true), tasks = tasks, scope = scope)
                 controller.onFirstFramePainted()
                 withTimeout(5_000L) {
                     while (tasks.checkAllCalls < 1) delay(10L)
@@ -135,7 +170,7 @@ class AppsAutoUpdateCheckControllerTest {
         }
 
     private fun controller(
-        enabled: Boolean,
+        enabled: Flow<Boolean>,
         tasks: RecordingUpdateTasks,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     ): AppsAutoUpdateCheckController {
@@ -155,7 +190,7 @@ class AppsAutoUpdateCheckControllerTest {
                 arrayOf(TweaksRepository::class.java),
             ) { _, method, _ ->
                 when (method.name) {
-                    "getUpdateCheckEnabled" -> flowOf(enabled)
+                    "getUpdateCheckEnabled" -> enabled
                     else -> null
                 }
             } as TweaksRepository
@@ -202,6 +237,7 @@ class AppsAutoUpdateCheckControllerTest {
         var checkAllCalls = 0
         var lastDemand: TaskDemand? = null
         var lastUserInitiated: Boolean? = null
+        var outcome: TaskOutcome<UpdateSummary> = TaskOutcome.Completed(UpdateSummary(emptyList()))
 
         override suspend fun checkWindow(
             packageName: String,
@@ -216,11 +252,11 @@ class AppsAutoUpdateCheckControllerTest {
             checkAllCalls += 1
             lastDemand = demand
             lastUserInitiated = userInitiated
-            val outcome = TaskOutcome.Completed(UpdateSummary(emptyList()))
+            val result = outcome
             return object : TaskHandle<UpdateSummary> {
                 override val stage = MutableStateFlow<TaskStage>(TaskStage.Terminal)
 
-                override suspend fun await(): TaskOutcome<UpdateSummary> = outcome
+                override suspend fun await(): TaskOutcome<UpdateSummary> = result
 
                 override fun detachWait() = Unit
             }

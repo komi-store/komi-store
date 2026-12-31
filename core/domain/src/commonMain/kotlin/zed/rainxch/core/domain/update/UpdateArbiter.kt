@@ -332,14 +332,19 @@ private fun shouldProbeUnbound(
     val anchorHasDigest = narrowed.installedAnchor?.assets?.any { it.artifactDigest != null } == true
     val instCoord = VersionCoordinate.classify(state.app.installedVersion)
     val matchedCoord = VersionCoordinate.classify(matched.release.tagName)
-    val rollingSlot = instCoord.hasCommitSnapshotLineage || matchedCoord.hasCommitSnapshotLineage
-    val rollingWithComparableAsset =
-        rollingSlot &&
+    // The device never reports a channel tag such as nightly-20261201 as its version, so only the file can tell
+    // that this build was already installed outside Komi.
+    val deviceCannotNameTag =
+        instCoord.hasCommitSnapshotLineage ||
+            matchedCoord.hasCommitSnapshotLineage ||
+            matchedCoord is VersionCoordinate.OpaqueOrRolling
+    val unnamedWithComparableAsset =
+        deviceCannotNameTag &&
             matched.release.assets.any {
                 it.artifactDigest != null || (it.artifactSize != null && it.artifactSize > 0L)
             }
     val hashAsymmetricCoreWithDigest = hasHashAsymmetricBaseCoreCandidate(instCoord, narrowed.batch.releases)
-    return anchorHasDigest || rollingWithComparableAsset || hashAsymmetricCoreWithDigest
+    return anchorHasDigest || unnamedWithComparableAsset || hashAsymmetricCoreWithDigest
 }
 
 private fun shouldProbeLocalDigestOnly(
@@ -431,7 +436,10 @@ private fun resolveOfferedFallbackIfAllowed(
     val isOpaqueOrRolling =
         VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling ||
             VersionCoordinate.classify(matched.release.tagName) is VersionCoordinate.OpaqueOrRolling
-    return resolveOfferedFallbackBaselineTime(matched, state.app.isUpdateAvailable && isOpaqueOrRolling)
+    return resolveOfferedFallbackBaselineTime(
+        matched = matched,
+        currentlyShowingUpdate = isOpaqueOrRolling && AtomicJudges.isStoredUpdateStillPending(matched, state.app),
+    )
 }
 
 private fun resolveReleaseBaselineTime(

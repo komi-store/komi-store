@@ -6,6 +6,9 @@ import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.network.StreamDigestVerifier
+import zed.rainxch.core.data.scheduling.FakeWindowFetcher
+import zed.rainxch.core.data.scheduling.UpdateWindowFetcher
+import zed.rainxch.core.data.scheduling.WindowFetchResult
 import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRelease
@@ -484,12 +487,13 @@ class InstalledAppsUpdateCheckWindowTest {
     @Test
     fun an_older_generic_window_does_not_regress_the_stored_release() =
         withRepo { repo, db ->
+            val storedPublishedAt = publishedAgo(1.hours)
             db.installedAppDao.insertApp(
                 testApp(installed = "2.0.0", installedCode = 200L).copy(
                     latestVersion = "3.0.0",
                     latestVersionCode = 300L,
                     latestReleaseId = 300L,
-                    latestReleasePublishedAt = NOV_1,
+                    latestReleasePublishedAt = storedPublishedAt,
                     isUpdateAvailable = true,
                 ),
             )
@@ -504,10 +508,62 @@ class InstalledAppsUpdateCheckWindowTest {
             val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
             assertEquals("3.0.0", row.latestVersion)
             assertEquals(300L, row.latestReleaseId)
-            assertEquals(NOV_1, row.latestReleasePublishedAt)
+            assertEquals(storedPublishedAt, row.latestReleasePublishedAt)
             assertTrue(row.isUpdateAvailable)
             assertEquals(0L, db.updateFenceDao.revisionOf(PKG), "no write, no fence move")
         }
+
+    @Test
+    fun a_fed_window_drops_a_deleted_release_once_the_stored_one_is_a_day_old() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(installed = "2.0.0", installedCode = 200L).copy(
+                    latestVersion = "3.0.0",
+                    latestReleaseId = 300L,
+                    latestReleasePublishedAt = publishedAgo(2.days),
+                    isUpdateAvailable = true,
+                ),
+            )
+
+            val updated =
+                repo.checkForUpdatesWithReleases(
+                    PKG,
+                    listOf(testRelease(id = 200L, tag = "2.0.0", publishedAt = OCT_1)),
+                )
+
+            assertFalse(updated)
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertFalse(row.isUpdateAvailable)
+            assertEquals("2.0.0", row.latestVersion)
+        }
+
+    @Test
+    fun a_fed_window_that_lacks_a_fresh_stored_release_asks_github_and_trusts_the_answer() {
+        val fetcher =
+            FakeWindowFetcher { _, _ ->
+                WindowFetchResult.Releases(listOf(testRelease(id = 200L, tag = "2.0.0", publishedAt = OCT_1)))
+            }
+        withRepo(windowFetcher = fetcher) { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(installed = "2.0.0", installedCode = 200L).copy(
+                    latestVersion = "3.0.0",
+                    latestReleaseId = 300L,
+                    latestReleasePublishedAt = publishedAgo(1.hours),
+                    isUpdateAvailable = true,
+                ),
+            )
+
+            val updated =
+                repo.checkForUpdatesWithReleases(
+                    PKG,
+                    listOf(testRelease(id = 200L, tag = "2.0.0", publishedAt = OCT_1)),
+                )
+
+            assertEquals(1, fetcher.calls.size)
+            assertFalse(updated)
+            assertFalse(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).isUpdateAvailable)
+        }
+    }
 
     @Test
     fun a_check_uses_the_revision_it_read_before_the_evidence_work() {
@@ -519,6 +575,7 @@ class InstalledAppsUpdateCheckWindowTest {
                 testApp(installed = "nightly", installedCode = 23L).copy(includePreReleases = true),
             )
             val window = nightlyWindow()
+            val winnerPublishedAt = publishedAgo(1.hours)
 
             // The first hash lands a newer winner before this check commits. Reading the revision
             // after the evidence would let the check overwrite it.
@@ -527,7 +584,7 @@ class InstalledAppsUpdateCheckWindowTest {
                     db.installedAppDao.getAppByPackage(PKG)!!.toDomain().copy(
                         latestVersion = "nightly",
                         latestReleaseId = 900L,
-                        latestReleasePublishedAt = NOV_1,
+                        latestReleasePublishedAt = winnerPublishedAt,
                         isUpdateAvailable = true,
                     ),
                 )
@@ -539,7 +596,7 @@ class InstalledAppsUpdateCheckWindowTest {
             assertTrue(outcome.isUpdateAvailable, "the newer winner decides")
             val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
             assertEquals(900L, row.latestReleaseId)
-            assertEquals(NOV_1, row.latestReleasePublishedAt)
+            assertEquals(winnerPublishedAt, row.latestReleasePublishedAt)
             assertEquals(1L, db.updateFenceDao.revisionOf(PKG), "only the winner advanced the fence")
             // The retry reads the winner's row and stops at its stored release, so it never hashes
             // again: the stale selection is not reused.
@@ -851,6 +908,7 @@ class InstalledAppsUpdateCheckWindowTest {
         packageMonitor: FakePackageMonitor = FakePackageMonitor(),
         digestVerifier: DigestVerifier = FakeDigestVerifier(),
         logger: KomiStoreLogger = NoopLogger,
+        windowFetcher: UpdateWindowFetcher? = null,
         block: suspend (InstalledAppsRepositoryImpl, AppDatabase) -> Unit,
     ) = runBlocking {
         val db = inMemoryDatabase()
@@ -861,6 +919,7 @@ class InstalledAppsUpdateCheckWindowTest {
                     packageMonitor = packageMonitor,
                     digestVerifier = digestVerifier,
                     logger = logger,
+                    windowFetcher = windowFetcher,
                 ),
                 db,
             )
@@ -888,7 +947,6 @@ class InstalledAppsUpdateCheckWindowTest {
         const val OCT_1 = "2026-10-01T00:00:00Z"
         const val OCT_24 = "2026-10-24T00:00:00Z"
         const val OCT_26 = "2026-10-26T00:00:00Z"
-        const val NOV_1 = "2026-11-01T00:00:00Z"
     }
 
     // The check logs its judgement right before it commits, so a hook here moves the fence in the

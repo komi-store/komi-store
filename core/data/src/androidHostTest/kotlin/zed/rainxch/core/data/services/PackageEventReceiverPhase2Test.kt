@@ -13,6 +13,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -35,6 +38,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.PackageMonitor
@@ -275,6 +279,7 @@ class PackageEventReceiverPhase2Test {
                         },
                     appScope = scope,
                     systemInstallSerializer = serializer,
+                    tweaksRepository = tweaks(),
                 ).apply {
                     explicitPendingInstallNotifier =
                         object : PendingInstallNotifier {
@@ -311,7 +316,8 @@ class PackageEventReceiverPhase2Test {
                     latestVersion = "1.2.0",
                 )
             var updatedApp: InstalledApp? = null
-            var checkedPackages = mutableListOf<String>()
+            val checksEnabled = MutableStateFlow(false)
+            val checkedPackages = mutableListOf<String>()
             var legacyOverwriteCalled = false
             val repo =
                 object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
@@ -375,11 +381,18 @@ class PackageEventReceiverPhase2Test {
                         },
                     appScope = scope,
                     systemInstallSerializer = serializer,
+                    tweaksRepository = tweaks(checksEnabled),
                 )
 
             receiver.handlePackageEvent(Intent.ACTION_PACKAGE_REPLACED, pkg)
 
             assertEquals(150L, updatedApp?.installedVersionCode)
+            assertTrue(checkedPackages.isEmpty(), "Check automatically is off")
+
+            checksEnabled.value = true
+            PackageEventReceiver.clearEventDedupForTests()
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_REPLACED, pkg)
+
             assertEquals(listOf(pkg), checkedPackages)
             assertEquals(false, legacyOverwriteCalled)
         }
@@ -475,8 +488,14 @@ class PackageEventReceiverPhase2Test {
                 object : SystemInstallSerializer by unsupported(SystemInstallSerializer::class.java) {
                     override fun markCompleted(packageName: String) = Unit
                 },
+            tweaksRepository = tweaks(),
             backfillWaitMs = backfillWaitMs,
         )
+
+    private fun tweaks(updateCheckEnabled: Flow<Boolean> = flowOf(true)): TweaksRepository =
+        object : TweaksRepository by unsupported(TweaksRepository::class.java) {
+            override fun getUpdateCheckEnabled(): Flow<Boolean> = updateCheckEnabled
+        }
 
     private class FakeExternalImport(
         private val onDeltaScan: suspend (Set<String>) -> Unit,

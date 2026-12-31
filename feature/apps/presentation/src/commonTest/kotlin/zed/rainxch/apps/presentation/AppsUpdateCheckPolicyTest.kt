@@ -49,6 +49,28 @@ class AppsUpdateCheckPolicyTest {
     }
 
     @Test
+    fun a_check_that_reached_nothing_names_the_reason_and_a_partial_one_stays_silent() {
+        val offline = PackageCheckResult("pkg.a", TaskOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable)))
+        val paused = PackageCheckResult("pkg.b", TaskOutcome.Failed(TaskFailure(FailureCode.CooldownActive)))
+        val gone = PackageCheckResult("pkg.c", TaskOutcome.Failed(TaskFailure(FailureCode.TargetNotFound)))
+        val checked =
+            PackageCheckResult(
+                "pkg.d",
+                TaskOutcome.Completed(UpdateCheckResult(UpdateAvailability.UpToDate, UpdateReason.UP_TO_DATE)),
+            )
+
+        fun reasonFor(vararg results: PackageCheckResult) =
+            AppsUpdateCheckPolicy.blockedReason(TaskOutcome.Completed(UpdateSummary(results.toList())))
+
+        assertEquals(FailureCode.NetworkUnreachable, reasonFor(paused, offline))
+        assertEquals(FailureCode.CooldownActive, reasonFor(paused, gone))
+        assertNull(reasonFor(gone))
+        assertNull(reasonFor(checked, offline))
+        assertNull(reasonFor())
+        assertNull(AppsUpdateCheckPolicy.blockedReason(TaskOutcome.Cancelled))
+    }
+
+    @Test
     fun partial_success_summary_updates_last_checked_and_clears_failure_backoff() {
         val initial =
             AppsUpdateCheckPolicy.CooldownState(

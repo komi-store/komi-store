@@ -7,7 +7,7 @@ import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.currentCoroutineContext
-import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.repository.RateLimitRepository
@@ -32,7 +32,7 @@ val RateLimitInterceptor =
             val statusCode = response.status.value
             val isErrorResponse = statusCode == HTTP_FORBIDDEN || statusCode == HTTP_TOO_MANY_REQUESTS
             parseRateLimitFromHeaders(response.headers, statusCode)?.let { rateLimitInfo ->
-                val isBackground = currentCoroutineContext()[BackgroundRequest] != null
+                val isBackground = currentCoroutineContext().isBackgroundRequestActive()
                 val rateLimitedError =
                     statusCode == HTTP_TOO_MANY_REQUESTS ||
                         rateLimitInfo.isExhausted ||

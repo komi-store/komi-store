@@ -166,6 +166,7 @@ private fun hasEligibleLiveRebuild(
     val eligible =
         !VersionCoordinate.classify(normSelected).isMutableRollingSlot &&
             installedApp.detectAssetRebuildsInRelease &&
+            VersionMath.isRebuildCandidate(normSelected, installedApp.installedVersion) &&
             !isEquivalentTag(normSelected, installedApp.skippedReleaseTag)
     val movedForward =
         (installedDigest != null && primaryDigest != null && installedDigest != primaryDigest) ||
