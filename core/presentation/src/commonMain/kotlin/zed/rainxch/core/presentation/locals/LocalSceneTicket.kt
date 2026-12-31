@@ -5,7 +5,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,12 +55,16 @@ fun ProvideSceneTicket(
     val currentOnEnter by rememberUpdatedState(onEnter)
     val currentOnCancel by rememberUpdatedState(onCancel)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Without a registry the page is only shown behind a back swipe, and its closed ticket would refuse every image.
+    // It gets the ticket once it has entered, which starts the missing images again.
+    var usableTicket by remember(ticket) { mutableStateOf(ticket.takeIf { sceneRegistry != null }) }
     DisposableEffect(sceneRegistry, ticket, lifecycle) {
         var registration: SceneCancelRegistration? = null
 
         fun enter() {
             sceneRegistry?.enterVisible(ticket)
             registration = sceneRegistry?.registerCancellation(ticket) { currentOnCancel() }
+            if (sceneRegistry != null) usableTicket = ticket
             currentOnEnter()
         }
 
@@ -78,7 +85,7 @@ fun ProvideSceneTicket(
             registration?.unregister()
         }
     }
-    CompositionLocalProvider(LocalSceneTicket provides ticket) {
+    CompositionLocalProvider(LocalSceneTicket provides usableTicket) {
         content()
     }
 }
