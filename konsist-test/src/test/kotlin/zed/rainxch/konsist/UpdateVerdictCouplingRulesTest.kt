@@ -219,7 +219,6 @@ class UpdateVerdictCouplingRulesTest {
         val DIRECT_DAO_MUTATION_PATTERNS =
             listOf(
                 ".updateVersionInfo(" to Regex("""\.updateVersionInfo\s*\("""),
-                ".clearLatestObservationSnapshot(" to Regex("""\.clearLatestObservationSnapshot\s*\("""),
                 "dao.setSkippedReleaseTag(" to Regex("""(?<!updateStore)\.setSkippedReleaseTag\s*\("""),
                 "fenceDao.advance*" to Regex("""\b(?:fenceDao|updateFenceDao)\.advance\w*\s*\("""),
                 ".updateCheckMetadata(" to Regex("""\.updateCheckMetadata\s*\("""),

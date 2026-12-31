@@ -434,28 +434,6 @@ interface InstalledAppDao {
         packageName: String,
         timestamp: Long,
     ): Int
-
-    // Clears group-3 latest observation fields when selection policy changes without touching lastCheckedAt.
-    @Query(
-        """
-        UPDATE installed_apps
-           SET isUpdateAvailable = 0,
-               latestVersion = NULL,
-               latestAssetName = NULL,
-               latestAssetUrl = NULL,
-               latestAssetSize = NULL,
-               latestReleaseId = NULL,
-               latestAssetId = NULL,
-               latestAssetDigest = NULL,
-               latestVersionName = NULL,
-               latestVersionCode = NULL,
-               latestReleasePublishedAt = NULL,
-               releaseNotes = NULL,
-               updateCheckMetadataJson = NULL
-         WHERE packageName = :packageName
-        """,
-    )
-    suspend fun clearLatestObservationSnapshot(packageName: String): Int
 }
 
 data class EnabledUpdateTarget(

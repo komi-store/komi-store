@@ -73,12 +73,13 @@ Konsist (`UpdateVerdictCouplingRulesTest`) and unit tests enforce these invarian
      silent.
 6. **Single persistence owner (`UpdateStore` + `UpdateFenceDao` CAS)**:
    - `UpdateStore` is the sole persistence owner for update-verdict mutations
-     (`updateVersionInfo`, `clearLatestObservationSnapshot`, `setSkippedReleaseTag`) and
-     `UpdateFenceDao` revision advances.
+     (`updateVersionInfo`, `setSkippedReleaseTag`) and `UpdateFenceDao` revision advances.
    - `feature:*` and `composeApp` never import `zed.rainxch.core.data.update.*`, `InstalledAppDao`,
      or `UpdateFenceDao`. ViewModels mutate skip/filter/channel settings through
      `InstalledAppsRepository`, which delegates to transactional `UpdateStore` commands that bump
-     the per-package fence revision atomically.
+     the per-package fence revision atomically. A filter, variant or channel change keeps the stored
+     latest release until a check under the new setting succeeds, so a change made without a
+     connection never hides a known update.
 
 ### Class B: evolvable engineering forms
 

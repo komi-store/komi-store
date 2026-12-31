@@ -140,6 +140,41 @@ class AppsAdvisoryAndFilterTest {
             }
         }
 
+    @Test
+    fun aSettingChangeWithoutAnAnswerIsMarkedAsRecheckPending() =
+        runBlocking {
+            val stored = sampleAppUi(advisory = null).toDomain()
+            val installedRepo =
+                object : InstalledAppsRepository by proxyInstalledRepo() {
+                    override suspend fun setIncludePreReleases(
+                        packageName: String,
+                        enabled: Boolean,
+                    ) = Unit
+
+                    override suspend fun checkForUpdates(
+                        packageName: String,
+                        demand: TaskDemand?,
+                        userInitiated: Boolean,
+                    ): Boolean = false
+
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp = stored
+                }
+            val vm = createAppsViewModel(installedRepo = installedRepo)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { !it.isLoading } }
+
+                vm.onAction(AppsAction.OnTogglePreReleases(stored.packageName, true))
+
+                val pending = withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isNotEmpty() } }
+                assertEquals(setOf(stored.packageName), pending.recheckPendingPackages.toSet())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     private fun <T> proxyStub(clazz: Class<T>): T =
         clazz.cast(
             Proxy.newProxyInstance(clazz.classLoader, arrayOf(clazz)) { _, method, _ ->

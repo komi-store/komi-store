@@ -1055,6 +1055,7 @@ class AppsViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setIncludePreReleases(packageName, enabled)
                 installedAppsRepository.checkForUpdates(
@@ -1062,7 +1063,7 @@ class AppsViewModel(
                     demand = TaskDemand.ForegroundNeeded,
                     userInitiated = true,
                 )
-                syncRecheckPendingFromLastResult(packageName)
+                syncRecheckPendingFromLastResult(packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1077,9 +1078,10 @@ class AppsViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
-                syncRecheckPendingFromLastResult(packageName)
+                syncRecheckPendingFromLastResult(packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1089,11 +1091,18 @@ class AppsViewModel(
         }
     }
 
-    private suspend fun syncRecheckPendingFromLastResult(packageName: String) {
+    private suspend fun syncRecheckPendingFromLastResult(
+        packageName: String,
+        changedAt: Long,
+    ) {
+        // Without an answer the check leaves the stored result alone, so it still belongs to the old setting.
+        val app = installedAppsRepository.getAppByPackage(packageName)
+        val isUnanswered = app != null && app.updateCheckEnabled && app.lastCheckedAt < changedAt
         val result =
             runCatching { installedAppsRepository.getUpdateCheckResult(packageName) }
                 .getOrNull()
         when {
+            isUnanswered -> markRecheckPending(packageName)
             result == null -> Unit
             result.availability is UpdateAvailability.Unknown -> markRecheckPending(packageName)
             else -> clearRecheckPending(packageName)
@@ -1343,12 +1352,13 @@ class AppsViewModel(
         val resume = _state.value.variantPickerResumeUpdateAfterPick
 
         viewModelScope.launch {
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setPreferredVariant(
                     packageName = app.packageName,
                     variant = variant,
                 )
-                syncRecheckPendingFromLastResult(app.packageName)
+                syncRecheckPendingFromLastResult(app.packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1393,13 +1403,14 @@ class AppsViewModel(
 
         viewModelScope.launch {
             _state.update { it.copy(advancedSavingFilter = true) }
+            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setAssetFilter(
                     packageName = app.packageName,
                     regex = draftFilter.takeIf { it.isNotEmpty() },
                     fallbackToOlderReleases = draftFallback,
                 )
-                syncRecheckPendingFromLastResult(app.packageName)
+                syncRecheckPendingFromLastResult(app.packageName, changedAt)
                 _state.update {
                     it.copy(
                         advancedSettingsApp = null,
@@ -1501,7 +1512,7 @@ class AppsViewModel(
         storedUpdateTarget(app.packageName) ?: lookUpUpdateTarget(app)
 
     private suspend fun storedUpdateTarget(packageName: String): UpdateTarget? {
-        if (packageName in storedMatchFailures) return null
+        if (packageName in storedMatchFailures || packageName in recheckPendingPackages.value) return null
         val row =
             try {
                 installedAppsRepository.getAppByPackage(packageName)

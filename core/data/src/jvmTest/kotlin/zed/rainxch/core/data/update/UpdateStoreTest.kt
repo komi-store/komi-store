@@ -244,7 +244,7 @@ class UpdateStoreTest {
         }
 
     @Test
-    fun policy_change_clears_latest_snapshot_and_advisory_without_touching_last_checked_at() =
+    fun policy_change_keeps_the_known_update_until_the_next_check() =
         withStore { store, db ->
             val initialCheckedAt = 123_456L
             val app =
@@ -254,14 +254,7 @@ class UpdateStoreTest {
                     latestVersion = "2.0.0-beta1",
                     latestReleasePublishedAt = "2026-10-01T00:00:00Z",
                     lastCheckedAt = initialCheckedAt,
-                    updateCheckMetadataJson =
-                        UpdateCheckMetadataCodec.encode(
-                            UpdateCheckResult(
-                                availability = UpdateAvailability.UpToDate,
-                                reason = UpdateReason.UP_TO_DATE,
-                                advisory = UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE,
-                            ),
-                        ),
+                    updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(updateAvailableResult()),
                 )
             db.installedAppDao.insertApp(app)
 
@@ -269,10 +262,10 @@ class UpdateStoreTest {
 
             val row = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName))
             assertFalse(row.includePreReleases)
-            assertFalse(row.isUpdateAvailable)
-            assertNull(row.latestVersion)
-            assertNull(row.latestReleasePublishedAt)
-            assertNull(row.updateCheckMetadataJson)
+            assertTrue(row.isUpdateAvailable)
+            assertEquals(app.latestVersion, row.latestVersion)
+            assertEquals(app.latestReleasePublishedAt, row.latestReleasePublishedAt)
+            assertEquals(app.updateCheckMetadataJson, row.updateCheckMetadataJson)
             assertEquals(initialCheckedAt, row.lastCheckedAt)
             assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
         }

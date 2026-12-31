@@ -236,7 +236,6 @@ internal class UpdateStore(
                 false
             } else {
                 installedAppsDao.updateIncludePreReleases(packageName, enabled)
-                installedAppsDao.clearLatestObservationSnapshot(packageName)
                 fenceDao.advanceForInstall(packageName)
                 true
             }
@@ -257,7 +256,6 @@ internal class UpdateStore(
                 false
             } else {
                 installedAppsDao.updateAssetFilter(packageName, regex, fallbackToOlderReleases)
-                installedAppsDao.clearLatestObservationSnapshot(packageName)
                 fenceDao.advanceForInstall(packageName)
                 true
             }
@@ -273,7 +271,6 @@ internal class UpdateStore(
                 false
             } else {
                 installedAppsDao.updateDetectAssetRebuildsInRelease(packageName, enabled)
-                installedAppsDao.clearLatestObservationSnapshot(packageName)
                 fenceDao.advanceForInstall(packageName)
                 true
             }
@@ -310,7 +307,6 @@ internal class UpdateStore(
                     pickedIndex = pickedIndex,
                     siblingCount = normalizedSiblingCount,
                 )
-                installedAppsDao.clearLatestObservationSnapshot(packageName)
                 fenceDao.advanceForInstall(packageName)
                 true
             }
