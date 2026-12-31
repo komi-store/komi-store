@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -317,6 +318,13 @@ class DetailsViewModel(
     // Set when leaving the page cut off reads that run beside the release list, such as the README.
     @Volatile
     private var secondaryReadsInterrupted = false
+
+    @Volatile
+    private var isSceneEntered = false
+
+    // Set by a sign-in that answers the notice on the page, until what failed before it has been read again.
+    @Volatile
+    private var retryAfterSignIn = false
     private var refreshJob: Job? = null
     private var retryReleasesJob: Job? = null
     private var revalidateReleasesJob: Job? = null
@@ -4367,6 +4375,7 @@ class DetailsViewModel(
         favouriteTouched = false
         starredTouched = false
         initialLoadCompleted = false
+        retryAfterSignIn = false
         val lease = releaseWindowGate.tryAcquire(ReleaseWindowOwner.Initial) ?: return
         val job =
             sceneScope.launch {
@@ -4882,29 +4891,40 @@ class DetailsViewModel(
         sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
                 if (!loggedIn) return@collect
-                _state.update { current ->
-                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
-                        current.copy(accessNotice = null)
-                    } else {
-                        current
+                val previous =
+                    _state.getAndUpdate { current ->
+                        if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                            current.copy(accessNotice = null)
+                        } else {
+                            current
+                        }
                     }
-                }
+                if (previous.accessNotice == GatewayAccessNotice.AuthRequired) onSignInNoticeAnswered()
             }
         }
         val observer = gatewayStatusObserver ?: return
         sceneScope.launch {
             observer.statusFlow.collect { status ->
-                _state.update { current ->
-                    val shouldClear =
-                        when (current.accessNotice) {
-                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
-                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
-                            null -> false
-                        }
-                    if (shouldClear) current.copy(accessNotice = null) else current
+                val previous =
+                    _state.getAndUpdate { current ->
+                        val shouldClear =
+                            when (current.accessNotice) {
+                                GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
+                                is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
+                                null -> false
+                            }
+                        if (shouldClear) current.copy(accessNotice = null) else current
+                    }
+                if (previous.accessNotice == GatewayAccessNotice.AuthRequired && !status.isAnonymousDirectRestricted) {
+                    onSignInNoticeAnswered()
                 }
             }
         }
+    }
+
+    private fun onSignInNoticeAnswered() {
+        retryAfterSignIn = true
+        if (isSceneEntered) resumeUnfinishedReads()
     }
 
     // Best-effort: a failed sync must not fail the refresh that read these releases.
@@ -5099,18 +5119,31 @@ class DetailsViewModel(
         }
 
     fun onSceneEntered() {
+        isSceneEntered = true
+        resumeUnfinishedReads()
+    }
+
+    private fun resumeUnfinishedReads() {
         val current = _state.value
         val needsReload =
             hasLoadedInitialData &&
                 !initialLoadCompleted &&
                 initialLoadJob?.isActive != true &&
+                refreshJob?.isActive != true &&
                 current.errorMessage == null &&
                 current.accessNotice == null
         if (needsReload) {
             loadInitial()
-        } else if (initialLoadCompleted && secondaryReadsInterrupted) {
-            resumeSecondaryReads()
+        } else if (initialLoadCompleted) {
+            if (secondaryReadsInterrupted) resumeSecondaryReads()
+            if (retryAfterSignIn) retryFailedSections()
         }
+    }
+
+    private fun retryFailedSections() {
+        retryAfterSignIn = false
+        val sections = _state.value.sectionsLoad
+        if (sections.phase == SectionsLoadPhase.Failed || sections.readmeFailed) loadDeferredSections()
     }
 
     private fun resumeSecondaryReads() {
@@ -5156,6 +5189,7 @@ class DetailsViewModel(
     }
 
     fun cancelExclusiveReads() {
+        isSceneEntered = false
         releaseWindowGate.advancePageGeneration()
         val cutOff = listOf(secondaryFieldsJob, reviewsJob, refreshJob).any { it?.isActive == true }
         if (cutOff) secondaryReadsInterrupted = true

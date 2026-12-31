@@ -405,6 +405,77 @@ class DetailsSubpagesAndNoticeTest {
             }
         }
 
+    @Test
+    fun pageWithTheSignInNoticeLoadsOnReturnFromSigningIn() =
+        runBlocking {
+            val loggedInFlow = MutableStateFlow(false)
+            val vm = createDetailsViewModel(deniedUntilSignedIn(loggedInFlow), idleObserver(), loggedInFlow)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice != GatewayAccessNotice.AuthRequired) delay(10L)
+                }
+                vm.cancelExclusiveReads()
+                loggedInFlow.value = true
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice != null) delay(10L)
+                }
+                assertNull(vm.state.value.repository, "Nothing may load while another screen covers the page")
+
+                vm.onSceneEntered()
+                withTimeout(5_000L) {
+                    while (vm.state.value.repository == null) delay(10L)
+                }
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun visiblePageWithTheSignInNoticeLoadsWhenTheSignInArrives() =
+        runBlocking {
+            val loggedInFlow = MutableStateFlow(false)
+            val vm = createDetailsViewModel(deniedUntilSignedIn(loggedInFlow), idleObserver(), loggedInFlow)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onSceneEntered()
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice != GatewayAccessNotice.AuthRequired) delay(10L)
+                }
+                // The first load has to be over before the sign-in arrives.
+                delay(100L)
+                loggedInFlow.value = true
+                withTimeout(5_000L) {
+                    while (vm.state.value.repository == null) delay(10L)
+                }
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    private fun deniedUntilSignedIn(loggedInFlow: StateFlow<Boolean>) =
+        StubDetailsRepository(
+            onGetRepo = {
+                if (!loggedInFlow.value) {
+                    throw GatewayAccessDeniedException(
+                        notice = GatewayAccessNotice.AuthRequired,
+                        failureCode = FailureCode.AuthRequired,
+                    )
+                }
+                sampleRepo()
+            },
+        )
+
+    private fun idleObserver() =
+        object : GatewayStatusObserver {
+            override val statusFlow: StateFlow<GatewayUiStatus> =
+                MutableStateFlow(GatewayUiStatus(isAnonymousDirectRestricted = true))
+        }
+
     private fun createDetailsViewModel(
         detailsRepo: DetailsRepository,
         observer: GatewayStatusObserver,
