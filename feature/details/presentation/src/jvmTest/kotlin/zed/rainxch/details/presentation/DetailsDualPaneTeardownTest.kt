@@ -589,6 +589,8 @@ class DetailsDualPaneTeardownTest {
     @Test
     fun revalidateReleasesAndAutoTranslateCancelWhenDetailPaneTearsDown() =
         runBlocking {
+            val revalidateCalls = AtomicInteger(0)
+            val translateCalls = AtomicInteger(0)
             val revalidateEntered = CompletableDeferred<Unit>()
             val revalidateCancelled = CompletableDeferred<Boolean>()
             val translateEntered = CompletableDeferred<Unit>()
@@ -605,6 +607,7 @@ class DetailsDualPaneTeardownTest {
                     onGetCachedReleases = { staleCached },
                     onGetAllReleases = { bypassCache ->
                         if (bypassCache) {
+                            revalidateCalls.incrementAndGet()
                             revalidateEntered.complete(Unit)
                             try {
                                 delay(60_000L)
@@ -619,6 +622,7 @@ class DetailsDualPaneTeardownTest {
             val translationRepo =
                 StubTranslationRepository(
                     onTranslate = { text, _ ->
+                        translateCalls.incrementAndGet()
                         translateEntered.complete(Unit)
                         try {
                             delay(60_000L)
@@ -645,6 +649,13 @@ class DetailsDualPaneTeardownTest {
                 vm.cancelExclusiveReads()
                 assertTrue(withTimeout(5_000L) { revalidateCancelled.await() })
                 assertTrue(withTimeout(5_000L) { translateCancelled.await() })
+
+                delay(50L)
+                val translateCallsBeforeReturn = translateCalls.get()
+                vm.onSceneEntered()
+                withTimeout(5_000L) {
+                    while (revalidateCalls.get() < 2 || translateCalls.get() == translateCallsBeforeReturn) delay(10L)
+                }
             } finally {
                 collectJob.cancel()
                 store.clear()

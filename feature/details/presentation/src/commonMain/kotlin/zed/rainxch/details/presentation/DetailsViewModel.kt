@@ -116,6 +116,7 @@ import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.details.domain.model.ApkValidationResult
+import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.FingerprintCheckResult
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.SaveInstalledAppParams
@@ -337,12 +338,13 @@ class DetailsViewModel(
     private var deferredSectionsJob: Job? = null
     private var secondaryFieldsJob: Job? = null
 
-    // Set when leaving the page cut off reads that run beside the release list, such as the README.
+    // Reads that leaving the page cut off or that came up while it was hidden. They start again on return.
     @Volatile
-    private var secondaryReadsInterrupted = false
+    private var unfinishedReads = emptySet<UnfinishedRead>()
 
+    // A page that was left has no network until it is entered again.
     @Volatile
-    private var isSceneEntered = false
+    private var isSceneLeft = false
 
     // Set by a sign-in that answers the notice on the page, until what failed before it has been read again.
     @Volatile
@@ -418,7 +420,12 @@ class DetailsViewModel(
         sceneScope.launch {
             reviewsRepository.changes.collect { target ->
                 val repo = _state.value.repository ?: return@collect
-                if (target == repo.reviewTarget()) loadReviewsPreview(repo)
+                if (target != repo.reviewTarget()) return@collect
+                if (isSceneLeft) {
+                    unfinishedReads += UnfinishedRead.Reviews
+                } else {
+                    loadReviewsPreview(repo)
+                }
             }
         }
     }
@@ -782,27 +789,11 @@ class DetailsViewModel(
             }
 
             is DetailsAction.TranslateAbout -> {
-                val readme = _state.value.readmeMarkdown ?: return
-                aboutTranslationJob?.cancel()
-                aboutTranslationJob =
-                    translateContent(
-                        text = readme,
-                        targetLanguageCode = action.targetLanguageCode,
-                        updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
-                        getCurrentState = { _state.value.aboutTranslation },
-                    )
+                translateAbout(action.targetLanguageCode)
             }
 
             is DetailsAction.TranslateWhatsNew -> {
-                val description = _state.value.selectedRelease?.description ?: return
-                whatsNewTranslationJob?.cancel()
-                whatsNewTranslationJob =
-                    translateContent(
-                        text = description,
-                        targetLanguageCode = action.targetLanguageCode,
-                        updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
-                        getCurrentState = { _state.value.whatsNewTranslation },
-                    )
+                translateWhatsNew(action.targetLanguageCode)
             }
 
             DetailsAction.ToggleAboutTranslation -> {
@@ -1390,16 +1381,17 @@ class DetailsViewModel(
         previousCategory: ReleaseCategory,
     ): RetryReleaseChoice {
         val deviceBuildIds = deviceBuildReleaseIds(releases)
-        val byPrevCategory =
-            releases.filter { it.id in deviceBuildIds }.firstInCategory(previousCategory)
+        val kept =
+            releases.userPick()
+                ?: releases.filter { it.id in deviceBuildIds }.firstInCategory(previousCategory)
                 ?: releases.firstInCategory(previousCategory)
         val selected =
-            byPrevCategory
+            kept
                 ?: releases.firstOrNull { !it.isEffectivelyPreRelease() }
                 ?: releases.firstOrNull()
         val category =
             when {
-                byPrevCategory != null -> previousCategory
+                kept != null -> previousCategory
                 selected?.isEffectivelyPreRelease() == true -> ReleaseCategory.PRE_RELEASE
                 else -> ReleaseCategory.STABLE
             }
@@ -1456,7 +1448,8 @@ class DetailsViewModel(
         prevCategory: ReleaseCategory,
     ) {
         val choice = chooseRetryRelease(releases, prevCategory)
-        val (installable, primary) = recomputeAssetsForRelease(choice.selected, _state.value.installedApp)
+        val (installable, recommended) = recomputeAssetsForRelease(choice.selected, _state.value.installedApp)
+        val primary = choice.selected?.assets?.firstOrNull { it.name == pickedAssetName } ?: recommended
         val newInstalledApp =
             pickPrimaryInstalledApp(
                 _state.value.installedApps,
@@ -3828,7 +3821,8 @@ class DetailsViewModel(
         observeInstalledAppJob = null
         currentDownloadJob?.cancel()
 
-        val packageKey = currentDownloadKey()
+        // The same app can be open in another tab, so only a download that this page started is handed over.
+        val packageKey = startedDownloadKey.value ?: return
         appScope.launch {
             try {
                 downloadOrchestrator.downgradeToDeferred(packageKey)
@@ -4391,22 +4385,7 @@ class DetailsViewModel(
                 )
             }
 
-            val allReleasesDeferred =
-                async {
-                    when {
-                        !autoLoad -> {
-                            ReleasesRead()
-                        }
-
-                        cachedReleases != null -> {
-                            ReleasesRead(releases = cachedReleases.releases, failed = false, fromCache = true)
-                        }
-
-                        else -> {
-                            readReleases(repo)
-                        }
-                    }
-                }
+            val allReleasesDeferred = async { readFirstReleases(repo, autoLoad, cachedReleases) }
 
             val allInstalledApps = installedAppsDeferred.await()
             val releasesRead = allReleasesDeferred.await()
@@ -4434,13 +4413,23 @@ class DetailsViewModel(
         }
     }
 
+    private suspend fun readFirstReleases(
+        repo: GithubRepoSummary,
+        autoLoad: Boolean,
+        cachedReleases: CachedReleases?,
+    ): ReleasesRead =
+        when {
+            !autoLoad -> ReleasesRead()
+            cachedReleases != null -> ReleasesRead(releases = cachedReleases.releases, fromCache = true)
+            else -> readReleases(repo)
+        }
+
     private fun launchSecondaryFieldCollectors(
         repo: GithubRepoSummary,
         autoLoad: Boolean,
         pageGen: Long,
         readmeToken: Long,
     ) {
-        secondaryReadsInterrupted = false
         secondaryFieldsJob?.cancel()
         secondaryFieldsJob =
             sceneScope.launch {
@@ -4521,6 +4510,7 @@ class DetailsViewModel(
         favouriteTouched = false
         starredTouched = false
         initialLoadCompleted = false
+        unfinishedReads = emptySet()
         retryAfterSignIn = false
         val lease = releaseWindowGate.tryAcquire(ReleaseWindowOwner.Initial) ?: return
         val job =
@@ -5070,7 +5060,7 @@ class DetailsViewModel(
 
     private fun onSignInNoticeAnswered() {
         retryAfterSignIn = true
-        if (isSceneEntered) resumeUnfinishedReads()
+        if (!isSceneLeft) resumeUnfinishedReads()
     }
 
     // Best-effort: a failed sync must not fail the refresh that read these releases.
@@ -5138,6 +5128,10 @@ class DetailsViewModel(
         releaseDescription: String?,
     ) {
         if (readmeBody.isNullOrBlank() && releaseDescription.isNullOrBlank()) return
+        if (isSceneLeft) {
+            unfinishedReads += UnfinishedRead.AutoTranslation
+            return
+        }
         autoTranslateJob?.cancel()
         autoTranslateJob =
             sceneScope.launch {
@@ -5153,17 +5147,7 @@ class DetailsViewModel(
                             alreadyTranslated = _state.value.aboutTranslation.translatedText != null,
                         )
                     }
-                if (readme != null) {
-                    aboutTranslationJob?.cancel()
-                    aboutTranslationJob =
-                        translateContent(
-                            text = readme,
-                            targetLanguageCode = deviceTranslationTarget(target),
-                            updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
-                            getCurrentState = { _state.value.aboutTranslation },
-                            notifyFailure = false,
-                        )
-                }
+                if (readme != null) translateAbout(deviceTranslationTarget(target), notifyFailure = false)
 
                 val releaseNotes =
                     releaseDescription?.takeIf { notes ->
@@ -5175,17 +5159,7 @@ class DetailsViewModel(
                                 alreadyTranslated = _state.value.whatsNewTranslation.translatedText != null,
                             )
                     }
-                if (releaseNotes != null) {
-                    whatsNewTranslationJob?.cancel()
-                    whatsNewTranslationJob =
-                        translateContent(
-                            text = releaseNotes,
-                            targetLanguageCode = deviceTranslationTarget(target),
-                            updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
-                            getCurrentState = { _state.value.whatsNewTranslation },
-                            notifyFailure = false,
-                        )
-                }
+                if (releaseNotes != null) translateWhatsNew(deviceTranslationTarget(target), notifyFailure = false)
             }
     }
 
@@ -5207,12 +5181,44 @@ class DetailsViewModel(
             null
         }
 
+    private fun translateAbout(
+        targetLanguageCode: String,
+        notifyFailure: Boolean = true,
+    ) {
+        val readme = _state.value.readmeMarkdown ?: return
+        aboutTranslationJob?.cancel()
+        aboutTranslationJob =
+            translateContent(
+                text = readme,
+                targetLanguageCode = targetLanguageCode,
+                updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
+                getCurrentState = { _state.value.aboutTranslation },
+                notifyFailure = notifyFailure,
+            )
+    }
+
+    private fun translateWhatsNew(
+        targetLanguageCode: String,
+        notifyFailure: Boolean = true,
+    ) {
+        val description = _state.value.selectedRelease?.description ?: return
+        whatsNewTranslationJob?.cancel()
+        whatsNewTranslationJob =
+            translateContent(
+                text = description,
+                targetLanguageCode = targetLanguageCode,
+                updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
+                getCurrentState = { _state.value.whatsNewTranslation },
+                notifyFailure = notifyFailure,
+            )
+    }
+
     private fun translateContent(
         text: String,
         targetLanguageCode: String,
         updateState: (TranslationState) -> Unit,
         getCurrentState: () -> TranslationState,
-        notifyFailure: Boolean = true,
+        notifyFailure: Boolean,
     ): Job =
         sceneScope.launch {
             try {
@@ -5265,7 +5271,7 @@ class DetailsViewModel(
         }
 
     fun onSceneEntered() {
-        isSceneEntered = true
+        isSceneLeft = false
         resumeUnfinishedReads()
     }
 
@@ -5281,8 +5287,38 @@ class DetailsViewModel(
         if (needsReload) {
             loadInitial()
         } else if (initialLoadCompleted) {
-            if (secondaryReadsInterrupted) resumeSecondaryReads()
+            resumeCutOffReads()
             if (retryAfterSignIn) retryFailedSections()
+        }
+    }
+
+    private fun resumeCutOffReads() {
+        val cutOff = unfinishedReads
+        unfinishedReads = emptySet()
+        val repo = _state.value.repository ?: return
+        if (UnfinishedRead.SecondaryFields in cutOff) {
+            resumeSecondaryReads(repo)
+        } else if (UnfinishedRead.Reviews in cutOff) {
+            loadReviewsPreview(repo)
+        }
+        if (UnfinishedRead.Revalidation in cutOff) revalidateReleases()
+        if (UnfinishedRead.WindowsZip in cutOff && windowsZip == null) askForWindowsZipAgain(repo)
+        if (UnfinishedRead.Sections in cutOff) loadDeferredSections()
+        if (UnfinishedRead.ReleasesRetry in cutOff) retryReleases()
+        resumeTranslations(cutOff)
+    }
+
+    private fun resumeTranslations(cutOff: Set<UnfinishedRead>) {
+        val current = _state.value
+        if (UnfinishedRead.AutoTranslation in cutOff) {
+            maybeAutoTranslate(current.readmeMarkdown, current.selectedRelease?.description)
+            return
+        }
+        if (UnfinishedRead.AboutTranslation in cutOff) {
+            current.aboutTranslation.targetLanguageCode?.let { translateAbout(it, notifyFailure = false) }
+        }
+        if (UnfinishedRead.WhatsNewTranslation in cutOff) {
+            current.whatsNewTranslation.targetLanguageCode?.let { translateWhatsNew(it, notifyFailure = false) }
         }
     }
 
@@ -5292,16 +5328,40 @@ class DetailsViewModel(
         if (sections.phase == SectionsLoadPhase.Failed || sections.readmeFailed) loadDeferredSections()
     }
 
-    private fun resumeSecondaryReads() {
-        val current = _state.value
-        val repo = current.repository ?: return
+    private fun resumeSecondaryReads(repo: GithubRepoSummary) {
         launchSecondaryFieldCollectors(
             repo = repo,
-            autoLoad = autoLoadSections != false && current.readmeMarkdown == null,
+            autoLoad = autoLoadSections != false && _state.value.readmeMarkdown == null,
             pageGen = releaseWindowGate.currentPageGeneration,
             readmeToken = releaseWindowGate.nextReadmeToken(),
         )
     }
+
+    private enum class UnfinishedRead {
+        SecondaryFields,
+        Reviews,
+        Revalidation,
+        WindowsZip,
+        Sections,
+        ReleasesRetry,
+        AutoTranslation,
+        AboutTranslation,
+        WhatsNewTranslation,
+    }
+
+    // A refresh takes over the README read and stops the revalidation, so both start again after it was cut off.
+    private fun runningReads(): Set<UnfinishedRead> =
+        mapOf(
+            UnfinishedRead.SecondaryFields to listOf(secondaryFieldsJob, refreshJob),
+            UnfinishedRead.Reviews to listOf(reviewsJob),
+            UnfinishedRead.Revalidation to listOf(revalidateReleasesJob, refreshJob),
+            UnfinishedRead.WindowsZip to listOf(windowsZipRetryJob),
+            UnfinishedRead.Sections to listOf(deferredSectionsJob),
+            UnfinishedRead.ReleasesRetry to listOf(retryReleasesJob),
+            UnfinishedRead.AutoTranslation to listOf(autoTranslateJob),
+            UnfinishedRead.AboutTranslation to listOf(aboutTranslationJob),
+            UnfinishedRead.WhatsNewTranslation to listOf(whatsNewTranslationJob),
+        ).filterValues { jobs -> jobs.any { it?.isActive == true } }.keys
 
     private fun cancelAllReadJobs() {
         initialLoadJob?.cancel()
@@ -5335,10 +5395,9 @@ class DetailsViewModel(
     }
 
     fun cancelExclusiveReads() {
-        isSceneEntered = false
+        isSceneLeft = true
         releaseWindowGate.advancePageGeneration()
-        val cutOff = listOf(secondaryFieldsJob, reviewsJob, refreshJob).any { it?.isActive == true }
-        if (cutOff) secondaryReadsInterrupted = true
+        unfinishedReads += runningReads()
         cancelAllReadJobs()
         _state.update { current ->
             val resetLoad =
@@ -5351,6 +5410,7 @@ class DetailsViewModel(
                 isLoading = false,
                 areSectionsPending = false,
                 isRefreshing = false,
+                releasesLoadFailed = current.releasesLoadFailed || current.isRetryingReleases,
                 isRetryingReleases = false,
                 isApkInspectLoading = false,
                 sectionsLoad = resetLoad,
