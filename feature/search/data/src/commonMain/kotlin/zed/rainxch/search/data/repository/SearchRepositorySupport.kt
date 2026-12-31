@@ -2,9 +2,12 @@ package zed.rainxch.search.data.repository
 
 import kotlinx.coroutines.CancellationException
 import zed.rainxch.core.data.network.HttpStatusException
+import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.domain.model.ProgrammingLanguage
@@ -110,3 +113,22 @@ internal fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitExceptio
             ),
     )
 }
+
+internal fun PaginatedDiscoveryRepositories.prepend(extra: List<GithubRepoSummary>): PaginatedDiscoveryRepositories {
+    if (extra.isEmpty()) return this
+    val existingIds = repos.mapTo(mutableSetOf()) { it.id }
+    val deduped = extra.filter { it.id !in existingIds }
+    if (deduped.isEmpty()) return this
+    return copy(
+        repos = deduped + repos,
+        totalCount = totalCount?.plus(deduped.size),
+    )
+}
+
+internal fun Throwable.asRefusal(): Exception? =
+    when (this) {
+        is GatewayAccessDeniedException -> this
+        is RateLimitException -> this
+        is HttpStatusException -> toRateLimitExceptionOrNull()
+        else -> null
+    }

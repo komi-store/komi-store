@@ -39,13 +39,11 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
-import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.repository.RepositoryReference
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.RateLimitRepository
-import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.domain.model.ExploreResult
 import zed.rainxch.domain.model.ProgrammingLanguage
@@ -286,17 +284,6 @@ class SearchRepositoryImpl(
         } catch (_: Exception) {
             CheckedRepos(emptyList(), isComplete = false)
         }
-    }
-
-    private fun PaginatedDiscoveryRepositories.prepend(extra: List<GithubRepoSummary>): PaginatedDiscoveryRepositories {
-        if (extra.isEmpty()) return this
-        val existingIds = repos.mapTo(mutableSetOf()) { it.id }
-        val deduped = extra.filter { it.id !in existingIds }
-        if (deduped.isEmpty()) return this
-        return copy(
-            repos = deduped + repos,
-            totalCount = totalCount?.plus(deduped.size),
-        )
     }
 
     @Suppress("LongMethod")
@@ -638,14 +625,6 @@ class SearchRepositoryImpl(
             refusal = if (answered.isEmpty()) checks.firstNotNullOfOrNull { it.exceptionOrNull()?.asRefusal() } else null,
         )
     }
-
-    private fun Throwable.asRefusal(): Exception? =
-        when (this) {
-            is GatewayAccessDeniedException -> this
-            is RateLimitException -> this
-            is HttpStatusException -> toRateLimitExceptionOrNull()
-            else -> null
-        }
 
     private suspend fun fetchReleases(
         repo: GithubRepoNetworkModel,

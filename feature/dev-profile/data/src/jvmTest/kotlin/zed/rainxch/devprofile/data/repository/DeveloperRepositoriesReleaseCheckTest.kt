@@ -20,8 +20,6 @@ import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.system.Platform
-import zed.rainxch.core.domain.repository.FavouritesRepository
-import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
