@@ -201,6 +201,9 @@ class StarredPickerViewModel(
                         loadMoreErrorMessage = null,
                     )
                 }
+                if (firstPage?.hasMore == true) {
+                    starredRepository.startBackgroundFullSync()
+                }
             }
     }
 
@@ -259,6 +262,9 @@ class StarredPickerViewModel(
                                 isLoadingMore = false,
                                 loadMoreErrorMessage = null,
                             )
+                        }
+                        if (page.hasMore) {
+                            starredRepository.startBackgroundFullSync()
                         }
                     },
                     onFailure = { error ->

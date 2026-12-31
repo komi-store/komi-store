@@ -256,15 +256,17 @@ private fun StarredPickerScreen(
                         )
 
                         if (state.visibleCandidates.isEmpty()) {
-                            Box(
+                            Column(
                                 modifier = Modifier.fillMaxSize().padding(16.dp),
-                                contentAlignment = Alignment.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
                                 KomiText(
                                     text = stringResource(Res.string.starred_picker_no_match),
                                     role = KomiTextRole.Body,
                                     color = colors.onSurfaceVariant,
                                 )
+                                LoadMoreFooter(state = state, onAction = onAction)
                             }
                         } else {
                             Spacer(Modifier.height(8.dp))
@@ -279,50 +281,9 @@ private fun StarredPickerScreen(
                                         onClick = { onAction(StarredPickerAction.OnCandidateClick(candidate)) },
                                     )
                                 }
-                                if (state.isLoadingMore) {
-                                    item(key = "load_more_progress") {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            KomiLoadingIndicator()
-                                        }
-                                    }
-                                } else if (state.phase == StarredPickerState.Phase.Ready &&
-                                    state.loadMoreErrorMessage != null
-                                ) {
-                                    item(key = "load_more_error") {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            KomiText(
-                                                text = state.loadMoreErrorMessage,
-                                                role = KomiTextRole.Body,
-                                                color = LocalPersonality.current.colors.error,
-                                            )
-                                            KomiButton(
-                                                onClick = { onAction(StarredPickerAction.OnLoadMore) },
-                                                label = stringResource(Res.string.retry),
-                                                variant = KomiButtonVariant.Text,
-                                                size = KomiButtonSize.Sm,
-                                            )
-                                        }
-                                    }
-                                } else if (state.phase == StarredPickerState.Phase.Ready && state.hasMore) {
+                                if (state.isLoadingMore || state.loadMoreErrorMessage != null || state.hasMore) {
                                     item(key = "load_more") {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            KomiButton(
-                                                onClick = { onAction(StarredPickerAction.OnLoadMore) },
-                                                label = stringResource(AppsRes.string.starred_picker_load_more),
-                                                variant = KomiButtonVariant.Tonal,
-                                                size = KomiButtonSize.Sm,
-                                            )
-                                        }
+                                        LoadMoreFooter(state = state, onAction = onAction)
                                     }
                                 }
                             }
@@ -330,6 +291,41 @@ private fun StarredPickerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreFooter(
+    state: StarredPickerState,
+    onAction: (StarredPickerAction) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (state.isLoadingMore) {
+            KomiLoadingIndicator()
+        } else if (state.loadMoreErrorMessage != null) {
+            KomiText(
+                text = state.loadMoreErrorMessage,
+                role = KomiTextRole.Body,
+                color = LocalPersonality.current.colors.error,
+            )
+            KomiButton(
+                onClick = { onAction(StarredPickerAction.OnLoadMore) },
+                label = stringResource(Res.string.retry),
+                variant = KomiButtonVariant.Text,
+                size = KomiButtonSize.Sm,
+            )
+        } else if (state.hasMore) {
+            KomiButton(
+                onClick = { onAction(StarredPickerAction.OnLoadMore) },
+                label = stringResource(AppsRes.string.starred_picker_load_more),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+            )
         }
     }
 }

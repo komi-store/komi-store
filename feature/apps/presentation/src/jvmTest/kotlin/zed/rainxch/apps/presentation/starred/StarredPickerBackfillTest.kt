@@ -87,6 +87,10 @@ class StarredPickerBackfillTest {
             assertFalse(first.hasApkRelease)
             assertEquals(0, releaseCalls.get(), "the picker must not re-scan releases itself")
             assertEquals(listOf(1), repository.pageRequests)
+            assertTrue(viewModel.state.value.hasMore)
+            withTimeout(5_000L) {
+                while (repository.backgroundSyncs.get() == 0) delay(10L)
+            }
 
             repository.rows.value =
                 listOf(
@@ -119,6 +123,7 @@ class StarredPickerBackfillTest {
     ) : StarredRepository {
         val rows = MutableStateFlow(listOf(initial))
         val pageRequests = mutableListOf<Int>()
+        val backgroundSyncs = AtomicInteger(0)
 
         override fun getAllStarred(): Flow<List<StarredRepoModel>> = rows
 
@@ -142,7 +147,11 @@ class StarredPickerBackfillTest {
             forceRefresh: Boolean,
         ): Result<StarredPage> {
             pageRequests += page
-            return Result.success(StarredPage(page = page, repositories = rows.value, hasMore = false))
+            return Result.success(StarredPage(page = page, repositories = rows.value, hasMore = true))
+        }
+
+        override fun startBackgroundFullSync() {
+            backgroundSyncs.incrementAndGet()
         }
 
         override suspend fun fetchStarredForUsername(username: String): Result<List<StarredRepoModel>> = Result.success(emptyList())
