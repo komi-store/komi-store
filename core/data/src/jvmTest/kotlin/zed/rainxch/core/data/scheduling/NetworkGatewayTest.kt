@@ -123,7 +123,7 @@ class NetworkGatewayTest {
 
     @Test
     fun an_update_check_of_a_big_library_leaves_the_backend_open_for_a_page_with_many_requests() =
-        runBlocking {
+        runBlocking<Unit> {
             val gateway = gateway(clock = FakeMonotonicClock(initialMonotonicMs = 1_000L))
             val check = egress(host = "backend.test", group = "backend", source = NetworkSource.UpdateCheck)
             val page = egress(host = "backend.test", group = "backend", source = NetworkSource.Details)
