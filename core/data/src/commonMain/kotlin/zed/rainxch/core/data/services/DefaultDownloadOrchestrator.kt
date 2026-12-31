@@ -1305,27 +1305,7 @@ class DefaultDownloadOrchestrator(
             if (entry.stage == DownloadStage.AwaitingInstall && ownsPendingRecord(entry)) {
                 // Cancelling the park must drop the parked identity and its start time too:
                 // a leftover would be adopted by the next unrelated install.
-                try {
-                    installedAppsRepository.updatePendingStatus(packageName, false)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
-                }
-                try {
-                    installedAppsRepository.setPendingInstallFilePath(packageName, null)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear pending path on cancel" }
-                }
-                try {
-                    pendingInstallNotifier.clearPending(packageName)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear notification on cancel" }
-                }
+                clearPendingRecordOnDiscard(packageName)
             }
         }
 
