@@ -147,6 +147,7 @@
     <string name="error_state_subtitle_offline">Hãy kiểm tra kết nối rồi thử lại.</string>
     <string name="error_state_subtitle_rate_limit">GitHub hoặc máy chủ của chúng tôi đã hết hạn mức. Hãy thử lại sau giây lát.</string>
     <string name="error_state_subtitle_not_found">Kho lưu trữ có thể là riêng tư, đã đổi tên hoặc đã bị xóa.</string>
+    <string name="error_action_not_allowed">Tài khoản của bạn không được phép làm việc này ở đây.</string>
     <string name="error_state_subtitle_generic">Không tải được kho lưu trữ này. Hãy dùng nút Thử lại bên dưới.</string>
     <string name="retry">Thử lại</string>
     <string name="error_state_go_back">Quay lại</string>
@@ -1044,6 +1045,8 @@
     <string name="download_failed">Tải xuống thất bại</string>
     <string name="download_file_gone">Tệp này đã được thay thế hoặc gỡ bỏ. Hãy làm mới rồi thử lại.</string>
     <string name="download_file_gone_sign_in">Tệp này đã được thay thế hoặc gỡ bỏ. Hãy đăng nhập GitHub để tìm tệp mới.</string>
+    <string name="download_mirror_failed">Mirror không gửi được tệp. Hãy kiểm tra kết nối hoặc chọn mirror khác trong Tinh chỉnh.</string>
+    <string name="download_file_damaged">Tệp này bị hỏng hoặc không phải tệp mà nhà phát triển đã phát hành. Hãy làm mới rồi thử lại.</string>
     <string name="download_file_replaced">Nhà phát triển đã thay tệp này. Bạn sẽ nhận được tệp mới.</string>
     <string name="adaptive_pick_repo_title">Chọn một kho lưu trữ</string>
     <string name="adaptive_pick_repo_subtitle">Chạm vào bất kỳ thẻ nào bên trái để xem chi tiết tại đây.</string>

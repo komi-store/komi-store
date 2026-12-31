@@ -174,6 +174,7 @@
     <string name="error_state_subtitle_offline">Verifique sua conexão e tente novamente.</string>
     <string name="error_state_subtitle_rate_limit">O GitHub ou nosso servidor atingiu uma cota. Tente novamente daqui a pouco.</string>
     <string name="error_state_subtitle_not_found">O repositório pode ser privado, ter sido renomeado ou excluído.</string>
+    <string name="error_action_not_allowed">Sua conta não tem permissão para fazer isso aqui.</string>
     <string name="error_state_subtitle_generic">Não foi possível carregar este repositório. Use o botão Tentar novamente abaixo.</string>
     <string name="retry">Tentar novamente</string>
     <string name="error_state_go_back">Voltar</string>
@@ -1153,6 +1154,8 @@
     <string name="download_failed">Falha no download</string>
     <string name="download_file_gone">Este arquivo foi substituído ou removido. Recarregue a página e tente novamente.</string>
     <string name="download_file_gone_sign_in">Este arquivo foi substituído ou removido. Entre com o GitHub para encontrar o novo.</string>
+    <string name="download_mirror_failed">O espelho não entregou o arquivo. Verifique sua conexão ou escolha outro espelho em Ajustes.</string>
+    <string name="download_file_damaged">Este arquivo está danificado ou não é o que o desenvolvedor publicou. Recarregue a página e tente novamente.</string>
     <string name="download_file_replaced">O desenvolvedor substituiu este arquivo. Baixando o novo.</string>
     <string name="adaptive_pick_repo_title">Escolha um repositório</string>
     <string name="adaptive_pick_repo_subtitle">Toque em um cartão à esquerda para ver os detalhes aqui.</string>

@@ -951,6 +951,7 @@
     <string name="error_state_go_back">Retour</string>
     <string name="error_state_subtitle_generic">Impossible de charger ce dépôt. Utilisez le bouton Réessayer ci-dessous.</string>
     <string name="error_state_subtitle_not_found">Le dépôt est peut-être privé, renommé ou supprimé.</string>
+    <string name="error_action_not_allowed">Votre compte n'est pas autorisé à faire cela ici.</string>
     <string name="error_state_subtitle_offline">Vérifiez votre connexion et réessayez.</string>
     <string name="error_state_subtitle_rate_limit">GitHub ou notre backend a atteint un quota. Réessayez dans un instant.</string>
     <string name="error_state_title_generic">Une erreur est survenue</string>
@@ -1085,6 +1086,8 @@
     <string name="download_failed">Échec du téléchargement</string>
     <string name="download_file_gone">Ce fichier a été remplacé ou supprimé. Actualisez et réessayez.</string>
     <string name="download_file_gone_sign_in">Ce fichier a été remplacé ou supprimé. Connectez-vous avec GitHub pour trouver le nouveau.</string>
+    <string name="download_mirror_failed">Le miroir n'a pas fourni le fichier. Vérifiez votre connexion ou choisissez un autre miroir dans Réglages.</string>
+    <string name="download_file_damaged">Ce fichier est endommagé ou n'est pas celui que le développeur a publié. Actualisez et réessayez.</string>
     <string name="download_file_replaced">Le développeur a remplacé ce fichier. Vous obtenez le nouveau.</string>
     <string name="apps_updates_banner_hide">Masquer la liste</string>
     <string name="apps_updates_banner_show">Voir la liste</string>

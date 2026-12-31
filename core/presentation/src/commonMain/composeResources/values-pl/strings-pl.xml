@@ -977,6 +977,7 @@
     <string name="error_state_go_back">Wróć</string>
     <string name="error_state_subtitle_generic">Nie udało się załadować tego repo. Użyj przycisku Spróbuj ponownie poniżej.</string>
     <string name="error_state_subtitle_not_found">Repozytorium może być prywatne, zostało zmienione lub usunięte.</string>
+    <string name="error_action_not_allowed">Twoje konto nie ma uprawnień, aby to tutaj zrobić.</string>
     <string name="error_state_subtitle_offline">Sprawdź połączenie i spróbuj ponownie.</string>
     <string name="error_state_subtitle_rate_limit">GitHub lub nasz backend osiągnął limit. Spróbuj ponownie za chwilę.</string>
     <string name="error_state_title_generic">Coś poszło nie tak</string>
@@ -1112,6 +1113,8 @@
     <string name="download_failed">Pobieranie nie powiodło się</string>
     <string name="download_file_gone">Ten plik został zastąpiony lub usunięty. Odśwież i spróbuj ponownie.</string>
     <string name="download_file_gone_sign_in">Ten plik został zastąpiony lub usunięty. Zaloguj się przez GitHub, aby znaleźć nowy.</string>
+    <string name="download_mirror_failed">Serwer lustrzany nie dostarczył pliku. Sprawdź połączenie lub wybierz inny serwer lustrzany w Ustawieniach.</string>
+    <string name="download_file_damaged">Ten plik jest uszkodzony lub nie jest tym, który opublikował deweloper. Odśwież i spróbuj ponownie.</string>
     <string name="download_file_replaced">Deweloper zastąpił ten plik. Otrzymasz nowy.</string>
     <string name="apps_updates_banner_hide">Ukryj listę</string>
     <string name="apps_updates_banner_show">Zobacz listę</string>

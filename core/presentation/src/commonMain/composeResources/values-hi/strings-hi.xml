@@ -982,6 +982,7 @@
     <string name="error_state_go_back">वापस जाएँ</string>
     <string name="error_state_subtitle_generic">हम यह रिपो लोड नहीं कर सके। नीचे दिए गए पुनः प्रयास बटन का उपयोग करें।</string>
     <string name="error_state_subtitle_not_found">रिपोजिटरी निजी, नाम बदला हुआ या हटाया गया हो सकता है।</string>
+    <string name="error_action_not_allowed">आपके खाते को यहाँ यह करने की अनुमति नहीं है।</string>
     <string name="error_state_subtitle_offline">अपना कनेक्शन जाँचें और पुनः प्रयास करें।</string>
     <string name="error_state_subtitle_rate_limit">GitHub या हमारे बैकएंड ने एक कोटा छू लिया। थोड़ी देर बाद पुनः प्रयास करें।</string>
     <string name="error_state_title_generic">कुछ गलत हो गया</string>
@@ -1120,6 +1121,8 @@
     <string name="download_failed">डाउनलोड विफल रहा</string>
     <string name="download_file_gone">यह फ़ाइल बदल दी गई या हटा दी गई है। रीफ़्रेश करें और पुनः प्रयास करें।</string>
     <string name="download_file_gone_sign_in">यह फ़ाइल बदल दी गई या हटा दी गई है। नई फ़ाइल खोजने के लिए GitHub से साइन इन करें।</string>
+    <string name="download_mirror_failed">मिरर से फ़ाइल नहीं मिली। अपना कनेक्शन जाँचें या ट्वीक्स में दूसरा मिरर चुनें।</string>
+    <string name="download_file_damaged">यह फ़ाइल खराब है या डेवलपर की प्रकाशित की हुई फ़ाइल नहीं है। रीफ़्रेश करें और पुनः प्रयास करें।</string>
     <string name="download_file_replaced">डेवलपर ने यह फ़ाइल बदल दी है। आपको नई फ़ाइल मिलेगी।</string>
     <string name="apps_updates_banner_hide">सूची छिपाएँ</string>
     <string name="apps_updates_banner_show">सूची देखें</string>

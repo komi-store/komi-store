@@ -984,6 +984,7 @@
     <string name="error_state_go_back">Indietro</string>
     <string name="error_state_subtitle_generic">Non siamo riusciti a caricare questo repo. Usa il pulsante Riprova qui sotto.</string>
     <string name="error_state_subtitle_not_found">Il repository potrebbe essere privato, rinominato o eliminato.</string>
+    <string name="error_action_not_allowed">Il tuo account non è autorizzato a farlo qui.</string>
     <string name="error_state_subtitle_offline">Controlla la tua connessione e riprova.</string>
     <string name="error_state_subtitle_rate_limit">GitHub o il nostro backend ha raggiunto una quota. Riprova tra un momento.</string>
     <string name="error_state_title_generic">Qualcosa è andato storto</string>
@@ -1119,6 +1120,8 @@
     <string name="download_failed">Scaricamento non riuscito</string>
     <string name="download_file_gone">Questo file è stato sostituito o rimosso. Aggiorna la pagina e riprova.</string>
     <string name="download_file_gone_sign_in">Questo file è stato sostituito o rimosso. Accedi con GitHub per trovare quello nuovo.</string>
+    <string name="download_mirror_failed">Il mirror non ha fornito il file. Controlla la connessione o scegli un altro mirror in Modifiche.</string>
+    <string name="download_file_damaged">Questo file è danneggiato o non è quello pubblicato dallo sviluppatore. Aggiorna la pagina e riprova.</string>
     <string name="download_file_replaced">Lo sviluppatore ha sostituito questo file. Viene scaricato quello nuovo.</string>
     <string name="apps_updates_banner_hide">Nascondi elenco</string>
     <string name="apps_updates_banner_show">Vedi elenco</string>

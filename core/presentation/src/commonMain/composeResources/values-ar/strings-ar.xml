@@ -1003,6 +1003,7 @@
     <string name="error_state_go_back">رجوع</string>
     <string name="error_state_subtitle_generic">تعذّر تحميل هذا المستودع. استخدم زر إعادة المحاولة بالأسفل.</string>
     <string name="error_state_subtitle_not_found">ربما يكون المستودع خاصاً أو أُعيدت تسميته أو حُذف.</string>
+    <string name="error_action_not_allowed">حسابك غير مسموح له بهذا الإجراء هنا.</string>
     <string name="error_state_subtitle_offline">تحقّق من اتصالك وأعد المحاولة.</string>
     <string name="error_state_subtitle_rate_limit">تجاوز GitHub أو خادمنا الحصة. أعد المحاولة بعد قليل.</string>
     <string name="error_state_title_generic">حدث خطأ ما</string>
@@ -1138,6 +1139,8 @@
     <string name="download_failed">فشل التنزيل</string>
     <string name="download_file_gone">تم استبدال هذا الملف أو حذفه. حدّث الصفحة وحاول مرة أخرى.</string>
     <string name="download_file_gone_sign_in">تم استبدال هذا الملف أو حذفه. سجّل الدخول بـ GitHub للعثور على الملف الجديد.</string>
+    <string name="download_mirror_failed">لم تُرسل المرآة الملف. تحقّق من اتصالك أو اختر مرآة أخرى في «تعديلات».</string>
+    <string name="download_file_damaged">هذا الملف تالف أو ليس الملف الذي نشره المطوّر. حدّث الصفحة وحاول مرة أخرى.</string>
     <string name="download_file_replaced">استبدل المطوّر هذا الملف. ستحصل على الملف الجديد.</string>
     <string name="apps_updates_banner_hide">إخفاء القائمة</string>
     <string name="apps_updates_banner_show">عرض القائمة</string>

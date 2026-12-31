@@ -977,6 +977,7 @@
     <string name="error_state_go_back">Назад</string>
     <string name="error_state_subtitle_generic">Не удалось загрузить этот репо. Нажми «Повторить» ниже.</string>
     <string name="error_state_subtitle_not_found">Репозиторий мог стать приватным, быть переименован или удалён.</string>
+    <string name="error_action_not_allowed">Твоему аккаунту здесь это не разрешено.</string>
     <string name="error_state_subtitle_offline">Проверь подключение и попробуй снова.</string>
     <string name="error_state_subtitle_rate_limit">GitHub или наш бэкенд достиг квоты. Попробуй чуть позже.</string>
     <string name="error_state_title_generic">Что-то пошло не так</string>
@@ -1112,6 +1113,8 @@
     <string name="download_failed">Ошибка загрузки</string>
     <string name="download_file_gone">Этот файл заменён или удалён. Обнови страницу и попробуй снова.</string>
     <string name="download_file_gone_sign_in">Этот файл заменён или удалён. Войди через GitHub, чтобы найти новый.</string>
+    <string name="download_mirror_failed">Зеркало не отдало файл. Проверь подключение или выбери другое зеркало в настройках.</string>
+    <string name="download_file_damaged">Этот файл повреждён или это не тот файл, который опубликовал разработчик. Обнови страницу и попробуй снова.</string>
     <string name="download_file_replaced">Разработчик заменил этот файл. Ты получишь новый.</string>
     <string name="apps_updates_banner_hide">Скрыть список</string>
     <string name="apps_updates_banner_show">Показать список</string>

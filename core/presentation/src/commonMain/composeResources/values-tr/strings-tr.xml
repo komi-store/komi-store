@@ -982,6 +982,7 @@
     <string name="error_state_go_back">Geri dön</string>
     <string name="error_state_subtitle_generic">Bu repo yüklenemedi. Aşağıdaki Tekrar dene düğmesini kullanın.</string>
     <string name="error_state_subtitle_not_found">Repo özel, yeniden adlandırılmış veya silinmiş olabilir.</string>
+    <string name="error_action_not_allowed">Hesabınızın burada bunu yapma izni yok.</string>
     <string name="error_state_subtitle_offline">Bağlantınızı kontrol edin ve tekrar deneyin.</string>
     <string name="error_state_subtitle_rate_limit">GitHub veya arka uç kotaya ulaştı. Birazdan tekrar deneyin.</string>
     <string name="error_state_title_generic">Bir şeyler ters gitti</string>
@@ -1133,6 +1134,8 @@
     <string name="download_failed">İndirme başarısız</string>
     <string name="download_file_gone">Bu dosya değiştirilmiş veya kaldırılmış. Yenileyip tekrar deneyin.</string>
     <string name="download_file_gone_sign_in">Bu dosya değiştirilmiş veya kaldırılmış. Yenisini bulmak için GitHub ile giriş yapın.</string>
+    <string name="download_mirror_failed">Ayna dosyayı göndermedi. Bağlantınızı kontrol edin veya İnce Ayarlar bölümünden başka bir ayna seçin.</string>
+    <string name="download_file_damaged">Bu dosya bozuk veya geliştiricinin yayımladığı dosya değil. Yenileyip tekrar deneyin.</string>
     <string name="download_file_replaced">Geliştirici bu dosyayı değiştirdi. Yeni dosya indiriliyor.</string>
     <string name="apps_updates_banner_hide">Listeyi gizle</string>
     <string name="apps_updates_banner_show">Listeyi gör</string>

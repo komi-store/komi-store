@@ -944,6 +944,7 @@
     <string name="error_state_go_back">返回</string>
     <string name="error_state_subtitle_generic">無法載入該倉庫。請使用下方的重試按鈕。</string>
     <string name="error_state_subtitle_not_found">倉庫可能為私有、已重新命名或已刪除。</string>
+    <string name="error_action_not_allowed">你的帳號無權在此執行此操作。</string>
     <string name="error_state_subtitle_offline">檢查網路連線後重試。</string>
     <string name="error_state_subtitle_rate_limit">GitHub 或我們的後端達到了配額上限。請稍後再試。</string>
     <string name="error_state_title_generic">出錯了</string>
@@ -1079,6 +1080,8 @@
     <string name="download_failed">下載失敗</string>
     <string name="download_file_gone">此檔案已被更換或移除，請重新整理後重試。</string>
     <string name="download_file_gone_sign_in">此檔案已被更換或移除。請登入 GitHub 以尋找新檔案。</string>
+    <string name="download_mirror_failed">鏡像未能提供此檔案，請檢查網路連線，或在「調整」中選擇其他鏡像。</string>
+    <string name="download_file_damaged">此檔案已損毀，或不是開發者發布的檔案，請重新整理後重試。</string>
     <string name="download_file_replaced">開發者已更換此檔案，將為你下載新檔案。</string>
     <string name="apps_updates_banner_hide">隱藏列表</string>
     <string name="apps_updates_banner_show">檢視列表</string>

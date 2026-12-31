@@ -950,6 +950,7 @@
     <string name="error_state_go_back">Volver</string>
     <string name="error_state_subtitle_generic">No pudimos cargar este repo. Usa el botón de Reintentar abajo.</string>
     <string name="error_state_subtitle_not_found">El repositorio puede ser privado, haber sido renombrado o eliminado.</string>
+    <string name="error_action_not_allowed">Tu cuenta no tiene permiso para hacer esto aquí.</string>
     <string name="error_state_subtitle_offline">Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="error_state_subtitle_rate_limit">GitHub o nuestro backend alcanzó una cuota. Vuelve a intentarlo en un momento.</string>
     <string name="error_state_title_generic">Algo salió mal</string>
@@ -1085,6 +1086,8 @@
     <string name="download_failed">Error al descargar</string>
     <string name="download_file_gone">Este archivo se reemplazó o se eliminó. Actualiza la página e inténtalo de nuevo.</string>
     <string name="download_file_gone_sign_in">Este archivo se reemplazó o se eliminó. Inicia sesión con GitHub para encontrar el nuevo.</string>
+    <string name="download_mirror_failed">El espejo no entregó el archivo. Comprueba tu conexión o elige otro espejo en Ajustes.</string>
+    <string name="download_file_damaged">Este archivo está dañado o no es el que publicó el desarrollador. Actualiza la página e inténtalo de nuevo.</string>
     <string name="download_file_replaced">El desarrollador reemplazó este archivo. Se descarga el nuevo.</string>
     <string name="apps_updates_banner_hide">Ocultar lista</string>
     <string name="apps_updates_banner_show">Ver lista</string>

@@ -942,6 +942,7 @@
     <string name="error_state_go_back">戻る</string>
     <string name="error_state_subtitle_generic">このリポジトリを読み込めませんでした。下の再試行ボタンを使用してください。</string>
     <string name="error_state_subtitle_not_found">リポジトリは非公開、名前変更、または削除された可能性があります。</string>
+    <string name="error_action_not_allowed">お使いのアカウントでは、ここでこの操作を行えません。</string>
     <string name="error_state_subtitle_offline">接続を確認してもう一度お試しください。</string>
     <string name="error_state_subtitle_rate_limit">GitHubまたはバックエンドがクォータに達しました。少し時間をおいてからお試しください。</string>
     <string name="error_state_title_generic">問題が発生しました</string>
@@ -1076,6 +1077,8 @@
     <string name="download_failed">ダウンロードに失敗しました</string>
     <string name="download_file_gone">このファイルは差し替えられたか、削除されました。画面を更新して、もう一度お試しください。</string>
     <string name="download_file_gone_sign_in">このファイルは差し替えられたか、削除されました。新しいファイルを見つけるには、GitHub でサインインしてください。</string>
+    <string name="download_mirror_failed">ミラーからファイルを取得できませんでした。接続を確認するか、「調整」で別のミラーを選んでください。</string>
+    <string name="download_file_damaged">このファイルは壊れているか、開発者が公開したものではありません。画面を更新して、もう一度お試しください。</string>
     <string name="download_file_replaced">開発者がこのファイルを差し替えました。新しいファイルをダウンロードします。</string>
     <string name="apps_updates_banner_hide">リストを隠す</string>
     <string name="apps_updates_banner_show">リストを見る</string>

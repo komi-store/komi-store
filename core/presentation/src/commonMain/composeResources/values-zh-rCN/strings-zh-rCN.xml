@@ -922,6 +922,7 @@
     <string name="error_state_go_back">返回</string>
     <string name="error_state_subtitle_generic">无法加载该仓库，请点击下方按钮重试。</string>
     <string name="error_state_subtitle_not_found">仓库可能为私有、已重命名或已删除。</string>
+    <string name="error_action_not_allowed">你的账号无权在此执行此操作。</string>
     <string name="error_state_subtitle_offline">请检查网络连接后重试。</string>
     <string name="error_state_subtitle_rate_limit">GitHub 或后端服务已达请求配额上限，请稍后再试。</string>
     <string name="error_state_title_generic">出错了</string>
@@ -1057,6 +1058,8 @@
     <string name="download_failed">下载失败</string>
     <string name="download_file_gone">此文件已被替换或移除，请刷新后重试。</string>
     <string name="download_file_gone_sign_in">此文件已被替换或移除。请登录 GitHub 以查找新文件。</string>
+    <string name="download_mirror_failed">镜像未能提供此文件，请检查网络连接，或在“设置”中选择其他镜像。</string>
+    <string name="download_file_damaged">此文件已损坏，或不是开发者发布的文件，请刷新后重试。</string>
     <string name="download_file_replaced">开发者已替换此文件，将为你下载新文件。</string>
     <string name="apps_updates_banner_hide">隐藏列表</string>
     <string name="apps_updates_banner_show">查看列表</string>
