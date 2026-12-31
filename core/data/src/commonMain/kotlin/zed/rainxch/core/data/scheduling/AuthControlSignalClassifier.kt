@@ -1,7 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
-import io.ktor.client.plugins.HttpRequestTimeoutException
-import io.ktor.util.network.UnresolvedAddressException
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.error.TokenValidationException
 import zed.rainxch.core.domain.scheduling.FailureCode
@@ -136,7 +135,7 @@ object AuthControlSignalClassifier {
             }
 
             is TokenValidationException.Unreachable -> {
-                val connectivity = error.cause?.let(::isConnectivityThrowable) == true
+                val connectivity = error.cause?.let { GatewayNetworkRunner.isConnectivityError(it) } == true
                 return AdapterSignal.HardFail(
                     reason =
                         error.cause
@@ -162,7 +161,7 @@ object AuthControlSignalClassifier {
                         }
                     return protocol to code
                 }
-                val connectivity = isConnectivityThrowable(error)
+                val connectivity = GatewayNetworkRunner.isConnectivityError(error)
                 val reason = error::class.simpleName.orEmpty().ifEmpty { "authError" }
                 return AdapterSignal.HardFail(reason = reason, isConnectivityError = connectivity) to
                     FailureCode.NetworkUnreachable
@@ -204,15 +203,6 @@ object AuthControlSignalClassifier {
             statusCode in HTTP_CLIENT_ERROR_MIN..HTTP_CLIENT_ERROR_MAX -> FailureCode.AuthRequired
             else -> FailureCode.NetworkUnreachable
         }
-
-    private fun isConnectivityThrowable(error: Throwable): Boolean {
-        if (error is HttpRequestTimeoutException || error is UnresolvedAddressException) return true
-        val name = error::class.simpleName.orEmpty()
-        return name.contains("IOException") ||
-            name.contains("Socket") ||
-            name.contains("Timeout") ||
-            name.contains("Connect")
-    }
 
     // Kept for callers that need a single check for the two credential status families.
     fun isCredentialRejectionStatus(statusCode: Int): Boolean =

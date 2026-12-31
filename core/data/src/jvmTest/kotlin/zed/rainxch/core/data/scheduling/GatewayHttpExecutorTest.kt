@@ -7,11 +7,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import java.io.EOFException
+import java.io.IOException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -36,6 +42,22 @@ class GatewayHttpExecutorTest {
         val failure = GatewayHttpExecutor.defaultClassifyError(HttpStatusException(500, "Internal Server Error"))
         assertEquals(AdapterSignal.HardFail("http500", isConnectivityError = false), failure.first)
         assertEquals(FailureCode.NetworkUnreachable, failure.second)
+    }
+
+    @Test
+    fun every_io_error_counts_as_a_connection_problem() {
+        val ioErrors = listOf(UnknownHostException("api.github.com"), EOFException(), SSLException("reset"), IOException())
+        for (error in ioErrors) {
+            val signals =
+                listOf(
+                    GatewayHttpExecutor.defaultClassifyError(error).first,
+                    GatewayNetworkRunner.classifyThrowableSignal(error),
+                    AuthControlSignalClassifier.classifyThrowable(error).first,
+                )
+            for (signal in signals) assertTrue(assertIs<AdapterSignal.HardFail>(signal).isConnectivityError, "$error")
+        }
+        val other = GatewayNetworkRunner.classifyThrowableSignal(IllegalStateException("parser"))
+        assertFalse(assertIs<AdapterSignal.HardFail>(other).isConnectivityError)
     }
 
     @Test

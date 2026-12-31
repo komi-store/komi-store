@@ -33,6 +33,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.UserRetry
+import java.io.IOException
 
 class GatewayRefusedException(
     override val failureCode: FailureCode,
@@ -685,22 +686,16 @@ class GatewayNetworkRunner(
                 }
 
                 else -> {
-                    val name = error::class.simpleName.orEmpty()
                     AdapterSignal.HardFail(
-                        reason = name.ifEmpty { "httpError" },
-                        isConnectivityError = isConnectivityThrowable(error, name),
+                        reason = error::class.simpleName.orEmpty().ifEmpty { "httpError" },
+                        isConnectivityError = isConnectivityError(error),
                     )
                 }
             }
         }
 
-        private fun isConnectivityThrowable(
-            error: Throwable,
-            simpleName: String,
-        ): Boolean =
-            error is HttpRequestTimeoutException ||
-                error is UnresolvedAddressException ||
-                listOf("IOException", "Socket", "Timeout", "Connect").any { keyword -> simpleName.contains(keyword) }
+        fun isConnectivityError(error: Throwable): Boolean =
+            error is IOException || error is HttpRequestTimeoutException || error is UnresolvedAddressException
 
         private fun classifyReviewException(error: ReviewException): AdapterSignal =
             when (error.kind) {

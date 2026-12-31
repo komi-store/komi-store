@@ -1,8 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpStatusCode
-import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -129,16 +127,8 @@ class GatewayHttpExecutor(
                     }
                 return GatewayNetworkRunner.classifyThrowableSignal(error) to code
             }
-            val name = error::class.simpleName.orEmpty()
-            val isConnectivity =
-                error is HttpRequestTimeoutException ||
-                    error is UnresolvedAddressException ||
-                    name.contains("IOException") ||
-                    name.contains("Socket") ||
-                    name.contains("Timeout") ||
-                    name.contains("Connect")
-            val reason = name.ifEmpty { "httpError" }
-            return AdapterSignal.HardFail(reason = reason, isConnectivityError = isConnectivity) to
+            val reason = error::class.simpleName.orEmpty().ifEmpty { "httpError" }
+            return AdapterSignal.HardFail(reason, isConnectivityError = GatewayNetworkRunner.isConnectivityError(error)) to
                 FailureCode.NetworkUnreachable
         }
     }
