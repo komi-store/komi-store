@@ -358,7 +358,7 @@ fun InstalledApp.isInstalledAfterPark(info: SystemPackageInfo?): Boolean {
 fun InstalledApp.pendingInstallExpired(
     now: Long,
     timeoutMs: Long,
-): Boolean = pendingInstallStartedAt?.let { now - it > timeoutMs } ?: false
+): Boolean = now - (pendingInstallStartedAt ?: installedAt) > timeoutMs
 
 val InstalledApp.hasPendingIdentity: Boolean
     get() =

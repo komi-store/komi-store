@@ -246,6 +246,24 @@ class SyncInstalledAppsUseCaseParkTest {
     }
 
     @Test
+    fun aCancelledFirstInstallGoesAfterADay() = runBlocking {
+        val now = System.currentTimeMillis()
+        val old = parked(packageName = "com.example.old", installedAt = now - 25 * 60 * 60 * 1_000L)
+        val recent = parked(packageName = "com.example.recent", installedAt = now - 60 * 60 * 1_000L)
+        val repo = RecordingInstalledAppsRepository(listOf(old, recent))
+        val monitor = FakePackageMonitor(
+            packageName = old.packageName,
+            systemInfo = null,
+            allPackageNames = (1..20).map { "com.example.filler$it" }.toSet(),
+        )
+
+        SyncInstalledAppsUseCase(monitor, repo, Platform.ANDROID, NoOpLogger)()
+
+        assertEquals(listOf(old.packageName), repo.deletedPackages)
+        assertEquals(listOf(DiscardCall(old.packageName, "/data/parked.apk")), repo.discardCalls)
+    }
+
+    @Test
     fun aParkThatIsNotGoneKeepsItsRow() = runBlocking {
         val abandoned = parked(packageName = "com.example.abandoned", installedAt = 0L).copy(pendingInstallStartedAt = 0L)
         val repo = RecordingInstalledAppsRepository(listOf(abandoned))
