@@ -304,7 +304,6 @@ private data class MasterMigrationContext(
     val masterTarget: ProxyConfig?,
     val masterV2Done: Boolean,
     val effectiveScopes: Map<ProxyScope, ProxyConfig>,
-    val scopesOk: Boolean,
 )
 
 // Single linear migration pass: snapshot all old 5-key groups once before any deletion so
@@ -325,19 +324,17 @@ internal suspend fun migrateFiveKeysToSingleKeyV3(
 
     val scopesOk = migrateLegacyScopes(ksafe, scopeSnapshots, writeScopeV3)
     val effectiveScopes = resolveEffectiveScopes(ksafe, scopeSnapshots)
-    val hasAnyScopeData =
-        scopeSnapshots.values.any { it.hasAnyKey } || effectiveScopes.values.any { it != ProxyConfig.System }
     val masterTarget =
         when {
             masterSnapshot.hasAnyKey -> masterSnapshot.config
-            !masterV2Done && hasAnyScopeData -> computeMajorityMaster(effectiveScopes)
+            !masterV2Done -> computeMajorityMaster(effectiveScopes)
             else -> null
         }
 
     val masterOk =
         migrateLegacyMaster(
             ksafe = ksafe,
-            context = MasterMigrationContext(masterSnapshot, masterTarget, masterV2Done, effectiveScopes, scopesOk),
+            context = MasterMigrationContext(masterSnapshot, masterTarget, masterV2Done, effectiveScopes),
             writeMasterV3 = writeMasterV3,
         )
     return scopesOk && masterOk
@@ -396,9 +393,6 @@ private suspend fun migrateLegacyMaster(
         }
 
         else -> {
-            if (!context.masterV2Done && context.scopesOk) {
-                ksafe.safePut(ProxyRepositoryImpl.MIGRATION_MARKER_MASTER_V2, true)
-            }
             true
         }
     }
