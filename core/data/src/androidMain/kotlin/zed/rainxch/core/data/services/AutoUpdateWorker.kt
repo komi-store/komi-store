@@ -300,7 +300,6 @@ class AutoUpdateWorker(
             false
         }
 
-
     private suspend fun isSilentInstallerReady(installerType: InstallerType): Boolean =
         when (installerType) {
             InstallerType.SHIZUKU -> {
