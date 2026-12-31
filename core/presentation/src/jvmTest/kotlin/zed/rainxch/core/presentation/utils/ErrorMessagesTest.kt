@@ -6,7 +6,9 @@ import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayFailure
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
@@ -64,6 +66,33 @@ class ErrorMessagesTest {
             cooldownError.userMessageResource(Res.string.failed_to_load),
         )
     }
+
+    @Test
+    fun a_gateway_refusal_never_shows_its_internal_reason() {
+        val expected =
+            mapOf(
+                FailureCode.AuthRequired to Res.string.gateway_auth_required_message,
+                FailureCode.CooldownActive to Res.string.gateway_cooldown_active_message_short,
+                FailureCode.NetworkUnreachable to Res.string.error_state_subtitle_offline,
+            )
+        for (code in FailureCode.entries) {
+            val refusal = GatewayRefusal(code, "sceneDeactivated")
+
+            assertSame(
+                expected[code] ?: Res.string.failed_to_load,
+                refusal.userMessageResource(Res.string.failed_to_load),
+                "code=$code",
+            )
+        }
+        val offline = GatewayRefusal(FailureCode.NetworkUnreachable, "channelSuspended")
+        assertSame(Res.string.reviews_error_network, offline.loadErrorResource(Res.string.failed_to_load))
+    }
+
+    private class GatewayRefusal(
+        override val failureCode: FailureCode,
+        reason: String,
+    ) : Exception(reason),
+        GatewayFailure
 
     @Test
     fun a_load_error_never_shows_the_exception_text() {

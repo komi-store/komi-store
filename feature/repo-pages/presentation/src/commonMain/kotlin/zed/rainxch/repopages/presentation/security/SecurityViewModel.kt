@@ -19,7 +19,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.repopages.domain.repository.RepoPagesRepository
@@ -48,6 +48,9 @@ class SecurityViewModel(
     private val _state = MutableStateFlow(SecurityUiState())
     val state = _state.asStateFlow()
 
+    private var isSceneHidden = false
+    private var isLoggedIn = false
+
     init {
         load()
         userSessionRepository?.let { session ->
@@ -56,11 +59,26 @@ class SecurityViewModel(
                     .isUserLoggedIn()
                     .distinctUntilChanged()
                     .collect { loggedIn ->
-                        if (loggedIn && _state.value.isAuthRequired) {
+                        isLoggedIn = loggedIn
+                        if (loggedIn && _state.value.isAuthRequired && !isSceneHidden) {
                             load()
                         }
                     }
             }
+        }
+    }
+
+    fun onSceneLeft() {
+        isSceneHidden = true
+    }
+
+    // The network refuses a hidden page, so a load that failed there or waited for the sign-in starts over here.
+    fun onSceneEntered() {
+        if (!isSceneHidden) return
+        isSceneHidden = false
+        val current = _state.value
+        if (current.errorMessage != null && (isLoggedIn || !current.isAuthRequired)) {
+            load()
         }
     }
 
@@ -91,7 +109,7 @@ class SecurityViewModel(
                     _state.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = e.toUserMessage(Res.string.failed_to_load),
+                            errorMessage = e.toLoadErrorMessage(Res.string.failed_to_load),
                             isAuthRequired = authRequired,
                         )
                     }

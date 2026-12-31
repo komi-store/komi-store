@@ -42,6 +42,7 @@ import zed.rainxch.core.domain.system.RepoMatchResult
 import zed.rainxch.core.domain.system.RepoMatchSource
 import zed.rainxch.core.domain.system.RepoMatchSuggestion
 import zed.rainxch.core.domain.utils.RepositoryUrlParser
+import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.external_import_error_link_failed
 import zed.rainxch.githubstore.core.presentation.res.external_import_error_link_network
@@ -599,14 +600,14 @@ class ExternalImportViewModel(
                     onFailure = { e ->
                         if (e is CancellationException) throw e
                         logger.error("Search override failed for '$query': ${e.message}")
-                        val fallback = getString(Res.string.external_import_search_error_default)
+                        val searchError = e.toUserMessage(Res.string.external_import_search_error_default)
                         _state.update {
                             if (it.activeSearchPackage != packageName) {
                                 it
                             } else {
                                 it.copy(
                                     isSearching = false,
-                                    searchError = e.message ?: fallback,
+                                    searchError = searchError,
                                     searchResults = persistentListOf(),
                                 )
                             }

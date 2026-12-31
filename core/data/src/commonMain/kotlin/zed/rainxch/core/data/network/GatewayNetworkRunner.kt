@@ -28,20 +28,23 @@ import zed.rainxch.core.domain.model.reviews.ReviewException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayFailure
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
 class GatewayRefusedException(
-    val failureCode: FailureCode,
+    override val failureCode: FailureCode,
     val reason: String = failureCode.wireName,
-) : Exception(reason)
+) : Exception(reason),
+    GatewayFailure
 
 class GatewaySwitchHopException(
-    val failureCode: FailureCode,
+    override val failureCode: FailureCode,
     val retryAfterMs: Long? = null,
     val reason: String = failureCode.wireName,
-) : Exception(reason)
+) : Exception(reason),
+    GatewayFailure
 
 // Executes repository HTTP calls through NetworkGateway pools with automatic lease release on
 // response completion, 6-signal classification, CancellationException rethrow, and FailFast notices.

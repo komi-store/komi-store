@@ -3,8 +3,10 @@ package zed.rainxch.core.presentation.utils
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayFailure
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
@@ -61,6 +63,10 @@ internal fun Throwable.userMessageResource(fallback: StringResource): StringReso
 
         this is GatewayAccessDeniedException -> {
             notice.toMessageResource()
+        }
+
+        this is GatewayFailure -> {
+            failureCode.toMessageResource(offline = Res.string.error_state_subtitle_offline, fallback = fallback)
         }
 
         rawMessage == null -> {
@@ -120,6 +126,10 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
             notice.toMessageResource()
         }
 
+        this is GatewayFailure -> {
+            failureCode.toMessageResource(offline = Res.string.reviews_error_network, fallback = fallback)
+        }
+
         rawMessage != null && rawMessage.contains("anonDirectRestricted") -> {
             Res.string.gateway_auth_required_message
         }
@@ -146,6 +156,25 @@ private fun GatewayAccessNotice.toMessageResource(): StringResource =
     when (this) {
         GatewayAccessNotice.AuthRequired -> Res.string.gateway_auth_required_message
         is GatewayAccessNotice.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+    }
+
+private fun FailureCode.toMessageResource(
+    offline: StringResource,
+    fallback: StringResource,
+): StringResource =
+    when (this) {
+        FailureCode.AuthRequired -> Res.string.gateway_auth_required_message
+
+        FailureCode.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+
+        FailureCode.NetworkUnreachable -> offline
+
+        FailureCode.TargetNotFound,
+        FailureCode.AssetExpired,
+        FailureCode.ResourceStuck,
+        FailureCode.InsufficientStorage,
+        FailureCode.Unexpected,
+        -> fallback
     }
 
 private fun Throwable.isNetworkIoFailure(): Boolean {

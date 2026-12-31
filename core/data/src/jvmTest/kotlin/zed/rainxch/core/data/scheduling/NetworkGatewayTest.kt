@@ -202,6 +202,26 @@ class NetworkGatewayTest {
         }
 
     @Test
+    fun an_anonymous_github_request_reports_a_lost_connection_before_it_asks_for_sign_in() =
+        runBlocking {
+            var verdict = ConnectivityJudge.Verdict.Offline
+            val gateway = gateway(NetworkGatewayConfig(), connectivityJudge = ConnectivityJudge { verdict })
+            val browse = egress(host = "api.github.com", group = "github-core:anon", source = NetworkSource.Browse)
+
+            val first = assertIs<NetworkGateway.LeaseOutcome.Refused>(gateway.withLease(browse, CONTEXT) { "unused" })
+            assertEquals(FailureCode.NetworkUnreachable, assertIs<NetworkGateway.Admission.FailFast>(first.admission).code)
+            assertTrue(gateway.isOfflineSuspended())
+
+            val whileOffline = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(browse, CONTEXT))
+            assertEquals("offlineSuspended", whileOffline.reason)
+
+            verdict = ConnectivityJudge.Verdict.Online
+            gateway.onNetworkGenerationChanged()
+            val online = assertIs<NetworkGateway.LeaseOutcome.Refused>(gateway.withLease(browse, CONTEXT) { "unused" })
+            assertEquals(FailureCode.AuthRequired, assertIs<NetworkGateway.Admission.FailFast>(online.admission).code)
+        }
+
+    @Test
     fun lease_bound_to_coroutine_job_recovers_on_leak_and_reports_error() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

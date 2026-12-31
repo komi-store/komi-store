@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -142,6 +143,10 @@ class ReviewsViewModel(
     // Until /mine answers, the viewer's own review is unknown, and a composer opened then would start a
     // new review over it.
     private var mineLoaded = false
+    private var mineFailed = false
+
+    // The network refuses a hidden page, and the sign-in happens on another one, so /mine waits until this page is back.
+    private val isSceneVisible = MutableStateFlow(true)
 
     init {
         load()
@@ -150,6 +155,7 @@ class ReviewsViewModel(
                 .isUserLoggedIn()
                 .distinctUntilChanged()
                 .collectLatest { loggedIn ->
+                    isSceneVisible.first { it }
                     signedIn = loggedIn
                     viewerId =
                         if (loggedIn) {
@@ -167,12 +173,28 @@ class ReviewsViewModel(
         }
     }
 
+    fun onSceneLeft() {
+        isSceneVisible.value = false
+    }
+
+    fun onSceneEntered() {
+        if (isSceneVisible.value) return
+        isSceneVisible.value = true
+        if (_state.value.errorMessage != null) load()
+        retryMine()
+    }
+
+    private fun retryMine() {
+        if (mineFailed) sceneScope.launch { loadMine() }
+    }
+
     fun onAction(action: ReviewsAction) {
         when (action) {
             ReviewsAction.OnBackClick, ReviewsAction.OnSignInClick, ReviewsAction.OnOpenModeration -> {}
 
             ReviewsAction.OnRetry -> {
                 load()
+                retryMine()
             }
 
             ReviewsAction.OnLoadMore -> {
@@ -340,6 +362,7 @@ class ReviewsViewModel(
 
     private suspend fun loadMine() {
         mineLoaded = false
+        mineFailed = false
         if (!signedIn) {
             mine = null
             votes = emptyMap()
@@ -372,7 +395,8 @@ class ReviewsViewModel(
                     openComposer()
                 }
             }.onFailure { error ->
-                if (composerPending) {
+                mineFailed = true
+                if (composerPending && isSceneVisible.value) {
                     composerPending = false
                     message(error.reviewMessage())
                 }

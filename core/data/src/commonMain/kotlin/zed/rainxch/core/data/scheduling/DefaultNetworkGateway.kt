@@ -177,9 +177,18 @@ internal class DefaultNetworkGateway(
         block: suspend () -> T,
     ): LeaseOutcome<T> =
         when (val grant = waitQueue.awaitLease(egress, context, onWait)) {
-            is LeaseOutcome.Refused -> grant
+            is LeaseOutcome.Refused -> LeaseOutcome.Refused(offlineBeforeSignIn(grant.admission))
             is LeaseOutcome.Executed -> LeaseOutcome.Executed(useGrantedLease(grant.value, onGranted) { block() })
         }
+
+    // An anonymous GitHub request is refused before it reaches the network, so no failure ever reports a lost connection.
+    private suspend fun offlineBeforeSignIn(refusal: Admission): Admission {
+        if (refusal !is Admission.FailFast || refusal.code != FailureCode.AuthRequired) return refusal
+        val start = mutex.withLock { GatewayConnectivityTracker.RejudgeStart(null, networkGen, connectivity.currentEpoch(), false) }
+        if (connectivity.judgeWithTimeout(connectivityJudge) == ConnectivityJudge.Verdict.Online) return refusal
+        finishConnectivity(start, ConnectivityJudge.Verdict.Offline)
+        return Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended")
+    }
 
     override suspend fun <T> useGrantedLease(
         lease: Lease,
@@ -454,16 +463,16 @@ internal class DefaultNetworkGateway(
         nowMs: Long,
         allowSideEffects: Boolean,
     ): Triple<ChannelGate.AdmitCheck.Allow?, Admission?, String?> {
-        val anonGh = egress.host == GITHUB_API_HOST && egress.credentialGroup.endsWith(ANON_SUFFIX)
-        if (anonGh && egress.source != NetworkSource.UpdateCheck) {
-            if (allowSideEffects) anonymousDirectRestricted = true
-            return Triple(null, Admission.FailFast(FailureCode.AuthRequired, reason = "anonDirectRestricted"), null)
-        }
         if (connectivity.offlineSuspended && !connectivity.canIceBreak(context, OFFLINE_ICE_BREAK_KEY)) {
             if (allowSideEffects && scope != null) {
                 connectivity.claimOfflineRejudgeOnDemand(nowMs, networkGen)?.let(::launchOfflineRejudge)
             }
             return Triple(null, Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended"), null)
+        }
+        val anonGh = egress.host == GITHUB_API_HOST && egress.credentialGroup.endsWith(ANON_SUFFIX)
+        if (anonGh && egress.source != NetworkSource.UpdateCheck) {
+            if (allowSideEffects) anonymousDirectRestricted = true
+            return Triple(null, Admission.FailFast(FailureCode.AuthRequired, reason = "anonDirectRestricted"), null)
         }
         if (channelGate.totalActiveZombies() >= cfg.globalMaxConcurrent) {
             return Triple(null, Admission.FailFast(FailureCode.ResourceStuck, reason = "poolSaturatedByZombies"), null)

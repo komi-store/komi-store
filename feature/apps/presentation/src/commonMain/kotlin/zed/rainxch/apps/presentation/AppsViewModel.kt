@@ -800,7 +800,7 @@ class AppsViewModel(
                                 it.copy(
                                     linkSearchLoading = false,
                                     linkWaitingForNetwork = false,
-                                    linkSearchError = e.message ?: "search failed",
+                                    linkSearchError = e.toUserMessage(Res.string.search_failed),
                                 )
                             }
                         }
@@ -1847,19 +1847,9 @@ class AppsViewModel(
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on error: ${clearEx.message}")
                     }
-                    updateAppState(
-                        app.packageName,
-                        UpdateState.Error(e.message ?: "Update failed"),
-                    )
-                    _events.send(
-                        AppsEvent.ShowError(
-                            getString(
-                                Res.string.failed_to_update,
-                                app.appName,
-                                e.message ?: "",
-                            ),
-                        ),
-                    )
+                    val reason = e.toUserMessage(Res.string.error_unknown)
+                    updateAppState(app.packageName, UpdateState.Error(reason))
+                    _events.send(AppsEvent.ShowError(getString(Res.string.failed_to_update, app.appName, reason)))
                 } finally {
                     activeUpdates.remove(app.packageName)
                     syncAppsWithOrchestratorSnapshot()
@@ -2380,7 +2370,7 @@ class AppsViewModel(
                     reportMissingRelease(app, e)
                 } catch (e: Exception) {
                     logger.error("Downloading ${app.packageName} again failed: ${e.message}")
-                    updateAppState(app.packageName, UpdateState.Error(e.message ?: "Download failed"))
+                    updateAppState(app.packageName, UpdateState.Error(e.toUserMessage(Res.string.error_unknown)))
                 } finally {
                     activeUpdates.remove(app.packageName)
                     syncAppsWithOrchestratorSnapshot()
@@ -2576,7 +2566,7 @@ class AppsViewModel(
                         it.copy(
                             linkSearchLoading = false,
                             linkWaitingForNetwork = false,
-                            linkSearchError = e.message ?: "search failed",
+                            linkSearchError = e.toUserMessage(Res.string.search_failed),
                         )
                     }
                 }
@@ -2920,7 +2910,7 @@ class AppsViewModel(
                         linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
+                        repoValidationError = getString(Res.string.failed_to_link, e.toUserMessage(Res.string.error_unknown)),
                     )
                 }
             }
