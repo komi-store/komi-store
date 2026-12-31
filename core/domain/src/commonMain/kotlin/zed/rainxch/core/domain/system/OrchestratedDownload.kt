@@ -27,7 +27,7 @@ data class OrchestratedDownload(
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long? = null,
     val errorMessage: String? = null,
-    // Set when the file behind the link is gone or no longer the listed one. AuthRequired: signing in can help.
+    // AssetExpired: the file behind the link is gone or no longer the listed one. AuthRequired: the same, and signing in can help.
     val failureCode: FailureCode? = null,
     val isFileReplaced: Boolean = false,
     val installFailureReason: InstallFailureReason? = null,

@@ -181,7 +181,7 @@ class AutoUpdateForegroundYieldPolicy(
                     )
                 }
 
-                AssetRefetchOutcome.Unchanged -> {
+                AssetRefetchOutcome.Unchanged, AssetRefetchOutcome.Removed -> {
                     verifyUnchangedAutoUpdateAsset(
                         appName = appName,
                         filePath = filePath,

@@ -292,6 +292,37 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         }
 
     @Test
+    fun aBrokenMirrorIsReportedAsSuchUnlessAFreshLookConfirmsTheFileIsGone(): Unit =
+        runBlocking {
+            val expected =
+                mapOf(
+                    AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired) to FailureCode.MirrorFailed,
+                    AssetRefetchOutcome.Unchanged to FailureCode.MirrorFailed,
+                    AssetRefetchOutcome.Removed to FailureCode.AssetExpired,
+                )
+            for ((outcome, code) in expected) {
+                val orchestrator =
+                    orchestrator(
+                        downloader = TrackingDownloader(),
+                        multi = FatalMultiSource(AssetSourceGoneException(200, failureCode = FailureCode.MirrorFailed)),
+                        verifier = RecordingVerifier(),
+                        repo = FakeInstalledAppsRepository(),
+                        notifier = RecordingNotifier(),
+                        refetcher = RecordingRefetcher(null, outcome),
+                        scope = this,
+                    )
+
+                orchestrator.enqueue(spec())
+                val entry =
+                    withTimeout(AWAIT_MS) {
+                        orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                    }[PKG]!!
+
+                assertEquals(code, entry.failureCode, "outcome=$outcome")
+            }
+        }
+
+    @Test
     fun aRebuiltFileInTheSameReleaseIsReportedAsReplaced() =
         runBlocking {
             val downloader = TrackingDownloader()
@@ -492,11 +523,11 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
     private class RecordingRefetcher(
         private val result: DownloadSpec?,
-        private val failure: AssetRefetchOutcome.Unverifiable? = null,
+        private val outcome: AssetRefetchOutcome? = null,
     ) : AssetSourceRefetcher {
         val calls = mutableListOf<DownloadSpec>()
 
-        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome = failure ?: super.refetchOutcome(spec)
+        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome = outcome ?: super.refetchOutcome(spec)
 
         override suspend fun refetch(spec: DownloadSpec): DownloadSpec? {
             calls += spec

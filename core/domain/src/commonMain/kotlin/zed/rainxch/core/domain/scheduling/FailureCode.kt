@@ -7,6 +7,7 @@ enum class FailureCode(
     CooldownActive("cooldownActive"),
     TargetNotFound("targetNotFound"),
     AssetExpired("assetExpired"),
+    MirrorFailed("mirrorFailed"),
     NetworkUnreachable("networkUnreachable"),
     ResourceStuck("resourceStuck"),
     InsufficientStorage("insufficientStorage"),

@@ -10,6 +10,9 @@ sealed interface AssetRefetchOutcome {
 
     data object Unchanged : AssetRefetchOutcome
 
+    // The release is still listed, but this file is not in it any more.
+    data object Removed : AssetRefetchOutcome
+
     data class Unverifiable(
         val failureCode: FailureCode,
         val detail: String? = null,

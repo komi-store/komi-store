@@ -103,9 +103,7 @@ class DefaultAssetSourceRefetcher internal constructor(
         val githubAttempt = fetchGithubReleases(spec, routeParams)
         val githubReleases = githubAttempt.releases
         if (githubReleases != null) {
-            val window = githubReleases.filter { it.draft != true }.map { it.toDomain() }
-            return assetReplacementFor(spec, window)?.let(AssetRefetchOutcome::Moved)
-                ?: AssetRefetchOutcome.Unchanged
+            return listedOutcomeFor(spec, githubReleases.filter { it.draft != true }.map { it.toDomain() })
         }
         val primaryFailure = githubAttempt.failure!!
         if (backendApiClient != null) {
@@ -175,9 +173,7 @@ class DefaultAssetSourceRefetcher internal constructor(
                 }
             val releases = result.getOrNull()
             if (releases != null) {
-                val window = releases.filter { it.draft != true }.map { it.toDomain() }
-                assetReplacementFor(spec, window)?.let(AssetRefetchOutcome::Moved)
-                    ?: AssetRefetchOutcome.Unchanged
+                listedOutcomeFor(spec, releases.filter { it.draft != true }.map { it.toDomain() })
             } else {
                 val error = result.exceptionOrNull()
                 logger.error("Forgejo asset refetch failed for ${spec.repoOwner}/${spec.repoName}: ${error?.message}")
@@ -323,6 +319,19 @@ private fun sameReleaseIn(
     }
 }
 
+private fun listedOutcomeFor(
+    spec: DownloadSpec,
+    window: List<GithubRelease>,
+): AssetRefetchOutcome {
+    val replacement = assetReplacementFor(spec, window)
+    val sameRelease = sameReleaseIn(spec, window)
+    return when {
+        replacement != null -> AssetRefetchOutcome.Moved(replacement)
+        sameRelease != null && sameRelease.assets.none { it.name == spec.asset.name } -> AssetRefetchOutcome.Removed
+        else -> AssetRefetchOutcome.Unchanged
+    }
+}
+
 // Signed out, GitHub can't be asked, so our server has the last word on this release. Its list can lag
 // behind, though: the file we already know, or an older one, says nothing and leaves the failure standing.
 internal fun signedOutBackendOutcomeFor(
@@ -337,7 +346,7 @@ internal fun signedOutBackendOutcomeFor(
         }
 
         candidate == null -> {
-            AssetRefetchOutcome.Unchanged
+            AssetRefetchOutcome.Removed
         }
 
         candidate.id in 1L until spec.asset.id -> {

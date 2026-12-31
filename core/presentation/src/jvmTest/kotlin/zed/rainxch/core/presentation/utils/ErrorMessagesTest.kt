@@ -12,6 +12,7 @@ import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
+import zed.rainxch.githubstore.core.presentation.res.download_mirror_failed
 import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
@@ -76,6 +77,7 @@ class ErrorMessagesTest {
     fun a_download_whose_file_is_gone_says_whether_signing_in_helps() {
         assertSame(Res.string.download_file_gone_sign_in, FailureCode.AuthRequired.downloadFailureResource())
         assertSame(Res.string.download_file_gone, FailureCode.AssetExpired.downloadFailureResource())
+        assertSame(Res.string.download_mirror_failed, FailureCode.MirrorFailed.downloadFailureResource())
         assertNull(FailureCode.NetworkUnreachable.downloadFailureResource())
     }
 
