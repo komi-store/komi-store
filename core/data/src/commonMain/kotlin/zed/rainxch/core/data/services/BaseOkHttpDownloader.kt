@@ -278,10 +278,11 @@ abstract class BaseOkHttpDownloader(
         targetDirSnapshot: String?,
     ): Boolean =
         withContext(Dispatchers.IO) {
-            cancelDownload(fileName)
             var removed = false
             for (dir in candidateDownloadDirectories(targetDirSnapshot)) {
                 val fileKey = "${dir.absolutePath}|$fileName"
+                // Another download is writing this file, so its part is not ours to delete.
+                if (fileKeyLock.isLocked(fileKey)) continue
                 fileKeyLock.withFileKeyLock(fileKey = fileKey) {
                     if (deletePartialPair(dir, fileName)) removed = true
                 }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.download.AssetSourceGoneException
+import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.download.PartialIdentity
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.download.PartialRetry
@@ -28,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -291,6 +293,24 @@ class ResumeAgainstServerTest {
             }
         }
 
+    @Test
+    fun discarding_a_download_leaves_the_part_that_another_download_is_writing() =
+        runBlocking {
+            withTempDownloadsDir { dir ->
+                val lock = DownloadFileKeyLock()
+                val downloader = newDownloader(dir, lock)
+                writeResumablePartial(dir)
+
+                lock.withFileKeyLock(DownloadFileKeyLock.fileKey(dir, scopedName)) {
+                    assertFalse(downloader.discardPartial(scopedName))
+                }
+                assertTrue(File(dir, PartialNaming.part(scopedName)).exists())
+
+                assertTrue(downloader.discardPartial(scopedName))
+                assertFalse(File(dir, PartialNaming.part(scopedName)).exists())
+            }
+        }
+
     private enum class Mode {
         HONOUR_RANGE,
 
@@ -437,11 +457,15 @@ class ResumeAgainstServerTest {
         )
     }
 
-    private fun newDownloader(dir: File) =
+    private fun newDownloader(
+        dir: File,
+        fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(),
+    ) =
         DesktopDownloader(
             files = FakeFileLocations(dir),
             tokenStore = FakeTokenStore(),
             digestVerifier = StreamDigestVerifier,
+            fileKeyLock = fileKeyLock,
             proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
         )
 

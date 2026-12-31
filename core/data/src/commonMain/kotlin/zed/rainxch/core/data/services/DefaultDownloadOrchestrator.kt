@@ -1280,48 +1280,35 @@ class DefaultDownloadOrchestrator(
 
     override suspend fun cancel(packageName: String) {
         val job = stateMutex.withLock { activeJobs.remove(packageName) }
+        // The job cuts its own request. A cancel by file name would also end another download that waits for the same file.
         job?.cancel()
 
-        val entry = _downloads.value[packageName]
-        if (entry != null) {
-            val scopedName =
-                AssetFileName.scoped(entry.repoOwner, entry.repoName, entry.assetName)
+        if (_downloads.value[packageName]?.stage == DownloadStage.AwaitingInstall) {
+            // Cancelling the park must drop the parked identity and its start time too:
+            // a leftover would be adopted by the next unrelated install.
             try {
-                downloader.cancelDownload(scopedName)
+                installedAppsRepository.updatePendingStatus(packageName, false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.w(e) { "Orchestrator: cancelDownload failed for $scopedName" }
+                Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
             }
-
-            if (entry.stage == DownloadStage.AwaitingInstall) {
-                // Cancelling the park must drop the parked identity and its start time too:
-                // a leftover would be adopted by the next unrelated install.
-                try {
-                    installedAppsRepository.updatePendingStatus(packageName, false)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear pending identity on cancel" }
-                }
-                try {
-                    installedAppsRepository.setPendingInstallFilePath(packageName, null)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear pending path on cancel" }
-                }
-                try {
-                    pendingInstallNotifier.clearPending(packageName)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to clear notification on cancel" }
-                }
+            try {
+                installedAppsRepository.setPendingInstallFilePath(packageName, null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Orchestrator: failed to clear pending path on cancel" }
+            }
+            try {
+                pendingInstallNotifier.clearPending(packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Orchestrator: failed to clear notification on cancel" }
             }
         }
 
-        // The network call is only cut by cancelDownload above, so wait for the job after it, not before.
         job?.join()
 
         stateMutex.withLock {
