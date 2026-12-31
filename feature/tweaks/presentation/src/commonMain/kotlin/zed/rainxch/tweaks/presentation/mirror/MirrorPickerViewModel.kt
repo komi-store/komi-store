@@ -90,7 +90,7 @@ class MirrorPickerViewModel(
         }
         viewModelScope.launch {
             mirrorRepository.observeRemovedNotices().collect { notice ->
-                _events.send(MirrorPickerEvent.MirrorRemovedNotice(notice.displayName))
+                _events.send(MirrorPickerEvent.MirrorRemovedNotice(notice))
             }
         }
         refreshCatalogInBackground()
@@ -164,6 +164,10 @@ class MirrorPickerViewModel(
                 viewModelScope.launch {
                     _events.send(MirrorPickerEvent.OpenUrl("https://github.com/hunshcn/gh-proxy"))
                 }
+            }
+
+            is MirrorPickerAction.OnRemovedNoticeShown -> {
+                viewModelScope.launch { mirrorRepository.markRemovedNoticeShown(action.notice) }
             }
         }
     }

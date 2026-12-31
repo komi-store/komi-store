@@ -1,8 +1,10 @@
 package zed.rainxch.tweaks.presentation.mirror
 
+import zed.rainxch.core.domain.model.mirror.MirrorRemoved
+
 sealed interface MirrorPickerEvent {
     data class MirrorRemovedNotice(
-        val displayName: String,
+        val notice: MirrorRemoved,
     ) : MirrorPickerEvent
 
     data object MinimumReleaseRouteRequired : MirrorPickerEvent

@@ -107,9 +107,10 @@ fun MirrorPickerRoot(
                     toastState.warning(
                         getString(
                             Res.string.mirror_removed_toast,
-                            event.displayName,
+                            event.notice.displayName,
                         ),
                     )
+                    viewModel.onAction(MirrorPickerAction.OnRemovedNoticeShown(event.notice))
                 }
             }
 
