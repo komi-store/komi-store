@@ -578,9 +578,20 @@ private object TimelineJudge {
         if (!isRollingSlot && sameTag && !state.app.detectAssetRebuildsInRelease) {
             return JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
         }
-        val installedTimeMs = resolveInstalledTimeMs(narrowed, matched, state)
+        // A rolling release keeps its id and its publish date while its files change, so neither dates the installed build.
+        val needsProvenTime = ScopeNarrower.isStableOfferedToRollingBuild(narrowed, matched, state.app)
+        val installedTimeMs =
+            if (needsProvenTime) {
+                resolveProvenTimeMs(narrowed, state)
+            } else {
+                resolveInstalledTimeMs(narrowed, matched, state)
+            }
         val installedReleaseId =
-            (state.binding as? InstallBindingState.VerifiedBound)?.releaseId ?: narrowed.installedAnchor?.id
+            if (needsProvenTime) {
+                null
+            } else {
+                (state.binding as? InstallBindingState.VerifiedBound)?.releaseId ?: narrowed.installedAnchor?.id
+            }
         val matchedTimeMs = matched.effectiveSortTimeMs
         val updateReason =
             if (sameTag && !isRollingSlot) {
@@ -628,6 +639,16 @@ private object TimelineJudge {
         } else {
             JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
         }
+    }
+
+    private fun resolveProvenTimeMs(
+        narrowed: NarrowedContext,
+        state: UpdateEvaluationInput,
+    ): Long? {
+        val storedTime =
+            (state.binding as? InstallBindingState.VerifiedBound)?.releasePublishedAt ?: state.app.installedReleasePublishedAt
+        return ScopeNarrower.installedBuildTime(narrowed, state.binding)?.second
+            ?: VersionMath.parsePublishedAtToInstant(storedTime)?.toEpochMilliseconds()
     }
 
     private fun resolveInstalledTimeMs(

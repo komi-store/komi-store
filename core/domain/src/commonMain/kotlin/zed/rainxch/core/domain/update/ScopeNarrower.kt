@@ -77,14 +77,8 @@ object ScopeNarrower {
             (binding as? InstallBindingState.VerifiedBound)?.releaseId?.let { boundId ->
                 searchOrder.firstOrNull { it.id == boundId }
             }
-        val knownDigest =
-            when (binding) {
-                is InstallBindingState.VerifiedBound -> ArtifactDigest.canonical(binding.assetDigest)
-                is InstallBindingState.LocalDigestOnly -> ArtifactDigest.canonical(binding.localDigest)
-                InstallBindingState.Unbound -> null
-            }
         val byDigest =
-            knownDigest?.let { digest ->
+            installedDigest(binding)?.let { digest ->
                 searchOrder.firstOrNull { release ->
                     release.assets.any { ArtifactDigest.matches(it.artifactDigest, digest) }
                 }
@@ -102,6 +96,42 @@ object ScopeNarrower {
                 null
             }
         return byReleaseId ?: byDigest ?: byFixedTag
+    }
+
+    private fun installedDigest(binding: InstallBindingState): String? =
+        when (binding) {
+            is InstallBindingState.VerifiedBound -> ArtifactDigest.canonical(binding.assetDigest)
+            is InstallBindingState.LocalDigestOnly -> ArtifactDigest.canonical(binding.localDigest)
+            InstallBindingState.Unbound -> null
+        }
+
+    // Such a pair has no version order and always differs in bytes, so only a proven build time may decide it.
+    fun isStableOfferedToRollingBuild(
+        narrowed: NarrowedContext,
+        matched: SelectedAssetMatch,
+        app: InstalledApp,
+    ): Boolean =
+        !matched.release.isEffectivelyPreRelease &&
+            !VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot &&
+            listOfNotNull(app.installedVersion, narrowed.installedAnchor?.tagName)
+                .any { VersionCoordinate.classify(it).isMutableRollingSlot }
+
+    fun installedBuildTime(
+        narrowed: NarrowedContext,
+        binding: InstallBindingState,
+    ): Pair<String?, Long?>? {
+        val anchor = narrowed.installedAnchor ?: return null
+        val assetId = (binding as? InstallBindingState.VerifiedBound)?.assetId
+        val digest = installedDigest(binding)
+        val file =
+            anchor.assets.firstOrNull { asset ->
+                (assetId != null && asset.id == assetId) || ArtifactDigest.matches(digest, asset.artifactDigest)
+            }
+        return when {
+            file != null -> effectiveSortTime(anchor, file)
+            VersionCoordinate.classify(anchor.tagName).isMutableRollingSlot -> null
+            else -> anchor.effectivePublishedAt to anchor.effectivePublishedAtEpochMs
+        }
     }
 
     fun effectiveSortTime(
