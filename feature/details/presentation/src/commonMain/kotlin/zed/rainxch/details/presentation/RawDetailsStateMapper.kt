@@ -97,6 +97,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         downloadError = downloadError,
         installError = installError,
         downloadStage = downloadStage,
+        isDownloadQueued = isDownloadQueued,
         systemArchitecture = systemArchitecture,
         isObtainiumAvailable = isObtainiumAvailable,
         isObtainiumEnabled = isObtainiumEnabled,

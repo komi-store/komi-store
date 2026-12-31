@@ -1765,7 +1765,8 @@ class DetailsViewModel(
                 }
                 when (entry.stage) {
                     OrchestratorStage.Queued, OrchestratorStage.Downloading -> {
-                        _state.update { it.copy(downloadStage = DownloadStage.DOWNLOADING) }
+                        val isQueued = entry.stage == OrchestratorStage.Queued
+                        _state.update { it.copy(downloadStage = DownloadStage.DOWNLOADING, isDownloadQueued = isQueued) }
                     }
 
                     OrchestratorStage.Paused -> {
@@ -2729,6 +2730,7 @@ class DetailsViewModel(
                 -> {
                     current.copy(
                         downloadStage = DownloadStage.DOWNLOADING,
+                        isDownloadQueued = entry.stage == OrchestratorStage.Queued,
                         downloadProgressPercent = entry.progressPercent,
                         downloadedBytes = entry.bytesDownloaded,
                         totalBytes = entry.totalBytes ?: current.totalBytes,
@@ -2832,7 +2834,11 @@ class DetailsViewModel(
             OrchestratorStage.Queued,
             OrchestratorStage.Downloading,
             -> {
-                _state.value = _state.value.copy(downloadStage = DownloadStage.DOWNLOADING)
+                _state.value =
+                    _state.value.copy(
+                        downloadStage = DownloadStage.DOWNLOADING,
+                        isDownloadQueued = entry.stage == OrchestratorStage.Queued,
+                    )
                 true
             }
 

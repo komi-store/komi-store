@@ -23,6 +23,7 @@ import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
 import zed.rainxch.githubstore.core.presentation.res.download_failed
+import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
 import zed.rainxch.githubstore.core.presentation.res.install
@@ -80,7 +81,11 @@ fun LibraryDownloadRow(
 @Composable
 private fun OrchestratedDownload.status(installedVersion: String?): Pair<String, LibraryStatusTone> =
     when (stage) {
-        DownloadStage.Queued, DownloadStage.Downloading -> {
+        DownloadStage.Queued -> {
+            "${stringResource(Res.string.download_queued)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+        }
+
+        DownloadStage.Downloading -> {
             "${stringResource(Res.string.downloading)} · ${sizeLabel()}" to LibraryStatusTone.Plain
         }
 

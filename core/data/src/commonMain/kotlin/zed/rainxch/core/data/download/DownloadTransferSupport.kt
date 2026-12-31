@@ -68,6 +68,7 @@ data class DownloadTransferRequest(
     val forceCloseConnection: Boolean = false,
     val attemptSink: DownloadAttemptSink? = null,
     val hasNextRoute: Boolean = false,
+    val onQueued: (DownloadProgress) -> Unit = {},
 )
 
 internal interface RoutedAssetDownloader {

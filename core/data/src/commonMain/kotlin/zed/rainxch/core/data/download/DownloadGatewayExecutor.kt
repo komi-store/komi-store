@@ -357,6 +357,8 @@ class DownloadGatewayExecutor(
         val egress = DownloadHopPolicy.buildEgress(gateway, hop)
         val context = DownloadHopPolicy.buildAttemptContext(request, hop)
         val activeGateway = gateway
+        val queued = DownloadProgress(hop.resumeFrom, request.identity?.size?.takeIf { it > 0L }, percent = null, isQueued = true)
+        var waited = false
         var granted = false
         var activeCall: DownloadHttpCall? = null
         var activeWatchdog: DownloadStallWatchdog.Session? = null
@@ -427,9 +429,14 @@ class DownloadGatewayExecutor(
                 activeGateway.withLease(
                     egress = egress,
                     context = context,
+                    onWait = {
+                        waited = true
+                        request.onQueued(queued)
+                    },
                     onGranted = { granted = true },
                 ) {
                     if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))
+                    if (waited) emit(queued.copy(isQueued = false))
                     performHop()
                 }
             return when (outcome) {

@@ -82,6 +82,7 @@ import zed.rainxch.githubstore.core.presentation.res.details_attestation_verifie
 import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_load
 import zed.rainxch.githubstore.core.presentation.res.checking_attestation
 import zed.rainxch.githubstore.core.presentation.res.delete_task
+import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.install_latest
 import zed.rainxch.githubstore.core.presentation.res.install_ready
@@ -451,7 +452,9 @@ private fun DownloadingLabel(
         verticalArrangement = Arrangement.Center,
     ) {
         val label = when (state.downloadStage) {
-            DownloadStage.DOWNLOADING -> if (isUpdateAvailable) {
+            DownloadStage.DOWNLOADING -> if (state.isDownloadQueued) {
+                stringResource(Res.string.download_queued)
+            } else if (isUpdateAvailable) {
                 stringResource(Res.string.updating)
             } else {
                 stringResource(Res.string.downloading)

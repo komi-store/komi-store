@@ -226,6 +226,7 @@
     <string name="report_issue">Report issue</string>
 
     <!-- Download stages -->
+    <string name="download_queued">Waiting to download</string>
     <string name="downloading">Downloading</string>
     <string name="updating">Updating</string>
     <string name="verifying">Verifying</string>

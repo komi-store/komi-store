@@ -198,7 +198,7 @@ internal class GatewayWaitQueue(
                 if (orphanWake != null) {
                     consider(orphanWake)
                 } else if (node.frozenSinceMs == null && (readyAt == null || nowMs >= readyAt)) {
-                    consider(stallDeadlineAtMs(node))
+                    stallDeadlineAtMs(node)?.let(::consider)
                 }
             }
         }
@@ -226,7 +226,9 @@ internal class GatewayWaitQueue(
             lastDataPoolProgressAtMs
         }
 
-    private fun stallDeadlineAtMs(node: WaiterNode): Long {
+    // A download has none: it waits for its turn, however long the one before it takes.
+    private fun stallDeadlineAtMs(node: WaiterNode): Long? {
+        if (node.egress.trafficClass == NetworkTrafficClass.BulkTransfer) return null
         val base = maxOf(node.activeStallFloorMs, node.readyAtMs ?: node.enqueuedAtMs, lastProgressAtMsFor(node))
         return base + node.limitMs
     }
@@ -263,6 +265,11 @@ internal class GatewayWaitQueue(
         nowMs: Long,
     ): Boolean {
         if (node.callerJob?.isActive == false || node.leaseHolderJob?.isActive == false) return true
+        if (isWaiterReady(node, nowMs)) {
+            // A readyAtMs left in the past would arm the timer again every millisecond.
+            node.activeStallFloorMs = maxOf(node.activeStallFloorMs, node.readyAtMs ?: node.activeStallFloorMs)
+            node.readyAtMs = null
+        }
         val orphanVerdict = checkOrphanedSceneWaiterLocked(node, nowMs)
         if (orphanVerdict != OrphanSweepVerdict.KeepNormal) return orphanVerdict == OrphanSweepVerdict.Reaped
         if (!node.isControl && !node.isMedia && gateway.cooldownAndFreeze.isAuthFrozenFor(node.egress)) {
@@ -270,8 +277,7 @@ internal class GatewayWaitQueue(
             return false
         }
         unfreezeWaiterIfNeededLocked(node, nowMs)
-        val readyAt = node.readyAtMs
-        if ((readyAt == null || nowMs >= readyAt) && nowMs >= stallDeadlineAtMs(node)) {
+        if (node.readyAtMs == null && stallDeadlineAtMs(node)?.let { nowMs >= it } == true) {
             completeWaiterTimeoutLocked(gateway, node)
             return true
         }

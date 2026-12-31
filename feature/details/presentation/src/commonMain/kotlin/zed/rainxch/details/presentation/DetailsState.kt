@@ -62,6 +62,7 @@ data class DetailsState(
     val downloadError: String? = null,
     val installError: String? = null,
     val downloadStage: DownloadStage = DownloadStage.IDLE,
+    val isDownloadQueued: Boolean = false,
     val systemArchitecture: SystemArchitecture = SystemArchitecture.UNKNOWN,
     val isObtainiumAvailable: Boolean = false,
     val isObtainiumEnabled: Boolean = false,

@@ -26,7 +26,9 @@ import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
+import zed.rainxch.core.data.scheduling.createInMemoryNetworkGateway
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -110,6 +112,60 @@ class DownloadGatewayExecutorTest {
                 assertEquals(2, gateway.signals.size)
                 assertTrue(gateway.signals.all { it.second is AdapterSignal.Ok })
                 assertEquals(payload.toList(), File(dir, "app.apk").readBytes().toList())
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun waitingForASlotIsReportedAsQueuedUntilTheSlotIsFree() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-queued").toFile()
+            try {
+                val gateway =
+                    createInMemoryNetworkGateway(
+                        FakeMonotonicClock(),
+                        initialConfig = NetworkGatewayConfig(globalMaxConcurrent = 1, hostMaxConcurrent = 1),
+                    )
+                val busy =
+                    NetworkEgress(
+                        host = "objects.githubusercontent.com",
+                        credentialGroup = "download:objects.githubusercontent.com",
+                        trafficClass = NetworkTrafficClass.BulkTransfer,
+                        source = NetworkSource.Details,
+                        sourceKey = "objects.githubusercontent.com",
+                    )
+                val held = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(busy, NetworkAttemptContext("first", "test"))).lease
+                val queued = CompletableDeferred<DownloadProgress>()
+                val emitted = CopyOnWriteArrayList<DownloadProgress>()
+                val executor = DownloadGatewayExecutor(gateway = gateway, digestVerifier = PassDigestVerifier, delayFn = {})
+                val job =
+                    launch {
+                        executor.executeDownload(
+                            request =
+                                DownloadTransferRequest(
+                                    downloadId = "dl-queued",
+                                    initialUrl = "https://objects.githubusercontent.com/queued.apk",
+                                    safeName = "queued.apk",
+                                    targetDir = dir,
+                                    bypassMirror = true,
+                                    identity = AssetIdentity(assetId = 43L, size = 4L),
+                                    onQueued = { queued.complete(it) },
+                                ),
+                            isCancelled = { false },
+                            registerCall = {},
+                            callFactory = { FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray())) },
+                            emit = { emitted += it },
+                        )
+                    }
+
+                assertTrue(withTimeout(5_000L) { queued.await() }.isQueued)
+                assertTrue(emitted.isEmpty())
+                gateway.release(held)
+                withTimeout(5_000L) { job.join() }
+
+                assertTrue(emitted.isNotEmpty() && emitted.none { it.isQueued })
+                assertTrue(File(dir, "queued.apk").exists())
             } finally {
                 dir.deleteRecursively()
             }

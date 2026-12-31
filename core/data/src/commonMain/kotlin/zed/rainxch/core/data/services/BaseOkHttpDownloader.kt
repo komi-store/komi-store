@@ -5,7 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -149,7 +149,7 @@ abstract class BaseOkHttpDownloader(
         attemptSink: DownloadAttemptSink?,
         hasNextRoute: Boolean,
     ): Flow<DownloadProgress> =
-        flow {
+        channelFlow {
             val _ = proxyConfigFlow?.awaitLoaded()
             val downloadId = Uuid.random().toString()
             val resolvedTarget = resolveAttemptTargetDir(targetDirSnapshot, downloadId)
@@ -178,6 +178,7 @@ abstract class BaseOkHttpDownloader(
                             forceCloseConnection = forceCloseConnection,
                             attemptSink = attemptSink,
                             hasNextRoute = hasNextRoute,
+                            onQueued = { progress -> trySend(progress) },
                         ),
                     isCancelled = { downloadId in cancelRequested },
                     registerCall = { call ->
@@ -185,7 +186,7 @@ abstract class BaseOkHttpDownloader(
                         if (downloadId in cancelRequested) call.cancel()
                     },
                     callFactory = { req -> buildRoutedCall(req, systemClient, activeClient, hasNextRoute) },
-                    emit = { progress -> emit(progress) },
+                    emit = { progress -> send(progress) },
                     evictConnections = { activeClient.get()?.let(OkHttpClientSupport::evictClientConnections) },
                 )
             } finally {

@@ -2148,7 +2148,12 @@ private fun OrchestratedDownload.withProgress(progress: DownloadProgress): Orche
         progress.percent ?: total?.let {
             (bytes.toDouble() * COMPLETE_PERCENT / it).toInt().coerceAtMost(COMPLETE_PERCENT - 1)
         }
-    return copy(bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
+    val liveStage =
+        when (stage) {
+            DownloadStage.Queued, DownloadStage.Downloading -> if (progress.isQueued) DownloadStage.Queued else DownloadStage.Downloading
+            else -> stage
+        }
+    return copy(stage = liveStage, bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
 }
 
 private fun OrchestratedDownload.isActiveStage(): Boolean =
