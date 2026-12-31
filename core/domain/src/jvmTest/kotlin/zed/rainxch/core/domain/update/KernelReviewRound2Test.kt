@@ -377,7 +377,7 @@ class KernelReviewRound2Test {
             )
         val aheadInput =
             UpdateEvaluationInput(
-                app = sampleApp(installedVersion = "v2.0.0", installedVersionName = "2.1.0"),
+                app = sampleApp(installedVersion = "v2.0.0", installedVersionName = "2.0.0"),
                 binding = InstallBindingState.Unbound,
                 systemVersionCode = 210L,
                 systemVersionName = "2.1.0",
@@ -387,6 +387,30 @@ class KernelReviewRound2Test {
             assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(ScopeNarrower.narrow(aheadBatch, aheadInput, apkMatcher), aheadInput))
         assertEquals(UpdateAvailability.UpToDate, aheadDecision.result.availability)
         assertEquals(UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE, aheadDecision.result.advisory)
+    }
+
+    @Test
+    fun an_apk_with_its_own_numbering_close_to_the_tags_still_gets_updates() {
+        val batch =
+            admit(
+                listOf(
+                    release(id = 61L, tag = "v1.3.0", publishedAt = "2026-06-05T00:00:00Z"),
+                    release(id = 60L, tag = "v1.2.0", publishedAt = "2026-06-01T00:00:00Z"),
+                ),
+            )
+        val input =
+            UpdateEvaluationInput(
+                app = sampleApp(installedVersion = "v1.2.0", installedVersionName = "1.45.0"),
+                binding = InstallBindingState.Unbound,
+                systemVersionCode = 145L,
+                systemVersionName = "1.45.0",
+                canReadInstalledFile = false,
+            )
+
+        val decision = assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(ScopeNarrower.narrow(batch, input, apkMatcher), input))
+
+        assertEquals(UpdateAvailability.UpdateAvailable, decision.result.availability)
+        assertNull(decision.result.advisory)
     }
 
     @Test

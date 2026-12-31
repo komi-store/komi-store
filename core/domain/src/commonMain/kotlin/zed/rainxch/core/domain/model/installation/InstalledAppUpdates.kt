@@ -642,17 +642,18 @@ fun InstalledApp.tagForObservedBuild(
         latestVersionCode != null && latestVersionCode > 0L && versionCode == latestVersionCode
     val comparable = VersionMath.versionsReconcilable(versionName, snapshotTag)
     val nameProvesSnapshot = comparable && namesSameVersion(versionName, snapshotTag)
-    // Some repos tag v5.0.1 and ship 19.16.39: a name counts only if the last build was named like its tag.
-    val namesFollowTags =
-        comparable &&
-            VersionMath.detectScheme(installedVersion) != VersionMath.Scheme.CommitHash &&
-            namesSameVersion(installedVersionName, installedVersion)
+    val namesFollowTags = comparable && lastBuildNamedLikeItsTag()
     return when {
         codeProvesSnapshot || nameProvesSnapshot -> snapshotTag
         versionName != null && namesFollowTags && !namesSameVersion(versionName, installedVersion) -> tagOrName(versionName, versionCode)
         else -> installedVersion
     }
 }
+
+// Some repos tag v5.0.1 and ship 19.16.39: a name counts only if the last build was named like its tag.
+internal fun InstalledApp.lastBuildNamedLikeItsTag(): Boolean =
+    VersionMath.detectScheme(installedVersion) != VersionMath.Scheme.CommitHash &&
+        namesSameVersion(installedVersionName, installedVersion)
 
 private fun InstalledApp.shouldKeepInstalledTagOnObserve(rawSnapshotTag: String?): Boolean {
     val rollingSlot =

@@ -5,6 +5,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
+import zed.rainxch.core.domain.model.installation.lastBuildNamedLikeItsTag
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
@@ -304,8 +305,6 @@ private class NarrowingSession(
     }
 }
 
-private const val MAX_PLAUSIBLE_MAJOR_JUMP = 1L
-
 private fun resolveUnboundDeviceVersion(
     allReleases: List<ReleaseCandidate>,
     ownedReleases: List<ReleaseCandidate>,
@@ -323,7 +322,7 @@ private fun resolveUnboundDeviceVersion(
     } else {
         evaluateDeviceVersionRules(
             deviceVer = deviceVer,
-            storedTag = storedTag,
+            app = state.app,
             allReleases = allReleases,
             ownedReleases = ownedReleases,
             matchedTarget = matchedTarget,
@@ -341,11 +340,12 @@ private fun effectiveDeviceVersionName(state: UpdateEvaluationInput): String? =
 
 private fun evaluateDeviceVersionRules(
     deviceVer: String,
-    storedTag: String,
+    app: InstalledApp,
     allReleases: List<ReleaseCandidate>,
     ownedReleases: List<ReleaseCandidate>,
     matchedTarget: SelectedAssetMatch?,
 ): DeviceVersionResolution {
+    val storedTag = app.installedVersion
     val latestTag = matchedTarget?.release?.tagName
     val searchOrder = if (ownedReleases.isNotEmpty()) ownedReleases + allReleases else allReleases
     val matchedWindowRelease = findReleaseMatchingDeviceVersion(searchOrder, deviceVer)
@@ -361,7 +361,7 @@ private fun evaluateDeviceVersionRules(
             DeviceVersionResolution.MatchedReleaseInWindow(matchedWindowRelease)
         }
 
-        latestTag != null && isStrictlyAheadWithinSameScheme(deviceVer, latestTag, storedTag, ownedReleases.ifEmpty { allReleases }) -> {
+        latestTag != null && isStrictlyAheadWithinSameScheme(deviceVer, latestTag, app, ownedReleases.ifEmpty { allReleases }) -> {
             DeviceVersionResolution.AheadOfLatest(deviceVer)
         }
 
@@ -399,17 +399,14 @@ private fun matchesDeviceVersionTag(
         VersionCoordinate.commitHashesMatch(devCoord.commitHash, tagCoord.commitHash)
 }
 
-// Guard against dual-numbering repos (e.g. repo tag v5.0.1 vs APK versionName 19.16.39) while
-// recognizing genuine sideloaded builds strictly newer than the latest release.
 private fun isStrictlyAheadWithinSameScheme(
     deviceVer: String,
     latestTag: String,
-    storedTag: String,
+    app: InstalledApp,
     releases: List<ReleaseCandidate>,
 ): Boolean {
     val devCoord = VersionCoordinate.classify(deviceVer)
-    val latestCoord = VersionCoordinate.classify(latestTag)
-    val cmpLatest = VersionCoordinate.compareSameSystem(devCoord, latestCoord)
+    val cmpLatest = VersionCoordinate.compareSameSystem(devCoord, VersionCoordinate.classify(latestTag))
     if (cmpLatest == null || cmpLatest <= 0 || devCoord.hasCommitSnapshotLineage) return false
     val sameSystemReleases =
         releases.filter { VersionCoordinate.sameSystem(devCoord, VersionCoordinate.classify(it.tagName)) }
@@ -419,17 +416,5 @@ private fun isStrictlyAheadWithinSameScheme(
                 val cmp = VersionCoordinate.compareCore(devCoord, VersionCoordinate.classify(release.tagName))
                 cmp != null && cmp > 0
             }
-    val devMajor = devCoord.baseNumericCoreOrNull()?.firstOrNull()
-    val latestMajor = latestCoord.baseNumericCoreOrNull()?.firstOrNull()
-    val plausibleMajorJump =
-        devMajor != null &&
-            latestMajor != null &&
-            devMajor >= latestMajor &&
-            (devMajor - latestMajor) <= MAX_PLAUSIBLE_MAJOR_JUMP
-    val storedMatchesLatestScheme =
-        VersionCoordinate.sameSystem(VersionCoordinate.classify(storedTag), latestCoord)
-    val storedIsBehindLatest = storedMatchesLatestScheme && VersionMath.isVersionNewer(latestTag, storedTag)
-    val safeAgainstDualNumbering =
-        plausibleMajorJump && (!storedIsBehindLatest || devMajor == latestMajor)
-    return aheadOfAll && safeAgainstDualNumbering
+    return aheadOfAll && app.lastBuildNamedLikeItsTag()
 }
