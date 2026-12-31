@@ -13,6 +13,7 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticFilter
 import zed.rainxch.core.domain.diagnostics.DiagnosticLevelStatus
 import zed.rainxch.core.domain.diagnostics.DiagnosticManagement
 import zed.rainxch.core.domain.diagnostics.DiagnosticPage
+import zed.rainxch.core.domain.diagnostics.DiagnosticRecord
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.DiagnosticStatus
 import zed.rainxch.core.domain.helpers.ShareManager
@@ -88,6 +89,42 @@ class DiagnosticsViewModelTest {
             assertEquals(emptyList(), viewModel.state.value.records)
         }
 
+    @Test
+    fun loading_more_never_shows_a_record_twice() =
+        runBlocking {
+            val management = FakeManagement()
+            management.page = { cursor ->
+                if (cursor == null) {
+                    DiagnosticPage(listOf(record(3L), record(2L)), nextCursor = "2", hasMore = true)
+                } else {
+                    DiagnosticPage(listOf(record(2L), record(1L)), nextCursor = null, hasMore = false)
+                }
+            }
+            val repo = FakeTweaksRepository(setOf(DiagnosticSeverity.WARN), 4L)
+            val viewModel = DiagnosticsViewModel(management, NoopShareManager, repo.api)
+            await { management.queries.get() >= 2 && viewModel.state.value.hasMore }
+            delay(50)
+
+            viewModel.onLoadMore()
+
+            await { !viewModel.state.value.hasMore }
+            assertEquals(
+                listOf(3L, 2L, 1L),
+                viewModel.state.value.records
+                    .map { it.recordOrder },
+            )
+        }
+
+    private fun record(order: Long): DiagnosticRecord =
+        DiagnosticRecord(
+            level = DiagnosticSeverity.WARN,
+            recordOrder = order,
+            line = "{}",
+            timestamp = null,
+            eventName = null,
+            operationId = null,
+        )
+
     private suspend fun await(condition: () -> Boolean) {
         withTimeout(3_000) {
             while (!condition()) delay(5)
@@ -113,6 +150,8 @@ class DiagnosticsViewModelTest {
         val queries = AtomicInteger()
         val clears = AtomicInteger()
 
+        @Volatile var page: (String?) -> DiagnosticPage = { DiagnosticPage(emptyList(), nextCursor = null, hasMore = false) }
+
         @Volatile var lastExportScope: DiagnosticExportScope? = null
 
         @Volatile var lastExportFilter: DiagnosticFilter? = null
@@ -123,7 +162,7 @@ class DiagnosticsViewModelTest {
             limit: Int,
         ): DiagnosticPage {
             queries.incrementAndGet()
-            return DiagnosticPage(emptyList(), nextCursor = null, hasMore = false)
+            return page(cursor)
         }
 
         override suspend fun setRetentionCapacity(capacity: DiagnosticCapacity): Boolean {

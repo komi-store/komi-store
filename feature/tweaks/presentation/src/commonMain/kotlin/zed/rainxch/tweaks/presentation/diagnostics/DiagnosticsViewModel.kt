@@ -155,8 +155,9 @@ class DiagnosticsViewModel(
         try {
             val page = management.query(currentFilter(), cursor = cursor, limit = DiagnosticManagement.DEFAULT_PAGE_SIZE)
             _state.update { current ->
+                val records = if (append) current.records + page.records else page.records
                 current.copy(
-                    records = if (append) current.records + page.records else page.records,
+                    records = records.distinctBy { it.level to it.recordOrder },
                     nextCursor = page.nextCursor,
                     hasMore = page.hasMore,
                     isLoading = false,

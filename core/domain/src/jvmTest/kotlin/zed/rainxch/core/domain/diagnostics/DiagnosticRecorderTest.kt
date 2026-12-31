@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -175,6 +176,25 @@ class DiagnosticRecorderTest {
                 listOf("end-edge", "fallback-order", "start-edge"),
                 page.records.map { it.operationId },
             )
+        }
+
+    @Test
+    fun the_next_page_continues_after_the_last_record_when_new_ones_arrive() =
+        runBlocking {
+            val sink = RecordingSink()
+            val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
+            (1L..5L).forEach { order -> sink.content.appendLine(rawWireLine(op = "op-$order", order = order, ts = "invalid-ts")) }
+
+            val first = recorder.query(DiagnosticFilter(), limit = 2)
+            sink.content.appendLine(rawWireLine(op = "op-6", order = 6L, ts = "invalid-ts"))
+            val second = recorder.query(DiagnosticFilter(), cursor = first.nextCursor, limit = 2)
+            val third = recorder.query(DiagnosticFilter(), cursor = second.nextCursor, limit = 2)
+
+            assertEquals(listOf(5L, 4L), first.records.map { it.recordOrder })
+            assertEquals(listOf(3L, 2L), second.records.map { it.recordOrder })
+            assertEquals(listOf(1L), third.records.map { it.recordOrder })
+            assertFalse(third.hasMore)
+            assertNull(third.nextCursor)
         }
 
     private fun rawWireLine(

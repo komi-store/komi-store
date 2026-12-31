@@ -99,15 +99,17 @@ class DiagnosticRecorder(
     ): DiagnosticPage {
         if (filter.levels.isEmpty()) return DiagnosticPage(emptyList(), null, false)
         refreshStatus()
-        val records = readAll(filter).sortedByDescending { it.recordOrder }
-        val offset = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val pageSize = limit.coerceIn(1, DiagnosticManagement.MAX_PAGE_SIZE)
-        val page = records.drop(offset).take(pageSize)
-        val next = offset + page.size
+        val lastSeenOrder = cursor?.toLongOrNull() ?: Long.MAX_VALUE
+        val records =
+            readAll(filter)
+                .filter { it.recordOrder < lastSeenOrder }
+                .sortedByDescending { it.recordOrder }
+        val page = records.take(limit.coerceIn(1, DiagnosticManagement.MAX_PAGE_SIZE))
+        val hasMore = page.size < records.size
         return DiagnosticPage(
             records = page,
-            nextCursor = if (next < records.size) next.toString() else null,
-            hasMore = next < records.size,
+            nextCursor = if (hasMore) page.last().recordOrder.toString() else null,
+            hasMore = hasMore,
         )
     }
 
