@@ -22,7 +22,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.home.domain.model.HomeCategory
@@ -183,7 +183,7 @@ class CategoryListViewModel(
                 it.copy(
                     isLoading = false,
                     isLoadingMore = false,
-                    errorMessage = e.toUserMessage(Res.string.failed_to_load),
+                    errorMessage = e.toLoadErrorMessage(Res.string.failed_to_load),
                 )
             }
         }
