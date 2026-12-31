@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
@@ -37,6 +38,7 @@ fun RecentlyViewedRoot(
     viewModel: RecentlyViewedViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
 
     RecentlyViewedScreen(
         state = state,
@@ -57,7 +59,13 @@ fun RecentlyViewedRoot(
                 }
 
                 is RecentlyViewedAction.OnDeveloperProfileClick -> {
-                    onNavigateToDeveloperProfile(action.username)
+                    val repo = action.repo
+                    val forgeOwnerUrl = RepoIdCodec.forgeOwnerUrlOf(repo.repoId, repo.repoUrl)
+                    if (forgeOwnerUrl != null) {
+                        runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                    } else {
+                        onNavigateToDeveloperProfile(repo.repoOwner)
+                    }
                 }
 
                 else -> {
@@ -119,7 +127,7 @@ fun RecentlyViewedScreen(
                                 onAction(RecentlyViewedAction.OnRemoveFromHistory(repo))
                             },
                             onDevProfileClick = {
-                                onAction(RecentlyViewedAction.OnDeveloperProfileClick(repo.repoOwner))
+                                onAction(RecentlyViewedAction.OnDeveloperProfileClick(repo))
                             },
                             modifier = Modifier.animateItem(),
                         )

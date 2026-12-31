@@ -134,11 +134,10 @@ class AndroidInstaller(
         }
 
     override fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
     ) {
-        val obtainiumUrl = "obtainium://add/https://github.com/$repoOwner/$repoName"
+        val obtainiumUrl = "obtainium://add/$repoUrl"
         val intent =
             Intent(Intent.ACTION_VIEW).apply {
                 data = obtainiumUrl.toUri()

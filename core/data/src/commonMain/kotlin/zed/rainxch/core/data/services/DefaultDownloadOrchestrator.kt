@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
@@ -608,11 +609,14 @@ class DefaultDownloadOrchestrator(
         }
         if (notify) {
             pendingInstallNotifier.notifyPending(
-                packageName = spec.packageName,
-                repoOwner = spec.repoOwner,
-                repoName = spec.repoName,
-                appName = spec.displayAppName,
-                versionTag = spec.releaseTag,
+                PendingInstallNotice(
+                    packageName = spec.packageName,
+                    repoOwner = spec.repoOwner,
+                    repoName = spec.repoName,
+                    sourceHost = spec.sourceHost,
+                    appName = spec.displayAppName,
+                    versionTag = spec.releaseTag,
+                ),
             )
         }
         updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
@@ -632,8 +636,7 @@ class DefaultDownloadOrchestrator(
         }
 
     override suspend fun downgradeToDeferred(packageName: String) {
-        val shouldNotify: Boolean
-        val notifySpec: NotifyData?
+        val notice: PendingInstallNotice?
         stateMutex.withLock {
             val existing =
                 _downloads.value[packageName]?.takeUnless { it.installPolicy == InstallPolicy.SaveOnly } ?: return
@@ -647,8 +650,7 @@ class DefaultDownloadOrchestrator(
                                 )
                         )
                     }
-                    shouldNotify = false
-                    notifySpec = null
+                    notice = null
                 }
 
                 DownloadStage.AwaitingInstall -> {
@@ -662,13 +664,13 @@ class DefaultDownloadOrchestrator(
                                 )
                         )
                     }
-                    shouldNotify = needsNotify
-                    notifySpec =
+                    notice =
                         if (needsNotify) {
-                            NotifyData(
+                            PendingInstallNotice(
                                 packageName = existing.packageName,
                                 repoOwner = existing.repoOwner,
                                 repoName = existing.repoName,
+                                sourceHost = existing.sourceHost,
                                 appName = existing.displayAppName,
                                 versionTag = existing.releaseTag,
                             )
@@ -682,29 +684,12 @@ class DefaultDownloadOrchestrator(
                 DownloadStage.Cancelled,
                 DownloadStage.Failed,
                 -> {
-                    shouldNotify = false
-                    notifySpec = null
+                    notice = null
                 }
             }
         }
-        if (shouldNotify && notifySpec != null) {
-            pendingInstallNotifier.notifyPending(
-                packageName = notifySpec.packageName,
-                repoOwner = notifySpec.repoOwner,
-                repoName = notifySpec.repoName,
-                appName = notifySpec.appName,
-                versionTag = notifySpec.versionTag,
-            )
-        }
+        notice?.let(pendingInstallNotifier::notifyPending)
     }
-
-    private data class NotifyData(
-        val packageName: String,
-        val repoOwner: String,
-        val repoName: String,
-        val appName: String,
-        val versionTag: String,
-    )
 
     override suspend fun cancel(packageName: String) {
         val job = stateMutex.withLock { activeJobs.remove(packageName) }

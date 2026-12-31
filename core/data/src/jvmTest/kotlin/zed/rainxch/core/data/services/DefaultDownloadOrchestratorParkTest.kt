@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
@@ -142,6 +143,20 @@ class DefaultDownloadOrchestratorParkTest {
             )
 
             assertEquals(listOf("net.cozic.joplin"), notifier.notified)
+        }
+
+    @Test
+    fun the_ready_to_install_notification_knows_the_forge() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(spec(InstallPolicy.InstallWhileForeground).copy(sourceHost = "codeberg.org"))
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall)
+            orchestrator.downgradeToDeferred("net.cozic.joplin")
+
+            assertEquals(listOf<String?>("codeberg.org"), notifier.hosts)
         }
 
     @Test
@@ -730,8 +745,7 @@ class DefaultDownloadOrchestratorParkTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
@@ -818,15 +832,11 @@ class DefaultDownloadOrchestratorParkTest {
 
     private class RecordingPendingInstallNotifier : PendingInstallNotifier {
         val notified = mutableListOf<String>()
+        val hosts = mutableListOf<String?>()
 
-        override fun notifyPending(
-            packageName: String,
-            repoOwner: String,
-            repoName: String,
-            appName: String,
-            versionTag: String,
-        ) {
-            notified += packageName
+        override fun notifyPending(notice: PendingInstallNotice) {
+            notified += notice.packageName
+            hosts += notice.sourceHost
         }
 
         override fun clearPending(packageName: String) = Unit

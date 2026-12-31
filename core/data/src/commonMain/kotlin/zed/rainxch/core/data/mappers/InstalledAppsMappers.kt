@@ -2,6 +2,7 @@ package zed.rainxch.core.data.mappers
 
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.utils.RepoIdCodec
 
 fun InstalledApp.toEntity(): InstalledAppEntity =
     InstalledAppEntity(
@@ -122,5 +123,6 @@ fun InstalledAppEntity.toDomain(): InstalledApp =
         pendingInstallAssetDigest = pendingInstallAssetDigest,
         pendingInstallReleasePublishedAt = pendingInstallReleasePublishedAt,
         skippedReleaseTag = skippedReleaseTag,
-        sourceHost = sourceHost,
+        // Versions 1.8.3 to 1.9.1 stored Codeberg apps without their host.
+        sourceHost = sourceHost ?: RepoIdCodec.sourceHostOf(repoId, repoUrl),
     )

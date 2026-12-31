@@ -28,6 +28,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import kotlin.test.Test
@@ -222,8 +223,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
@@ -385,13 +385,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
     }
 
     private object StubNotifier : PendingInstallNotifier {
-        override fun notifyPending(
-            packageName: String,
-            repoOwner: String,
-            repoName: String,
-            appName: String,
-            versionTag: String,
-        ) = Unit
+        override fun notifyPending(notice: PendingInstallNotice) = Unit
 
         override fun clearPending(packageName: String) = Unit
     }
