@@ -250,15 +250,12 @@ class HomeViewModel(
     private fun selectChart(chart: ChartTab) {
         if (chart == selectedChart) return
         selectedChart = chart
+        // These belong to the chart that was left: cleared first, so they never show with the cards of this one.
+        loadMoreJob?.cancel()
+        _state.update { it.copy(isLoading = false, isRefreshing = false, isLoadingMore = false, errorMessage = null) }
         rebuild()
         sceneScope.launch { _events.send(HomeEvent.OnScrollToListTop) }
-        if (!cache.getValue(chart).loaded) {
-            loadChart(chart, isRefresh = false)
-        } else {
-            // These belong to the chart that was left and would keep this one from loading more.
-            loadMoreJob?.cancel()
-            _state.update { it.copy(isLoading = false, isRefreshing = false, isLoadingMore = false, errorMessage = null) }
-        }
+        if (!cache.getValue(chart).loaded) loadChart(chart, isRefresh = false)
     }
 
     private fun loadChart(
@@ -295,9 +292,11 @@ class HomeViewModel(
     private fun loadMore() {
         val c = cache.getValue(selectedChart)
         if (!c.hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
+        // The list never loads by itself while one of these shows, so this is a tap on Retry.
+        val isRetry = _state.value.errorMessage != null || _state.value.accessNotice != null
         _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
         loadMoreJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 fetchPage(selectedChart, page = c.nextPage, replace = false, forceRefresh = false)
             }
     }
