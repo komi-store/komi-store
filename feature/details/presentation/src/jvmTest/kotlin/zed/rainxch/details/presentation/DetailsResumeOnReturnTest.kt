@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -138,6 +139,32 @@ class DetailsResumeOnReturnTest {
                 vm.awaitState { it.aboutTranslation.translatedText != null && it.whatsNewTranslation.translatedText != null }
             assertEquals("[de] # Readme", translated.aboutTranslation.translatedText)
             assertEquals("[de] Notes", translated.whatsNewTranslation.translatedText)
+        }
+    }
+
+    @Test
+    fun releasePickedBeforeTheTranslationStartsKeepsTheReadme() {
+        val settingsRead = CompletableDeferred<Unit>()
+        val older = release(asset(2L, "demo-old.apk")).copy(id = 9L, tagName = "v0.9.0", description = "Old notes")
+        val vm =
+            createViewModel(
+                details = FakeDetails(onGetReleases = { listOf(release(asset(1L, "demo-arm64.apk")), older) }),
+                autoTranslate =
+                    flow {
+                        settingsRead.await()
+                        emit(true)
+                    },
+                onTranslate = { text, language -> "[$language] $text" },
+            )
+        onLoadedPage(vm) {
+            delay(SETTLE_MS)
+            vm.onAction(DetailsAction.SelectRelease(older))
+            settingsRead.complete(Unit)
+
+            val translated =
+                vm.awaitState { it.aboutTranslation.translatedText != null && it.whatsNewTranslation.translatedText != null }
+            assertEquals("[de] # Readme", translated.aboutTranslation.translatedText)
+            assertEquals("[de] Old notes", translated.whatsNewTranslation.translatedText)
         }
     }
 

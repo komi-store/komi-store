@@ -5147,6 +5147,8 @@ class DetailsViewModel(
             unfinishedReads += UnfinishedRead.AutoTranslation
             return
         }
+        // A job that still reads the settings has not started the README yet, so its successor takes that over.
+        val readmeText = readmeBody ?: _state.value.readmeMarkdown.takeIf { autoTranslateJob?.isActive == true }
         autoTranslateJob?.cancel()
         autoTranslateJob =
             sceneScope.launch {
@@ -5154,7 +5156,7 @@ class DetailsViewModel(
                 val sourceLanguage = _state.value.readmeLanguage
 
                 val readme =
-                    readmeBody?.takeIf { body ->
+                    readmeText?.takeIf { body ->
                         shouldAutoTranslate(
                             text = body,
                             targetLanguage = target,
