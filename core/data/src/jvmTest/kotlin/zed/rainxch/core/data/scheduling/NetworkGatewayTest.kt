@@ -103,6 +103,25 @@ class NetworkGatewayTest {
         }
 
     @Test
+    fun update_checks_leave_a_share_of_the_request_window_for_pages() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val gateway = gateway(config = NetworkGatewayConfig(requestsPerWindow = 4, requestWindowMs = 60_000L), clock = clock)
+            val check = egress(host = "a", group = "g1", source = NetworkSource.UpdateCheck)
+            val page = egress(host = "a", group = "g1", source = NetworkSource.Details)
+
+            repeat(3) {
+                gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(check, CONTEXT)).lease)
+                clock.advanceMs(1_000L)
+            }
+            assertEquals(61_000L, assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(check, CONTEXT)).monotonicAtMs)
+
+            gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(page, CONTEXT)).lease)
+            assertEquals(61_000L, assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(page, CONTEXT)).monotonicAtMs)
+            assertEquals(62_000L, assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(check, CONTEXT)).monotonicAtMs)
+        }
+
+    @Test
     fun control_pool_is_isolated_from_full_data_pool_and_business_zombies() =
         runBlocking {
             val gateway =
