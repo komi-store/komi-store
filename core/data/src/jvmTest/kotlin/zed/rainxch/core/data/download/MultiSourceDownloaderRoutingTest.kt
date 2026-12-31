@@ -231,6 +231,48 @@ class MultiSourceDownloaderRoutingTest {
         }
 
     @Test
+    fun a_ticked_direct_route_gets_one_more_try_after_the_mirrors_failed() =
+        runBlocking {
+            val dir = Files.createTempDirectory("multi-direct-last").toFile()
+            val saved = ProxyManager.captureTestSnapshot()
+            try {
+                val payload = ByteArray(256) { idx -> (idx % 251).toByte() }
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(
+                        preference = MirrorPreference.AutoPool(setOf(MirrorConfig.DIRECT_ID, "m1")),
+                        catalog = listOf(BundledMirrors.ALL.first { it.id == MirrorConfig.DIRECT_ID }, communityMirror("m1")),
+                    ),
+                )
+                val attemptedHosts = mutableListOf<String>()
+                val executor =
+                    DownloadGatewayExecutor(gateway = AllowAllGateway(), digestVerifier = AlwaysPassDigestVerifier, delayFn = {})
+                val downloader =
+                    ExecutorBackedRoutedDownloader(dir = dir, executor = executor) { req ->
+                        val firstTry = attemptedHosts.isEmpty()
+                        attemptedHosts += req.host
+                        if (firstTry || req.host == "m1.example.test") {
+                            FailCall(IOException("connection closed"))
+                        } else {
+                            RangeSuccessCall(payload, from = 0)
+                        }
+                    }
+
+                MultiSourceDownloaderImpl(downloader = downloader)
+                    .download(
+                        githubUrl = "https://github.com/acme/app/releases/download/v1/app.apk",
+                        suggestedFileName = "app.apk",
+                        identity = AssetIdentity(assetId = 79L, size = payload.size.toLong()),
+                    ).collect()
+
+                assertEquals(listOf("github.com", "m1.example.test", "github.com"), attemptedHosts)
+                assertContentEquals(payload, File(dir, "app.apk").readBytes())
+            } finally {
+                ProxyManager.restoreTestSnapshot(saved)
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
     fun a_mirror_that_serves_a_file_of_another_size_hands_over_to_the_next_route() =
         runBlocking {
             val dir = Files.createTempDirectory("multi-other-size").toFile()
