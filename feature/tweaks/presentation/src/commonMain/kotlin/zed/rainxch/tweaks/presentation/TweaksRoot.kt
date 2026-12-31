@@ -183,12 +183,18 @@ fun TweaksRoot(
 
             is TweaksEvent.OnArchiveExportFinished -> {
                 coroutineScope.launch {
-                    toastState.success(
-                        getString(
-                            TweaksRes.string.tweaks_archive_destination_export_done,
-                            event.count,
-                        ),
-                    )
+                    if (event.exported == event.total) {
+                        toastState.success(
+                            getString(
+                                TweaksRes.string.tweaks_archive_destination_export_done,
+                                event.exported,
+                            ),
+                        )
+                    } else {
+                        toastState.warning(
+                            getString(Res.string.tweaks_archive_export_partial, event.exported, event.total),
+                        )
+                    }
                 }
             }
 

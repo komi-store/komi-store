@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,6 +31,7 @@ import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.UpdateScheduleManager
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -212,9 +214,61 @@ class TweaksDownloadDirectoryTest {
             }
         }
 
+    @Test
+    fun archiveExportCountsTheFilesThatCouldNotBeCopied() =
+        runBlocking {
+            val root = Files.createTempDirectory("komi-tweaks-export").toFile()
+            try {
+                val downloads = File(root, "downloads").apply { mkdirs() }
+                listOf("first.apk", "locked.apk", "third.apk").forEach { File(downloads, it).writeText("apk") }
+                val resolver =
+                    object : DownloadTargetResolver {
+                        override suspend fun resolveForNewDownload(): DownloadTargetSnapshot =
+                            DownloadTargetSnapshot(directoryPath = downloads.absolutePath)
+
+                        override suspend fun verifyWritable(snapshot: DownloadTargetSnapshot): TargetDirectoryStatus =
+                            TargetDirectoryStatus.Ready
+
+                        override fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = flowOf(DownloadDirectoryStatus())
+                    }
+                val exporter =
+                    object : DownloadArchiveExporter {
+                        override suspend fun exportCompletedDownload(
+                            sourceFilePath: String,
+                            destinationUri: String,
+                        ): Result<Unit> =
+                            if (sourceFilePath.endsWith("locked.apk")) {
+                                Result.failure(IOException("locked"))
+                            } else {
+                                Result.success(Unit)
+                            }
+                    }
+                val savedDestination = loadArchiveDestinationUri()
+                val viewModel =
+                    createViewModel(
+                        tweaks = stub(TweaksRepository::class.java),
+                        resolver = resolver,
+                        exporter = exporter,
+                    )
+                val store = attachToStore(viewModel)
+                try {
+                    viewModel.onAction(TweaksAction.OnArchiveDestinationPicked(File(root, "archive").absolutePath))
+                    viewModel.onAction(TweaksAction.OnExportCompletedDownloads)
+                    val event = withTimeout(5_000L) { viewModel.events.first() }
+                    assertEquals(TweaksEvent.OnArchiveExportFinished(exported = 2, total = 3), event)
+                } finally {
+                    store.clear()
+                    saveArchiveDestinationUri(savedDestination)
+                }
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
     private fun createViewModel(
         tweaks: TweaksRepository,
         resolver: DownloadTargetResolver,
+        exporter: DownloadArchiveExporter = stub(DownloadArchiveExporter::class.java),
     ): TweaksViewModel =
         TweaksViewModel(
             tweaksRepository = tweaks,
@@ -232,7 +286,7 @@ class TweaksDownloadDirectoryTest {
             shareManager = stub(ShareManager::class.java),
             updateTasks = stub(UpdateTasks::class.java),
             downloadTargetResolver = resolver,
-            downloadArchiveExporter = stub(DownloadArchiveExporter::class.java),
+            downloadArchiveExporter = exporter,
             fileLocationsProvider = stub(FileLocationsProvider::class.java),
         )
 

@@ -44,7 +44,8 @@ sealed interface TweaksEvent {
     data object OnDiagnosticsShareFailed : TweaksEvent
 
     data class OnArchiveExportFinished(
-        val count: Int,
+        val exported: Int,
+        val total: Int,
     ) : TweaksEvent
 
     data object OnArchiveExportFailed : TweaksEvent

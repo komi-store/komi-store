@@ -413,7 +413,7 @@ class TweaksViewModel(
                 }
                 _state.update { it.copy(isExportingArchive = false) }
                 if (exported > 0) {
-                    _events.send(TweaksEvent.OnArchiveExportFinished(exported))
+                    _events.send(TweaksEvent.OnArchiveExportFinished(exported = exported, total = files.size))
                 } else {
                     _state.update {
                         it.copy(downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed)

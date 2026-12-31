@@ -1413,6 +1413,7 @@
     <string name="tweaks_storage_using_label">Using: %1$s</string>
     <string name="tweaks_storage_downloaded_apks_clear">Clear</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">Exported %1$d of %2$d downloads. The others couldn't be copied.</string>
 
     <string name="tweaks_app_info_app_name">Komi Store</string>
     <string name="tweaks_app_info_tagline">Cross-platform app store for GitHub, Codeberg, and Forgejo releases.</string>
