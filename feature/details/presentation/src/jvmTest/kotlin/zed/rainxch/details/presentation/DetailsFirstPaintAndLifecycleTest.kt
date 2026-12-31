@@ -462,6 +462,59 @@ class DetailsFirstPaintAndLifecycleTest {
         }
 
     @Test
+    fun releaseListKeepsTheFilePickedInThePreview() =
+        runBlocking {
+            val allReleasesGate = CompletableDeferred<List<GithubRelease>>()
+            val arm = sampleRelease(id = 15L, tag = "v1.5.0")
+            val universal = arm.assets.first().copy(id = 151L, name = "demo-v1.5.0-universal.apk")
+            val preview = arm.copy(assets = arm.assets + universal)
+            val repo =
+                FakeDetailsRepository(
+                    onGetLatest = { preview },
+                    onGetAllReleases = { allReleasesGate.await() },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.selectedRelease?.tagName == "v1.5.0" } }
+                vm.onAction(DetailsAction.SelectDownloadAsset(universal))
+
+                allReleasesGate.complete(listOf(sampleRelease(id = 20L, tag = "v2.0.0"), preview))
+                val loaded = withTimeout(5_000L) { vm.state.first { it.allReleases.size == 2 } }
+                assertEquals("v1.5.0", loaded.selectedRelease?.tagName)
+                assertEquals(universal.name, loaded.primaryAsset?.name)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun failedReleaseListKeepsThePreviewInstallable() =
+        runBlocking {
+            val allReleasesGate = CompletableDeferred<List<GithubRelease>>()
+            val repo =
+                FakeDetailsRepository(
+                    onGetLatest = { sampleRelease(id = 15L, tag = "v1.5.0") },
+                    onGetAllReleases = { allReleasesGate.await() },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.primaryAsset != null } }
+
+                allReleasesGate.completeExceptionally(IOException("connection reset"))
+                val failed = withTimeout(5_000L) { vm.state.first { it.sectionsLoad.phase == SectionsLoadPhase.Failed } }
+                assertEquals("v1.5.0", failed.selectedRelease?.tagName)
+                assertNotNull(failed.primaryAsset)
+                assertTrue(failed.releasesLoadFailed)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
     fun favouriteAndStarExecuteWhileSlowSectionsInFlightAndAreNotOverwrittenByLateInitialReads() =
         runBlocking {
             val allReleasesGate = CompletableDeferred<List<GithubRelease>>()

@@ -3880,6 +3880,8 @@ class DetailsViewModel(
         allInstalledApps: List<InstalledApp>,
         installedApp: InstalledApp?,
     ): ResolvedReleaseSections {
+        val userPick = allReleases.userPick()
+        if (userPick != null) return resolvePickedReleaseSections(userPick, allReleases, allInstalledApps, installedApp)
         val installedAssetName =
             installedApp?.let {
                 it.installedAssetName ?: it.latestAssetName ?: it.pendingInstallAssetName
@@ -3928,6 +3930,32 @@ class DetailsViewModel(
             installableAssets = installable,
             primaryAsset = primary,
             insights = insights,
+        )
+    }
+
+    private fun List<GithubRelease>.userPick(): GithubRelease? =
+        _state.value.selectedRelease?.takeIf { hasUserPickedRelease }?.let { picked ->
+            firstOrNull { it.id == picked.id } ?: firstOrNull { it.tagName == picked.tagName }
+        }
+
+    private fun resolvePickedReleaseSections(
+        picked: GithubRelease,
+        allReleases: List<GithubRelease>,
+        allInstalledApps: List<InstalledApp>,
+        installedApp: InstalledApp?,
+    ): ResolvedReleaseSections {
+        val (installable, recommended) = recomputeAssetsForRelease(picked, installedApp)
+        val primary = picked.assets.firstOrNull { it.name == pickedAssetName } ?: recommended
+        val owner =
+            pickPrimaryInstalledApp(allInstalledApps, primary?.name, installable, allReleases, picked.tagName)
+        return ResolvedReleaseSections(
+            installedApp = owner,
+            selectedRelease = picked,
+            selectedReleaseCategory = _state.value.selectedReleaseCategory,
+            deviceBuildReleaseIds = deviceBuildReleaseIds(allReleases),
+            installableAssets = installable,
+            primaryAsset = primary,
+            insights = computeReleaseInsights(allReleases, owner),
         )
     }
 
@@ -4115,7 +4143,8 @@ class DetailsViewModel(
                 errorMessage = null,
                 repository = repo,
                 allReleases = releasesRead.releases,
-                releasePlatforms = platformsByRelease(releasesRead.releases),
+                releasePlatforms =
+                    platformsByRelease(releasesRead.releases.ifEmpty { listOfNotNull(sections.selectedRelease) }),
                 deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
                 releaseLines = releaseLines(releasesRead.releases),
                 releasesLoadFailed = releasesRead.failed,
@@ -4224,9 +4253,12 @@ class DetailsViewModel(
             val releasesRead = allReleasesDeferred.await()
             checkForWindowsZip(repo, releasesRead.releases)
             if (!releaseWindowGate.isActive(lease)) return@coroutineScope
-            latestPreviewJob?.cancel()
+            if (!releasesRead.failed) latestPreviewJob?.cancel()
             val installedApp = resolveInitialInstalledApp(allInstalledApps)
-            val sections = resolveReleaseSections(releasesRead.releases, allInstalledApps, installedApp)
+            // Without the list the previewed release stays on the page, so it can still be installed.
+            val knownReleases =
+                if (releasesRead.failed) listOfNotNull(_state.value.selectedRelease) else releasesRead.releases
+            val sections = resolveReleaseSections(knownReleases, allInstalledApps, installedApp)
 
             logger.debug("Loaded repo: ${repo.name}, installedApp: ${sections.installedApp?.packageName}")
             initialLoadCompleted = true
