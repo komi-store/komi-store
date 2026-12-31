@@ -39,6 +39,7 @@ import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.PackageMonitor
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -142,6 +143,44 @@ class InstalledAppsUpdateCheckWindowTest {
                 val row = db.installedAppDao.getAppByPackage(PKG)!!
                 assertFalse(row.isUpdateAvailable)
                 assertNull(row.latestVersion)
+            }
+        }
+
+    @Test
+    fun a_disabled_check_still_settles_a_park_the_device_runs() =
+        runBlocking {
+            val parked = Files.createTempFile("komi-parked", ".apk").toFile()
+            val installed = Files.createTempFile("komi-installed", ".apk").toFile()
+            try {
+                parked.writeText("build")
+                installed.writeText("build")
+                withRepo(InstalledPackageMonitor(versionName = "2.0.0", versionCode = 200L, apkPath = installed.path)) { repo, db ->
+                    db.installedAppDao.insertApp(
+                        app(packageName = PKG, installed = "1.0.0", installedCode = 100L)
+                            .copy(
+                                updateCheckEnabled = false,
+                                isPendingInstall = true,
+                                pendingInstallFilePath = parked.path,
+                                pendingInstallVersion = "2.0.0",
+                                pendingInstallAssetName = "app.apk",
+                            ),
+                    )
+
+                    val updated = repo.checkForUpdates(PKG)
+
+                    assertFalse(updated)
+                    val row = db.installedAppDao.getAppByPackage(PKG)!!
+                    assertFalse(row.isPendingInstall)
+                    assertNull(row.pendingInstallFilePath)
+                    assertEquals("2.0.0", row.installedVersion)
+                    assertEquals(200L, row.installedVersionCode)
+                    assertFalse(row.updateCheckEnabled)
+                    assertNull(row.latestVersion)
+                    assertFalse(parked.exists())
+                }
+            } finally {
+                parked.delete()
+                installed.delete()
             }
         }
 
@@ -271,7 +310,10 @@ class InstalledAppsUpdateCheckWindowTest {
         )
     }
 
-    private suspend fun withRepo(block: suspend (InstalledAppsRepositoryImpl, AppDatabase) -> Unit) {
+    private suspend fun withRepo(
+        packageMonitor: PackageMonitor = NoPackageMonitor,
+        block: suspend (InstalledAppsRepositoryImpl, AppDatabase) -> Unit,
+    ) {
         val db =
             Room
                 .inMemoryDatabaseBuilder<AppDatabase>()
@@ -279,7 +321,7 @@ class InstalledAppsUpdateCheckWindowTest {
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
         try {
-            block(newRepo(db), db)
+            block(newRepo(db, packageMonitor), db)
         } finally {
             db.close()
         }
@@ -290,7 +332,10 @@ class InstalledAppsUpdateCheckWindowTest {
     // host.
     private val offlineProxy = ProxyConfig.Http(host = "127.0.0.1", port = 9)
 
-    private fun newRepo(db: AppDatabase): InstalledAppsRepositoryImpl =
+    private fun newRepo(
+        db: AppDatabase,
+        packageMonitor: PackageMonitor,
+    ): InstalledAppsRepositoryImpl =
         InstalledAppsRepositoryImpl(
             database = db,
             installedAppsDao = db.installedAppDao,
@@ -314,9 +359,25 @@ class InstalledAppsUpdateCheckWindowTest {
                     proxyConfigFlow = MutableStateFlow(offlineProxy),
                     hostTokenRepository = FakeHostTokenRepository(),
                 ),
-            packageMonitor = NoPackageMonitor,
+            packageMonitor = packageMonitor,
             digestVerifier = DesktopDigestVerifier(),
         )
+
+    private class InstalledPackageMonitor(
+        private val versionName: String,
+        private val versionCode: Long,
+        private val apkPath: String,
+    ) : PackageMonitor by NoPackageMonitor {
+        override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo =
+            SystemPackageInfo(
+                packageName = packageName,
+                versionName = versionName,
+                versionCode = versionCode,
+                isInstalled = true,
+                signingFingerprint = null,
+                apkPath = apkPath,
+            )
+    }
 
     private object NoPackageMonitor : PackageMonitor {
         override suspend fun isPackageInstalled(packageName: String): Boolean = false
@@ -414,8 +475,7 @@ class InstalledAppsUpdateCheckWindowTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 

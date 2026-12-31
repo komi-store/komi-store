@@ -78,10 +78,9 @@ class SilentInstallerDispatcher(
     override fun isObtainiumInstalled(): Boolean = androidInstaller.isObtainiumInstalled()
 
     override fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
-    ) = androidInstaller.openInObtainium(repoOwner, repoName, onOpenInstaller)
+    ) = androidInstaller.openInObtainium(repoUrl, onOpenInstaller)
 
     override fun isAppManagerInstalled(): Boolean = androidInstaller.isAppManagerInstalled()
 

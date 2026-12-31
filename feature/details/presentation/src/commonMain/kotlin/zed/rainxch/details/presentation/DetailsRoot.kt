@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,7 @@ import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.utils.RepoIdCodec
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -127,6 +130,7 @@ fun DetailsRoot(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -187,7 +191,12 @@ fun DetailsRoot(
                     }
 
                     is DetailsAction.OpenDeveloperProfile -> {
-                        onNavigateToDeveloperProfile(action.username)
+                        val forgeOwnerUrl = state.repository?.let { RepoIdCodec.forgeOwnerUrlOf(it.id, it.htmlUrl) }
+                        if (forgeOwnerUrl != null) {
+                            runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                        } else {
+                            onNavigateToDeveloperProfile(action.username)
+                        }
                     }
 
                     is DetailsAction.OnMessage -> {
@@ -201,6 +210,7 @@ fun DetailsRoot(
                     }
                 }
             },
+            onOpenInternalMarkdown = onNavigateToMarkdownViewer,
             onTranslateLanguage = state.repository?.let { repo ->
                 { code ->
                     onNavigateToAbout(
@@ -558,6 +568,7 @@ fun DetailsScreen(
     onOpenIssues: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
+    onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -585,7 +596,7 @@ fun DetailsScreen(
         }
 
         if (state.errorMessage != null) {
-            ErrorState(state.errorMessage, onAction)
+            ErrorState(state.errorKind, state.errorMessage, onAction)
 
             return@KomiScaffold
         }
@@ -639,10 +650,7 @@ fun DetailsScreen(
                         .fillMaxWidth()
                         .arrowKeyScroll(listState, autoFocus = true)
                         .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.isMetaPressed || event.isCtrlPressed) &&
-                                event.key == Key.R
-                            ) {
+                            if (event.isRefreshShortcut()) {
                                 onAction(DetailsAction.Refresh)
                                 true
                             } else {
@@ -707,7 +715,9 @@ fun DetailsScreen(
                             about(
                                 readmeMarkdown = state.readmeMarkdown,
                                 readmeLanguage = state.readmeLanguage,
+                                targetLanguageCode = state.readmeTranslationTarget,
                                 onTranslateLanguage = onTranslateLanguage,
+                                onOpenInternalMarkdown = onOpenInternalMarkdown,
                             )
                         }
 
@@ -721,6 +731,9 @@ fun DetailsScreen(
         }
     }
 }
+
+private fun KeyEvent.isRefreshShortcut(): Boolean =
+    type == KeyEventType.KeyDown && (isMetaPressed || isCtrlPressed) && key == Key.R
 
 @Composable
 private fun PullToRefreshHost(
@@ -790,15 +803,17 @@ private fun DetailsActions(
                 },
             ),
         )
-        add(
-            KomiActionRowItem(
-                icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                title = starLabel,
-                onClick = {
-                    onAction(DetailsAction.OnToggleStar)
-                },
-            ),
-        )
+        if (state.repository?.supportsGitHubStars == true) {
+            add(
+                KomiActionRowItem(
+                    icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    title = starLabel,
+                    onClick = {
+                        onAction(DetailsAction.OnToggleStar)
+                    },
+                ),
+            )
+        }
         add(
             KomiActionRowItem(
                 icon = if (state.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,

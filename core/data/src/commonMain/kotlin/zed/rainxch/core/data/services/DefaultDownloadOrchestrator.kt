@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
@@ -197,12 +198,7 @@ class DefaultDownloadOrchestrator(
             kotlinx.coroutines.delay(QUEUE_POLL_DELAY_MS)
         }
 
-        val scopedName =
-            AssetFileName.scoped(
-                owner = spec.repoOwner,
-                repo = spec.repoName,
-                originalName = spec.asset.name,
-            )
+        var scopedName = AssetFileName.scoped(spec.repoOwner, spec.repoName, spec.asset.name)
 
         updateEntry(spec.packageName) {
             it.copy(
@@ -214,13 +210,7 @@ class DefaultDownloadOrchestrator(
 
         suspend fun streamProgress(flow: Flow<DownloadProgress>) {
             flow.collect { progress ->
-                updateEntry(spec.packageName) {
-                    it.copy(
-                        progressPercent = progress.percent,
-                        bytesDownloaded = progress.bytesDownloaded,
-                        totalBytes = progress.totalBytes ?: it.totalBytes,
-                    )
-                }
+                updateEntry(spec.packageName) { it.withProgress(progress) }
             }
         }
 
@@ -271,10 +261,12 @@ class DefaultDownloadOrchestrator(
                     "Orchestrator: ${spec.asset.name} is no longer at ${spec.releaseTag}; " +
                         "the repository now offers it at ${refetched.releaseTag}, retrying"
                 }
+                scopedName = AssetFileName.scoped(refetched.repoOwner, refetched.repoName, refetched.asset.name)
                 updateEntry(spec.packageName) {
                     it.copy(
                         bytesDownloaded = 0L,
                         progressPercent = 0,
+                        assetName = refetched.asset.name,
                         downloadUrl = refetched.asset.downloadUrl,
                         assetSize = refetched.asset.size,
                         assetId = refetched.asset.id,
@@ -617,11 +609,14 @@ class DefaultDownloadOrchestrator(
         }
         if (notify) {
             pendingInstallNotifier.notifyPending(
-                packageName = spec.packageName,
-                repoOwner = spec.repoOwner,
-                repoName = spec.repoName,
-                appName = spec.displayAppName,
-                versionTag = spec.releaseTag,
+                PendingInstallNotice(
+                    packageName = spec.packageName,
+                    repoOwner = spec.repoOwner,
+                    repoName = spec.repoName,
+                    sourceHost = spec.sourceHost,
+                    appName = spec.displayAppName,
+                    versionTag = spec.releaseTag,
+                ),
             )
         }
         updateEntry(spec.packageName) { it.copy(stage = DownloadStage.AwaitingInstall) }
@@ -641,8 +636,7 @@ class DefaultDownloadOrchestrator(
         }
 
     override suspend fun downgradeToDeferred(packageName: String) {
-        val shouldNotify: Boolean
-        val notifySpec: NotifyData?
+        val notice: PendingInstallNotice?
         stateMutex.withLock {
             val existing =
                 _downloads.value[packageName]?.takeUnless { it.installPolicy == InstallPolicy.SaveOnly } ?: return
@@ -656,8 +650,7 @@ class DefaultDownloadOrchestrator(
                                 )
                         )
                     }
-                    shouldNotify = false
-                    notifySpec = null
+                    notice = null
                 }
 
                 DownloadStage.AwaitingInstall -> {
@@ -671,13 +664,13 @@ class DefaultDownloadOrchestrator(
                                 )
                         )
                     }
-                    shouldNotify = needsNotify
-                    notifySpec =
+                    notice =
                         if (needsNotify) {
-                            NotifyData(
+                            PendingInstallNotice(
                                 packageName = existing.packageName,
                                 repoOwner = existing.repoOwner,
                                 repoName = existing.repoName,
+                                sourceHost = existing.sourceHost,
                                 appName = existing.displayAppName,
                                 versionTag = existing.releaseTag,
                             )
@@ -691,29 +684,12 @@ class DefaultDownloadOrchestrator(
                 DownloadStage.Cancelled,
                 DownloadStage.Failed,
                 -> {
-                    shouldNotify = false
-                    notifySpec = null
+                    notice = null
                 }
             }
         }
-        if (shouldNotify && notifySpec != null) {
-            pendingInstallNotifier.notifyPending(
-                packageName = notifySpec.packageName,
-                repoOwner = notifySpec.repoOwner,
-                repoName = notifySpec.repoName,
-                appName = notifySpec.appName,
-                versionTag = notifySpec.versionTag,
-            )
-        }
+        notice?.let(pendingInstallNotifier::notifyPending)
     }
-
-    private data class NotifyData(
-        val packageName: String,
-        val repoOwner: String,
-        val repoName: String,
-        val appName: String,
-        val versionTag: String,
-    )
 
     override suspend fun cancel(packageName: String) {
         val job = stateMutex.withLock { activeJobs.remove(packageName) }
@@ -1013,6 +989,19 @@ class DefaultDownloadOrchestrator(
     }
 
     private fun generateId(): String = Random.nextLong().toULong().toString(36) + Random.nextLong().toULong().toString(36)
+}
+
+private const val COMPLETE_PERCENT = 100
+
+private fun OrchestratedDownload.withProgress(progress: DownloadProgress): OrchestratedDownload {
+    val bytes = progress.bytesDownloaded
+    val total = progress.totalBytes?.takeIf { it > 0L } ?: assetSize.takeIf { it > 0L && bytes <= it }
+    // A mirror can stream without a length. The release size is only an estimate until the downloader finishes.
+    val percent =
+        progress.percent ?: total?.let {
+            (bytes.toDouble() * COMPLETE_PERCENT / it).toInt().coerceAtMost(COMPLETE_PERCENT - 1)
+        }
+    return copy(bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
 }
 
 private val OrchestratedDownload.isSavedArchive: Boolean

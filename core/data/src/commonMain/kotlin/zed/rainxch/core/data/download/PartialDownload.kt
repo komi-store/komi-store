@@ -138,21 +138,35 @@ data class ContentRange(
     val total: Long?,
 ) {
     companion object {
-        fun parse(value: String?): ContentRange? {
-            val body = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            if (!body.substringBefore(' ', "").trim().equals("bytes", ignoreCase = true)) return null
-            val spec = body.substringAfter(' ', "").trim()
-            if (spec.isEmpty()) return null
-            val total = spec.substringAfterLast('/', "").trim().toLongOrNull()
-            val range = spec.substringBefore('/').trim()
-            val start =
-                if (range.startsWith("*")) {
-                    null
-                } else {
-                    range.substringBefore('-').trim().toLongOrNull()
+        private val SPAN = Regex("""bytes +([0-9]+)-([0-9]+)/([0-9]+|\*)""", RegexOption.IGNORE_CASE)
+        private val UNSATISFIED = Regex("""bytes +\*/([0-9]+)""", RegexOption.IGNORE_CASE)
+
+        fun parse(
+            value: String?,
+            expectedSize: Long? = null,
+        ): ContentRange? {
+            val header = value?.trim() ?: return null
+            val span = SPAN.matchEntire(header)
+            return if (span == null) {
+                val total =
+                    UNSATISFIED
+                        .matchEntire(header)
+                        ?.groupValues
+                        ?.last()
+                        ?.toLongOrNull()
+                total?.let { ContentRange(start = null, total = it) }
+            } else {
+                val (first, last, length) = span.destructured
+                val start = first.toLongOrNull()
+                val end = last.toLongOrNull()
+                val total = if (length == "*") expectedSize?.takeIf { it > 0L } else length.toLongOrNull()
+                when {
+                    start == null || end == null || end < start -> null
+                    total == null && length != "*" -> null
+                    total != null && end >= total -> null
+                    else -> ContentRange(start, total)
                 }
-            if (start == null && total == null) return null
-            return ContentRange(start = start, total = total)
+            }
         }
     }
 }
@@ -166,9 +180,13 @@ object RangeRequest {
         contentRange: ContentRange?,
     ): RangeDecision =
         when (statusCode) {
-            206 -> if (contentRange?.start == partLength) RangeDecision.APPEND else RangeDecision.RESTART
+            // A 206 Content-Length describes only this span, not the complete file.
+            206 -> if (contentRange?.start == partLength && contentRange.total != null) RangeDecision.APPEND else RangeDecision.RESTART
+
             416 -> RangeDecision.RESTART
+
             200 -> if (partLength > 0L) RangeDecision.TRUNCATE_REWRITE else RangeDecision.APPEND
+
             else -> RangeDecision.UNEXPECTED
         }
 }

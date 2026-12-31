@@ -31,8 +31,10 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.utils.AssetFileName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -234,6 +236,11 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             )
             assertEquals(OLD_TAG, entry.releaseTag)
             assertEquals(44L, entry.assetId)
+            val scopedName = AssetFileName.scoped(entry.repoOwner, entry.repoName, renamed.name)
+            assertEquals(scopedName, multi.destinations.last())
+            assertEquals(downloader.getDownloadedFilePath(scopedName), entry.filePath)
+            assertEquals(renamed.name, entry.assetName)
+            assertEquals(renamed.name, repo.pendingAssetName)
         }
 
     @Test
@@ -332,6 +339,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
     private class ThrowingOnceMultiSource : MultiSourceDownloader {
         val calls = mutableListOf<String>()
+        val destinations = mutableListOf<String?>()
         val identities = mutableListOf<AssetIdentity?>()
 
         override fun download(
@@ -340,6 +348,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             identity: AssetIdentity?,
         ): Flow<DownloadProgress> {
             calls += githubUrl
+            destinations += suggestedFileName
             identities += identity
             if (githubUrl == OLD_URL) {
                 throw AssetSourceGoneException(404)
@@ -401,6 +410,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         private val tracked: zed.rainxch.core.domain.utils.ResolvedRelease? = null,
     ) : InstalledAppsRepository {
         var pendingPathVersion: String? = null
+        var pendingAssetName: String? = null
         val resolvedPackages = mutableListOf<String>()
 
         override suspend fun resolveTrackedRelease(packageName: String): zed.rainxch.core.domain.utils.ResolvedRelease? {
@@ -424,6 +434,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             assetDigest: String?,
         ) {
             pendingPathVersion = version
+            pendingAssetName = assetName
         }
 
         override suspend fun discardParkedInstall(
@@ -551,14 +562,8 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
     private class RecordingNotifier : PendingInstallNotifier {
         val versionTags = mutableListOf<String>()
 
-        override fun notifyPending(
-            packageName: String,
-            repoOwner: String,
-            repoName: String,
-            appName: String,
-            versionTag: String,
-        ) {
-            versionTags += versionTag
+        override fun notifyPending(notice: PendingInstallNotice) {
+            versionTags += notice.versionTag
         }
 
         override fun clearPending(packageName: String) = Unit
@@ -585,8 +590,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 

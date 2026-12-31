@@ -2,12 +2,15 @@ package zed.rainxch.search.data.utils
 
 import zed.rainxch.core.data.dto.GithubOwnerNetworkModel
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SearchFallbackPolicyTest {
@@ -173,6 +176,18 @@ class SearchFallbackPolicyTest {
             "stars:>100 in:name,description archived:false fork:true",
             buildGithubSearchQuery("  ", languageQueryValue = null),
         )
+    }
+
+    @Test
+    fun only_a_missing_forge_repo_counts_as_no_match() {
+        assertEquals("repo", Result.success("repo").getOrNullIfNotFound())
+        assertNull(Result.failure<String>(HttpStatusException(404, "Not Found")).getOrNullIfNotFound())
+        assertFailsWith<HttpStatusException> {
+            Result.failure<String>(HttpStatusException(503, "Service Unavailable")).getOrNullIfNotFound()
+        }
+        assertFailsWith<IllegalStateException> {
+            Result.failure<String>(IllegalStateException("offline")).getOrNullIfNotFound()
+        }
     }
 
     private fun page(repos: List<GithubRepoSummary>): PaginatedDiscoveryRepositories =

@@ -92,6 +92,8 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.domain.system.VerificationResult
 import zed.rainxch.details.domain.util.VersionHelper
+import zed.rainxch.details.presentation.components.states.ErrorKind
+import zed.rainxch.details.presentation.components.states.toErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -102,6 +104,7 @@ import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.hasCurrentInstaller
 import zed.rainxch.details.presentation.utils.likelyWindowsZips
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
@@ -1646,11 +1649,9 @@ class DetailsViewModel(
     }
 
     private fun openObtainium() {
-        val repo = _state.value.repository
-        repo?.owner?.login?.let {
+        _state.value.repository?.let { repo ->
             installer.openInObtainium(
-                repoOwner = it,
-                repoName = repo.name,
+                repoUrl = repo.htmlUrl,
                 onOpenInstaller = {
                     viewModelScope.launch {
                         _events.send(
@@ -1709,7 +1710,9 @@ class DetailsViewModel(
         viewModelScope.launch {
             _state.value.repository?.let { repo ->
                 runCatching {
-                    shareManager.shareText("https://github-store.org/app?repo=${repo.fullName}")
+                    // The website only opens GitHub repos.
+                    val link = if (repo.sourceHost == null) "https://github-store.org/app?repo=${repo.fullName}" else repo.htmlUrl
+                    shareManager.shareText(link)
                 }.onFailure { t ->
                     logger.error("Failed to share link: ${t.message}")
                     _events.send(
@@ -1775,7 +1778,7 @@ class DetailsViewModel(
 
     private fun toggleStar() {
         viewModelScope.launch {
-            val repo = _state.value.repository ?: return@launch
+            val repo = _state.value.repository?.takeIf { it.supportsGitHubStars } ?: return@launch
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
                 return@launch
@@ -1898,44 +1901,53 @@ class DetailsViewModel(
                 return
             }
 
-            if (!ignoreDowngrade &&
-                installedApp != null &&
-                !installedApp.isPendingInstall &&
-                VersionHelper.normalizeVersion(release.tagName) !=
-                VersionHelper.normalizeVersion(
-                    installedApp.installedVersion,
-                ) &&
-                platform == Platform.ANDROID
-            ) {
-                val isDowngrade =
-                    VersionHelper.isDowngradeVersion(
-                        candidate = release.tagName,
-                        current = installedApp.installedVersion,
-                        allReleases = _state.value.allReleases,
+            if (!ignoreDowngrade && installedApp != null && isDowngrade(installedApp, release.tagName)) {
+                _state.update {
+                    it.copy(
+                        downgradeWarning =
+                            DowngradeWarning(
+                                packageName = installedApp.packageName,
+                                currentVersion = installedApp.installedVersion,
+                                targetVersion = release.tagName,
+                            ),
                     )
-
-                if (isDowngrade) {
-                    _state.update {
-                        it.copy(
-                            downgradeWarning =
-                                DowngradeWarning(
-                                    packageName = installedApp.packageName,
-                                    currentVersion = installedApp.installedVersion,
-                                    targetVersion = release.tagName,
-                                ),
-                        )
-                    }
-                    return
                 }
+                return
             }
+
+            // The parked download belongs to a tracked row; saving it as a new app would reset its settings.
+            val installsParkedBuild =
+                installedApp?.isPendingInstall == true &&
+                    installedApp.pendingInstallVersion == release.tagName &&
+                    installedApp.pendingInstallAssetName == primary.name
 
             installAsset(
                 downloadUrl = primary.downloadUrl,
                 assetName = primary.name,
                 sizeBytes = primary.size,
                 releaseTag = release.tagName,
+                isUpdate = installsParkedBuild,
             )
         }
+    }
+
+    private fun isDowngrade(
+        installedApp: InstalledApp,
+        releaseTag: String,
+    ): Boolean {
+        val parkedVersion = installedApp.pendingInstallVersion
+        // An install started here records its version at once, so while it is pending that version proves nothing.
+        val installedVersionIsReal =
+            !installedApp.isPendingInstall ||
+                (parkedVersion != null && parkedVersion != installedApp.installedVersion)
+        return platform == Platform.ANDROID &&
+            installedVersionIsReal &&
+            VersionHelper.normalizeVersion(releaseTag) != VersionHelper.normalizeVersion(installedApp.installedVersion) &&
+            VersionHelper.isDowngradeVersion(
+                candidate = releaseTag,
+                current = installedApp.installedVersion,
+                allReleases = _state.value.allReleases,
+            )
     }
 
     private fun saveArchive(
@@ -2930,8 +2942,10 @@ class DetailsViewModel(
                             false
                         }
                     }
+                val supportsStars = sourceHostParam == null && repo.supportsGitHubStars
                 val isStarredDeferred =
                     async {
+                        if (!supportsStars) return@async false
                         try {
                             starredRepository.isStarred(repo.id)
                         } catch (_: RateLimitException) {
@@ -2958,7 +2972,7 @@ class DetailsViewModel(
                     )
 
                 // The local table only knows the last sync, so a star added elsewhere can be missing.
-                if (sourceHostParam == null && isStarred != true) {
+                if (supportsStars && isStarred != true) {
                     starCheckJob =
                         launch {
                             val starredOnGitHub =
@@ -3061,6 +3075,7 @@ class DetailsViewModel(
 
                             dbApps.map { dbApp ->
                                 if (dbApp.isPendingInstall &&
+                                    dbApp.pendingInstallFilePath == null &&
                                     packageMonitor.isPackageInstalled(dbApp.packageName)
                                 ) {
                                     installedAppsRepository.updatePendingStatus(
@@ -3187,7 +3202,7 @@ class DetailsViewModel(
                         isAppManagerAvailable = isAppManagerAvailable,
                         isAppManagerEnabled = isAppManagerEnabled,
                         installedApp = installedApp,
-                        deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
+                        deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode()),
                         isComingFromUpdate = isComingFromUpdate,
                         stalledStableSinceDays = insights.stalledStableSinceDays,
                         mergedChangelog = insights.mergedChangelog,
@@ -3227,6 +3242,7 @@ class DetailsViewModel(
                     _state.value.copy(
                         isLoading = false,
                         errorMessage = message,
+                        errorKind = ErrorKind.RATE_LIMIT,
                     )
             } catch (e: CancellationException) {
                 throw e
@@ -3235,7 +3251,8 @@ class DetailsViewModel(
                 _state.value =
                     _state.value.copy(
                         isLoading = false,
-                        errorMessage = t.message ?: getString(Res.string.failed_to_load_details),
+                        errorMessage = getString(Res.string.failed_to_load_details),
+                        errorKind = t.toErrorKind(),
                     )
             }
         }
@@ -3556,7 +3573,7 @@ class DetailsViewModel(
                 aboutTranslationJob =
                     translateContent(
                         text = readme,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
                         getCurrentState = { _state.value.aboutTranslation },
                         notifyFailure = false,
@@ -3578,7 +3595,7 @@ class DetailsViewModel(
                 whatsNewTranslationJob =
                     translateContent(
                         text = releaseNotes,
-                        targetLanguageCode = target,
+                        targetLanguageCode = deviceTranslationTarget(target),
                         updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
                         getCurrentState = { _state.value.whatsNewTranslation },
                         notifyFailure = false,

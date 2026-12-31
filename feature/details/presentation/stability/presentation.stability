@@ -782,6 +782,16 @@ private fun zed.rainxch.details.presentation.components.rememberTilt(active: kot
     - active: STABLE (primitive type)
 
 @Composable
+private fun zed.rainxch.details.presentation.components.sections.AboutHeader(readmeLanguage: kotlin.String?, showTranslateButton: kotlin.Boolean, onTranslateClick: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - readmeLanguage: STABLE (class with no mutable properties)
+    - showTranslateButton: STABLE (primitive type)
+    - onTranslateClick: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 private fun zed.rainxch.details.presentation.components.sections.ChannelChip(label: kotlin.String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, onClick: kotlin.Function0<kotlin.Unit>, contentDescriptionText: kotlin.String?): kotlin.Unit
   skippable: true
   restartable: true
@@ -866,10 +876,11 @@ private fun zed.rainxch.details.presentation.components.sections.rememberChipPul
     - active: STABLE (primitive type)
 
 @Composable
-public fun zed.rainxch.details.presentation.components.states.ErrorState(errorMessage: kotlin.String, onAction: kotlin.Function1<zed.rainxch.details.presentation.DetailsAction, kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.details.presentation.components.states.ErrorState(kind: zed.rainxch.details.presentation.components.states.ErrorKind, errorMessage: kotlin.String, onAction: kotlin.Function1<zed.rainxch.details.presentation.DetailsAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
+    - kind: STABLE (class with no mutable properties)
     - errorMessage: STABLE (String is immutable)
     - onAction: STABLE (function type)
 
@@ -929,6 +940,26 @@ public fun zed.rainxch.details.presentation.utils.asText(): kotlin.String
   params:
 
 @Composable
+private fun zed.rainxch.details.presentation.whatsnew.ReleaseEntryHeader(release: zed.rainxch.details.presentation.model.WhatsNewReleaseUi, defaultTargetLanguageCode: kotlin.String, onAction: kotlin.Function1<zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - release: STABLE (marked @Stable or @Immutable)
+    - defaultTargetLanguageCode: STABLE (String is immutable)
+    - onAction: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.details.presentation.whatsnew.ReleaseTranslationBar(release: zed.rainxch.details.presentation.model.WhatsNewReleaseUi, defaultTargetLanguageCode: kotlin.String, onAction: kotlin.Function1<zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - release: STABLE (marked @Stable or @Immutable)
+    - defaultTargetLanguageCode: STABLE (String is immutable)
+    - onAction: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 public fun zed.rainxch.details.presentation.whatsnew.WhatsNewRoot(repositoryId: kotlin.Long, owner: kotlin.String, repo: kotlin.String, sourceHost: kotlin.String?, onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel): kotlin.Unit
   skippable: true
   restartable: true
@@ -941,16 +972,12 @@ public fun zed.rainxch.details.presentation.whatsnew.WhatsNewRoot(repositoryId: 
     - viewModel: UNSTABLE (has mutable properties or unstable members)
 
 @Composable
-private fun zed.rainxch.details.presentation.whatsnew.WhatsNewScreen(state: zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewState, onBack: kotlin.Function0<kotlin.Unit>, onTranslate: kotlin.Function1<kotlin.String, kotlin.Unit>, onToggleTranslation: kotlin.Function0<kotlin.Unit>, onPickLanguage: kotlin.Function0<kotlin.Unit>, onDismissLanguagePicker: kotlin.Function0<kotlin.Unit>, onLanguageQueryChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onClearTranslation: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.details.presentation.whatsnew.WhatsNewScreen(state: zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewState, onBack: kotlin.Function0<kotlin.Unit>, onAction: kotlin.Function1<zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - onBack: STABLE (function type)
-    - onTranslate: STABLE (function type)
-    - onToggleTranslation: STABLE (function type)
-    - onPickLanguage: STABLE (function type)
-    - onDismissLanguagePicker: STABLE (function type)
-    - onLanguageQueryChange: STABLE (function type)
-    - onClearTranslation: STABLE (function type)
+    - onAction: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
 

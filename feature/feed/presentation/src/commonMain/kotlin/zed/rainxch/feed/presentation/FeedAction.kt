@@ -29,6 +29,10 @@ sealed interface FeedAction {
         val category: FeedCategory,
     ) : FeedAction
 
+    data class OnReposVisible(
+        val repoIds: List<Long>,
+    ) : FeedAction
+
     data class OnRepoClick(
         val repo: GithubRepoSummaryUi,
     ) : FeedAction

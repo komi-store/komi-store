@@ -38,6 +38,7 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.core.presentation.utils.toUi
 import zed.rainxch.domain.repository.SearchHistoryRepository
 import zed.rainxch.domain.repository.SearchRepository
@@ -538,18 +539,21 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
+                            hasMorePages = false,
                             errorMessage = message,
                         )
                     }
                 } catch (e: CancellationException) {
                     logger.debug("Search cancelled (expected): ${e.message}")
                 } catch (e: Exception) {
-                    logger.error("Search failed: ${e.message}")
+                    logger.error("Search failed", e)
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            errorMessage = e.message ?: getString(Res.string.search_failed),
+                            // Otherwise the load-more check repeats the failed request without end.
+                            hasMorePages = false,
+                            errorMessage = e.toLoadErrorMessage(Res.string.search_failed),
                         )
                     }
                 }
@@ -644,7 +648,10 @@ class SearchViewModel(
             is SearchAction.OnShareClick -> {
                 viewModelScope.launch {
                     runCatching {
-                        shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
+                        // The website only opens GitHub repos.
+                        val repo = action.repo
+                        val link = if (repo.sourceHost == null) "https://github-store.org/app?repo=${repo.fullName}" else repo.htmlUrl
+                        shareManager.shareText(link)
                     }.onFailure { t ->
                         if (t is CancellationException) throw t
                         logger.error("Failed to share link: ${t.message}")

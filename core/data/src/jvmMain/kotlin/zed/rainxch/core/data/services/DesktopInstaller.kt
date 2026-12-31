@@ -14,6 +14,7 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.utils.AssetArchitectureMatcher
 import zed.rainxch.core.domain.utils.AssetSelector
+import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.core.domain.utils.windowsInstallerExtensions
 import java.awt.Desktop
@@ -45,8 +46,7 @@ class DesktopInstaller(
     override fun isObtainiumInstalled(): Boolean = false
 
     override fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
     ) {
     }
@@ -85,17 +85,20 @@ class DesktopInstaller(
                 }
 
                 Platform.LINUX -> {
-                    name.endsWith(".appimage") ||
-                        name.endsWith(".deb") ||
-                        name.endsWith(".rpm") ||
-                        name.endsWith(".pkg.tar.zst")
+                    isLinuxInstaller(name)
                 }
             }
 
         if (!hasValidExtension) return false
 
-        return isArchitectureCompatible(name, systemArchitecture)
+        return AssetArchitectureMatcher.isCompatible(name, systemArchitecture) || runsUnderRosetta(name)
     }
+
+    // Until macOS 28, an Apple Silicon Mac also runs Intel apps.
+    private fun runsUnderRosetta(assetName: String): Boolean =
+        platform == Platform.MACOS &&
+            systemArchitecture == SystemArchitecture.AARCH64 &&
+            AssetArchitectureMatcher.detectArchitecture(assetName) == SystemArchitecture.X86_64
 
     override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? {
         if (assets.isEmpty()) return null
@@ -135,13 +138,11 @@ class DesktopInstaller(
 
         val compatibleAssets =
             assets.filter { asset ->
-                isArchitectureCompatible(asset.name.lowercase(), systemArchitecture)
+                AssetArchitectureMatcher.isCompatible(asset.name, systemArchitecture)
             }
 
-        val assetsToConsider = compatibleAssets.ifEmpty { assets }
-
         return AssetSelector.choose(
-            assets = assetsToConsider,
+            assets = compatibleAssets.ifEmpty { assets.filter { isAssetInstallable(it.name) } },
             deviceArch = systemArchitecture,
             extensionPriority = priority,
         )
@@ -357,27 +358,6 @@ class DesktopInstaller(
         } catch (_: Exception) {
             false
         }
-
-    private fun isArchitectureCompatible(
-        assetName: String,
-        systemArch: SystemArchitecture,
-    ): Boolean {
-        val name = assetName.lowercase()
-
-        if (platform == Platform.MACOS) {
-            if (name.contains("universal") || name.contains("darwin")) {
-                return true
-            }
-
-            if ((name.endsWith(".dmg") || name.endsWith(".pkg")) &&
-                !listOf("x86_64", "amd64", "arm64", "aarch64").any { name.contains(it) }
-            ) {
-                return true
-            }
-        }
-
-        return AssetArchitectureMatcher.isCompatible(name, systemArch)
-    }
 
     override suspend fun isSupported(extOrMime: String): Boolean {
         val ext = extOrMime.lowercase().removePrefix(".")

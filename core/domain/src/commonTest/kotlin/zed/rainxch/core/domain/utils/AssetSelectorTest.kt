@@ -175,6 +175,23 @@ class AssetSelectorTest {
     }
 
     @Test
+    fun unmarked_phone_apk_beats_larger_tv_build_of_the_same_abi() {
+        val phone = asset("ani-6.2.0-arm64-v8a.apk")
+        val tv = asset("ani-tv-6.2.0-arm64-v8a.apk", size = 2_000L)
+        assertEquals(phone.name, pick(listOf(tv, phone)))
+        assertEquals(tv.name, pick(listOf(tv)))
+    }
+
+    @Test
+    fun tv_markers_require_complete_apk_tokens() {
+        assertEquals(0, AssetSelector.deviceVariantRank("shadowsocks-tv-universal-5.3.3.apk"))
+        assertEquals(0, AssetSelector.deviceVariantRank("app_AndroidTV_arm64.apk"))
+        assertEquals(1, AssetSelector.deviceVariantRank("SmartTubeTV-universal.apk"))
+        assertEquals(1, AssetSelector.deviceVariantRank("tvbrowser-arm64.apk"))
+        assertEquals(1, AssetSelector.deviceVariantRank("app-tv.AppImage"))
+    }
+
+    @Test
     fun native_abi_outranks_the_mobile_preference() {
         val assets =
             listOf(
@@ -240,6 +257,18 @@ class AssetSelectorTest {
                 asset("task_3.51.1_linux_riscv64.apk", size = 14_700_000L),
             )
         assertEquals("task_3.51.1_linux_arm64.apk", pick(assets, arch = SystemArchitecture.AARCH64))
+    }
+
+    @Test
+    fun real_localsend_apk_set_picks_arm64v8_over_larger_google_play_build() {
+        val assets =
+            listOf(
+                asset("LocalSend-1.19.1-android-arm32v7.apk", size = 40_000_000L),
+                asset("LocalSend-1.19.1-android-arm64v8.apk", size = 47_000_000L),
+                asset("LocalSend-1.19.1-android-google-play.apk", size = 129_000_000L),
+                asset("LocalSend-1.19.1-android-x64.apk", size = 49_000_000L),
+            )
+        assertEquals("LocalSend-1.19.1-android-arm64v8.apk", pick(assets))
     }
 
     @Test
