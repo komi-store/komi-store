@@ -1111,7 +1111,7 @@ class DetailsViewModel(
                         packageName = app.packageName,
                         enabled = newValue,
                     )
-                    val isAnswered = isChannelAnsweredByFreshList(app.packageName)
+                    val isAnswered = tryCheckWithFreshList(app.packageName)
                     val releases = _state.value.allReleases
                     if (releases.isNotEmpty()) {
                         applyChannelToggleWithReleases(app = app, includePreReleases = newValue, releases = releases)
@@ -1132,7 +1132,7 @@ class DetailsViewModel(
     }
 
     // Without a connection the list on screen is an old copy, and that must not decide about a known update.
-    private suspend fun isChannelAnsweredByFreshList(packageName: String): Boolean {
+    private suspend fun tryCheckWithFreshList(packageName: String): Boolean {
         val fresh =
             _state.value.repository
                 ?.let { detailsRepository.getCachedReleases(it.owner.login, it.name, sourceHostParam) }
