@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.apps.presentation.components.AdvancedAppSettingsBottomSheet
@@ -81,6 +82,7 @@ import zed.rainxch.githubstore.core.presentation.res.confirm_discard_pending_tit
 import zed.rainxch.githubstore.core.presentation.res.confirm_uninstall_message
 import zed.rainxch.githubstore.core.presentation.res.confirm_uninstall_title
 import zed.rainxch.githubstore.core.presentation.res.discard_pending_install
+import zed.rainxch.githubstore.core.presentation.res.external_import_undo_action
 import zed.rainxch.githubstore.core.presentation.res.last_checked
 import zed.rainxch.githubstore.core.presentation.res.no_apps_found
 import zed.rainxch.githubstore.core.presentation.res.search_your_apps
@@ -123,6 +125,16 @@ fun AppsRoot(
             is AppsEvent.ShowSuccess -> {
                 coroutineScope.launch {
                     toastState.success(event.message)
+                }
+            }
+
+            is AppsEvent.ShowRemovedFromLibrary -> {
+                coroutineScope.launch {
+                    toastState.success(
+                        message = event.message,
+                        actionLabel = getString(Res.string.external_import_undo_action),
+                        onAction = { viewModel.onAction(AppsAction.OnUndoRemoveFromLibrary(event.removed)) },
+                    )
                 }
             }
 

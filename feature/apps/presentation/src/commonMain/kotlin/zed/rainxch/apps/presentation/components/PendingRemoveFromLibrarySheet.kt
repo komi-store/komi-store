@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.apps.presentation.AppsAction
 import zed.rainxch.apps.presentation.model.InstalledAppUi
-import zed.rainxch.apps.presentation.res.apps_remove_from_library_dialog_body
 import zed.rainxch.apps.presentation.res.apps_remove_from_library_dialog_confirm
 import zed.rainxch.apps.presentation.res.apps_remove_from_library_dialog_title
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -19,6 +18,7 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.cancel
+import zed.rainxch.githubstore.core.presentation.res.remove_from_library_message
 import zed.rainxch.apps.presentation.res.Res as AppsRes
 
 @Composable
@@ -54,7 +54,7 @@ fun PendingRemoveFromLibrarySheet(
         },
     ) {
         KomiText(
-            text = stringResource(AppsRes.string.apps_remove_from_library_dialog_body, app.appName),
+            text = stringResource(Res.string.remove_from_library_message, app.appName),
             role = KomiTextRole.Body,
         )
     }

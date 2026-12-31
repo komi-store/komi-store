@@ -60,6 +60,7 @@ import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
 import zed.rainxch.core.domain.system.SystemInstallReconcileResult
 import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.use_cases.RemovedLibraryApp
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
@@ -628,6 +629,33 @@ class AppsListDeriverTest {
         }
 
     @Test
+    fun undoAfterRemoveFromLibrarySavesTheRowAndRemovesTheSkip() =
+        runBlocking {
+            val events = CopyOnWriteArrayList<String>()
+            val domain = sampleDomainApp("com.demo.alpha", "Alpha App", repoId = 10L, isUpdateAvailable = false)
+            val vm =
+                createAppsViewModel(
+                    appsFlow = MutableStateFlow(listOf(domain)),
+                    downloadsFlow = MutableStateFlow(emptyMap()),
+                    derivationDispatcher = Dispatchers.Default,
+                    listDeriver = AppsListDeriver(),
+                    progressCoalesceWindowMs = 15L,
+                    onSaveInstalled = { events += "save:${it.packageName}" },
+                    onUnlink = { events += "unlink" },
+                )
+            val store = attachToStore(vm)
+            try {
+                vm.onAction(AppsAction.OnUndoRemoveFromLibrary(RemovedLibraryApp(row = domain, decision = null)))
+                withTimeout(5_000L) {
+                    while ("unlink" !in events) delay(10L)
+                }
+                assertEquals(listOf("save:com.demo.alpha", "unlink"), events.toList())
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
     fun removeFromLibraryRunsDiscardThenDeleteThenSkipInOrder() =
         runBlocking {
             val events = CopyOnWriteArrayList<String>()
@@ -924,6 +952,8 @@ class AppsListDeriverTest {
         installedRow: (String) -> InstalledApp? = { null },
         onDiscardParked: (String, String?) -> Unit = { _, _ -> },
         onDeleteInstalled: (String) -> Unit = { _ -> },
+        onSaveInstalled: (InstalledApp) -> Unit = { _ -> },
+        onUnlink: (String) -> Unit = { _ -> },
         onSkipPackage: (String, Boolean) -> Unit = { _, _ -> },
         onOrchestratorDiscard: (String) -> Unit = { _ -> },
         onOrchestratorDowngrade: (String) -> Unit = { _ -> },
@@ -960,6 +990,11 @@ class AppsListDeriverTest {
                     "discardParkedInstall" -> {
                         onDiscardParked(args[0] as String, args[1] as String?)
                         ParkedInstallDisposal.Discarded
+                    }
+
+                    "saveInstalledApp" -> {
+                        onSaveInstalled(args[0] as InstalledApp)
+                        Unit
                     }
 
                     "deleteInstalledApp" -> {
@@ -1012,6 +1047,11 @@ class AppsListDeriverTest {
                 when (method.name) {
                     "pendingCandidateCountFlow" -> {
                         flowOf(0)
+                    }
+
+                    "unlink" -> {
+                        onUnlink(args[0] as String)
+                        Unit
                     }
 
                     "skipPackage" -> {

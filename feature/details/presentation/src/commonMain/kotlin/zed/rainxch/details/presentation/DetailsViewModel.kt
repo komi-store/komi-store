@@ -88,7 +88,10 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.phase
+import zed.rainxch.core.domain.use_cases.RemovedLibraryApp
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.use_cases.removeFromLibrary
+import zed.rainxch.core.domain.use_cases.undoRemoveFromLibrary
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
@@ -124,7 +127,6 @@ import zed.rainxch.details.presentation.model.SigningKeyWarning
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.res.details_remove_from_library_failure
-import zed.rainxch.details.presentation.res.details_remove_from_library_success
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
 import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.hasCurrentInstaller
@@ -137,6 +139,7 @@ import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
 import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
 import zed.rainxch.githubstore.core.presentation.res.archive_save_failed
 import zed.rainxch.githubstore.core.presentation.res.archive_saved
+import zed.rainxch.githubstore.core.presentation.res.external_import_undo_failed
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load_details
 import zed.rainxch.githubstore.core.presentation.res.failed_to_open_app
@@ -148,6 +151,7 @@ import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded_retry_in
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded_signin_hint
 import zed.rainxch.githubstore.core.presentation.res.releases_unavailable_temporarily
+import zed.rainxch.githubstore.core.presentation.res.remove_from_library_done
 import zed.rainxch.githubstore.core.presentation.res.removed_from_favourites
 import zed.rainxch.githubstore.core.presentation.res.star_added
 import zed.rainxch.githubstore.core.presentation.res.star_removed
@@ -463,16 +467,14 @@ class DetailsViewModel(
                 } catch (e: Exception) {
                     logger.warn("Failed to discard in-flight download for $packageName: ${e.message}")
                 }
-                installedApp.pendingInstallFilePath?.let { pendingPath ->
-                    installedAppsRepository.discardParkedInstall(packageName, pendingPath)
-                }
-                installedAppsRepository.deleteInstalledApp(packageName)
-                externalImportRepository.unlink(packageName)
-                externalImportRepository.skipPackage(packageName, neverAsk = true)
+                val removed = installedAppsRepository.removeFromLibrary(packageName, externalImportRepository)
+                val message = getString(Res.string.remove_from_library_done, installedApp.appName)
                 _events.send(
-                    DetailsEvent.OnMessage(
-                        getString(DetailsRes.string.details_remove_from_library_success),
-                    ),
+                    if (removed != null) {
+                        DetailsEvent.OnRemovedFromLibrary(message, removed)
+                    } else {
+                        DetailsEvent.OnMessage(message)
+                    },
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -483,6 +485,19 @@ class DetailsViewModel(
                         getString(DetailsRes.string.details_remove_from_library_failure),
                     ),
                 )
+            }
+        }
+    }
+
+    private fun undoRemoveFromLibrary(removed: RemovedLibraryApp) {
+        sceneScope.launch {
+            try {
+                installedAppsRepository.undoRemoveFromLibrary(removed, externalImportRepository)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Undo of the removal failed for ${removed.row.packageName}: ${e.message}")
+                _events.send(DetailsEvent.OnMessage(getString(Res.string.external_import_undo_failed)))
             }
         }
     }
@@ -598,6 +613,10 @@ class DetailsViewModel(
 
             DetailsAction.OnConfirmUnlinkExternalApp -> {
                 confirmUnlinkExternalApp()
+            }
+
+            is DetailsAction.OnUndoRemoveFromLibrary -> {
+                undoRemoveFromLibrary(action.removed)
             }
 
             is DetailsAction.DownloadAsset -> {

@@ -115,7 +115,6 @@ import zed.rainxch.details.presentation.components.sections.whatsNew
 import zed.rainxch.details.presentation.components.states.ErrorState
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.details.presentation.res.Res as DetailsRes
-import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_body
 import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_confirm
 import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_title
 import zed.rainxch.details.presentation.res.details_remove_from_library_menu
@@ -161,6 +160,16 @@ fun DetailsRoot(
             is DetailsEvent.OnMessage -> {
                 coroutineScope.launch {
                     toastState.show(event.message)
+                }
+            }
+
+            is DetailsEvent.OnRemovedFromLibrary -> {
+                coroutineScope.launch {
+                    toastState.show(
+                        message = event.message,
+                        actionLabel = getString(Res.string.external_import_undo_action),
+                        onAction = { viewModel.onAction(DetailsAction.OnUndoRemoveFromLibrary(event.removed)) },
+                    )
                 }
             }
 
@@ -511,7 +520,7 @@ fun DetailsRoot(
                 text = {
                     KomiText(
                         text = stringResource(
-              DetailsRes.string.details_remove_from_library_dialog_body,
+                            Res.string.remove_from_library_message,
                             appName
                         ),
                         role = KomiTextRole.Body,
