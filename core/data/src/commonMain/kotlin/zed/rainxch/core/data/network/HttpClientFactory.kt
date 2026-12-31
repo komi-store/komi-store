@@ -32,6 +32,8 @@ expect fun createPlatformHttpClient(
 
 internal const val DEFAULT_USER_AGENT = "GithubStore/1.0 (KMP)"
 internal const val GITHUB_API_VERSION_HEADER = "X-GitHub-Api-Version"
+private const val GITHUB_SOCKET_TIMEOUT_MS = 30_000L
+private const val GITHUB_REQUEST_TIMEOUT_MS = 120_000L
 internal val OFFICIAL_GITHUB_HOSTS: Set<String> =
     setOf(
         "api.github.com",
@@ -103,9 +105,9 @@ private fun HttpClientConfig<*>.configureGitHubClient(
     }
 
     install(HttpTimeout) {
-        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+        requestTimeoutMillis = GITHUB_REQUEST_TIMEOUT_MS
         connectTimeoutMillis = 30_000
-        socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+        socketTimeoutMillis = GITHUB_SOCKET_TIMEOUT_MS
     }
 
     install(HttpRedirect) {

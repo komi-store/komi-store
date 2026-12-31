@@ -3,6 +3,8 @@ package zed.rainxch.core.data.network
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeoutCapability
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
@@ -332,6 +334,33 @@ class RateLimitMetadataTest {
                 assertNull(error.retryAfterSeconds)
                 assertEquals("Wed, 21 Oct 2015 07:27:00 GMT", error.httpDateHeader)
                 assertNull(repository.getCurrentRateLimit())
+            } finally {
+                client.close()
+                baseClient.close()
+            }
+        }
+
+    @Test
+    fun github_requests_do_not_wait_forever_for_an_answer() =
+        runBlocking {
+            var timeouts: HttpTimeoutConfig? = null
+            val baseClient =
+                HttpClient(
+                    MockEngine { request ->
+                        timeouts = request.getCapabilityOrNull(HttpTimeoutCapability)
+                        respond("{}", HttpStatusCode.OK)
+                    },
+                )
+            val client =
+                createGitHubHttpClientForTesting(
+                    baseClient = baseClient,
+                    tokenStore = FakeTokenStore("gho_token"),
+                    rateLimitRepository = FakeRateLimitRepository(),
+                )
+            try {
+                client.get("https://api.github.com/repos/a/b")
+                assertEquals(30_000L, timeouts?.socketTimeoutMillis)
+                assertEquals(120_000L, timeouts?.requestTimeoutMillis)
             } finally {
                 client.close()
                 baseClient.close()
