@@ -350,6 +350,42 @@ class DetailsExternalDownloadHostTest {
             }
         }
 
+    @Test
+    fun closingTheSameAppInAnotherTabLeavesTheDownloadAlone() =
+        runBlocking<Unit> {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val vm = createDetailsViewModel(orchestrator = orchestrator, appScope = appScope)
+            val otherTab = createDetailsViewModel(orchestrator = orchestrator, appScope = appScope)
+            val store = attachToStore(vm)
+            val otherStore = attachToStore(otherTab)
+            val collectJob =
+                launch {
+                    launch { vm.state.collect {} }
+                    launch { otherTab.state.collect {} }
+                }
+            try {
+                withTimeout(5_000L) {
+                    vm.state.first { it.primaryAsset != null && !it.areSectionsPending }
+                    otherTab.state.first { it.primaryAsset != null && !it.areSectionsPending }
+                }
+                vm.onAction(DetailsAction.InstallPrimary)
+                val enqueued = withTimeout(5_000L) { orchestrator.enqueuedSignal.await() }
+
+                otherStore.clear()
+                delay(80L)
+                assertFalse(orchestrator.deferredSignal.isCompleted, "The download belongs to the page in the first tab")
+
+                store.clear()
+                assertEquals(enqueued.packageName, withTimeout(5_000L) { orchestrator.deferredSignal.await() })
+            } finally {
+                collectJob.cancel()
+                otherStore.clear()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
     private fun previewOnlyDetailsRepo(release: GithubRelease): DetailsRepository =
         object : DetailsRepository by stubDetailsRepo(sampleRepo(), release) {
             override suspend fun getLatestPublishedRelease(
@@ -709,6 +745,7 @@ private class RecordingExternalOrchestrator : DownloadOrchestrator {
 
     val enqueuedSignal = CompletableDeferred<DownloadSpec>()
     val cancelSignal = CompletableDeferred<String>()
+    val deferredSignal = CompletableDeferred<String>()
     val cancelledPackages = CopyOnWriteArrayList<String>()
     val dismissedPackages = CopyOnWriteArrayList<String>()
 
@@ -754,7 +791,9 @@ private class RecordingExternalOrchestrator : DownloadOrchestrator {
         return entry.id
     }
 
-    override suspend fun downgradeToDeferred(packageName: String) = Unit
+    override suspend fun downgradeToDeferred(packageName: String) {
+        deferredSignal.complete(packageName)
+    }
 
     override suspend fun cancel(packageName: String) {
         cancelledPackages.add(packageName)

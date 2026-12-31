@@ -181,6 +181,7 @@ class DetailsApkGateTest {
             }
         }
 
+    @Suppress("LongParameterList")
     private class TestEnv(
         val vm: DetailsViewModel,
         val store: ViewModelStore,

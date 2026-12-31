@@ -16,7 +16,6 @@ internal data class SmartInstallButtonState(
     val isInstalled: Boolean,
     val normInstalled: String?,
     val normSelected: String?,
-    val displaySelected: String?,
     val isSameVersionInstalled: Boolean,
     val isOtherVariant: Boolean,
     val showUpdateAffordance: Boolean,
@@ -24,7 +23,10 @@ internal data class SmartInstallButtonState(
     val deferredLoadPending: Boolean,
     val deferredLoadReady: Boolean,
     val isAwaitingReleaseData: Boolean,
-)
+) {
+    val displaySelected: String?
+        get() = normSelected?.let { tag -> VersionMath.normalizeVersion(tag).ifBlank { tag } }
+}
 
 private data class LiveSameTagBuildSignal(
     val matchesInstalled: Boolean = false,
@@ -47,7 +49,6 @@ internal fun resolveSmartInstallCtaState(
     val normInstalled = installedApp?.installedVersion?.trim()?.takeIf { it.isNotBlank() }
     val selectedRelease = state.selectedRelease
     val normSelected = selectedRelease?.tagName?.trim()?.takeIf { it.isNotBlank() }
-    val displaySelected = normSelected?.let(::formatDisplayVersion)
     val selectedIsLatest = isEquivalentTag(normSelected, installedApp?.latestVersion)
     val liveSignal =
         resolveLiveSignal(
@@ -83,7 +84,6 @@ internal fun resolveSmartInstallCtaState(
         isInstalled = isInstalled,
         normInstalled = normInstalled,
         normSelected = normSelected,
-        displaySelected = displaySelected,
         isSameVersionInstalled = isSameVersionInstalled,
         isOtherVariant = liveSignal.otherVariant,
         showUpdateAffordance = showUpdateAffordance,
@@ -98,8 +98,6 @@ internal fun isEquivalentTag(
     a: String?,
     b: String?,
 ): Boolean = VersionMath.isExactSameVersion(a, b) || VersionMath.isSameVersion(a, b)
-
-private fun formatDisplayVersion(tag: String): String = VersionMath.normalizeVersion(tag).takeIf { it.isNotBlank() } ?: tag
 
 private fun isAwaitingReleaseData(
     primaryAsset: GithubAsset?,

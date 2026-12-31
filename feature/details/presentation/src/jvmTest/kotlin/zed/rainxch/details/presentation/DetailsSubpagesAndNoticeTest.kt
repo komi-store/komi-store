@@ -367,6 +367,8 @@ class DetailsSubpagesAndNoticeTest {
                 }
                 assertEquals(GatewayAccessNotice.AuthRequired, vm.state.value.accessNotice)
 
+                // A visible page would load again at once and get the same notice back.
+                vm.cancelExclusiveReads()
                 loggedInFlow.value = true
                 withTimeout(5_000L) {
                     while (vm.state.value.accessNotice != null) delay(10L)
