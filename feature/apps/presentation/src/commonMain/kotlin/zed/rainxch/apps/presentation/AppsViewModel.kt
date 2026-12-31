@@ -413,26 +413,27 @@ class AppsViewModel(
                     val sortRule = snapshot.sortRule
                     val syncInFlight = snapshot.syncInFlight
                     val pendingRechecks = apps.filter { it.isRecheckPending }.map { it.packageName }.toImmutableSet()
-                    val existingByPkg = _state.value.apps.associateBy { it.installedApp.packageName }
-                    val appItems =
-                        apps
-                            .map { domainApp ->
-                                val app = domainApp.toUi()
-                                val existing = existingByPkg[app.packageName]
-                                app.toAppItem(
-                                    updateState = existing?.updateState ?: UpdateState.Idle,
-                                    downloadProgress = existing?.downloadProgress,
-                                    error = existing?.error,
-                                    isRecheckPending = app.packageName in pendingRechecks,
-                                )
-                            }.toImmutableList()
+                    val uiApps = apps.map { it.toUi() }
 
-                    _state.update {
-                        it.copy(
-                            apps = appItems.map { item -> item.withRating(ratingsByRepo[item.installedApp.repoId]) }.toImmutableList(),
+                    // The row states are read inside the update: a reset from another thread would be undone otherwise.
+                    _state.update { current ->
+                        val existingByPkg = current.apps.associateBy { it.installedApp.packageName }
+                        current.copy(
+                            apps =
+                                uiApps
+                                    .map { app ->
+                                        val existing = existingByPkg[app.packageName]
+                                        app
+                                            .toAppItem(
+                                                updateState = existing?.updateState ?: UpdateState.Idle,
+                                                downloadProgress = existing?.downloadProgress,
+                                                error = existing?.error,
+                                                isRecheckPending = app.packageName in pendingRechecks,
+                                            ).withRating(ratingsByRepo[app.repoId])
+                                    }.toImmutableList(),
                             sortRule = sortRule,
                             isLoading = apps.isEmpty() && syncInFlight,
-                            updateAllButtonEnabled = appItems.any { item -> item.installedApp.hasActualUpdate },
+                            updateAllButtonEnabled = uiApps.any { it.hasActualUpdate },
                             recheckPendingPackages = pendingRechecks,
                         )
                     }
