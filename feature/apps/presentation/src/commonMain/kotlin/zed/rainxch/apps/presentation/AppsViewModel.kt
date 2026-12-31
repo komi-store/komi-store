@@ -479,6 +479,15 @@ class AppsViewModel(
             }
 
             AppsAction.OnLifecycleResume -> {
+                viewModelScope.launch {
+                    try {
+                        syncInstalledAppsUseCase()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.warn("OnLifecycleResume sync failed: ${e.message}")
+                    }
+                }
                 autoCheckForUpdatesIfNeeded()
             }
 
@@ -1422,6 +1431,13 @@ class AppsViewModel(
                         markPendingUpdate(app.toDomain())
                     }
 
+                    if (downloaded.download.installPolicy == InstallPolicy.DeferUntilUserAction ||
+                        !downloadOrchestrator.isAppInForeground.value
+                    ) {
+                        updateAppState(app.packageName, UpdateState.Idle)
+                        return@launch
+                    }
+
                     updateAppState(app.packageName, UpdateState.Installing)
 
                     val installOutcome =
@@ -1949,7 +1965,13 @@ class AppsViewModel(
                         }
                     when (result) {
                         is OrchestratorResult.Ready -> {
-                            installParked(app)
+                            if (result.download.installPolicy == InstallPolicy.DeferUntilUserAction ||
+                                !downloadOrchestrator.isAppInForeground.value
+                            ) {
+                                updateAppState(app.packageName, UpdateState.Idle)
+                            } else {
+                                installParked(app)
+                            }
                         }
 
                         is OrchestratorResult.Failed -> {

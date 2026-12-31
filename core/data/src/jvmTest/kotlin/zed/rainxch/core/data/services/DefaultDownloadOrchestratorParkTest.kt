@@ -498,6 +498,50 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals("joplin-3.4.1.zip", orchestrator.awaitStage(DownloadStage.Completed).assetName)
         }
 
+    @Test
+    fun install_while_foreground_parks_and_notifies_when_app_is_already_backgrounded() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator =
+                orchestrator(
+                    repository = repository,
+                    scope = this,
+                    notifier = notifier,
+                    serializer = FakeSystemInstallSerializer,
+                )
+            orchestrator.setAppInForeground(false)
+
+            orchestrator.enqueue(spec(InstallPolicy.InstallWhileForeground))
+
+            val parked = orchestrator.awaitStage(DownloadStage.AwaitingInstall)
+            assertEquals(InstallPolicy.DeferUntilUserAction, parked.installPolicy)
+            assertEquals(1, repository.awaitingInstallWrites.size)
+            assertEquals(listOf("net.cozic.joplin"), notifier.notified)
+        }
+
+    @Test
+    fun backgrounding_app_downgrades_in_flight_install_while_foreground_to_deferred() =
+        runBlocking {
+            val repository = RecordingInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator =
+                orchestrator(
+                    repository = repository,
+                    scope = this,
+                    notifier = notifier,
+                    serializer = FakeSystemInstallSerializer,
+                )
+
+            orchestrator.enqueue(spec(InstallPolicy.InstallWhileForeground))
+            orchestrator.setAppInForeground(false)
+
+            val parked = orchestrator.awaitStage(DownloadStage.AwaitingInstall)
+            assertEquals(InstallPolicy.DeferUntilUserAction, parked.installPolicy)
+            assertEquals(1, repository.awaitingInstallWrites.size)
+            assertEquals(listOf("net.cozic.joplin"), notifier.notified)
+        }
+
     private data class ParkWrite(
         val packageName: String,
         val path: String,

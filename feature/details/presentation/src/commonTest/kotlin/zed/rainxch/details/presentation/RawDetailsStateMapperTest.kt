@@ -1,6 +1,9 @@
 package zed.rainxch.details.presentation
 
+import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.model.installation.InstallSource
+import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.details.presentation.model.TranslationState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -111,17 +114,128 @@ class RawDetailsStateMapperTest {
         assertEquals("de", translated.toView().readmeTranslationTarget)
     }
 
+    @Test
+    fun pending_install_is_ready_when_db_parked_apk_matches_selected_release() {
+        val asset = asset(id = 20L, name = "app-1.1.apk")
+        val release = release(id = 2L, description = null, tagName = "v1.1", assets = listOf(asset))
+        val app =
+            installedApp(
+                pendingInstallFilePath = "/tmp/app-1.1.apk",
+                pendingInstallReleaseId = 2L,
+                pendingInstallAssetId = 20L,
+                pendingInstallAssetName = "app-1.1.apk",
+            )
+
+        val state =
+            RawDetailsState(
+                selectedRelease = release,
+                allReleases = listOf(release),
+                primaryAsset = asset,
+                installedApp = app,
+            ).toView()
+
+        assertTrue(state.isPendingInstallReady)
+    }
+
+    @Test
+    fun pending_install_is_ready_when_orchestrator_is_awaiting_install_for_selected_asset() {
+        val asset = asset(id = 20L, name = "app-1.1.apk")
+        val release = release(id = 2L, description = null, tagName = "v1.1", assets = listOf(asset))
+
+        val state =
+            RawDetailsState(
+                selectedRelease = release,
+                allReleases = listOf(release),
+                primaryAsset = asset,
+                installedApp = installedApp(pendingInstallFilePath = null),
+                awaitingInstallTag = "v1.1",
+                awaitingInstallAssetName = "app-1.1.apk",
+            ).toView()
+
+        assertTrue(state.isPendingInstallReady)
+    }
+
+    @Test
+    fun pending_install_is_not_ready_when_awaiting_install_targets_different_release() {
+        val asset = asset(id = 20L, name = "app-1.1.apk")
+        val release = release(id = 2L, description = null, tagName = "v1.1", assets = listOf(asset))
+
+        val state =
+            RawDetailsState(
+                selectedRelease = release,
+                allReleases = listOf(release),
+                primaryAsset = asset,
+                awaitingInstallTag = "v1.0",
+                awaitingInstallAssetName = "app-1.0.apk",
+            ).toView()
+
+        assertFalse(state.isPendingInstallReady)
+    }
+
+    private fun asset(
+        id: Long,
+        name: String,
+    ): GithubAsset =
+        GithubAsset(
+            id = id,
+            name = name,
+            contentType = "application/vnd.android.package-archive",
+            size = 1024L,
+            downloadUrl = "https://example.org/$name",
+        )
+
+    private fun installedApp(
+        pendingInstallFilePath: String?,
+        pendingInstallReleaseId: Long? = null,
+        pendingInstallAssetId: Long? = null,
+        pendingInstallAssetName: String? = null,
+    ): InstalledApp =
+        InstalledApp(
+            packageName = "com.example.app",
+            repoId = 1L,
+            repoName = "app",
+            repoOwner = "owner",
+            repoOwnerAvatarUrl = "",
+            repoDescription = null,
+            primaryLanguage = "Kotlin",
+            repoUrl = "https://github.com/owner/app",
+            installedVersion = "v1.0",
+            installedAssetName = "app-1.0.apk",
+            installedAssetUrl = null,
+            latestVersion = "v1.1",
+            latestAssetName = "app-1.1.apk",
+            latestAssetUrl = null,
+            latestAssetSize = null,
+            appName = "App",
+            installSource = InstallSource.THIS_APP,
+            installedAt = 0L,
+            lastCheckedAt = 0L,
+            lastUpdatedAt = 0L,
+            isUpdateAvailable = true,
+            isPendingInstall = pendingInstallFilePath != null,
+            pendingInstallFilePath = pendingInstallFilePath,
+            pendingInstallVersion = if (pendingInstallFilePath != null) "v1.1" else null,
+            pendingInstallAssetName = pendingInstallAssetName,
+            pendingInstallReleaseId = pendingInstallReleaseId,
+            pendingInstallAssetId = pendingInstallAssetId,
+            signingFingerprint = null,
+            systemArchitecture = "arm64-v8a",
+            fileExtension = "apk",
+        )
+
     private fun release(
         id: Long,
         description: String?,
+        tagName: String = "v1.0.$id",
+        assets: List<GithubAsset> = emptyList(),
     ): GithubRelease =
         GithubRelease(
             id = id,
-            tagName = "v1.0.$id",
+            tagName = tagName,
             name = null,
             publishedAt = "2026-01-01T00:00:00Z",
             description = description,
-            assets = emptyList(),
+            assets = assets,
             tarballUrl = "",
             zipballUrl = "",
             htmlUrl = "",
