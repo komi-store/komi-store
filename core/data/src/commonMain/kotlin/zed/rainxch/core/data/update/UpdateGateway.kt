@@ -584,9 +584,7 @@ internal object WindowRegressionGuard {
         val isAuthoritativeSource =
             (recordUnmatched || userInitiated) &&
                 (sourceKind == SourceKind.GITHUB_DIRECT || sourceKind == SourceKind.FORGEJO)
-        val storedAgedOut = isStoredReleaseAgedOut(app, nowMs)
-        val bypassAgeLimit = recordUnmatched && storedAgedOut
-        val guardableSource = !isAuthoritativeSource && !bypassAgeLimit
+        val guardableSource = !isAuthoritativeSource && !isStoredReleaseAgedOut(app, nowMs)
         val hasGuardTarget = app.isUpdateAvailable || sourceKind == SourceKind.KOMI_BACKEND
         return forced == null && guardableSource && hasGuardTarget
     }

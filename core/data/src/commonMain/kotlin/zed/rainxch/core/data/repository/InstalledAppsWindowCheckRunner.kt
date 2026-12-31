@@ -133,9 +133,6 @@ internal class InstalledAppsWindowCheckRunner(
                 WindowCheckPreparation.PackageNotTracked -> return WindowCheckOutcome.PackageNotTracked
                 WindowCheckPreparation.CheckDisabled -> return WindowCheckOutcome.CheckDisabled
             }
-        val recheckEnabled: suspend () -> Boolean = {
-            installedAppsDao.getAppByPackage(request.packageName)?.updateCheckEnabled == true
-        }
         val outcome =
             observationIngress.fetchWindowWithContext(
                 target =
@@ -152,7 +149,7 @@ internal class InstalledAppsWindowCheckRunner(
                         residency = RequestResidency.BackgroundResident,
                         onWait = request.onWait,
                         onGranted = request.onGranted,
-                        beforeNetwork = { request.beforeNetwork() && recheckEnabled() },
+                        beforeNetwork = { request.beforeNetwork() && isCheckEnabled(request.packageName) },
                     ),
                 operationId = request.operationId,
                 parentOperationId = request.parentOperationId,
@@ -168,7 +165,7 @@ internal class InstalledAppsWindowCheckRunner(
                         recordUnmatched = true,
                         operationId = request.operationId,
                         userInitiated = request.userInitiated,
-                        directGitHubFallback = buildDirectGitHubFallback(snapshot, request, recheckEnabled),
+                        directGitHubFallback = buildDirectGitHubFallback(snapshot, request),
                     ),
                 )
             }
@@ -187,10 +184,12 @@ internal class InstalledAppsWindowCheckRunner(
         }
     }
 
+    private suspend fun isCheckEnabled(packageName: String): Boolean =
+        installedAppsDao.getAppByPackage(packageName)?.updateCheckEnabled == true
+
     private fun buildDirectGitHubFallback(
         snapshot: UpdateSnapshot,
         request: WindowCheckRequest,
-        recheckEnabled: suspend () -> Boolean,
     ): (suspend () -> zed.rainxch.core.domain.update.ObservationBatch?)? {
         if (!snapshot.app.sourceHost.isNullOrBlank()) return null
         return {
@@ -210,7 +209,7 @@ internal class InstalledAppsWindowCheckRunner(
                             userInitiated = request.userInitiated,
                             residency = RequestResidency.BackgroundResident,
                             bypassCache = true,
-                            beforeNetwork = { request.beforeNetwork() && recheckEnabled() },
+                            beforeNetwork = { request.beforeNetwork() && isCheckEnabled(request.packageName) },
                         ),
                     operationId = "${request.operationId}:direct-gh",
                     parentOperationId = request.parentOperationId,
@@ -238,9 +237,10 @@ internal class InstalledAppsWindowCheckRunner(
             upToDateResult()
         } else {
             val snapshot = settleSnapshot(stored) ?: return upToDateResult()
+            // The page does not say whether its list came from GitHub or from our server, so it counts as a copy.
             val profile =
                 snapshot.app.sourceHost?.let(SourceContractProfile::forgejo)
-                    ?: SourceContractProfile.githubDirect()
+                    ?: SourceContractProfile.komiBackend()
             val batch =
                 observationIngress.admitMemoryReleases(
                     releases = releases.toRawUpdateCheckWindow(limit = RELEASE_WINDOW),
@@ -249,11 +249,20 @@ internal class InstalledAppsWindowCheckRunner(
             if (batch == null) {
                 storedResult(snapshot.app)
             } else {
+                val request =
+                    WindowCheckRequest(
+                        packageName = packageName,
+                        operationId = newDiagnosticOperationId(),
+                        demand = TaskDemand.ForegroundNeeded,
+                        userInitiated = true,
+                    )
                 updateGateway.check(
                     snapshot = snapshot,
                     batch = batch,
                     recordUnmatched = false,
-                    operationId = newDiagnosticOperationId(),
+                    operationId = request.operationId,
+                    userInitiated = request.userInitiated,
+                    directGitHubFallback = buildDirectGitHubFallback(snapshot, request),
                 )
             }
         }
