@@ -3,6 +3,7 @@ package zed.rainxch.details.presentation.utils
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.utils.AssetOwnership
+import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.core.presentation.utils.daysSinceIso
 import zed.rainxch.details.domain.model.WindowsZip
@@ -28,18 +29,22 @@ internal fun likelyWindowsZips(assets: List<GithubAsset>): List<GithubAsset> {
         .ifEmpty { zips.filterNot { otherSystemName.containsMatchIn(it.name.lowercase()) } }
 }
 
-// The server opens at most three files of one release. The rest of their family holds the same program.
+// The server opens at most three files of one release. The rest of their family holds the same program,
+// except another edition in that release, such as "App-Pro.zip" next to "App.zip".
 internal fun windowsZipsIn(
     release: GithubRelease,
     confirmed: WindowsZip,
 ): List<GithubAsset> {
     val likely = likelyWindowsZips(release.assets)
     return release.assets.filter { asset ->
-        val isConfirmed = release.tagName == confirmed.tag && asset.name in confirmed.fileNames
+        val isOpenedRelease = release.tagName == confirmed.tag
         val isSameFamily =
             asset in likely &&
-                confirmed.fileNames.any { AssetOwnership.isSameApp(asset.name, it, release.tagName, confirmed.tag) }
-        isConfirmed || isSameFamily
+                confirmed.fileNames.any { name ->
+                    AssetOwnership.isSameApp(asset.name, name, release.tagName, confirmed.tag) &&
+                        (!isOpenedRelease || AssetVariant.isSameEdition(asset.name, name))
+                }
+        isSameFamily || (isOpenedRelease && asset.name in confirmed.fileNames)
     }
 }
 

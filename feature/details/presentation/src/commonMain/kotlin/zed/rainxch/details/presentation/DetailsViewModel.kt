@@ -207,6 +207,9 @@ class DetailsViewModel(
     // leaves the selection where they put it.
     private var hasUserPickedRelease = false
 
+    // The file the user picked in the selected release.
+    private var pickedAssetName: String? = null
+
     // Set on Windows only, for a repo without a current installer.
     private var windowsZip: WindowsZip? = null
     private var windowsZipRetryJob: Job? = null
@@ -505,11 +508,13 @@ class DetailsViewModel(
 
             is DetailsAction.SelectReleaseCategory -> {
                 hasUserPickedRelease = true
+                pickedAssetName = null
                 selectReleaseCategory(action)
             }
 
             is DetailsAction.SelectRelease -> {
                 hasUserPickedRelease = true
+                pickedAssetName = null
                 val release = action.release
                 val (installable, primary) = recomputeAssetsForRelease(release)
                 val newInstalledApp =
@@ -672,6 +677,7 @@ class DetailsViewModel(
 
             is DetailsAction.SelectDownloadAsset -> {
                 hasUserPickedRelease = true
+                pickedAssetName = action.release.name
                 val newPrimary =
                     pickPrimaryInstalledApp(
                         apps = _state.value.installedApps,
@@ -692,6 +698,7 @@ class DetailsViewModel(
 
             is DetailsAction.OnSelectInstalledApp -> {
                 hasUserPickedRelease = true
+                pickedAssetName = null
                 switchToInstalledApp(action.packageName)
             }
 
@@ -3379,19 +3386,14 @@ class DetailsViewModel(
             selectedRelease = newSelected,
             selectedReleaseCategory = category,
             installableAssets = installable,
-            primaryAsset = pickedArchiveIn(carried) ?: primary,
+            primaryAsset = carried?.assets?.firstOrNull { it.name == pickedAssetName } ?: primary,
             stalledStableSinceDays = insights.stalledStableSinceDays,
             mergedChangelog = insights.mergedChangelog,
             mergedChangelogBaseTag = insights.mergedChangelogBaseTag,
             latestStableHasInstallableAsset = insights.latestStableHasInstallableAsset,
             whatsNewTranslation = if (releaseChanged) TranslationState() else whatsNewTranslation,
+            whatsNewMeasuredHeightPx = if (releaseChanged) null else whatsNewMeasuredHeightPx,
         )
-    }
-
-    private fun RawDetailsState.pickedArchiveIn(release: GithubRelease?): GithubAsset? {
-        val (_, automatic) = recomputeAssetsForRelease(selectedRelease, installedApp)
-        val picked = primaryAsset?.name?.takeIf { isArchiveAsset(it) && it != automatic?.name } ?: return null
-        return release?.assets?.firstOrNull { it.name == picked }
     }
 
     @OptIn(ExperimentalTime::class)

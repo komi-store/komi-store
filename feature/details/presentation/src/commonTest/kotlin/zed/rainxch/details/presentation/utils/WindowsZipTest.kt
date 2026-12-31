@@ -62,6 +62,15 @@ class WindowsZipTest {
     }
 
     @Test
+    fun another_edition_the_server_did_not_open_is_left_out() {
+        val opened = listOf("C++_QFluentWidgets_Qt5.zip", "PyQt-Fluent-Widgets-Gallery-Qt5.zip", "PyQt-Fluent-Widgets-Gallery.zip")
+        val names = opened + "PyQt-Fluent-Widgets-Pro-Gallery.zip"
+        val release = release("2026-05-27T00:00:00Z", *names.toTypedArray(), tag = "v1.7.0")
+
+        assertEquals(opened, windowsZipsIn(release, WindowsZip(tag = "v1.7.0", fileNames = opened)).map { it.name })
+    }
+
+    @Test
     fun an_msix_the_server_did_not_name_is_left_out() {
         val assets = release("2026-05-27T00:00:00Z", "app-x64.msix", "app-x64.zip").assets
 
