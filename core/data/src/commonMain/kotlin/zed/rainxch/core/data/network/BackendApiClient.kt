@@ -329,8 +329,8 @@ class BackendApiClient private constructor(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 

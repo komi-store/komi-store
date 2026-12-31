@@ -215,7 +215,7 @@ fun DetailsRoot(
                     is DetailsAction.OpenDeveloperProfile -> {
                         val forgeOwnerUrl = state.repository?.let { RepoIdCodec.forgeOwnerUrlOf(it.id, it.htmlUrl) }
                         if (forgeOwnerUrl != null) {
-                            runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                            val _ = runCatching { uriHandler.openUri(forgeOwnerUrl) }
                         } else {
                             onNavigateToDeveloperProfile(action.username)
                         }
