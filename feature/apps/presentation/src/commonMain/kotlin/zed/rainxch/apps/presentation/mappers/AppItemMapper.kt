@@ -60,7 +60,7 @@ suspend fun InstalledAppUi.toAppItem(
             advisory == UpdateAdvisory.DOWNGRADE_REQUIRED
         }
 
-    val resolvedVersionLabel = resolvePrimaryVersionLabel(targetVersion = versionLine.targetVersion)
+    val resolvedVersionLabel = resolvePrimaryVersionLabel(versionLine.targetVersion, isRecheckPending)
     val resolvedIdleVersionLabel =
         resolveIdleVersionLabel(
             targetVersion = idleLine.targetVersion,
@@ -84,17 +84,23 @@ suspend fun InstalledAppUi.toAppItem(
     )
 }
 
-private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(targetVersion: String?): String =
-    if (isRebuiltUpdate) {
-        getString(Res.string.apps_rebuilt_same_version)
-    } else {
-        buildVersionLabel(
-            installedVersion = installedVersion,
-            targetVersion = targetVersion,
-            targetPublishedAt = if (isPendingInstall && !hasActualUpdate) null else latestReleasePublishedAt,
-            lastUpdatedAt = lastUpdatedAt,
-        )
-    }
+private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(
+    targetVersion: String?,
+    isRecheckPending: Boolean,
+): String {
+    val label =
+        if (isRebuiltUpdate) {
+            getString(Res.string.apps_rebuilt_same_version)
+        } else {
+            buildVersionLabel(
+                installedVersion = installedVersion,
+                targetVersion = targetVersion,
+                targetPublishedAt = if (isPendingInstall && !hasActualUpdate) null else latestReleasePublishedAt,
+                lastUpdatedAt = lastUpdatedAt,
+            )
+        }
+    return if (isRecheckPending && hasActualUpdate) "$label · ${getString(Res.string.apps_recheck_pending)}" else label
+}
 
 private suspend fun InstalledAppUi.resolveIdleVersionLabel(
     targetVersion: String?,
