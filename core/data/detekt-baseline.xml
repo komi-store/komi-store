@@ -31,6 +31,7 @@
     <ID>InstanceOfCheckForException:AnnouncementsRepositoryImpl.kt$AnnouncementsRepositoryImpl$t is CancellationException</ID>
     <ID>LargeClass:DefaultDownloadOrchestrator.kt$DefaultDownloadOrchestrator : DownloadOrchestrator</ID>
     <ID>LargeClass:DesktopInstaller.kt$DesktopInstaller : Installer</ID>
+    <ID>LargeClass:StarredRepositoryStreamingTest.kt$StarredRepositoryStreamingTest</ID>
     <ID>LongMethod:AndroidDownloader.kt$AndroidDownloader$override fun download( url: String, suggestedFileName: String?, bypassMirror: Boolean, identity: AssetIdentity?, ): Flow&lt;DownloadProgress&gt;</ID>
     <ID>LongMethod:AndroidDownloader.kt$AndroidDownloader$private suspend fun downloadAttempt( client: OkHttpClient, url: String, partFile: File, metaFile: File, destination: File, downloadId: String, identity: AssetIdentity?, emit: suspend (DownloadProgress) -&gt; Unit, )</ID>
     <ID>LongMethod:AutoUpdateWorker.kt$AutoUpdateWorker$@SuppressLint("MissingPermission") private fun showSummaryNotification( successfulApps: List&lt;String&gt;, failedApps: List&lt;String&gt;, )</ID>

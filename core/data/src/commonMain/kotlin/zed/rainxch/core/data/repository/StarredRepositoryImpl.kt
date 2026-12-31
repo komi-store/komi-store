@@ -96,6 +96,9 @@ class StarredRepositoryImpl(
 
     @Volatile
     private var lastFullSyncAtMs: Long? = null
+
+    @Volatile
+    private var lastFullSyncFoundNone: Boolean? = null
     private var starsAccount: Long? = null
 
     private val userCursorLock = Mutex()
@@ -113,6 +116,7 @@ class StarredRepositoryImpl(
         private const val STARRED_PAGE_TIMEOUT_MS = 30_000L
         private const val DELETE_BATCH_SIZE = 500
         private const val K_FULL_SYNC_AT_MS = "starred_full_sync_completed_at_ms"
+        private const val K_FULL_SYNC_FOUND_NONE = "starred_full_sync_found_none"
         private const val K_STARS_ACCOUNT = "starred_account"
         private const val HTTP_UNAUTHORIZED = 401
     }
@@ -332,8 +336,13 @@ class StarredRepositoryImpl(
                 streamingLastPageAtMs.takeIf { streamingRoundActive && streamingExpectedNextPage > 1 }
             }
         val syncAgainAt = unfinishedRoundAt?.plus(ROUND_RESUME_LIMIT_MS) ?: lastFullSyncTime()?.plus(SYNC_THRESHOLD_MS)
-        return syncAgainAt == null || now > syncAgainAt
+        return syncAgainAt == null || now > syncAgainAt || hasLostStars()
     }
+
+    // The time of the last sync outlives a rebuilt database. An empty table is right only when that sync found no stars.
+    private suspend fun hasLostStars(): Boolean =
+        starredRepoDao.getCount() == 0 &&
+            !(lastFullSyncFoundNone ?: (ksafe?.safeGet(K_FULL_SYNC_FOUND_NONE, false) == true))
 
     // The stored stars, the last sync and the round belong to one account. Every sign-in brings a new token.
     private suspend fun startOverForAnotherAccount() {
@@ -353,15 +362,7 @@ class StarredRepositoryImpl(
         streamingSeenRepoIds.clear()
         starredRepoDao.clearAll()
         lastFullSyncAtMs = null
-        ksafe?.let { store ->
-            try {
-                store.safeDelete(K_FULL_SYNC_AT_MS)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Unit
-            }
-        }
+        val _ = ksafe?.safeDelete(K_FULL_SYNC_AT_MS)
     }
 
     override suspend fun syncStarredRepos(forceRefresh: Boolean): Result<Unit> =
@@ -562,16 +563,11 @@ class StarredRepositoryImpl(
     }
 
     private suspend fun recordFullSyncCompleted(timestamp: Long) {
+        val foundNone = starredRepoDao.getCount() == 0
+        lastFullSyncFoundNone = foundNone
         lastFullSyncAtMs = timestamp
-        ksafe?.let { store ->
-            try {
-                store.safePut(K_FULL_SYNC_AT_MS, timestamp)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Unit
-            }
-        }
+        val _ = ksafe?.safePut(K_FULL_SYNC_FOUND_NONE, foundNone)
+        val _ = ksafe?.safePut(K_FULL_SYNC_AT_MS, timestamp)
     }
 
     private suspend fun pruneStarredNotIn(seenRepoIds: Set<Long>) {

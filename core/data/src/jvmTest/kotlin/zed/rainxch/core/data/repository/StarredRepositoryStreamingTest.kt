@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.repository
 
+import eu.anifantakis.lib.ksafe.KSafe
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -36,6 +37,7 @@ import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -286,6 +288,68 @@ class StarredRepositoryStreamingTest {
                 harness.repository.awaitReleaseValidation()
             } finally {
                 harness.close()
+            }
+        }
+
+    @Test
+    fun another_account_does_not_go_on_with_the_stars_of_the_previous_one() =
+        runBlocking {
+            val harness = Harness(token = "gho_first")
+            try {
+                harness.github.pages = { _, page ->
+                    if (page == 1) (1..50).map { RepoFixture(100L + it, "first$it") } else emptyList()
+                }
+                harness.backend.releases = { null }
+                val _ = harness.repository.syncStarredPage(1).getOrThrow()
+                assertFalse(harness.repository.needsSync(), "the same account goes on where it stopped")
+
+                harness.tokenStore.setToken("gho_second")
+                assertTrue(harness.repository.needsSync())
+                assertEquals(emptySet(), harness.storedIds())
+
+                harness.github.pages = { _, _ -> listOf(RepoFixture(300L, "second")) }
+                val _ = harness.repository.syncStarredPage(1).getOrThrow()
+                assertEquals(setOf(300L), harness.storedIds())
+                assertFalse(harness.repository.needsSync())
+                harness.repository.awaitReleaseValidation()
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun stars_lost_with_the_database_are_loaded_again_but_an_empty_list_is_not() =
+        runBlocking {
+            val root = Files.createTempDirectory("komi-starred").toFile()
+            val ksafe = KSafe(fileName = "starred_prefs", baseDir = root)
+
+            suspend fun afterRestartWithEmptyDatabase(block: suspend (Harness) -> Unit) {
+                val harness = Harness(ksafe = ksafe)
+                try {
+                    harness.backend.releases = { null }
+                    block(harness)
+                    harness.repository.awaitReleaseValidation()
+                } finally {
+                    harness.close()
+                }
+            }
+            try {
+                afterRestartWithEmptyDatabase { harness ->
+                    harness.github.pages = { _, _ -> listOf(RepoFixture(300L, "star")) }
+                    val _ = harness.repository.syncStarredPage(1).getOrThrow()
+                    assertFalse(harness.repository.needsSync())
+                }
+                afterRestartWithEmptyDatabase { harness ->
+                    assertTrue(harness.repository.needsSync(), "the last sync found a star that is gone")
+                    val _ = harness.repository.syncStarredPage(1).getOrThrow()
+                    assertFalse(harness.repository.needsSync(), "this sync found no stars")
+                }
+                afterRestartWithEmptyDatabase { harness ->
+                    assertFalse(harness.repository.needsSync(), "a user without stars is not asked for again")
+                }
+            } finally {
+                ksafe.close()
+                val _ = root.deleteRecursively()
             }
         }
 
@@ -776,9 +840,10 @@ class StarredRepositoryStreamingTest {
 private class Harness(
     token: String? = null,
     gateway: RecordingGateway = RecordingGateway(),
+    ksafe: KSafe? = null,
 ) : AutoCloseable {
     val db = DatabaseTestFixtures.inMemoryDatabase()
-    private val tokenStore = FakeTokenStore(token)
+    val tokenStore = FakeTokenStore(token)
     val github = GitHubMock()
     val backend = BackendMock(tokenStore)
     private val validationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -793,6 +858,7 @@ private class Harness(
             tokenStore = tokenStore,
             httpClientOverride = github.client,
             validationScope = validationScope,
+            ksafe = ksafe,
         )
 
     suspend fun storedIds(): Set<Long> =
