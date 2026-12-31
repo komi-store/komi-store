@@ -3,12 +3,16 @@ package zed.rainxch.core.data.services
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 
 @Suppress("DEPRECATION")
 internal fun signingFlagsCompat(): Int =
@@ -94,9 +98,11 @@ internal fun Context.canScheduleUnattendedDefaultUpdates(): Boolean =
 
 // Unattended PackageInstaller.Session updates only succeed when this store is the active
 // installer or (API 34+) update owner of the target package; initiatingPackageName is not enough.
+// A user who made another app the default APK installer decides there, so nothing runs unattended.
 internal fun Context.ownsUnattendedUpdateFor(packageName: String): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         canScheduleUnattendedDefaultUpdates() &&
+        !hasUserDefaultApkInstaller() &&
         runCatching { packageManager.getInstallSourceInfo(packageName) }
             .getOrNull()
             ?.let { sourceInfo ->
@@ -107,3 +113,23 @@ internal fun Context.ownsUnattendedUpdateFor(packageName: String): Boolean =
                         sourceInfo.updateOwnerPackageName == self
                 isInstaller || isUpdateOwner
             } == true
+
+// The uri only has to look like a Komi download: Android picks the app by scheme and type.
+private fun Context.hasUserDefaultApkInstaller(): Boolean =
+    userDefaultApkInstaller("content://$packageName.fileprovider/update.apk".toUri()) != null
+
+internal fun Context.userDefaultApkInstaller(apkUri: Uri): ActivityInfo? {
+    val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(apkUri, AndroidInstaller.APK_MIME_TYPE) }
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager
+                .resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )?.activityInfo
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+        }
+    }.getOrNull()?.takeIf { AndroidInstaller.isUserInstalledThirdPartyApkHandler(it, packageName) }
+}

@@ -3,7 +3,13 @@ package zed.rainxch.core.data.services
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import androidx.work.ListenableWorker
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
@@ -58,6 +64,7 @@ import zed.rainxch.core.domain.system.ScanResult
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import java.lang.reflect.Proxy
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -275,6 +282,62 @@ class UpdateCheckWorkerPhase2Test {
             val workInfos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AutoUpdateWorker.WORK_NAME).get()
             assertTrue(workInfos.isNotEmpty(), "owned updates must schedule AutoUpdateWorker under DEFAULT installer")
         }
+
+    @Test
+    @Config(sdk = [34])
+    fun anotherDefaultApkInstallerTurnsUnattendedUpdatesIntoANotification() =
+        runBlocking {
+            val owned = actionableApp("com.example.owned").copy(appName = "OwnedApp")
+            val shadowPm = shadowOf(context.packageManager)
+            shadowPm.setCanRequestPackageInstalls(true)
+            shadowPm.setInstallSourceInfo(owned.packageName, context.packageName, context.packageName)
+            assertTrue(context.ownsUnattendedUpdateFor(owned.packageName))
+            installDefaultApkInstaller("com.example.installer")
+            assertFalse(context.ownsUnattendedUpdateFor(owned.packageName))
+
+            startWorkerKoin(
+                apps = listOf(owned),
+                tasks = FakeUpdateTasks(TaskOutcome.Completed(UpdateSummary(emptyList()))),
+                autoUpdateEnabled = true,
+                installerType = InstallerType.DEFAULT,
+            )
+
+            val result = TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            val notificationManager = context.getSystemService(NotificationManager::class.java)
+            assertTrue(shadowOf(notificationManager).getNotification(UpdateNotificationHelper.NOTIFICATION_ID) != null)
+            val workInfos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AutoUpdateWorker.WORK_NAME).get()
+            assertTrue(workInfos.isEmpty(), "nothing may install past the installer the user chose")
+        }
+
+    private fun installDefaultApkInstaller(installerPackage: String) {
+        val component = ComponentName(installerPackage, "$installerPackage.InstallActivity")
+        val appInfo = ApplicationInfo().apply { packageName = installerPackage }
+        val shadowPm = shadowOf(context.packageManager)
+        shadowPm.installPackage(
+            PackageInfo().apply {
+                packageName = installerPackage
+                applicationInfo = appInfo
+                activities =
+                    arrayOf(
+                        ActivityInfo().apply {
+                            packageName = installerPackage
+                            name = component.className
+                            applicationInfo = appInfo
+                            exported = true
+                        },
+                    )
+            },
+        )
+        shadowPm.addIntentFilterForActivity(
+            component,
+            IntentFilter(Intent.ACTION_VIEW, AndroidInstaller.APK_MIME_TYPE).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("content")
+            },
+        )
+    }
 
     @Suppress("LongParameterList")
     private fun startWorkerKoin(

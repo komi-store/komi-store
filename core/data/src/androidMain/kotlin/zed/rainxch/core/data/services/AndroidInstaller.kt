@@ -105,16 +105,8 @@ class AndroidInstaller(
     private fun tryOpenThirdPartyDefaultApkInstaller(file: File): Boolean {
         val authority = "${context.packageName}.fileprovider"
         val fileUri = runCatching { FileProvider.getUriForFile(context, authority, file) }.getOrNull()
-        val resolved =
-            fileUri?.let { uri ->
-                val probeIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, APK_MIME_TYPE) }
-                resolveDefaultActivityCompat(probeIntent)
-            }
-        val canLaunch =
-            fileUri != null &&
-                resolved != null &&
-                isUserInstalledThirdPartyApkHandler(resolved, context.packageName)
-        return if (!canLaunch) {
+        val resolved = fileUri?.let(context::userDefaultApkInstaller)
+        return if (resolved == null) {
             false
         } else {
             val launchIntent =
@@ -136,20 +128,6 @@ class AndroidInstaller(
             }
         }
     }
-
-    private fun resolveDefaultActivityCompat(intent: Intent): ActivityInfo? =
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager
-                    .resolveActivity(
-                        intent,
-                        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
-                    )?.activityInfo
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
-            }
-        }.getOrNull()
 
     private suspend fun installViaSession(
         file: File,
@@ -503,7 +481,7 @@ class AndroidInstaller(
 
     companion object {
         internal const val ACTION_SESSION_INSTALL_PREFIX = PackageInstallerSessionReceiver.ACTION_SESSION_INSTALL_RESULT
-        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+        internal const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val BASE_APK_ENTRY = "base.apk"
         private const val DEFAULT_SESSION_CALLBACK_TIMEOUT_MS = 60_000L
         internal const val ORPHAN_SESSION_AGE_MS = 10L * 60L * 1_000L
