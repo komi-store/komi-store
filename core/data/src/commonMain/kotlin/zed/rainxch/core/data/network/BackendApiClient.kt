@@ -219,6 +219,7 @@ class BackendApiClient(
                     parameter("q", query)
                     if (platform != null) parameter("platform", platform)
                     parameter("page", page)
+                    askForWindowsPackages()
 
                     timeout {
                         requestTimeoutMillis = 30_000
