@@ -246,11 +246,15 @@ class SyncInstalledAppsUseCaseParkTest {
     }
 
     @Test
-    fun aCancelledFirstInstallGoesAfterADay() = runBlocking {
+    fun aFirstInstallThatWaitsGoesAfterAWeekAndAStartedOneAfterADay() = runBlocking {
         val now = System.currentTimeMillis()
-        val old = parked(packageName = "com.example.old", installedAt = now - 25 * 60 * 60 * 1_000L)
-        val recent = parked(packageName = "com.example.recent", installedAt = now - 60 * 60 * 1_000L)
-        val repo = RecordingInstalledAppsRepository(listOf(old, recent))
+        val day = 24 * 60 * 60 * 1_000L
+        val old = parked(packageName = "com.example.old", installedAt = now - 8 * day)
+        val waiting = parked(packageName = "com.example.waiting", installedAt = now - 2 * day)
+        val started =
+            parked(packageName = "com.example.started", installedAt = now - 2 * day)
+                .copy(pendingInstallStartedAt = now - 2 * day)
+        val repo = RecordingInstalledAppsRepository(listOf(old, waiting, started))
         val monitor = FakePackageMonitor(
             packageName = old.packageName,
             systemInfo = null,
@@ -259,8 +263,11 @@ class SyncInstalledAppsUseCaseParkTest {
 
         SyncInstalledAppsUseCase(monitor, repo, Platform.ANDROID, NoOpLogger)()
 
-        assertEquals(listOf(old.packageName), repo.deletedPackages)
-        assertEquals(listOf(DiscardCall(old.packageName, "/data/parked.apk")), repo.discardCalls)
+        assertEquals(listOf(old.packageName, started.packageName), repo.deletedPackages)
+        assertEquals(
+            listOf(DiscardCall(old.packageName, "/data/parked.apk"), DiscardCall(started.packageName, "/data/parked.apk")),
+            repo.discardCalls,
+        )
     }
 
     @Test

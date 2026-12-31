@@ -356,6 +356,7 @@ val coreModule =
                 packageMonitor = get<PackageMonitor>(),
                 diagnosticReporter = get(),
                 filesInUse = getOrNull(),
+                tweaksRepository = get(),
             )
         }
 

@@ -55,6 +55,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadOrchestrator
@@ -78,6 +79,7 @@ import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.utils.AssetFileName
+import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.VersionMath
 import java.io.File
 import java.io.IOException
@@ -109,6 +111,7 @@ class DefaultDownloadOrchestrator(
     private val packageMonitor: PackageMonitor? = null,
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
     private val filesInUse: FilesInUse? = null,
+    private val tweaksRepository: TweaksRepository? = null,
 ) : DownloadOrchestrator,
     SystemInstallReconciler {
     private companion object {
@@ -324,6 +327,8 @@ class DefaultDownloadOrchestrator(
             enforceTargetPackage = spec.enforceTargetPackage,
             allowDowngrade = spec.allowDowngrade,
             allowSignerOverride = spec.allowSignerOverride,
+            pickedAssetIndex = spec.pickedAssetIndex,
+            siblingAssetCount = spec.siblingAssetCount,
         )
 
     private fun createDownloadJob(
@@ -415,12 +420,8 @@ class DefaultDownloadOrchestrator(
                 }
             }
 
-            InstallPolicy.InstallWhileForeground -> {
-                parkForUser(verified.spec, verified.filePath, notify = false, id = id)
-            }
-
-            InstallPolicy.DeferUntilUserAction -> {
-                parkForUser(verified.spec, verified.filePath, notify = true, id = id)
+            InstallPolicy.InstallWhileForeground, InstallPolicy.DeferUntilUserAction -> {
+                parkForUser(verified.spec, verified.filePath, id)
             }
 
             InstallPolicy.ExternalHandoff -> {
@@ -1032,7 +1033,6 @@ class DefaultDownloadOrchestrator(
     private suspend fun parkForUser(
         spec: DownloadSpec,
         filePath: String,
-        notify: Boolean,
         id: String,
     ) {
         val gateDecision = evaluateDownloadedApkGateDecision(spec, filePath)
@@ -1074,19 +1074,46 @@ class DefaultDownloadOrchestrator(
         }
         if (existingRow == null) filesInUse?.keep(filePath, FilesInUse.READY_TO_INSTALL)
         deleteSupersededParkedFile(previousParkedPath, filePath)
-        if (notify) {
-            pendingInstallNotifier.notifyPending(
-                PendingInstallNotice(
-                    packageName = spec.packageName,
-                    repoOwner = spec.repoOwner,
-                    repoName = spec.repoName,
-                    sourceHost = spec.sourceHost,
-                    appName = spec.displayAppName,
-                    versionTag = spec.releaseTag,
-                ),
-            )
+        // The page can be left while the file is checked, so who installs it is decided only now.
+        val deferred =
+            stateMutex.withLock {
+                val current = _downloads.value[spec.packageName]?.takeIf { it.id == id }
+                if (current != null && current.installPolicy != InstallPolicy.DeferUntilUserAction) {
+                    _downloads.update { it + (spec.packageName to current.copy(stage = DownloadStage.AwaitingInstall)) }
+                }
+                current?.takeIf { it.installPolicy == InstallPolicy.DeferUntilUserAction }
+            }
+        deferred?.let { offerForInstall(it) }
+    }
+
+    // The Library offers waiting files from its rows. A new app has none yet, so it gets one here:
+    // the entry alone would look like a running download and be gone after a restart.
+    private suspend fun offerForInstall(waiting: OrchestratedDownload) {
+        val filePath = waiting.filePath ?: return
+        val hasRow = tryNonCancel { installedAppsRepository.getAppByPackage(waiting.packageName) } != null
+        val savedPackage =
+            if (hasRow) null else adoptUntrackedDownload(waiting, filePath, outcome = null, handoffStartedAt = null)
+        pendingInstallNotifier.notifyPending(
+            PendingInstallNotice(
+                packageName = savedPackage ?: waiting.packageName,
+                repoOwner = waiting.repoOwner,
+                repoName = waiting.repoName,
+                sourceHost = waiting.sourceHost,
+                appName = waiting.displayAppName,
+                versionTag = waiting.releaseTag,
+            ),
+        )
+        if (savedPackage != null) filesInUse?.release(filePath)
+        stateMutex.withLock {
+            _downloads.update { state ->
+                val current = state[waiting.packageName]?.takeIf { it.id == waiting.id } ?: return@update state
+                if (savedPackage != null && current.installPolicy == InstallPolicy.DeferUntilUserAction) {
+                    state - waiting.packageName
+                } else {
+                    state + (waiting.packageName to current.copy(stage = DownloadStage.AwaitingInstall))
+                }
+            }
         }
-        updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.AwaitingInstall) }
     }
 
     private suspend fun handleGateConflict(
@@ -1147,75 +1174,36 @@ class DefaultDownloadOrchestrator(
         }
 
     override suspend fun downgradeToDeferred(packageName: String) {
-        val notice: PendingInstallNotice?
         var externalHandoffToPark: ExternalHandoffParkData? = null
+        var waiting: OrchestratedDownload? = null
         var conflictFileToDrop: String? = null
         stateMutex.withLock {
             val existing =
                 _downloads.value[packageName]?.takeUnless {
                     it.installPolicy == InstallPolicy.SaveOnly
                 } ?: return
+            val deferred = existing.copy(installPolicy = InstallPolicy.DeferUntilUserAction)
             when (existing.stage) {
                 DownloadStage.Queued, DownloadStage.Downloading, DownloadStage.Paused -> {
-                    _downloads.update { state ->
-                        state + (
-                            packageName to
-                                existing.copy(
-                                    installPolicy = InstallPolicy.DeferUntilUserAction,
-                                )
-                        )
-                    }
-                    notice = null
+                    _downloads.update { it + (packageName to deferred) }
                 }
 
                 DownloadStage.AwaitingInstall -> {
                     if (existing.gateConflict != null) {
-                        _downloads.update { state ->
-                            state + (
-                                packageName to
-                                    existing.copy(
-                                        installPolicy = InstallPolicy.DeferUntilUserAction,
-                                        stage = DownloadStage.Failed,
-                                    )
-                            )
-                        }
+                        _downloads.update { it + (packageName to deferred.copy(stage = DownloadStage.Failed)) }
                         conflictFileToDrop = existing.filePath
-                        notice = null
                     } else {
-                        val wasExternalHandoff = existing.installPolicy == InstallPolicy.ExternalHandoff
-                        val needsNotify =
-                            existing.installPolicy == InstallPolicy.InstallWhileForeground
-                        _downloads.update { state ->
-                            state + (
-                                packageName to
-                                    existing.copy(
-                                        installPolicy = InstallPolicy.DeferUntilUserAction,
-                                    )
-                            )
-                        }
+                        _downloads.update { it + (packageName to deferred) }
                         val readyFilePath = existing.filePath
-                        if (wasExternalHandoff && readyFilePath != null) {
+                        if (existing.installPolicy == InstallPolicy.ExternalHandoff && readyFilePath != null) {
                             externalHandoffToPark =
                                 ExternalHandoffParkData(
                                     spec = existing.toDeferredDownloadSpec(),
                                     filePath = readyFilePath,
                                     id = existing.id,
                                 )
-                            notice = null
-                        } else {
-                            notice =
-                                if (needsNotify) {
-                                    PendingInstallNotice(
-                                        packageName = existing.packageName,
-                                        repoOwner = existing.repoOwner,
-                                        repoName = existing.repoName,
-                                        sourceHost = existing.sourceHost,
-                                        appName = existing.displayAppName,
-                                        versionTag = existing.releaseTag,
-                                    )
-                                } else {
-                                    null
-                                }
+                        } else if (existing.installPolicy == InstallPolicy.InstallWhileForeground) {
+                            waiting = deferred
                         }
                     }
                 }
@@ -1225,7 +1213,7 @@ class DefaultDownloadOrchestrator(
                 DownloadStage.Cancelled,
                 DownloadStage.Failed,
                 -> {
-                    notice = null
+                    Unit
                 }
             }
         }
@@ -1238,12 +1226,11 @@ class DefaultDownloadOrchestrator(
             parkForUser(
                 spec = parkData.spec,
                 filePath = parkData.filePath,
-                notify = true,
                 id = parkData.id,
             )
             return
         }
-        notice?.let(pendingInstallNotifier::notifyPending)
+        waiting?.let { offerForInstall(it) }
     }
 
     private fun OrchestratedDownload.toDeferredDownloadSpec(): DownloadSpec =
@@ -1273,6 +1260,8 @@ class DefaultDownloadOrchestrator(
             enforceTargetPackage = enforceTargetPackage,
             allowDowngrade = allowDowngrade,
             allowSignerOverride = allowSignerOverride,
+            pickedAssetIndex = pickedAssetIndex,
+            siblingAssetCount = siblingAssetCount,
         )
 
     private data class ExternalHandoffParkData(
@@ -1355,6 +1344,8 @@ class DefaultDownloadOrchestrator(
                 enforceTargetPackage = entry.enforceTargetPackage,
                 allowDowngrade = entry.allowDowngrade,
                 allowSignerOverride = entry.allowSignerOverride,
+                pickedAssetIndex = entry.pickedAssetIndex,
+                siblingAssetCount = entry.siblingAssetCount,
             )
         enqueue(spec)
     }
@@ -2006,17 +1997,18 @@ class DefaultDownloadOrchestrator(
         }
     }
 
+    // Without an outcome the file only waits. Returns the package whose row holds the download now.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun adoptUntrackedDownload(
         entry: OrchestratedDownload?,
         filePath: String,
-        outcome: InstallOutcome,
-        handoffStartedAt: Long,
-    ) {
-        if (entry == null) return
-        try {
-            val repoId = entry.repoId ?: return
-            val apkInfo = extractApkInfoOrNull(filePath, entry.assetName) ?: return
+        outcome: InstallOutcome?,
+        handoffStartedAt: Long?,
+    ): String? {
+        if (entry == null) return null
+        return try {
+            val repoId = entry.repoId ?: return null
+            val apkInfo = extractApkInfoOrNull(filePath, entry.assetName) ?: return null
             val packageName = apkInfo.packageName
             val isPending = outcome != InstallOutcome.COMPLETED
             val now = Clock.System.now().toEpochMilliseconds()
@@ -2029,7 +2021,10 @@ class DefaultDownloadOrchestrator(
             val entryDigest = ArtifactDigest.canonical(entry.assetDigest)
             val existing = installedAppsRepository.getAppByPackage(packageName)
             if (existing != null) {
-                if (entry.packageName != packageName) {
+                if (entry.packageName == packageName) return null
+                val isSavedAlready =
+                    outcome == null && existing.isPendingInstall && existing.pendingInstallFilePath == filePath
+                if (!isSavedAlready) {
                     val resolvedExistingDigest =
                         entryDigest ?: ArtifactDigest.canonical(existing.pendingInstallAssetDigest).takeIf {
                             existing.pendingInstallFilePath == filePath
@@ -2045,9 +2040,16 @@ class DefaultDownloadOrchestrator(
                             settledAt,
                         ),
                     )
+                    if (isPending) deleteSupersededParkedFile(existing.pendingInstallFilePath, filePath)
                 }
-                return
+                return packageName
             }
+            val pickedVariant =
+                AssetVariant.fingerprintFromPickedAsset(
+                    pickedAssetName = entry.assetName,
+                    siblingAssetCount = entry.siblingAssetCount,
+                    releaseTag = entry.releaseTag,
+                )
             installedAppsRepository.saveInstalledApp(
                 InstalledApp(
                     packageName = packageName,
@@ -2068,7 +2070,7 @@ class DefaultDownloadOrchestrator(
                     latestAssetName = null,
                     latestAssetUrl = null,
                     latestAssetSize = null,
-                    appName = entry.displayAppName,
+                    appName = apkInfo.appName.ifBlank { entry.displayAppName },
                     installSource = InstallSource.THIS_APP,
                     installedAt = now,
                     lastCheckedAt = 0L,
@@ -2084,6 +2086,7 @@ class DefaultDownloadOrchestrator(
                     installedReleaseId = entry.releaseId.takeUnless { isPending },
                     installedAssetId = entry.assetId.takeIf { !isPending && it > 0L },
                     installedAssetDigest = entryDigest.takeUnless { isPending },
+                    installedReleasePublishedAt = entry.releasePublishedAt.takeUnless { isPending },
                     boundAt = settledAt.takeUnless { isPending },
                     pendingInstallFilePath = filePath.takeIf { isPending },
                     pendingInstallVersion = entry.releaseTag.takeIf { isPending },
@@ -2091,8 +2094,15 @@ class DefaultDownloadOrchestrator(
                     pendingInstallReleaseId = entry.releaseId.takeIf { isPending },
                     pendingInstallAssetId = entry.assetId.takeIf { isPending && it > 0L },
                     pendingInstallAssetDigest = entryDigest.takeIf { isPending },
+                    pendingInstallReleasePublishedAt = entry.releasePublishedAt.takeIf { isPending },
                     pendingInstallStartedAt = handoffStartedAt.takeIf { isPending },
                     pendingInstallVersionCode = apkInfo.versionCode.takeIf { isPending },
+                    preferredAssetVariant = pickedVariant?.variant,
+                    preferredAssetTokens = pickedVariant?.tokens?.let(AssetVariant::serializeTokens),
+                    assetGlobPattern = pickedVariant?.glob,
+                    pickedAssetIndex = entry.pickedAssetIndex,
+                    pickedAssetSiblingCount = entry.siblingAssetCount.takeIf { it > 0 },
+                    includePreReleases = tryNonCancel { tweaksRepository?.getIncludePreReleases()?.firstOrNull() } ?: false,
                     sourceHost = entry.sourceHost,
                 ),
             )
@@ -2100,10 +2110,12 @@ class DefaultDownloadOrchestrator(
                 deleteParkedFile(filePath)
             }
             Logger.i { "Orchestrator: adopted $packageName into the library (pending=$isPending)" }
+            packageName
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             Logger.w(t) { "Orchestrator: failed to adopt ${entry.packageName}" }
+            null
         }
     }
 
@@ -2120,7 +2132,7 @@ class DefaultDownloadOrchestrator(
         apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo,
         filePath: String,
         isPending: Boolean,
-        handoffStartedAt: Long,
+        handoffStartedAt: Long?,
         now: Long,
     ): InstalledApp {
         val assetId = entry.assetId.takeIf { it > 0L }

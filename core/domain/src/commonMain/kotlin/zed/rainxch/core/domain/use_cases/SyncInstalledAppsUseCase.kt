@@ -34,6 +34,9 @@ class SyncInstalledAppsUseCase(
     companion object {
         private const val PENDING_INSTALL_TIMEOUT_MS = 24 * 60 * 60 * 1000L
 
+        // A finished download nobody has tapped Install on yet.
+        private const val WAITING_INSTALL_TIMEOUT_MS = 7 * PENDING_INSTALL_TIMEOUT_MS
+
         private const val MIN_PLAUSIBLE_SCAN_SIZE = 20
     }
 
@@ -98,7 +101,7 @@ class SyncInstalledAppsUseCase(
                     if (isOnSystem) {
                         toResolvePending.add(app)
                     } else {
-                        if (app.pendingInstallExpired(now, PENDING_INSTALL_TIMEOUT_MS)) {
+                        if (app.pendingInstallExpired(now, PENDING_INSTALL_TIMEOUT_MS, WAITING_INSTALL_TIMEOUT_MS)) {
                             staleCandidates.add(app)
                         }
                     }

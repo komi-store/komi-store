@@ -38,5 +38,7 @@ data class OrchestratedDownload(
     val enforceTargetPackage: Boolean = false,
     val allowDowngrade: Boolean = false,
     val allowSignerOverride: Boolean = false,
+    val pickedAssetIndex: Int? = null,
+    val siblingAssetCount: Int = 0,
     val gateConflict: ApkInstallDecision? = null,
 )

@@ -1778,11 +1778,18 @@ class DetailsViewModel(
                 releaseTag = release.tagName,
                 releaseId = release.id,
                 releasePublishedAt = effectivePublishedAt(release.tagName, primary),
+                pickedAssetIndex = pickedAssetIndexOf(primary),
+                siblingAssetCount = state.installableAssets.size,
             )
         } else {
             null
         }
     }
+
+    private fun pickedAssetIndexOf(asset: GithubAsset): Int? =
+        _state.value.installableAssets
+            .indexOfFirst { it.name == asset.name }
+            .takeIf { it >= 0 }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun observeExternalHandoffEntry(
@@ -2703,6 +2710,8 @@ class DetailsViewModel(
                             releasePublishedAt = effectivePublishedAt(payload.releaseTag, asset),
                             enforceTargetPackage = payload.request.isUpdate,
                             allowDowngrade = payload.request.allowDowngrade,
+                            pickedAssetIndex = pickedAssetIndexOf(asset),
+                            siblingAssetCount = _state.value.installableAssets.size,
                         ),
                     )
 
@@ -3401,7 +3410,7 @@ class DetailsViewModel(
                 apkInfo = apkInfo,
                 releaseTag = releaseTag,
                 filePath = filePath,
-                isFirstInstall = existingBeforeInstall == null,
+                isFirstInstall = !existingBeforeInstall.isReallyInstalled(),
             )
         } else {
             handedOffPackage = gatePkg
@@ -3755,6 +3764,8 @@ class DetailsViewModel(
                             releasePublishedAt = effectivePublishedAt(releaseTag, asset),
                             enforceTargetPackage = false,
                             allowDowngrade = false,
+                            pickedAssetIndex = pickedAssetIndexOf(asset),
+                            siblingAssetCount = _state.value.installableAssets.size,
                         ),
                     )
                     observeOrchestratorEntry(
