@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.system.UpdateScheduleManager
 import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -155,6 +156,59 @@ class TweaksDownloadDirectoryTest {
                 }
             } finally {
                 root.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun eachFolderResetClearsOnlyItsOwnSetting() =
+        runBlocking {
+            val calls = CopyOnWriteArrayList<String>()
+            val tweaks =
+                Proxy.newProxyInstance(
+                    TweaksRepository::class.java.classLoader,
+                    arrayOf(TweaksRepository::class.java),
+                ) { _, method, args ->
+                    when (method.name) {
+                        "setDownloadDirectory" -> {
+                            calls += "archives=${args[0]}"
+                            Unit
+                        }
+
+                        "setCustomDownloadDirectory", "resetDownloadDirectoryToDefault" -> {
+                            calls += "downloads"
+                            Unit
+                        }
+
+                        else -> {
+                            null
+                        }
+                    }
+                } as TweaksRepository
+            val resolver =
+                object : DownloadTargetResolver {
+                    override suspend fun resolveForNewDownload(): DownloadTargetSnapshot = DownloadTargetSnapshot(directoryPath = "default")
+
+                    override suspend fun verifyWritable(snapshot: DownloadTargetSnapshot): TargetDirectoryStatus =
+                        TargetDirectoryStatus.Ready
+
+                    override fun observeDownloadDirectoryStatus(): Flow<DownloadDirectoryStatus> = flowOf(DownloadDirectoryStatus())
+                }
+            val viewModel = createViewModel(tweaks = tweaks, resolver = resolver)
+            val store = attachToStore(viewModel)
+            try {
+                viewModel.onAction(TweaksAction.OnResetArchiveDirectory)
+                withTimeout(5_000L) {
+                    while (calls.isEmpty()) delay(10L)
+                }
+                assertEquals(listOf("archives=null"), calls.toList())
+
+                viewModel.onAction(TweaksAction.OnResetDownloadDirectory)
+                withTimeout(5_000L) {
+                    while (calls.size < 2) delay(10L)
+                }
+                assertEquals(listOf("archives=null", "downloads"), calls.toList())
+            } finally {
+                store.clear()
             }
         }
 

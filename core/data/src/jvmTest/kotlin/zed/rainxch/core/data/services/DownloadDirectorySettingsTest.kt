@@ -261,6 +261,44 @@ class DownloadDirectorySettingsTest {
         }
 
     @Test
+    fun the_archive_folder_and_the_download_folder_never_change_each_other() =
+        runBlocking {
+            val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val ksafe = KSafe(fileName = "separate_folders_prefs", baseDir = root)
+            val dataStore =
+                PreferenceDataStoreFactory.create(
+                    scope = dataStoreScope,
+                    produceFile = { File(root, "separate_folders.preferences_pb") },
+                )
+            try {
+                val archives = File(root, "archives").absolutePath
+                val downloads = File(root, "downloads").absolutePath
+                // The key the archive folder already uses on main.
+                ksafe.put("custom_download_directory", archives)
+
+                val tweaks = TweaksRepositoryImpl(ksafe = ksafe, legacyDataStore = dataStore)
+                assertEquals(archives, tweaks.getDownloadDirectory().first())
+                assertNull(tweaks.getCustomDownloadDirectoryValue(), "an archive folder must not move the downloads")
+
+                tweaks.setCustomDownloadDirectory(downloads)
+                assertEquals(archives, tweaks.getDownloadDirectory().first())
+                assertEquals(downloads, tweaks.getCustomDownloadDirectoryValue())
+
+                tweaks.setDownloadDirectory(null)
+                assertNull(tweaks.getDownloadDirectory().first())
+                assertEquals(downloads, tweaks.getCustomDownloadDirectoryValue())
+
+                tweaks.setDownloadDirectory(archives)
+                tweaks.resetDownloadDirectoryToDefault()
+                assertEquals(archives, tweaks.getDownloadDirectory().first())
+                assertNull(tweaks.getCustomDownloadDirectoryValue())
+            } finally {
+                dataStoreScope.cancel()
+                ksafe.close()
+            }
+        }
+
+    @Test
     fun tweaks_repository_plaintext_internal_fallback_roundtrips_and_syncs_provider() =
         runBlocking {
             val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

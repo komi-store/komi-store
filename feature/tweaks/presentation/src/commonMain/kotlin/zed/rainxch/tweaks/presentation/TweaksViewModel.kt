@@ -2019,6 +2019,10 @@ class TweaksViewModel(
             TweaksAction.OnPickDownloadDirectory -> {
                 pickDownloadDirectory()
             }
+
+            TweaksAction.OnResetArchiveDirectory -> {
+                viewModelScope.launch { tweaksRepository.setDownloadDirectory(null) }
+            }
         }
     }
 
