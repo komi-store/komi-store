@@ -578,7 +578,6 @@ private object TimelineJudge {
         if (!isRollingSlot && sameTag && !state.app.detectAssetRebuildsInRelease) {
             return JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
         }
-        // A rolling release keeps its id and its publish date while its files change, so neither dates the installed build.
         val needsProvenTime = ScopeNarrower.isStableOfferedToRollingBuild(narrowed, matched, state.app)
         val installedTimeMs =
             if (needsProvenTime) {
@@ -586,12 +585,8 @@ private object TimelineJudge {
             } else {
                 resolveInstalledTimeMs(narrowed, matched, state)
             }
-        val installedReleaseId =
-            if (needsProvenTime) {
-                null
-            } else {
-                (state.binding as? InstallBindingState.VerifiedBound)?.releaseId ?: narrowed.installedAnchor?.id
-            }
+        val boundReleaseId = (state.binding as? InstallBindingState.VerifiedBound)?.releaseId
+        val installedReleaseId = (boundReleaseId ?: narrowed.installedAnchor?.id).takeUnless { needsProvenTime }
         val matchedTimeMs = matched.effectiveSortTimeMs
         val updateReason =
             if (sameTag && !isRollingSlot) {
@@ -641,14 +636,18 @@ private object TimelineJudge {
         }
     }
 
+    // A rolling release keeps its id and first publish date while its files change, so neither dates the installed build.
+    // Without a recorded install the time in the row is only a guess of an earlier check.
     private fun resolveProvenTimeMs(
         narrowed: NarrowedContext,
         state: UpdateEvaluationInput,
     ): Long? {
-        val storedTime =
-            (state.binding as? InstallBindingState.VerifiedBound)?.releasePublishedAt ?: state.app.installedReleasePublishedAt
+        val recordedTime = (state.binding as? InstallBindingState.VerifiedBound)?.releasePublishedAt
         return ScopeNarrower.installedBuildTime(narrowed, state.binding)?.second
-            ?: VersionMath.parsePublishedAtToInstant(storedTime)?.toEpochMilliseconds()
+            ?: VersionMath
+                .parsePublishedAtToInstant(recordedTime)
+                ?.toEpochMilliseconds()
+                ?.takeIf { it != narrowed.installedAnchor?.effectivePublishedAtEpochMs }
     }
 
     private fun resolveInstalledTimeMs(
