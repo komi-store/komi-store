@@ -49,8 +49,7 @@ internal fun SqlConnection.columnsOf(
         }
     }
 
-internal fun SqlConnection.hasRows(table: String): Boolean =
-    query(DatabaseSql.hasRows(table)) { rows -> rows.step() && rows.int(0) == 1 }
+internal fun SqlConnection.hasRows(table: String): Boolean = query(DatabaseSql.hasRows(table)) { rows -> rows.step() && rows.int(0) == 1 }
 
 private class BundledSqlConnection(
     private val connection: SQLiteConnection,

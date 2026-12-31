@@ -286,7 +286,10 @@ class DatabaseBootstrapTest {
         val nextStart = bootstrap(dbFile = dbFile, scope = scope)
         nextStart.openBlocking().close()
         assertEquals(DatabaseRecoverySource.Outcome.RESTORED, nextStart.consumeRecoveryNotice()?.outcome)
-        runBlocking { scope.coroutineContext.job.children.forEach { it.join() } }
+        runBlocking {
+            scope.coroutineContext.job.children
+                .forEach { it.join() }
+        }
 
         val laterStart = bootstrap(dbFile = dbFile)
         laterStart.openBlocking().close()
@@ -304,10 +307,10 @@ class DatabaseBootstrapTest {
                     toPath: String,
                 ) {
                     files.replace(fromPath, toPath)
-                    throw Error("power loss")
+                    throw InternalError("power loss")
                 }
             }
-        assertFailsWith<Error> {
+        assertFailsWith<InternalError> {
             bootstrap(dbFile = dbFile, files = cutOff, openDatabase = failingOpens(2)).openBlocking()
         }
 

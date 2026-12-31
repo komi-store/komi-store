@@ -36,15 +36,15 @@ private fun SqlConnection.scanGap(
     start: Long,
     isForward: Boolean,
 ): RowScan? {
-    if (start !in gap) return null
     val rowIds = mutableListOf<Long>()
     val range = if (isForward) start..gap.last else gap.first..start
     val isReadable =
-        succeeds {
-            query(DatabaseSql.rowIds(table, range, isForward)) { rows ->
-                while (rows.step()) rowIds += rows.long(0)
+        start in gap &&
+            succeeds {
+                query(DatabaseSql.rowIds(table, range, isForward)) { rows ->
+                    while (rows.step()) rowIds += rows.long(0)
+                }
             }
-        }
     if (rowIds.isEmpty() && !isReadable) return null
     val jumpedOver = if (isForward) gap.first..<start else start + 1..gap.last
     val behindDamage =
