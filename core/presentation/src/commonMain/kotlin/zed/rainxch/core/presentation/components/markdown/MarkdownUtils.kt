@@ -8,35 +8,17 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.style.TextDecoration
 import com.mikepenz.markdown.model.DefaultMarkdownColors
 import com.mikepenz.markdown.model.DefaultMarkdownTypography
-import com.mikepenz.markdown.model.MarkdownAlertColors
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownTypography
 import com.mikepenz.markdown.model.markdownAlertColors
 import zed.rainxch.core.presentation.locals.LocalPersonality
-import zed.rainxch.core.presentation.locals.LocalStatusColors
-
-@Composable
-fun rememberMarkdownAlertColors(): MarkdownAlertColors {
-    val personalityColors = LocalPersonality.current.colors
-    val statusColors = LocalStatusColors.current
-    return remember(personalityColors, statusColors) {
-        markdownAlertColors(
-            personalityColors.isDark,
-            note = statusColors.protectionSignature,
-            tip = statusColors.statusReady,
-            important = personalityColors.primary,
-            warning = statusColors.statusWarning,
-            caution = personalityColors.error,
-        )
-    }
-}
 
 @Composable
 fun rememberMarkdownColors(): MarkdownColors {
     val colorScheme = MaterialTheme.colorScheme
-    val alertColors = rememberMarkdownAlertColors()
+    val isDark = LocalPersonality.current.colors.isDark
 
-    return remember(colorScheme, alertColors) {
+    return remember(colorScheme, isDark) {
         DefaultMarkdownColors(
             text = colorScheme.onBackground,
             codeBackground = colorScheme.surfaceContainerHigh,
@@ -45,7 +27,7 @@ fun rememberMarkdownColors(): MarkdownColors {
             tableBackground = colorScheme.surface,
             highlightText = colorScheme.onSecondaryContainer,
             highlightBackground = colorScheme.secondaryContainer,
-            alert = alertColors,
+            alert = markdownAlertColors(darkTheme = isDark),
         )
     }
 }
