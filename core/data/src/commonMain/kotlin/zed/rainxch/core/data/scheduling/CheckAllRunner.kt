@@ -61,7 +61,7 @@ internal class CheckAllRunner(
         isStopRequested: () -> Boolean,
         refreshPackagesSignal: Channel<Unit>,
         onStageChange: suspend (TaskStage) -> Unit,
-        registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
+        registerChild: suspend (target: PackageTarget, isUserRetry: Boolean) -> TaskHandle<UpdateCheckResult>,
         closeRefreshGate: suspend () -> Boolean = { false },
         isUserInitiated: () -> Boolean = { false },
     ): TaskOutcome<UpdateSummary> {
@@ -450,16 +450,16 @@ internal class CheckAllRunner(
         while (state.activeHandles.size < currentCap && state.hasPendingTargets()) {
             if (ctx.isStopRequested()) return
             val parkingEnabled = ctx.gateway != null
+            // Only the first app of a refresh by the user may pass a pause.
+            val isUserRetry = parkingEnabled && !state.iceBreakUsedInRound && ctx.isUserInitiated()
             val target =
                 state.pollNextBackfillTarget(
                     effectiveCapOf = ::effectiveCapOf,
                     allowForcedFallback = !parkingEnabled,
-                    allowIceBreak = parkingEnabled && !state.iceBreakUsedInRound && ctx.isUserInitiated(),
+                    allowIceBreak = isUserRetry,
                 ) ?: break
-            if (parkingEnabled && state.activeHandles.isEmpty() && effectiveCapOf(target.channelKey) <= 0) {
-                state.iceBreakUsedInRound = true
-            }
-            val handle = ctx.registerChild(target)
+            if (isUserRetry) state.iceBreakUsedInRound = true
+            val handle = ctx.registerChild(target, isUserRetry)
             state.markActive(target, handle)
             state.watcherJobs[target.packageName] =
                 state.childrenScope.launch {
@@ -512,7 +512,7 @@ internal class CheckAllRunner(
         val refreshPackagesSignal: Channel<Unit>,
         val onStageChange: suspend (TaskStage) -> Unit,
         val closeRefreshGate: suspend () -> Boolean,
-        val registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
+        val registerChild: suspend (target: PackageTarget, isUserRetry: Boolean) -> TaskHandle<UpdateCheckResult>,
         val gateway: NetworkGateway?,
         val isUserInitiated: () -> Boolean,
         val isSourceSuspended: (String) -> Boolean,

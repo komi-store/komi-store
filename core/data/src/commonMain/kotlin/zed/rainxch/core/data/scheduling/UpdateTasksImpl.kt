@@ -30,6 +30,7 @@ import zed.rainxch.core.domain.scheduling.TaskStage
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import kotlin.coroutines.CoroutineContext
 
 // Single-entry coordinator for named update-check operations. Per-package Join, demand escalation,
@@ -204,12 +205,13 @@ internal class UpdateTasksImpl(
         demand: TaskDemand,
         userInitiated: Boolean,
         parent: CheckAllOperation?,
+        isUserRetry: Boolean = false,
     ): WindowHandle {
         val slot = windows.getOrPut(packageName) { WindowSlot() }
         val current = slot.current
         return when {
             current == null || current.outcome.isCompleted -> {
-                val op = WindowOperation(packageName, nextOperationId())
+                val op = WindowOperation(packageName, nextOperationId(), isUserRetry = isUserRetry)
                 val ticket = op.addWaiter(demand, userInitiated, parent)
                 slot.current = op
                 launchWindowAttempt(op)
@@ -341,7 +343,7 @@ internal class UpdateTasksImpl(
             } else {
                 val outcome =
                     withContext(
-                        BackgroundRequest { op.effectiveDemand() != TaskDemand.ForegroundNeeded },
+                        BackgroundRequest { op.effectiveDemand() != TaskDemand.ForegroundNeeded } + userRetryIf(op.isUserRetry),
                     ) {
                         checker.check(request)
                     }
@@ -484,7 +486,7 @@ internal class UpdateTasksImpl(
                         },
                         closeRefreshGate = { closeCheckAllRefreshGate(operation) },
                         isUserInitiated = { operation.isUserInitiated() },
-                        registerChild = { target ->
+                        registerChild = { target, isUserRetry ->
                             val handle =
                                 registryMutex.withLock {
                                     registerWindowLocked(
@@ -492,6 +494,7 @@ internal class UpdateTasksImpl(
                                         demand = operation.effectiveDemand(),
                                         userInitiated = operation.isUserInitiated(),
                                         parent = operation,
+                                        isUserRetry = isUserRetry,
                                     )
                                 }
                             reevaluateAfterRegistration(handle)

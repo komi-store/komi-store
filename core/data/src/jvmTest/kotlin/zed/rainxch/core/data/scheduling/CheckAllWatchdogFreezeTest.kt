@@ -54,7 +54,7 @@ class CheckAllWatchdogFreezeTest {
                             refreshPackagesSignal = Channel(Channel.CONFLATED),
                             onStageChange = {},
                             closeRefreshGate = { false },
-                            registerChild = { UnfinishedHandle() },
+                            registerChild = { _, _ -> UnfinishedHandle() },
                         )
                     }
 
@@ -94,7 +94,7 @@ class CheckAllWatchdogFreezeTest {
                         refreshPackagesSignal = Channel(Channel.CONFLATED),
                         onStageChange = {},
                         closeRefreshGate = { false },
-                        registerChild = { UnfinishedHandle() },
+                        registerChild = { _, _ -> UnfinishedHandle() },
                     )
                 }
 
@@ -133,7 +133,7 @@ class CheckAllWatchdogFreezeTest {
                             refreshPackagesSignal = Channel(Channel.CONFLATED),
                             onStageChange = {},
                             closeRefreshGate = { false },
-                            registerChild = { target ->
+                            registerChild = { target, _ ->
                                 ControllableHandle().also { handle ->
                                     scope.launch { handle.complete(checkThrough(gateway, target.packageName)) }
                                 }
@@ -191,7 +191,7 @@ class CheckAllWatchdogFreezeTest {
                                 }
                             },
                             closeRefreshGate = { false },
-                            registerChild = { target -> handles.getValue(target.packageName) },
+                            registerChild = { target, _ -> handles.getValue(target.packageName) },
                         )
                     }
 
