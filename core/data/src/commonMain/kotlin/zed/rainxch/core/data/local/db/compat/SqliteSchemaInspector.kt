@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.local.db.compat
 
+@Suppress("TooGenericExceptionCaught")
 internal class SqliteSchemaInspector(
     private val openReadOnly: (String) -> SqlConnection,
     private val openReadWrite: (String) -> SqlConnection = openReadOnly,
@@ -9,19 +10,22 @@ internal class SqliteSchemaInspector(
             openReadOnly(path).useConnection { connection ->
                 DatabaseProbe.Version(connection.readUserVersion())
             }
-        } catch (_: Exception) {
-            DatabaseProbe.Unreadable
+        } catch (failure: Exception) {
+            if (failure.isDatabaseDamage()) DatabaseProbe.Damaged else DatabaseProbe.Unreadable
         }
 
     override fun inspect(path: String): SchemaInventory =
         try {
-            openReadOnly(path).useConnection { connection -> connection.readInventory() }
-        } catch (_: Exception) {
+            openReadOnly(path).useConnection { connection ->
+                connection.execute(DatabaseSql.TOLERATE_DAMAGE)
+                connection.readInventory()
+            }
+        } catch (failure: Exception) {
             SchemaInventory(
                 userVersion = 0,
                 tables = emptyMap(),
                 integrityOk = false,
-                unreadable = true,
+                unreadable = !failure.isDatabaseDamage(),
             )
         }
 
@@ -34,9 +38,19 @@ internal class SqliteSchemaInspector(
     private fun SqlConnection.readInventory(): SchemaInventory =
         SchemaInventory(
             userVersion = readUserVersion(),
-            tables = readTables(),
-            integrityOk = readIntegrity(),
+            tables = unlessDamaged(emptyMap()) { readTables() },
+            integrityOk = unlessDamaged(false) { readIntegrity() },
         )
+
+    private fun <T> unlessDamaged(
+        fallback: T,
+        read: () -> T,
+    ): T =
+        try {
+            read()
+        } catch (failure: Exception) {
+            if (failure.isDatabaseDamage()) fallback else throw failure
+        }
 
     private fun SqlConnection.readUserVersion(): Int =
         query(DatabaseSql.USER_VERSION) { rows ->

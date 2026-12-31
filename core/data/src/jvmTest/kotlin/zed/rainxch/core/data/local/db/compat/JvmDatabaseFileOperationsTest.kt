@@ -66,6 +66,42 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun an_unchanged_database_is_not_copied_again() {
+        val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("same") }
+        val wal = File("${databaseFile.path}-wal").also { it.writeText("wal") }
+        val backupRoot = File(tmp.root, "app-backups")
+        var time = 1L
+        val operations = LocalDatabaseFileOperations(now = { time++ })
+
+        val first = operations.copyBackup(databaseFile.path, backupRoot.path)
+        val second = operations.copyBackup(databaseFile.path, backupRoot.path)
+        wal.writeText("new")
+        val third = assertNotNull(operations.copyBackup(databaseFile.path, backupRoot.path))
+
+        assertEquals(assertNotNull(first), second)
+        assertNotEquals(first, third)
+        assertEquals("new", File(third, "github_store.db-wal").readText())
+    }
+
+    @Test
+    fun only_the_newest_two_backups_are_kept_across_all_folders() {
+        val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("db") }
+        val external = tmp.newFolder("external")
+        val internal = tmp.newFolder("internal")
+        listOf(File(external, "github_store-100"), File(internal, "github_store-200"), File(external, "github_store-300"))
+            .forEach { copy -> copy.mkdirs() }
+        val foreign = File(external, "github_store-notes").also { it.mkdirs() }
+        val latest = File(internal, "github_store-250").also { it.mkdirs() }
+
+        operations.pruneBackups(databaseFile.path, listOf(external.path, internal.path), latest.path)
+
+        assertTrue(latest.exists())
+        assertTrue(foreign.exists())
+        assertEquals(setOf("github_store-300", "github_store-notes"), external.list()?.toSet())
+        assertEquals(setOf("github_store-250"), internal.list()?.toSet())
+    }
+
+    @Test
     fun delete_removes_the_database_and_its_sidecars() {
         val databaseFile = File(tmp.root, "github_store.db").also { it.writeText("db") }
         val wal = File("${databaseFile.path}-wal").also { it.writeText("wal") }
@@ -141,6 +177,19 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun an_interrupted_swap_gets_its_database_back_with_the_wal_that_was_not_moved_yet() {
+        val live = File(tmp.root, "github_store.db")
+        File("${live.path}.previous").writeText("old")
+        File("${live.path}-wal").writeText("old wal")
+
+        assertTrue(operations.restorePreviousIfOrphaned(live.path))
+
+        assertEquals("old", live.readText())
+        assertEquals("old wal", File("${live.path}-wal").readText())
+        assertFalse(File("${live.path}.previous").exists())
+    }
+
+    @Test
     fun a_missing_file_has_no_backup() {
         val missing = File(tmp.root, "missing.db")
 
@@ -184,4 +233,18 @@ private class StuckSidecarFileSystem(
         parent: String,
         child: String,
     ): String = File(parent, child).path
+
+    override fun readText(path: String): String = File(path).readText()
+
+    override fun writeText(
+        path: String,
+        text: String,
+    ) {
+        File(path).writeText(text)
+    }
+
+    override fun sameContent(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean = false
 }

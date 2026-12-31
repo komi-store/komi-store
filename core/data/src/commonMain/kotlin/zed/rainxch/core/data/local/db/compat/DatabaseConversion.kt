@@ -1,10 +1,11 @@
 package zed.rainxch.core.data.local.db.compat
 
+@Suppress("TooManyFunctions")
 internal class DatabaseConversion(
     private val schema: DatabaseSchema,
     private val inspector: DatabaseFileInspector,
     private val files: DatabaseFileOperations,
-    private val backupRoot: () -> String,
+    private val backupRoots: () -> List<String>,
     private val salvage: DatabaseSalvage,
 ) {
     constructor(
@@ -13,17 +14,37 @@ internal class DatabaseConversion(
         files: DatabaseFileOperations,
         backupRoot: String,
         salvage: DatabaseSalvage,
-    ) : this(schema, inspector, files, { backupRoot }, salvage)
+    ) : this(schema, inspector, files, { listOf(backupRoot) }, salvage)
 
     fun convert(path: String): DatabaseConversionResult {
         val _ = files.restorePreviousIfOrphaned(path)
+        val marker = unfinishedRecoveryMarker(path)
+        if (files.readText(marker) == null) return convertStored(path)
+        val result =
+            if (files.exists(path)) {
+                repairHotJournalIfPresent(path)
+                recoverAfterOpenFailure(path)
+            } else {
+                convertStored(path)
+            }
+        files.delete(marker)
+        return result
+    }
+
+    private fun convertStored(path: String): DatabaseConversionResult {
         if (!files.exists(path)) {
+            // An interrupted swap left the database under its other name and it could not be moved back yet.
+            if (files.exists("$path.previous")) throw unreadableFailure()
             return DatabaseConversionResult.NoConversion(sourceVersion = 0)
         }
         repairHotJournalIfPresent(path)
         return when (val probe = inspector.probe(path)) {
             DatabaseProbe.Unreadable -> {
-                throw unreadableFailure(path)
+                throw unreadableFailure()
+            }
+
+            DatabaseProbe.Damaged -> {
+                recoverAfterOpenFailure(path)
             }
 
             DatabaseProbe.Missing -> {
@@ -88,23 +109,20 @@ internal class DatabaseConversion(
                 )
             }
 
-            is CompatibilityPlan.SalvageFromNewer -> {
-                salvageTables(path, inventory, plan)
-            }
-
-            is CompatibilityPlan.Recreate -> {
-                recreate(path, inventory, plan)
+            is CompatibilityPlan.SalvageFromNewer,
+            is CompatibilityPlan.Recreate,
+            -> {
+                recover(path, inventory, plan)
             }
 
             CompatibilityPlan.Unreadable -> {
-                throw unreadableFailure(path, inventory.userVersion)
+                throw unreadableFailure(inventory.userVersion)
             }
         }
     }
 
     fun recoverAfterOpenFailure(path: String): DatabaseConversionResult {
         val inventory = inspector.inspect(path)
-        if (inventory.unreadable) throw unreadableFailure(path, inventory.userVersion)
         val plan =
             CompatibilityPlanner.plan(
                 inventory,
@@ -113,121 +131,111 @@ internal class DatabaseConversion(
                 schema.migratableFromVersions,
             )
         return when (plan) {
-            is CompatibilityPlan.Recreate -> {
-                recreate(path, inventory, plan)
+            CompatibilityPlan.CreateFresh -> {
+                DatabaseConversionResult.NoConversion(sourceVersion = inventory.userVersion)
             }
 
-            CompatibilityPlan.NoConversion -> {
-                recreate(
-                    path,
-                    inventory,
-                    CompatibilityPlan.Recreate(CompatibilityPlan.Reason.OPEN_FAILED),
-                )
-            }
-
-            CompatibilityPlan.UpgradeFromOlder -> {
-                salvageAfterOpenFailure(path, inventory)
+            CompatibilityPlan.Unreadable -> {
+                throw unreadableFailure(inventory.userVersion)
             }
 
             else -> {
-                if (!inventory.integrityOk) {
-                    recreate(path, inventory, CompatibilityPlan.Recreate(CompatibilityPlan.Reason.CORRUPT))
-                } else {
-                    DatabaseConversionResult.NoConversion(sourceVersion = inventory.userVersion)
-                }
+                recover(path, inventory, plan)
             }
         }
     }
 
-    private fun unreadableFailure(
-        path: String,
-        sourceVersion: Int = 0,
-    ): DatabaseConversionBlockedException {
-        val backupPath = files.copyBackup(path, backupRoot())
-        return DatabaseConversionBlockedException(
+    private fun unreadableFailure(sourceVersion: Int = 0): DatabaseConversionBlockedException =
+        DatabaseConversionBlockedException(
             sourceVersion = sourceVersion,
             plan = CompatibilityPlan.Unreadable,
             reason = DatabaseConversionBlockedException.Reason.UNREADABLE_DATABASE,
-            backupPath = backupPath,
         )
-    }
 
-    private fun salvageAfterOpenFailure(
+    private fun recover(
         path: String,
         inventory: SchemaInventory,
+        plan: CompatibilityPlan,
     ): DatabaseConversionResult {
-        val plan = CompatibilityPlan.UpgradeFromOlder
         val backupPath = backup(path, inventory.userVersion, plan)
+        val salvagePlan = plan as? CompatibilityPlan.SalvageFromNewer
         val tables =
-            inventory.tables.keys.intersect(
-                schema.contract.required.keys + schema.contract.optional.keys,
-            )
+            salvagePlan?.tables
+                ?: inventory.tables.keys.intersect(schema.contract.required.keys + schema.contract.optional.keys)
         return when (val outcome = salvage.salvage(path, tables)) {
             is DatabaseSalvageOutcome.Salvaged -> {
                 DatabaseConversionResult.SalvagedFromNewer(
                     sourceVersion = inventory.userVersion,
                     backupPath = backupPath,
-                    droppedTables = emptySet(),
+                    droppedTables = salvagePlan?.droppedTables.orEmpty(),
                     copiedTables = outcome.copied.copiedTables,
                     skippedTables = outcome.copied.skippedTables,
                 )
             }
 
+            DatabaseSalvageOutcome.NothingCopied -> {
+                if (!mayStartEmpty(inventory)) throw salvageFailure(inventory, plan, backupPath)
+                recreate(path, inventory, plan, backupPath)
+            }
+
             is DatabaseSalvageOutcome.Failed -> {
-                throw DatabaseConversionBlockedException(
-                    sourceVersion = inventory.userVersion,
-                    plan = plan,
-                    reason = DatabaseConversionBlockedException.Reason.OPEN_FAILED_AFTER_BACKUP,
-                    backupPath = backupPath,
-                    cause = outcome.cause,
-                )
+                if (inventory.integrityOk || !outcome.cause.isDatabaseDamage()) {
+                    finishAtNextStart(path)
+                    throw salvageFailure(inventory, plan, backupPath, outcome.cause)
+                }
+                recreate(path, inventory, plan, backupPath)
             }
         }
     }
 
-    private fun salvageTables(
-        path: String,
+    // Windows keeps a file locked that Room failed to open, until the process ends. It can then be neither
+    // replaced nor deleted, so the next start takes up the recovery before Room opens the file again.
+    private fun finishAtNextStart(path: String) {
+        files.writeText(unfinishedRecoveryMarker(path), "")
+    }
+
+    private fun unfinishedRecoveryMarker(path: String): String = "$path.recover"
+
+    // Only a file that SQLite calls damaged, or one without a single table this app knows, may give
+    // way to an empty database. Anything else still holds data that a later start can read.
+    private fun mayStartEmpty(inventory: SchemaInventory): Boolean =
+        !inventory.integrityOk ||
+            schema.contract.required.none { (table, columns) ->
+                inventory.tables[table]?.containsAll(columns) == true
+            }
+
+    private fun salvageFailure(
         inventory: SchemaInventory,
-        plan: CompatibilityPlan.SalvageFromNewer,
-    ): DatabaseConversionResult {
-        val backupPath = backup(path, inventory.userVersion, plan)
-        return when (val outcome = salvage.salvage(path, plan.tables)) {
-            is DatabaseSalvageOutcome.Salvaged -> {
-                DatabaseConversionResult.SalvagedFromNewer(
-                    sourceVersion = inventory.userVersion,
-                    backupPath = backupPath,
-                    droppedTables = plan.droppedTables,
-                    copiedTables = outcome.copied.copiedTables,
-                    skippedTables = outcome.copied.skippedTables,
-                )
-            }
-
-            is DatabaseSalvageOutcome.Failed -> {
-                // The pre-salvage backup is the only copy of the newer database now, so removing the
-                // unreadable live file is safe: Room creates a fresh current-schema database.
-                files.delete(path)
-                DatabaseConversionResult.ResetAfterFailedSalvage(
-                    sourceVersion = inventory.userVersion,
-                    backupPath = backupPath,
-                    cause = outcome.cause,
-                )
-            }
-        }
-    }
+        plan: CompatibilityPlan,
+        backupPath: String,
+        cause: Throwable? = null,
+    ): DatabaseConversionBlockedException =
+        DatabaseConversionBlockedException(
+            sourceVersion = inventory.userVersion,
+            plan = plan,
+            reason = DatabaseConversionBlockedException.Reason.OPEN_FAILED_AFTER_BACKUP,
+            backupPath = backupPath,
+            cause = cause,
+        )
 
     private fun recreate(
         path: String,
         inventory: SchemaInventory,
-        plan: CompatibilityPlan.Recreate,
+        plan: CompatibilityPlan,
+        backupPath: String,
     ): DatabaseConversionResult.Recreated {
-        val backupPath = backup(path, inventory.userVersion, plan)
+        val recreatePlan = plan as? CompatibilityPlan.Recreate
         files.delete(path)
+        if (files.exists(path)) {
+            finishAtNextStart(path)
+            throw salvageFailure(inventory, plan, backupPath)
+        }
         return DatabaseConversionResult.Recreated(
             sourceVersion = inventory.userVersion,
             backupPath = backupPath,
-            reason = plan.reason,
-            missingTable = plan.missingTable,
-            missingColumn = plan.missingColumn,
+            reason = recreatePlan?.reason ?: CompatibilityPlan.Reason.OPEN_FAILED,
+            missingTable = recreatePlan?.missingTable,
+            missingColumn = recreatePlan?.missingColumn,
         )
     }
 
@@ -237,7 +245,12 @@ internal class DatabaseConversion(
         path: String,
         sourceVersion: Int,
         plan: CompatibilityPlan,
-    ): String =
-        files.copyBackup(path, backupRoot())
-            ?: throw DatabaseConversionBlockedException(sourceVersion, plan)
+    ): String {
+        val roots = backupRoots()
+        val backupPath =
+            roots.firstNotNullOfOrNull { root -> files.copyBackup(path, root) }
+                ?: throw DatabaseConversionBlockedException(sourceVersion, plan)
+        files.pruneBackups(path, roots, latest = backupPath)
+        return backupPath
+    }
 }

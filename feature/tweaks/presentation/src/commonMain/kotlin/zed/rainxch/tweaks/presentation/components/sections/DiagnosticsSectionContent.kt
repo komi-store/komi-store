@@ -50,9 +50,12 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_empty_fi
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_empty_hidden
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_export_all
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_export_current
+import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_load_more
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_records_title
+import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_share_action
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_share_error
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_storage_title
+import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_warning
 import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
 import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 import zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState
@@ -67,9 +70,14 @@ fun DiagnosticsSectionContent(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DisplayLevels(state, viewModel::onToggleLevel)
         Capacity(state, viewModel::onCapacityChanged, viewModel::onCapacityCommit)
-        ClearAndExport(
+        Export(
             state = state,
-            onExport = viewModel::onExport,
+            onRequestExport = viewModel::onRequestExport,
+            onConfirmExport = viewModel::onConfirmExport,
+            onDismissExport = viewModel::onDismissExport,
+        )
+        Clear(
+            state = state,
             onRequestClear = viewModel::onRequestClear,
             onConfirmClear = viewModel::onConfirmClear,
             onDismissClear = viewModel::onDismissClear,
@@ -163,12 +171,11 @@ private fun Capacity(
 }
 
 @Composable
-private fun ClearAndExport(
+private fun Export(
     state: DiagnosticsState,
-    onExport: (DiagnosticExportScope) -> Unit,
-    onRequestClear: () -> Unit,
-    onConfirmClear: () -> Unit,
-    onDismissClear: () -> Unit,
+    onRequestExport: (DiagnosticExportScope) -> Unit,
+    onConfirmExport: () -> Unit,
+    onDismissExport: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.shareError) {
@@ -178,20 +185,53 @@ private fun ClearAndExport(
                 color = LocalPersonality.current.colors.error,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KomiButton(
-                onClick = { onExport(DiagnosticExportScope.CURRENT_RESULTS) },
-                label = stringResource(Res.string.tweaks_diagnostics_export_current),
-                variant = KomiButtonVariant.Tonal,
-                size = KomiButtonSize.Sm,
+        if (state.pendingExport != null) {
+            KomiText(
+                text = stringResource(Res.string.tweaks_diagnostics_warning),
+                role = KomiTextRole.Body,
+                color = LocalPersonality.current.colors.onSurfaceVariant,
             )
-            KomiButton(
-                onClick = { onExport(DiagnosticExportScope.ALL_RETAINED) },
-                label = stringResource(Res.string.tweaks_diagnostics_export_all),
-                variant = KomiButtonVariant.Tonal,
-                size = KomiButtonSize.Sm,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KomiButton(
+                    onClick = onConfirmExport,
+                    label = stringResource(Res.string.tweaks_diagnostics_share_action),
+                    variant = KomiButtonVariant.Primary,
+                    size = KomiButtonSize.Sm,
+                )
+                KomiButton(
+                    onClick = onDismissExport,
+                    label = stringResource(Res.string.tweaks_diagnostics_cancel),
+                    variant = KomiButtonVariant.Tonal,
+                    size = KomiButtonSize.Sm,
+                )
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KomiButton(
+                    onClick = { onRequestExport(DiagnosticExportScope.CURRENT_RESULTS) },
+                    label = stringResource(Res.string.tweaks_diagnostics_export_current),
+                    variant = KomiButtonVariant.Tonal,
+                    size = KomiButtonSize.Sm,
+                )
+                KomiButton(
+                    onClick = { onRequestExport(DiagnosticExportScope.ALL_RETAINED) },
+                    label = stringResource(Res.string.tweaks_diagnostics_export_all),
+                    variant = KomiButtonVariant.Tonal,
+                    size = KomiButtonSize.Sm,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun Clear(
+    state: DiagnosticsState,
+    onRequestClear: () -> Unit,
+    onConfirmClear: () -> Unit,
+    onDismissClear: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.showClearConfirm) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 KomiText(
@@ -277,7 +317,7 @@ private fun Records(
                         item {
                             KomiButton(
                                 onClick = onLoadMore,
-                                label = stringResource(Res.string.tweaks_diagnostics_records_title),
+                                label = stringResource(Res.string.tweaks_diagnostics_load_more),
                                 variant = KomiButtonVariant.Tonal,
                                 size = KomiButtonSize.Sm,
                             )

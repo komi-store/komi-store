@@ -8,9 +8,16 @@ interface DatabaseRecoverySource {
     fun consumeRecoveryNotice(): Notice?
 
     data class Notice(
-        val fromVersion: Int,
-        val backupPath: String,
-        val droppedTables: Set<String> = emptySet(),
-        val wasRecreated: Boolean,
+        val outcome: Outcome,
+        val backupPath: String?,
     )
+
+    enum class Outcome {
+        RESTORED,
+        PARTLY_RESTORED,
+        STARTED_EMPTY,
+
+        // The stored database could not be opened and was left as it is; this session runs on a temporary one.
+        UNAVAILABLE,
+    }
 }

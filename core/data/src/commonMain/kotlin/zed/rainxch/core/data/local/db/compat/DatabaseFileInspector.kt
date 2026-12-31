@@ -7,6 +7,8 @@ internal sealed interface DatabaseProbe {
         val userVersion: Int,
     ) : DatabaseProbe
 
+    data object Damaged : DatabaseProbe
+
     data object Unreadable : DatabaseProbe
 }
 

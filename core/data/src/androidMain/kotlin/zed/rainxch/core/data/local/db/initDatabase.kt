@@ -13,6 +13,7 @@ import zed.rainxch.core.data.local.db.compat.DatabaseConversion
 import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
 import zed.rainxch.core.data.local.db.compat.LocalDatabaseFileOperations
+import zed.rainxch.core.data.local.db.compat.RecoveryNoticeStore
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
 import zed.rainxch.core.data.local.db.compat.openBundledConnection
@@ -35,7 +36,7 @@ internal fun createDatabaseBootstrap(
             schema = DatabaseSchema.CURRENT,
             inspector = SqliteSchemaInspector(::openBundledReadOnlyConnection, ::openBundledConnection),
             files = files,
-            backupRoot = { backupRoot(appContext).path },
+            backupRoots = { backupRoots(appContext) },
             salvage =
                 DatabaseSalvage(
                     targetFactory = AndroidDatabaseTargetFactory(appContext),
@@ -48,13 +49,17 @@ internal fun createDatabaseBootstrap(
         databasePath = { appContext.getDatabasePath("github_store.db").absolutePath },
         conversion = conversion,
         openDatabase = { path -> buildDatabase(appContext, File(path)) },
+        openTemporary = { buildTemporaryDatabase(appContext) },
+        notices = RecoveryNoticeStore(files),
         reporter = reporter,
     )
 }
 
-private fun backupRoot(context: Context): File =
-    context.getExternalFilesDir(BACKUP_DIRECTORY_NAME)
-        ?: File(context.filesDir, BACKUP_DIRECTORY_NAME)
+private fun backupRoots(context: Context): List<String> =
+    listOfNotNull(
+        context.getExternalFilesDir(BACKUP_DIRECTORY_NAME),
+        File(context.filesDir, BACKUP_DIRECTORY_NAME),
+    ).map { root -> root.path }
 
 @Suppress("SpreadOperator")
 private fun buildDatabase(
@@ -69,4 +74,11 @@ private fun buildDatabase(
         .setQueryCoroutineContext(Dispatchers.IO)
         .addMigrations(*MIGRATIONS)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+        .build()
+
+private fun buildTemporaryDatabase(context: Context): AppDatabase =
+    Room
+        .inMemoryDatabaseBuilder<AppDatabase>(context)
+        .setDriver(BundledSQLiteDriver())
+        .setQueryCoroutineContext(Dispatchers.IO)
         .build()

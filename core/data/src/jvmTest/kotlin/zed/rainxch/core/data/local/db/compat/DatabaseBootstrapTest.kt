@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -15,16 +16,17 @@ import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.insertRows
 import zed.rainxch.core.data.local.db.buildDatabase
+import zed.rainxch.core.data.local.db.buildTemporaryDatabase
 import zed.rainxch.core.domain.diagnostics.DbMigrationOutcome
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -134,18 +136,7 @@ class DatabaseBootstrapTest {
             connection.execSQL("ALTER TABLE installed_apps DROP COLUMN repoDescription")
         }
 
-        var openedOnce = false
-        val bootstrap =
-            bootstrap(
-                dbFile = dbFile,
-                openDatabase = { path ->
-                    if (!openedOnce) {
-                        openedOnce = true
-                        error("Room rejected the source schema")
-                    }
-                    buildDatabase(File(path))
-                },
-            )
+        val bootstrap = bootstrap(dbFile = dbFile, openDatabase = failingOpens(2))
         val database = bootstrap.openBlocking()
         try {
             runBlocking {
@@ -214,11 +205,11 @@ class DatabaseBootstrapTest {
     }
 
     @Test
-    fun a_failed_salvage_starts_fresh_and_keeps_the_backup() {
+    fun a_failed_salvage_keeps_the_library_and_runs_on_a_temporary_database() {
         val dbFile = File(tmp.root, "github_store.db")
         createCompatibleNewerDatabase(dbFile)
-
-        val database =
+        val original = dbFile.readBytes()
+        val bootstrap =
             bootstrap(
                 dbFile = dbFile,
                 salvage =
@@ -227,46 +218,152 @@ class DatabaseBootstrapTest {
                         copier = { _, _, _ -> error("copy failed") },
                         files = files,
                     ),
-            ).openBlocking()
+            )
+
+        val database = bootstrap.openBlocking()
         try {
             runBlocking { assertNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE)) }
         } finally {
             database.close()
         }
 
-        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+        assertContentEquals(original, dbFile.readBytes())
+        val notice = assertNotNull(bootstrap.consumeRecoveryNotice())
+        assertEquals(DatabaseRecoverySource.Outcome.UNAVAILABLE, notice.outcome)
         val backup = File(onlyBackupDir(), dbFile.name)
         assertEquals(CURRENT_SCHEMA_VERSION + 1, inspector.inspect(backup.path).userVersion)
-        BundledSQLiteDriver().open(backup.path).use { connection ->
-            connection.prepare("SELECT installedVersion FROM installed_apps").use { statement ->
-                assertTrue(statement.step())
-                assertEquals("1.0.0", statement.getText(0))
-            }
-        }
+        assertEquals("1.0.0", installedVersionIn(backup))
         assertFalse(File("${dbFile.path}.import").exists())
     }
 
     @Test
-    fun an_incompatible_newer_database_is_backed_up_and_recreated() {
+    fun one_failed_open_of_a_healthy_database_is_retried_without_a_recovery() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        val bootstrap = bootstrap(dbFile = dbFile, openDatabase = failingOpens(1))
+
+        val database = bootstrap.openBlocking()
+        try {
+            runBlocking { assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE)) }
+        } finally {
+            database.close()
+        }
+
+        assertNull(bootstrap.recoveryNotice.value)
+        assertTrue(backupDirs().isEmpty())
+    }
+
+    @Test
+    fun a_healthy_database_that_keeps_failing_to_open_is_copied_into_a_new_one() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        val bootstrap = bootstrap(dbFile = dbFile, openDatabase = failingOpens(2))
+
+        val database = bootstrap.openBlocking()
+        try {
+            runBlocking {
+                val app = assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE))
+                assertEquals("1.0.0", app.installedVersion)
+            }
+        } finally {
+            database.close()
+        }
+
+        val notice = assertNotNull(bootstrap.recoveryNotice.value)
+        assertEquals(DatabaseRecoverySource.Outcome.RESTORED, notice.outcome)
+        assertEquals("1.0.0", installedVersionIn(File(onlyBackupDir(), dbFile.name)))
+    }
+
+    @Test
+    fun a_recovery_notice_waits_for_the_next_start_until_it_was_seen() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        bootstrap(dbFile = dbFile, openDatabase = failingOpens(2)).openBlocking().close()
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val nextStart = bootstrap(dbFile = dbFile, scope = scope)
+        nextStart.openBlocking().close()
+        assertEquals(DatabaseRecoverySource.Outcome.RESTORED, nextStart.consumeRecoveryNotice()?.outcome)
+        runBlocking { scope.coroutineContext.job.children.forEach { it.join() } }
+
+        val laterStart = bootstrap(dbFile = dbFile)
+        laterStart.openBlocking().close()
+        assertNull(laterStart.recoveryNotice.value)
+    }
+
+    @Test
+    fun a_locked_database_is_left_alone_and_read_again_at_the_next_start() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        val original = dbFile.readBytes()
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                openDatabase = { error("Error code: 5, message: database is locked") },
+            )
+
+        bootstrap.openBlocking().close()
+
+        assertEquals(DatabaseRecoverySource.Outcome.UNAVAILABLE, bootstrap.recoveryNotice.value?.outcome)
+        assertIs<DatabaseGateState.Blocked>(bootstrap.state.value)
+        assertContentEquals(original, dbFile.readBytes())
+        assertTrue(backupDirs().isEmpty())
+
+        val database = bootstrap(dbFile = dbFile).openBlocking()
+        try {
+            runBlocking { assertNotNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE)) }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun a_database_that_cannot_be_written_is_kept_and_does_not_fail_the_start() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        assertTrue(dbFile.setReadOnly())
+        val bootstrap = bootstrap(dbFile = dbFile)
+        try {
+            val database = bootstrap.openBlocking()
+            try {
+                runBlocking { database.installedAppDao.insertApp(DatabaseTestFixtures.installedAppRow()) }
+            } finally {
+                database.close()
+            }
+        } finally {
+            assertTrue(dbFile.setWritable(true))
+        }
+
+        assertEquals(DatabaseRecoverySource.Outcome.UNAVAILABLE, bootstrap.recoveryNotice.value?.outcome)
+        assertTrue(backupDirs().isEmpty())
+        assertEquals("1.0.0", installedVersionIn(dbFile))
+    }
+
+    @Test
+    fun a_file_that_is_no_database_is_replaced_once_and_kept_as_a_copy() {
+        val dbFile = File(tmp.root, "github_store.db").also { it.writeText("not a sqlite database") }
+        val bootstrap = bootstrap(dbFile = dbFile)
+
+        bootstrap.openBlocking().close()
+        bootstrap(dbFile = dbFile).openBlocking().close()
+
+        assertEquals(DatabaseRecoverySource.Outcome.STARTED_EMPTY, bootstrap.recoveryNotice.value?.outcome)
+        assertEquals("not a sqlite database", File(onlyBackupDir(), dbFile.name).readText())
+        assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
+    }
+
+    @Test
+    fun an_incompatible_newer_database_is_backed_up_and_replaced() {
         val dbFile = File(tmp.root, "github_store.db")
         createIncompatibleNewerDatabase(dbFile)
 
-        var liveFileAtOpen = true
-        val database =
-            bootstrap(
-                dbFile = dbFile,
-                openDatabase = { path ->
-                    liveFileAtOpen = File(path).exists()
-                    buildDatabase(File(path))
-                },
-            ).openBlocking()
+        val database = bootstrap(dbFile = dbFile).openBlocking()
         try {
             runBlocking { assertNull(database.installedAppDao.getAppByPackage(DatabaseTestFixtures.PACKAGE)) }
         } finally {
             database.close()
         }
 
-        assertFalse(liveFileAtOpen, "the incompatible file must be removed before Room is built")
         assertEquals(CURRENT_SCHEMA_VERSION, inspector.inspect(dbFile.path).userVersion)
         val backup = File(onlyBackupDir(), dbFile.name)
         assertEquals(CURRENT_SCHEMA_VERSION + 1, inspector.inspect(backup.path).userVersion)
@@ -286,18 +383,18 @@ class DatabaseBootstrapTest {
 
         val failingFiles = FailingBackupFiles(files)
         var opened = false
-        val failure =
-            assertFailsWith<DatabaseConversionBlockedException> {
-                bootstrap(
-                    dbFile = dbFile,
-                    files = failingFiles,
-                    openDatabase = {
-                        opened = true
-                        error("Room must not open")
-                    },
-                ).openBlocking()
-            }
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                files = failingFiles,
+                openDatabase = {
+                    opened = true
+                    error("Room must not open")
+                },
+            )
+        bootstrap.openBlocking().close()
 
+        val failure = assertIs<DatabaseGateState.Recoverable>(bootstrap.state.value).failure
         assertEquals(CURRENT_SCHEMA_VERSION + 1, failure.sourceVersion)
         assertIs<CompatibilityPlan.Recreate>(failure.plan)
         assertFalse(opened)
@@ -314,29 +411,24 @@ class DatabaseBootstrapTest {
 
         val failingFiles = FailingBackupFiles(files)
         var opened = false
-        val failure =
-            assertFailsWith<DatabaseConversionBlockedException> {
-                bootstrap(
-                    dbFile = dbFile,
-                    files = failingFiles,
-                    openDatabase = {
-                        opened = true
-                        error("Room must not open")
-                    },
-                ).openBlocking()
-            }
+        val bootstrap =
+            bootstrap(
+                dbFile = dbFile,
+                files = failingFiles,
+                openDatabase = {
+                    opened = true
+                    error("Room must not open")
+                },
+            )
+        bootstrap.openBlocking().close()
 
+        val failure = assertIs<DatabaseGateState.Recoverable>(bootstrap.state.value).failure
         assertEquals(25, failure.sourceVersion)
         assertIs<CompatibilityPlan.UpgradeFromOlder>(failure.plan)
         assertFalse(opened)
         assertTrue(failingFiles.deleted.isEmpty())
         assertEquals(25, inspector.inspect(dbFile.path).userVersion)
-        BundledSQLiteDriver().open(dbFile.path).use { connection ->
-            connection.prepare("SELECT installedVersion FROM installed_apps").use { statement ->
-                assertTrue(statement.step())
-                assertEquals("1.0.0", statement.getText(0))
-            }
-        }
+        assertEquals("1.0.0", installedVersionIn(dbFile))
     }
 
     @Test
@@ -475,24 +567,12 @@ class DatabaseBootstrapTest {
     fun a_corrupt_current_version_database_is_backed_up_and_recreated_on_open() {
         val dbFile = File(tmp.root, "github_store.db")
         createBrokenCurrentDatabase(dbFile)
-        var opens = 0
-        // Room keeps the native connection that failed schema validation open, and on Windows that
-        // lock survives close, so the first open fails before the live file is opened at all.
-        val bootstrap =
-            bootstrap(
-                dbFile = dbFile,
-                openDatabase = { path ->
-                    opens += 1
-                    if (opens == 1) error("Room refused to open the corrupt database")
-                    buildDatabase(File(path))
-                },
-            )
+        val bootstrap = bootstrap(dbFile = dbFile, openDatabase = failingOpens(2))
 
         val database = bootstrap.openBlocking()
         try {
             val notice = assertNotNull(bootstrap.consumeRecoveryNotice())
-            assertTrue(notice.wasRecreated)
-            assertEquals(CURRENT_SCHEMA_VERSION, notice.fromVersion)
+            assertEquals(DatabaseRecoverySource.Outcome.STARTED_EMPTY, notice.outcome)
             assertEquals(onlyBackupDir().path, notice.backupPath)
             assertNull(bootstrap.consumeRecoveryNotice())
             runBlocking {
@@ -616,8 +696,29 @@ class DatabaseBootstrapTest {
                     salvage = salvage,
                 ),
             openDatabase = openDatabase,
+            openTemporary = ::buildTemporaryDatabase,
+            notices = RecoveryNoticeStore(files),
             reporter = reporter,
         )
+
+    // Room keeps the native connection that failed schema validation open, and on Windows that lock
+    // survives close, so these opens fail before the live file is opened at all.
+    private fun failingOpens(count: Int): (String) -> AppDatabase {
+        var opens = 0
+        return { path ->
+            opens += 1
+            if (opens <= count) error("Room refused to open the database")
+            buildDatabase(File(path))
+        }
+    }
+
+    private fun installedVersionIn(file: File): String =
+        BundledSQLiteDriver().open(file.path).use { connection ->
+            connection.prepare("SELECT installedVersion FROM installed_apps").use { statement ->
+                assertTrue(statement.step())
+                statement.getText(0)
+            }
+        }
 
     private fun createCompatibleNewerDatabase(dbFile: File) {
         DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { connection ->

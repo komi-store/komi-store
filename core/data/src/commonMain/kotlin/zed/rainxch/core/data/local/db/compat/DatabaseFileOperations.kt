@@ -12,6 +12,12 @@ internal interface DatabaseFileOperations {
         backupRoot: String,
     ): String?
 
+    fun pruneBackups(
+        path: String,
+        backupRoots: List<String>,
+        latest: String,
+    ) = Unit
+
     fun delete(path: String)
 
     fun replace(
@@ -20,6 +26,13 @@ internal interface DatabaseFileOperations {
     )
 
     fun restorePreviousIfOrphaned(path: String): Boolean = false
+
+    fun readText(path: String): String? = null
+
+    fun writeText(
+        path: String,
+        text: String,
+    ) = Unit
 }
 
 internal fun DatabaseFileOperations.isNonEmptyFile(path: String): Boolean = fileLength(path) > 0L

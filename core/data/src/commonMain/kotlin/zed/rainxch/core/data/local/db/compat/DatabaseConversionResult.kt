@@ -27,10 +27,4 @@ internal sealed interface DatabaseConversionResult {
         val missingTable: String? = null,
         val missingColumn: String? = null,
     ) : DatabaseConversionResult
-
-    data class ResetAfterFailedSalvage(
-        override val sourceVersion: Int,
-        val backupPath: String,
-        val cause: Throwable,
-    ) : DatabaseConversionResult
 }

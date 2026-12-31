@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.local.db.compat
 
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.time.Clock
 
 @Suppress("TooManyFunctions")
@@ -35,6 +36,18 @@ internal interface LocalFileSystem {
         parent: String,
         child: String,
     ): String
+
+    fun readText(path: String): String
+
+    fun writeText(
+        path: String,
+        text: String,
+    )
+
+    fun sameContent(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean
 }
 
 @Suppress("TooManyFunctions")
@@ -46,12 +59,56 @@ internal class LocalDatabaseFileOperations(
 
     override fun fileLength(path: String): Long = fs.fileLength(path)
 
-    @Suppress("TooGenericExceptionCaught")
     override fun copyBackup(
         path: String,
         backupRoot: String,
     ): String? {
         if (!fs.exists(path)) return null
+        return identicalBackup(path, backupRoot) ?: newBackup(path, backupRoot)
+    }
+
+    // A start that fails like the one before must not add one more copy of the same database.
+    private fun identicalBackup(
+        path: String,
+        backupRoot: String,
+    ): String? =
+        backupDirectories(path, backupRoot).firstOrNull { directory ->
+            val copy = fs.childPath(directory, fileNameOf(path))
+            runCatching {
+                fs.sameContent(path, copy) &&
+                    DATABASE_RECOVERY_SIDECAR_SUFFIXES.all { suffix -> fs.sameContent("$path$suffix", "$copy$suffix") }
+            }.getOrDefault(false)
+        }
+
+    private fun backupDirectories(
+        path: String,
+        backupRoot: String,
+    ): List<String> {
+        val backupName = Regex("${Regex.escape(nameWithoutExtensionOf(path))}-\\d+(-\\d+)?")
+        return fs
+            .listEntries(backupRoot)
+            .filter { entry -> backupName.matches(entry) }
+            .map { entry -> fs.childPath(backupRoot, entry) }
+    }
+
+    override fun pruneBackups(
+        path: String,
+        backupRoots: List<String>,
+        latest: String,
+    ) {
+        backupRoots
+            .flatMap { root -> backupDirectories(path, root) }
+            .filter { directory -> directory != latest }
+            .sortedByDescending(::fileNameOf)
+            .drop(KEPT_BACKUPS - 1)
+            .forEach(fs::deleteRecursively)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun newBackup(
+        path: String,
+        backupRoot: String,
+    ): String? {
         val baseName = "${nameWithoutExtensionOf(path)}-${now()}"
         val backupDir = availableBackupDirectory(backupRoot, baseName)
         return try {
@@ -90,18 +147,9 @@ internal class LocalDatabaseFileOperations(
     @Suppress("TooGenericExceptionCaught")
     override fun restorePreviousIfOrphaned(path: String): Boolean {
         val previous = "$path.previous"
-        val canRestore =
-            !fs.exists(path) &&
-                !hasNonEmptyRecoverySidecar(path) &&
-                fs.exists(previous)
-        if (!canRestore) return false
+        if (fs.exists(path) || !fs.exists(previous)) return false
         return try {
-            move(previous, path)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                if (fs.exists("$previous$suffix")) {
-                    move("$previous$suffix", "$path$suffix")
-                }
-            }
+            movePreviousBack(previous, path)
             fs.exists(path)
         } catch (_: Exception) {
             false
@@ -142,6 +190,15 @@ internal class LocalDatabaseFileOperations(
         }
     }
 
+    override fun readText(path: String): String? = if (fs.exists(path)) runCatching { fs.readText(path) }.getOrNull() else null
+
+    override fun writeText(
+        path: String,
+        text: String,
+    ) {
+        val _ = runCatching { fs.writeText(path, text) }
+    }
+
     private fun syncSidecarsAfterMove(
         fromPath: String,
         toPath: String,
@@ -166,16 +223,26 @@ internal class LocalDatabaseFileOperations(
         val failedTarget = "$toPath.failed-replace"
         if (!clearFailedTargetForRollback(toPath, failedTarget)) return
         try {
-            move(previous, toPath)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                if (fs.exists("$previous$suffix")) {
-                    move("$previous$suffix", "$toPath$suffix")
-                }
-            }
+            movePreviousBack(previous, toPath)
             delete(failedTarget)
         } catch (_: Exception) {
             // Keep .previous intact so the next startup can restore it via restorePreviousIfOrphaned.
         }
+    }
+
+    // The -wal and -journal go first: a main file in place without them would open and lose the newest
+    // writes. A sidecar that still has its live name was never moved aside and belongs to this file.
+    private fun movePreviousBack(
+        previous: String,
+        path: String,
+    ) {
+        val (recoverySidecars, otherSidecars) =
+            DATABASE_SIDE_CAR_SUFFIXES
+                .filter { suffix -> fs.exists("$previous$suffix") }
+                .partition { suffix -> suffix in DATABASE_RECOVERY_SIDECAR_SUFFIXES }
+        recoverySidecars.forEach { suffix -> move("$previous$suffix", "$path$suffix") }
+        move(previous, path)
+        otherSidecars.forEach { suffix -> move("$previous$suffix", "$path$suffix") }
     }
 
     private fun clearFailedTargetForRollback(
@@ -263,6 +330,8 @@ internal class LocalDatabaseFileOperations(
     }
 }
 
+private const val KEPT_BACKUPS = 2
+
 private fun fileNameOf(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
 
 private fun nameWithoutExtensionOf(path: String): String = fileNameOf(path).substringBeforeLast('.')
@@ -285,7 +354,11 @@ private class JvmFileSystem : LocalFileSystem {
         fromPath: String,
         toPath: String,
     ) {
-        File(fromPath).copyTo(File(toPath), overwrite = true)
+        // Synced, because the live database may be removed right after its copy was written.
+        FileOutputStream(toPath).use { output ->
+            File(fromPath).inputStream().use { input -> input.copyTo(output) }
+            output.fd.sync()
+        }
     }
 
     override fun rename(
@@ -303,4 +376,30 @@ private class JvmFileSystem : LocalFileSystem {
         parent: String,
         child: String,
     ): String = File(parent, child).path
+
+    override fun readText(path: String): String = File(path).readText()
+
+    override fun writeText(
+        path: String,
+        text: String,
+    ) {
+        File(path).writeText(text)
+    }
+
+    override fun sameContent(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean {
+        val first = File(firstPath)
+        val second = File(secondPath)
+        if (first.length() != second.length()) return false
+        return first.length() == 0L ||
+            first.inputStream().buffered().use { left ->
+                second.inputStream().buffered().use { right ->
+                    var byte = left.read()
+                    while (byte != -1 && byte == right.read()) byte = left.read()
+                    byte == -1
+                }
+            }
+    }
 }

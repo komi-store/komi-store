@@ -296,12 +296,11 @@ private fun zed.rainxch.tweaks.presentation.components.sections.Capacity(state: 
     - onCapacityCommit: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.tweaks.presentation.components.sections.ClearAndExport(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onExport: kotlin.Function1<zed.rainxch.core.domain.diagnostics.DiagnosticExportScope, kotlin.Unit>, onRequestClear: kotlin.Function0<kotlin.Unit>, onConfirmClear: kotlin.Function0<kotlin.Unit>, onDismissClear: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.tweaks.presentation.components.sections.Clear(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onRequestClear: kotlin.Function0<kotlin.Unit>, onConfirmClear: kotlin.Function0<kotlin.Unit>, onDismissClear: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNSTABLE (has mutable properties or unstable members)
-    - onExport: STABLE (function type)
     - onRequestClear: STABLE (function type)
     - onConfirmClear: STABLE (function type)
     - onDismissClear: STABLE (function type)
@@ -353,6 +352,16 @@ public fun zed.rainxch.tweaks.presentation.components.sections.DownloadDirectory
     - state: UNSTABLE (has mutable properties or unstable members)
     - onAction: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.Export(state: zed.rainxch.tweaks.presentation.diagnostics.DiagnosticsState, onRequestExport: kotlin.Function1<zed.rainxch.core.domain.diagnostics.DiagnosticExportScope, kotlin.Unit>, onConfirmExport: kotlin.Function0<kotlin.Unit>, onDismissExport: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onRequestExport: STABLE (function type)
+    - onConfirmExport: STABLE (function type)
+    - onDismissExport: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.ExternalInstallerPickerSheet(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit

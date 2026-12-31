@@ -10,6 +10,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -177,6 +180,42 @@ class DiagnosticRecorderTest {
             )
         }
 
+    @Test
+    fun the_next_page_continues_after_the_last_record_when_new_ones_arrive() =
+        runBlocking {
+            val sink = RecordingSink()
+            val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
+            (1L..5L).forEach { order -> sink.content.appendLine(rawWireLine(op = "op-$order", order = order, ts = "invalid-ts")) }
+
+            val first = recorder.query(DiagnosticFilter(), limit = 2)
+            sink.content.appendLine(rawWireLine(op = "op-6", order = 6L, ts = "invalid-ts"))
+            val second = recorder.query(DiagnosticFilter(), cursor = first.nextCursor, limit = 2)
+            val third = recorder.query(DiagnosticFilter(), cursor = second.nextCursor, limit = 2)
+
+            assertEquals(listOf(5L, 4L), first.records.map { it.recordOrder })
+            assertEquals(listOf(3L, 2L), second.records.map { it.recordOrder })
+            assertEquals(listOf(1L), third.records.map { it.recordOrder })
+            assertFalse(third.hasMore)
+            assertNull(third.nextCursor)
+        }
+
+    @Test
+    fun reading_the_log_never_runs_on_the_calling_thread() =
+        runBlocking {
+            val caller = Thread.currentThread()
+            val sink = RecordingSink()
+            sink.content.appendLine(rawWireLine(op = "op-1", order = 1L, ts = "invalid-ts"))
+            val recorder = DiagnosticRecorder(sink, CoroutineScope(Dispatchers.Unconfined))
+
+            assertEquals(1, recorder.query(DiagnosticFilter()).records.size)
+            assertNotEquals(caller, sink.lastReader)
+
+            sink.lastReader = null
+            assertTrue(recorder.prepareExport(DiagnosticExportScope.ALL_RETAINED).content.contains("op-1"))
+            assertNotNull(sink.lastReader)
+            assertNotEquals(caller, sink.lastReader)
+        }
+
     private fun rawWireLine(
         op: String,
         order: Long,
@@ -214,6 +253,8 @@ class DiagnosticRecorderTest {
     private class RecordingSink : DiagnosticSink {
         val content = StringBuilder()
 
+        @Volatile var lastReader: Thread? = null
+
         override suspend fun append(
             record: String,
             maxBytes: Long,
@@ -221,7 +262,10 @@ class DiagnosticRecorderTest {
             content.append(record).append('\n')
         }
 
-        override suspend fun read(): String = content.toString()
+        override suspend fun read(): String {
+            lastReader = Thread.currentThread()
+            return content.toString()
+        }
 
         override suspend fun usedBytes(): Long = content.length.toLong()
 

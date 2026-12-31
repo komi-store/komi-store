@@ -523,6 +523,17 @@
     <string name="sign_in_again">Sign In Again</string>
     <string name="continue_as_guest">Continue as Guest</string>
 
+    <!-- Database recovery notice -->
+    <string name="database_restored_title">Your library was repaired</string>
+    <string name="database_restored_message">Komi Store couldn't open its database, so it moved your apps, favourites and history into a new one. A copy of the old file was kept.</string>
+    <string name="database_partly_restored_title">Part of your library was restored</string>
+    <string name="database_partly_restored_message">Komi Store couldn't open its database and moved everything it could still read into a new one. Some entries are missing. A copy of the old file was kept.</string>
+    <string name="database_started_empty_title">Your library could not be read</string>
+    <string name="database_started_empty_message">Nothing in the old database could be restored, so Komi Store started with an empty library. The apps on your device are not affected. A copy of the old file was kept.</string>
+    <string name="database_unavailable_title">Your library can't be opened right now</string>
+    <string name="database_unavailable_message">Nothing was deleted. Make sure there is free storage, then close Komi Store completely and open it again. Until then your library looks empty and changes are not saved.</string>
+    <string name="database_backup_path">Copy: %1$s</string>
+
     <!-- Logout improvements -->
     <string name="logout_revocation_note">This will clear your local session and cached data. To fully revoke access, visit GitHub Settings > Applications.</string>
 
@@ -1580,6 +1591,7 @@
     <string name="tweaks_diagnostics_capacity_error">Enter a whole number of at least 4 MiB.</string>
     <string name="tweaks_diagnostics_storage_title">Log file (log.txt)</string>
     <string name="tweaks_diagnostics_records_title">Recent records</string>
+    <string name="tweaks_diagnostics_load_more">Load more</string>
     <string name="tweaks_diagnostics_empty_hidden">No levels selected.</string>
     <string name="tweaks_diagnostics_empty_filtered">No matching records.</string>
     <string name="tweaks_diagnostics_clear_title">Clear diagnostic history</string>
@@ -1592,7 +1604,7 @@
     <string name="tweaks_diagnostics_share_title">Share diagnostic logs</string>
     <string name="tweaks_diagnostics_share_body">Combines the session log, the latest crash report and device details into one text file.</string>
     <string name="tweaks_diagnostics_share_action">Share</string>
-    <string name="tweaks_diagnostics_warning">Logs stay on this device and may contain app data. Nothing is uploaded automatically.</string>
+    <string name="tweaks_diagnostics_warning">This file can contain repository names, your searches and other app data. Nothing leaves this device until you share it.</string>
     <string name="tweaks_diagnostics_share_error">Couldn't prepare the diagnostic logs</string>
 
     <!-- Reviews -->

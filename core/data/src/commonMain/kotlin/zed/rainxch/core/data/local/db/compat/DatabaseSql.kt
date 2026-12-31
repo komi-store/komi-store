@@ -6,6 +6,9 @@ internal const val SOURCE_SCHEMA = "imported"
 internal object DatabaseSql {
     const val USER_VERSION = "PRAGMA user_version"
     const val INTEGRITY_CHECK = "PRAGMA integrity_check"
+
+    // Without it SQLite rejects a cut off file as a whole, although most of its tables can still be read.
+    const val TOLERATE_DAMAGE = "PRAGMA writable_schema = ON"
     const val BEGIN_TRANSACTION = "BEGIN IMMEDIATE"
     const val COMMIT_TRANSACTION = "COMMIT"
     const val ROLLBACK_TRANSACTION = "ROLLBACK"

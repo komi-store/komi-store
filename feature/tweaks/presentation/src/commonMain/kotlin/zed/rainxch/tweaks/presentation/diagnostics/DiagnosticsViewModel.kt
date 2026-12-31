@@ -13,6 +13,7 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticExportScope
 import zed.rainxch.core.domain.diagnostics.DiagnosticFilter
 import zed.rainxch.core.domain.diagnostics.DiagnosticManagement
 import zed.rainxch.core.domain.diagnostics.DiagnosticRecord
+import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.DiagnosticStatus
 import zed.rainxch.core.domain.helpers.ShareManager
@@ -28,12 +29,14 @@ data class DiagnosticsState(
     val isLoading: Boolean = false,
     val status: DiagnosticStatus? = null,
     val showClearConfirm: Boolean = false,
+    val pendingExport: DiagnosticExportScope? = null,
     val shareError: Boolean = false,
 )
 
 @Suppress("TooManyFunctions")
 class DiagnosticsViewModel(
     private val management: DiagnosticManagement,
+    private val session: DiagnosticSessionController,
     private val shareManager: ShareManager,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
@@ -112,22 +115,37 @@ class DiagnosticsViewModel(
     fun onConfirmClear() {
         viewModelScope.launch {
             management.clearHistory()
+            session.clearSessionLogs()
             _state.update { it.copy(showClearConfirm = false, records = emptyList(), nextCursor = null, hasMore = false) }
             refreshInternal()
         }
     }
 
-    fun onExport(scope: DiagnosticExportScope) {
+    fun onRequestExport(scope: DiagnosticExportScope) {
+        _state.update { it.copy(pendingExport = scope, shareError = false) }
+    }
+
+    fun onDismissExport() {
+        _state.update { it.copy(pendingExport = null) }
+    }
+
+    fun onConfirmExport() {
+        val scope = _state.value.pendingExport ?: return
+        _state.update { it.copy(pendingExport = null) }
         viewModelScope.launch {
             try {
-                val export = management.prepareExport(scope, currentFilter())
-                if (export.content.isBlank()) {
+                val content =
+                    when (scope) {
+                        DiagnosticExportScope.CURRENT_RESULTS -> management.prepareExport(scope, currentFilter()).content
+                        DiagnosticExportScope.ALL_RETAINED -> session.buildShareBundle()
+                    }
+                if (content.isNullOrBlank()) {
                     _state.update { it.copy(shareError = true) }
                     return@launch
                 }
                 shareManager.shareFile(
                     fileName = "komi-store-diagnostics.txt",
-                    content = export.content,
+                    content = content,
                     mimeType = "text/plain",
                 )
                 _state.update { it.copy(shareError = false) }
@@ -155,8 +173,9 @@ class DiagnosticsViewModel(
         try {
             val page = management.query(currentFilter(), cursor = cursor, limit = DiagnosticManagement.DEFAULT_PAGE_SIZE)
             _state.update { current ->
+                val records = if (append) current.records + page.records else page.records
                 current.copy(
-                    records = if (append) current.records + page.records else page.records,
+                    records = records.distinctBy { it.level to it.recordOrder },
                     nextCursor = page.nextCursor,
                     hasMore = page.hasMore,
                     isLoading = false,
