@@ -335,7 +335,7 @@ class DefaultDownloadOrchestrator(
                 throw e
             } catch (t: Throwable) {
                 Logger.e(t) { "Orchestrator: download/install failed for ${spec.packageName}" }
-                markFailed(spec.packageName, t.message, onlyId = id, failureCode = (t as? AssetSourceGoneException)?.failureCode)
+                markFailed(spec.packageName, onlyId = id)
             } finally {
                 clearActiveJob(spec.packageName, selfJob)
             }
@@ -440,7 +440,16 @@ class DefaultDownloadOrchestrator(
             it.copy(stage = DownloadStage.Downloading, bytesDownloaded = 0L, totalBytes = spec.asset.size.takeIf { s -> s > 0 })
         }
 
-        val effectiveSpec = fetchAsset(spec, initialScopedName, id)
+        val effectiveSpec =
+            try {
+                fetchAsset(spec, initialScopedName, id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e) { "Orchestrator: download failed for ${spec.packageName}" }
+                markFailed(spec.packageName, onlyId = id, failureCode = e.downloadFailureCode(spec))
+                return null
+            }
         val effectiveScopedName = AssetFileName.scoped(effectiveSpec.repoOwner, effectiveSpec.repoName, effectiveSpec.asset.name)
         val filePath =
             (
@@ -687,7 +696,7 @@ class DefaultDownloadOrchestrator(
             error = error,
             failureKindOverride = DownloadFailureKind.DigestMismatch,
         )
-        markFailed(spec.packageName, "Checksum mismatch - file may have been tampered with", onlyId = id)
+        markFailed(spec.packageName, onlyId = id, failureCode = FailureCode.MirrorFailed)
         return null
     }
 
@@ -726,18 +735,8 @@ class DefaultDownloadOrchestrator(
                     effectiveSpec
                 }
             }
-        val unverifiableCode = (refetchOutcome as? AssetRefetchOutcome.Unverifiable)?.failureCode
         discardCorruptDownload(failedFilePath, scopedName, targetSpec.targetDirSnapshot)
         if (!ProxyManager.isDirectAllowed(TrafficKind.RELEASE_ASSET)) {
-            if (unverifiableCode != null) {
-                markFailed(
-                    spec.packageName,
-                    "Unable to verify latest release checksum (${unverifiableCode.wireName})",
-                    onlyId = id,
-                    failureCode = unverifiableCode,
-                )
-                return null
-            }
             return failDisallowedDirectDigestMismatch(spec, targetSpec, scopedName, id)
         }
         updateEntry(spec.packageName, onlyId = id) {
@@ -769,13 +768,7 @@ class DefaultDownloadOrchestrator(
             throw e
         } catch (t: Throwable) {
             Logger.e(t) { "Orchestrator: source re-fetch failed for ${spec.asset.name}" }
-            val failureMessage =
-                if (unverifiableCode != null) {
-                    "Unable to verify latest release checksum (${unverifiableCode.wireName})"
-                } else {
-                    t.message
-                }
-            markFailed(spec.packageName, failureMessage, onlyId = id, failureCode = unverifiableCode)
+            markFailed(spec.packageName, onlyId = id, failureCode = t.downloadFailureCode(targetSpec))
             return null
         }
         val refetchedPath =
@@ -790,26 +783,8 @@ class DefaultDownloadOrchestrator(
                 "Orchestrator: digest still mismatched after the source re-fetch for " +
                     "${spec.asset.name}: $stillMismatched"
             }
-            if (unverifiableCode != null) {
-                try {
-                    java.io.File(refetchedPath).delete()
-                } catch (e: Exception) {
-                    Logger.w(e) { "Orchestrator: failed to delete unverified download $refetchedPath" }
-                }
-                markFailed(
-                    spec.packageName,
-                    "Unable to verify latest release checksum (${unverifiableCode.wireName})",
-                    onlyId = id,
-                    failureCode = unverifiableCode,
-                )
-                return null
-            }
             val _ = runCatching { java.io.File(refetchedPath).delete() }
-            markFailed(
-                spec.packageName,
-                "Checksum mismatch - file may have been tampered with",
-                onlyId = id,
-            )
+            markFailed(spec.packageName, onlyId = id, failureCode = FailureCode.ChecksumMismatch)
             null
         } else {
             updateEntry(spec.packageName, onlyId = id) {
@@ -943,7 +918,7 @@ class DefaultDownloadOrchestrator(
                     .onFailure { Logger.w(it) { "Orchestrator: failed to clear pending for ${spec.packageName}" } }
             }
             Logger.e(t) { "Orchestrator: install failed for ${spec.packageName}" }
-            markFailed(spec.packageName, t.message, onlyId = id, reason = t.installFailureReason)
+            markFailed(spec.packageName, onlyId = id, reason = t.installFailureReason)
         } finally {
             inFlightInstalls -= spec.packageName
         }
@@ -1070,7 +1045,7 @@ class DefaultDownloadOrchestrator(
             Logger.e(e) { "Orchestrator: failed to persist pending install path" }
             // Do not announce a park that the DB does not know about: without the path the row
             // can never be settled and the user sees a pending install that cannot finish.
-            markFailed(spec.packageName, e.message, onlyId = id)
+            markFailed(spec.packageName, onlyId = id)
             return
         }
         deleteSupersededParkedFile(previousParkedPath, filePath)
@@ -1118,7 +1093,7 @@ class DefaultDownloadOrchestrator(
         }
         Logger.w { "Orchestrator: blocking park for ${spec.packageName}: $gateDecision" }
         deleteParkedFile(filePath)
-        markFailed(spec.packageName, message = null, onlyId = id, gateConflict = gateDecision)
+        markFailed(spec.packageName, onlyId = id, gateConflict = gateDecision)
     }
 
     private fun deleteSupersededParkedFile(
@@ -1958,7 +1933,7 @@ class DefaultDownloadOrchestrator(
             deleteParkedFile(filePath)
             clearPendingRecordOnDiscard(packageName)
         }
-        if (entryId != null) markFailed(packageName, message = null, onlyId = entryId, gateConflict = decision)
+        if (entryId != null) markFailed(packageName, onlyId = entryId, gateConflict = decision)
         return true
     }
 
@@ -2185,7 +2160,6 @@ class DefaultDownloadOrchestrator(
 
     private suspend fun markFailed(
         packageName: String,
-        message: String?,
         onlyId: String? = null,
         reason: InstallFailureReason? = null,
         gateConflict: ApkInstallDecision? = null,
@@ -2199,7 +2173,7 @@ class DefaultDownloadOrchestrator(
                     packageName to
                         current.copy(
                             stage = DownloadStage.Failed,
-                            errorMessage = message,
+                            errorMessage = null,
                             installFailureReason = reason,
                             gateConflict = gateConflict,
                             failureCode = failureCode,
@@ -2213,6 +2187,33 @@ class DefaultDownloadOrchestrator(
 }
 
 private const val COMPLETE_PERCENT = 100
+
+private val LOCAL_FAILURE_CODES = setOf(FailureCode.InsufficientStorage, FailureCode.ResourceStuck)
+private val NETWORK_FAILURE_KINDS =
+    setOf(
+        DownloadFailureKind.StallTimeout,
+        DownloadFailureKind.TlsError,
+        DownloadFailureKind.DnsError,
+        DownloadFailureKind.ConnectTimeout,
+        DownloadFailureKind.PeerConnectionClosed,
+    )
+
+// AuthRequired tells the user that the file was replaced or removed. A plain 401 or 403 does not mean that.
+private fun Throwable.downloadFailureCode(spec: DownloadSpec): FailureCode =
+    when {
+        this is AssetSourceGoneException -> failureCode
+        this is DownloadFailureException && targetDirectoryUnavailable -> FailureCode.Unexpected
+        this is DownloadFailureException && failureCode in LOCAL_FAILURE_CODES -> failureCode
+        this !is DownloadFailureException && this !is IOException -> FailureCode.Unexpected
+        spec.comesOnlyFromMirrors() -> FailureCode.MirrorFailed
+        this is DownloadFailureException -> failureCode.takeUnless { it == FailureCode.AuthRequired } ?: FailureCode.Unexpected
+        DownloadDiagnostics.classifyFailure(this) in NETWORK_FAILURE_KINDS -> FailureCode.NetworkUnreachable
+        else -> FailureCode.Unexpected
+    }
+
+private fun DownloadSpec.comesOnlyFromMirrors(): Boolean =
+    MirrorRewriter.classify(asset.downloadUrl) == TrafficKind.RELEASE_ASSET &&
+        !ProxyManager.isDirectAllowed(TrafficKind.RELEASE_ASSET)
 
 private fun OrchestratedDownload.withProgress(progress: DownloadProgress): OrchestratedDownload {
     val bytes = progress.bytesDownloaded

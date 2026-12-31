@@ -192,6 +192,7 @@ private fun FailureCode.toMessageResource(
         FailureCode.TargetNotFound,
         FailureCode.AssetExpired,
         FailureCode.MirrorFailed,
+        FailureCode.ChecksumMismatch,
         FailureCode.ResourceStuck,
         FailureCode.InsufficientStorage,
         FailureCode.Unexpected,

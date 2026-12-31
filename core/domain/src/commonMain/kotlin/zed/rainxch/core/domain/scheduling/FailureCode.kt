@@ -8,6 +8,7 @@ enum class FailureCode(
     TargetNotFound("targetNotFound"),
     AssetExpired("assetExpired"),
     MirrorFailed("mirrorFailed"),
+    ChecksumMismatch("checksumMismatch"),
     NetworkUnreachable("networkUnreachable"),
     ResourceStuck("resourceStuck"),
     InsufficientStorage("insufficientStorage"),
