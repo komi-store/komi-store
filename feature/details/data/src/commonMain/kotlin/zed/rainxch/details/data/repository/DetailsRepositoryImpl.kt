@@ -1112,7 +1112,16 @@ class DetailsRepositoryImpl internal constructor(
             }
         if (!leader) return inFlight!!.await()
         try {
-            val result = loadForgejoAllReleases(owner, repo, sourceHost, cacheKey, allowStale)
+            val result =
+                cacheManager.loadForgejoReleases(
+                    cacheKey = cacheKey,
+                    bypassCache = bypassCache,
+                    allowStale = allowStale,
+                    processBody = { processForgejoBody(it, sourceHost, owner, repo) },
+                ) {
+                    val client = requireForgejoRegistry().clientFor(sourceHost)
+                    gw.forgejo(sourceHost, "details-fj-releases:$owner/$repo") { client.getReleases(owner, repo) }
+                }
             flight.complete(result)
             return result
         } catch (e: CancellationException) {
@@ -1127,42 +1136,6 @@ class DetailsRepositoryImpl internal constructor(
                     forgejoReleasesInFlight.remove(cacheKey)
                 }
             }
-        }
-    }
-
-    private suspend fun loadForgejoAllReleases(
-        owner: String,
-        repo: String,
-        sourceHost: String,
-        cacheKey: String,
-        allowStale: Boolean,
-    ): List<GithubRelease> {
-        val client = requireForgejoRegistry().clientFor(sourceHost)
-        return try {
-            val releases =
-                gw
-                    .forgejo(sourceHost, "details-fj-releases:$owner/$repo") { client.getReleases(owner, repo) }
-                    .getOrNull()
-                    .orEmpty()
-            val result =
-                releases
-                    .filter { it.draft != true }
-                    .map { network ->
-                        val processedBody =
-                            network.body?.let {
-                                processForgejoBody(it, sourceHost, owner, repo)
-                            }
-                        network.copy(body = processedBody).toDomain()
-                    }.sortedByDescending { it.publishedAt }
-            if (result.isNotEmpty()) cacheManager.put(cacheKey, result, RELEASES)
-            result
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (allowStale) {
-                cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { return it }
-            }
-            throw e
         }
     }
 
