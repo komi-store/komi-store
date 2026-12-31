@@ -384,7 +384,7 @@ class ImportStarsViewModel(
         if (addAllJob?.isActive == true) return
         loadMoreJob?.cancel()
         addAllJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(_state.value.isAddAllPaused)) {
                 updateImport(username) {
                     it.copy(
                         isBulkAdding = true,
