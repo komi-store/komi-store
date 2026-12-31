@@ -1299,7 +1299,7 @@ class DefaultDownloadOrchestrator(
             }
 
             if (entry.stage == DownloadStage.AwaitingInstall) {
-                entry.filePath?.let { filesInUse?.release(it) }
+                filesInUse?.release(entry.filePath.orEmpty())
                 // Cancelling the park must drop the parked identity and its start time too:
                 // a leftover would be adopted by the next unrelated install.
                 try {
