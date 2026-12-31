@@ -90,6 +90,11 @@ internal fun hiddenRowPackages(
 private fun OrchestratedDownload.takesOverRow(takeoverStages: Set<DownloadStage>): Boolean =
     stage in takeoverStages && installFailureReason == null
 
+// Without that button the row could never get rid of the error, and a newer build has nothing to do with it.
+private fun OrchestratedDownload.isOutlivedInstallFailure(app: InstalledAppUi): Boolean =
+    installFailureReason != null &&
+        if (app.hasActualUpdate) VersionMath.isVersionNewer(app.latestVersion, releaseTag) else !app.isPendingInstall
+
 internal fun resolveRowUpdateState(
     app: InstalledAppUi,
     existingState: UpdateState,
@@ -99,10 +104,11 @@ internal fun resolveRowUpdateState(
 ): UpdateState =
     when {
         hasActiveLocalJob -> existingState
-        entry != null -> mirroredUpdateState(entry.stage, entry.readableError(), failedFallback, entry.installFailureReason)
+        entry != null && !entry.isOutlivedInstallFailure(app) ->
+            mirroredUpdateState(entry.stage, entry.readableError(), failedFallback, entry.installFailureReason)
         existingState is UpdateState.CheckingUpdate -> existingState
         existingState is UpdateState.Error && existingState.installFailureReason != null -> UpdateState.Idle
-        existingState is UpdateState.Error && (app.isUpdateAvailable || app.isPendingInstall) -> existingState
+        existingState is UpdateState.Error && (app.hasActualUpdate || app.isPendingInstall) -> existingState
         else -> UpdateState.Idle
     }
 

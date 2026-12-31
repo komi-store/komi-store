@@ -219,6 +219,30 @@ class AppsDownloadMirrorTest {
     }
 
     @Test
+    fun aFailedInstallLeavesTheRowOnceTheRowNoLongerOffersThatBuild() {
+        val failed =
+            entry("com.app", DownloadStage.Failed).copy(
+                releaseTag = "v1.99",
+                installFailureReason = InstallFailureReason.STORAGE,
+            )
+        val shown = UpdateState.Error("failed", InstallFailureReason.STORAGE)
+
+        fun rowStateFor(app: InstalledApp) =
+            resolveRowUpdateState(
+                app = app.toUi(),
+                existingState = shown,
+                entry = failed,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            )
+
+        assertEquals(shown, rowStateFor(installedApp()))
+        assertEquals(UpdateState.Idle, rowStateFor(installedApp().copy(isUpdateAvailable = false)), "updated elsewhere")
+        assertEquals(UpdateState.Idle, rowStateFor(installedApp().copy(updateCheckEnabled = false)))
+        assertEquals(UpdateState.Idle, rowStateFor(installedApp().copy(latestVersion = "v2.0")))
+    }
+
+    @Test
     fun aParkedDownloadLeavesTheRowIdleSoTheLibraryGroupCanOfferIt() {
         assertEquals(
             UpdateState.Idle,
@@ -308,6 +332,16 @@ class AppsDownloadMirrorTest {
             resolveRowUpdateState(
                 app = withUpdate,
                 existingState = UpdateState.Error("retry me"),
+                entry = null,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            ),
+        )
+        assertEquals(
+            UpdateState.Idle,
+            resolveRowUpdateState(
+                app = withUpdate.copy(updateCheckEnabled = false),
+                existingState = UpdateState.Error("no button left to retry"),
                 entry = null,
                 hasActiveLocalJob = false,
                 failedFallback = "failed",
