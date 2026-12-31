@@ -2691,8 +2691,6 @@ class DetailsViewModel(
         currentDownloadJob =
             sceneScope.launch {
                 try {
-                    val policy = resolveForegroundInstallPolicy()
-
                     downloadOrchestrator.enqueue(
                         DownloadSpec(
                             packageName = packageKey,
@@ -2704,7 +2702,7 @@ class DetailsViewModel(
                             repoDescription = repository.description,
                             asset = asset,
                             displayAppName = repository.name,
-                            installPolicy = policy,
+                            installPolicy = resolveForegroundInstallPolicy(),
                             releaseTag = payload.releaseTag,
                             releaseId = findReleaseForTag(payload.releaseTag)?.id,
                             releasePublishedAt = effectivePublishedAt(payload.releaseTag, asset),

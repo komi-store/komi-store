@@ -42,6 +42,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class DefaultDownloadOrchestratorParkTest {
     private val parkedPath: String = "/tmp/komi-orchestrator-park-test.apk"
 
@@ -99,8 +100,7 @@ class DefaultDownloadOrchestratorParkTest {
     }
 
     // Details keys an app without a row by its repository.
-    private fun newAppSpec(policy: InstallPolicy) =
-        spec(policy).copy(packageName = NEW_APP_KEY, repoId = 4242L, sourceHost = "github.com")
+    private fun newAppSpec(policy: InstallPolicy) = spec(policy).copy(packageName = NEW_APP_KEY, repoId = 4242L, sourceHost = "github.com")
 
     @Test
     fun parking_a_finished_download_goes_through_the_combined_write_only() =
@@ -451,8 +451,7 @@ class DefaultDownloadOrchestratorParkTest {
             var row: InstalledApp? = null
             val repository =
                 object : InstalledAppsRepository by FakeInstalledAppsRepository() {
-                    override suspend fun getAppByPackage(packageName: String): InstalledApp? =
-                        row?.takeIf { it.packageName == packageName }
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? = row?.takeIf { it.packageName == packageName }
 
                     override suspend fun updateApp(app: InstalledApp) {
                         rewritten += app

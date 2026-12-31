@@ -2024,24 +2024,23 @@ class DefaultDownloadOrchestrator(
                 if (entry.packageName == packageName) return null
                 val isSavedAlready =
                     outcome == null && existing.isPendingInstall && existing.pendingInstallFilePath == filePath
-                if (!isSavedAlready) {
-                    val resolvedExistingDigest =
-                        entryDigest ?: ArtifactDigest.canonical(existing.pendingInstallAssetDigest).takeIf {
-                            existing.pendingInstallFilePath == filePath
-                        }
-                    installedAppsRepository.updateApp(
-                        buildAdoptedUpdate(
-                            existing,
-                            entry.copy(assetDigest = resolvedExistingDigest),
-                            apkInfo,
-                            filePath,
-                            isPending,
-                            handoffStartedAt,
-                            settledAt,
-                        ),
-                    )
-                    if (isPending) deleteSupersededParkedFile(existing.pendingInstallFilePath, filePath)
-                }
+                if (isSavedAlready) return packageName
+                val resolvedExistingDigest =
+                    entryDigest ?: ArtifactDigest.canonical(existing.pendingInstallAssetDigest).takeIf {
+                        existing.pendingInstallFilePath == filePath
+                    }
+                installedAppsRepository.updateApp(
+                    buildAdoptedUpdate(
+                        existing,
+                        entry.copy(assetDigest = resolvedExistingDigest),
+                        apkInfo,
+                        filePath,
+                        isPending,
+                        handoffStartedAt,
+                        settledAt,
+                    ),
+                )
+                if (isPending) deleteSupersededParkedFile(existing.pendingInstallFilePath, filePath)
                 return packageName
             }
             val pickedVariant =
