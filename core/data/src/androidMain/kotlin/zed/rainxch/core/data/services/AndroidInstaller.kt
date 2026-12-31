@@ -566,6 +566,13 @@ class AndroidInstaller(
                 (!isTrackedInMemory && !hasPendingRow && nowMillis - candidate.createdMillis >= ORPHAN_SESSION_AGE_MS)
         }
 
+        private fun PackageInstaller.SessionInfo.createdMillisCompat(): Long =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                createdMillis
+            } else {
+                0L
+            }
+
         internal fun selectOverflowSessionIdsToAbandon(
             sessions: List<PackageInstaller.SessionInfo>,
             maxRetained: Int = MAX_SESSIONS_BEFORE_PRUNE,
@@ -573,8 +580,10 @@ class AndroidInstaller(
             val overflow = sessions.size - (maxRetained - 1)
             if (overflow <= 0) return emptyList()
             return sessions
-                .sortedBy { it.createdMillis }
-                .take(overflow)
+                .sortedWith(
+                    compareBy<PackageInstaller.SessionInfo> { it.createdMillisCompat() }
+                        .thenBy { it.sessionId },
+                ).take(overflow)
                 .map { it.sessionId }
         }
 
@@ -597,7 +606,7 @@ class AndroidInstaller(
                                 appPackageName = info.appPackageName,
                                 isActive = info.isActive,
                                 isSealed = info.isSealed,
-                                createdMillis = info.createdMillis,
+                                createdMillis = info.createdMillisCompat(),
                             ),
                         nowMillis = nowMillis,
                         pendingPackages = pendingPackages,

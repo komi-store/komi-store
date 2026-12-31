@@ -1,5 +1,6 @@
 package zed.rainxch.core.presentation.components.adaptive
 
+import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ actual fun PlatformBackHandler(
     BackHandler(enabled = enabled, onBack = onBack)
 }
 
+@SuppressLint("NoCollectCallFound")
 @Composable
 actual fun PlatformPredictiveBackHandler(
     enabled: Boolean,
