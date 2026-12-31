@@ -377,7 +377,7 @@ class DownloadDirectorySettingsTest {
                 assertEquals(12, tweaks.getMaxConcurrentRequests().first())
 
                 tweaks.setMaxConcurrentRequests(0)
-                assertEquals(1, tweaks.getMaxConcurrentRequests().first())
+                assertEquals(2, tweaks.getMaxConcurrentRequests().first())
 
                 tweaks.setMaxConcurrentRequests(99)
                 assertEquals(32, tweaks.getMaxConcurrentRequests().first())

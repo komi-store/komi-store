@@ -328,7 +328,7 @@ class TweaksAndMirrorControlTest {
                 withTimeout(2_000L) { while (vm.state.value.maxConcurrentRequests != 16) delay(10L) }
 
                 vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(0))
-                awaitPersistedThreads(vm, persisted, expectedCount = 1, expectedValue = 1)
+                awaitPersistedThreads(vm, persisted, expectedCount = 1, expectedValue = 2)
 
                 vm.onAction(TweaksAction.OnMaxConcurrentRequestsChanged(64))
                 awaitPersistedThreads(vm, persisted, expectedCount = 2, expectedValue = 32)
