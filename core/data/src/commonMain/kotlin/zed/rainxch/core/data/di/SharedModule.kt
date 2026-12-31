@@ -141,6 +141,7 @@ val coreModule =
                 downloadOrchestrator = get(),
                 fileKeyLock = get(),
                 customFolderDownloads = get(),
+                filesInUse = getOrNull(),
             )
         }
 
@@ -352,6 +353,7 @@ val coreModule =
                 targetResolver = getOrNull(),
                 packageMonitor = get<PackageMonitor>(),
                 diagnosticReporter = get(),
+                filesInUse = getOrNull(),
             )
         }
 

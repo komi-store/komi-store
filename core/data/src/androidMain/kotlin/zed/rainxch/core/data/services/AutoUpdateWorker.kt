@@ -27,6 +27,7 @@ import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.download.AutoUpdateForegroundYieldPolicy
 import zed.rainxch.core.data.download.AutoUpdateItemOutcome
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.NetworkGateway
@@ -58,6 +59,7 @@ import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 
 @Suppress("TooManyFunctions")
@@ -333,6 +335,16 @@ class AutoUpdateWorker(
 
     private suspend fun updateApp(app: InstalledApp): AutoUpdateItemOutcome {
         val assetName = app.latestAssetName ?: error("No asset name for ${app.appName}")
+        val filesInUse = getKoin().getOrNull<FilesInUse>() ?: return downloadAndInstall(app, assetName)
+        return filesInUse.whileBusy(AssetFileName.scoped(app.repoOwner, app.repoName, assetName)) {
+            downloadAndInstall(app, assetName)
+        }
+    }
+
+    private suspend fun downloadAndInstall(
+        app: InstalledApp,
+        assetName: String,
+    ): AutoUpdateItemOutcome {
         val ext = assetName.substringAfterLast('.', "").lowercase()
         val verified = downloadAndVerifyAsset(app, assetName)
         val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(verified.filePath)

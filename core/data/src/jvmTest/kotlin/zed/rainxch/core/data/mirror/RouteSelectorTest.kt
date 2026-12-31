@@ -110,15 +110,15 @@ class RouteSelectorTest {
 
     @Test
     fun a_pinned_mirror_without_raw_files_reads_them_from_github_unless_it_is_the_only_one_allowed() {
-        val releasesOnly = BundledMirrors.ALL.first { it.id == "ghfast_top" }.copy(trafficKinds = setOf(TrafficKind.RELEASE_ASSET))
+        val releasesOnly = BundledMirrors.ALL.first { it.id == "gh_proxy_com" }.copy(trafficKinds = setOf(TrafficKind.RELEASE_ASSET))
         val snapshot =
-            RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top"), catalog = listOf(releasesOnly))
+            RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com"), catalog = listOf(releasesOnly))
         assertEquals(
             listOf(MirrorConfig.DIRECT_ID),
             RouteSelector.compileAllowedRoutes(snapshot, TrafficKind.RAW_FILE).map { it.id },
         )
 
-        val onlyThisMirror = snapshot.copy(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true))
+        val onlyThisMirror = snapshot.copy(preference = MirrorPreference.PinnedSingle("gh_proxy_com", onlyThisMirror = true))
         assertTrue(RouteSelector.compileAllowedRoutes(onlyThisMirror, TrafficKind.RAW_FILE).isEmpty())
     }
 

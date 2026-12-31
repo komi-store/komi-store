@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.download.CustomFolderDownloads
 import zed.rainxch.core.data.download.DownloadFileKeyLock
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
 import zed.rainxch.core.data.services.DesktopFileLocationsProvider
@@ -24,6 +25,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+
+private const val START_MS = 1_000_000L
 
 class CacheRepositoryClearTest {
     @Test
@@ -84,10 +90,78 @@ class CacheRepositoryClearTest {
         }
 
     @Test
+    fun clear_keeps_the_users_files_inside_komis_own_folder() =
+        withFixture {
+            val pickedFolder = File(downloads, "Work").apply { mkdirs() }
+            val ownFiles =
+                listOf(
+                    file(pickedFolder, "holiday.mp4", size = 500),
+                    file(File(downloads, "Unpacked").apply { mkdirs() }, "app_data_file.db", size = 60),
+                    file(downloads, "notes.txt", size = 7),
+                )
+            val installer = file(pickedFolder, "owner_repo_app.exe", size = 40)
+            customFolderDownloads.add(installer)
+
+            assertEquals(40L, repository().observeCacheSize().first())
+            assertTrue(repository().clearCache())
+
+            ownFiles.forEach { assertTrue(it.exists(), it.name) }
+            assertFalse(installer.exists())
+        }
+
+    @Test
+    fun clear_keeps_an_update_that_the_background_worker_is_still_checking() =
+        withFixture {
+            val update = file(downloads, "owner_repo_update.apk", size = 30)
+
+            filesInUse.whileBusy(update.name) {
+                assertEquals(0L, repository().observeCacheSize().first())
+                assertTrue(repository().clearCache())
+            }
+
+            assertTrue(update.exists())
+            assertEquals(30L, repository().observeCacheSize().first())
+        }
+
+    @Test
+    fun clear_keeps_a_waiting_file_that_only_the_saved_list_knows() =
+        withFixture {
+            val newApp = file(downloads, "owner_repo_new.apk")
+            val handedOff = file(downloads, "owner_repo_other.apk")
+            filesInUse.keep(newApp.absolutePath, FilesInUse.READY_TO_INSTALL)
+            filesInUse.keep(handedOff.absolutePath, FilesInUse.HANDED_TO_ANOTHER_INSTALLER)
+
+            assertTrue(repository(filesInUse = afterRestart(later = 1.hours)).clearCache())
+            assertTrue(newApp.exists())
+            assertTrue(handedOff.exists())
+
+            assertTrue(repository(filesInUse = afterRestart(later = 2.days)).clearCache())
+            assertTrue(newApp.exists())
+            assertFalse(handedOff.exists())
+
+            filesInUse.release(newApp.absolutePath)
+            assertTrue(repository(filesInUse = afterRestart(later = 2.days)).clearCache())
+            assertFalse(newApp.exists())
+        }
+
+    @Test
+    fun clear_deletes_nothing_while_the_library_is_only_temporary() =
+        withFixture {
+            val waiting = file(downloads, "owner_repo_waiting.apk", size = 90)
+
+            assertEquals(0L, repository(isLibraryTemporary = true).observeCacheSize().first())
+            assertTrue(repository(isLibraryTemporary = true).clearCache())
+            assertTrue(waiting.exists())
+
+            assertTrue(repository().clearCache())
+            assertFalse(waiting.exists())
+        }
+
+    @Test
     fun one_locked_file_does_not_stop_clear() =
         withFixture {
-            val files = listOf("a.exe", "b.exe", "c.exe").map { file(downloads, it, size = 10) }
-            val repository = repository(deleteFile = { it.name != "b.exe" && it.delete() })
+            val files = listOf("owner_repo_a.exe", "owner_repo_b.exe", "owner_repo_c.exe").map { file(downloads, it, size = 10) }
+            val repository = repository(deleteFile = { it.name != "owner_repo_b.exe" && it.delete() })
 
             assertFalse(repository.clearCache())
 
@@ -123,18 +197,26 @@ class CacheRepositoryClearTest {
                 tempCacheDirOverride = File(root, "temp"),
             )
         val customFolderDownloads = CustomFolderDownloads(ksafe, files)
+        val filesInUse = afterRestart(later = Duration.ZERO)
 
-        fun repository(deleteFile: (File) -> Boolean = { it.delete() }) =
-            CacheRepositoryImpl(
-                logger = NoopLogger,
-                fileLocationsProvider = files,
-                cacheManager = CacheManager(db.cacheDao),
-                installedAppsDao = db.installedAppDao,
-                downloadOrchestrator = orchestrator,
-                fileKeyLock = fileKeyLock,
-                customFolderDownloads = customFolderDownloads,
-                deleteFile = deleteFile,
-            )
+        fun afterRestart(later: Duration) = FilesInUse(ksafe, nowMs = { START_MS + later.inWholeMilliseconds })
+
+        fun repository(
+            filesInUse: FilesInUse = this.filesInUse,
+            isLibraryTemporary: Boolean = false,
+            deleteFile: (File) -> Boolean = { it.delete() },
+        ) = CacheRepositoryImpl(
+            logger = NoopLogger,
+            fileLocationsProvider = files,
+            cacheManager = CacheManager(db.cacheDao),
+            installedAppsDao = db.installedAppDao,
+            downloadOrchestrator = orchestrator,
+            fileKeyLock = fileKeyLock,
+            customFolderDownloads = customFolderDownloads,
+            filesInUse = filesInUse,
+            isLibraryTemporary = { isLibraryTemporary },
+            deleteFile = deleteFile,
+        )
 
         fun file(
             dir: File,

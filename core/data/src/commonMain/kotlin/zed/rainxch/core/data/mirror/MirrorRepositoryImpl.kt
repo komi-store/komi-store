@@ -535,7 +535,9 @@ class MirrorRepositoryImpl(
 
     private suspend fun resetDeprecatedPreferenceIfNeeded(cachedEntries: List<MirrorEntry>?) {
         val preferredId = ksafe.safeGet(K_PREFERRED, MirrorConfig.DIRECT_ID)
-        if (preferredId in DEPRECATED_MIRROR_IDS) {
+        if (preferredId in DEPRECATED_MIRROR_IDS && ksafe.safeGet(K_ROUTING_MODE, "") == MODE_AUTO_POOL) {
+            ksafe.safePut(K_PREFERRED, MirrorConfig.DIRECT_ID)
+        } else if (preferredId in DEPRECATED_MIRROR_IDS) {
             val displayName =
                 cachedEntries?.firstOrNull { it.id == preferredId }?.name
                     ?: DEPRECATED_MIRROR_NAMES[preferredId]

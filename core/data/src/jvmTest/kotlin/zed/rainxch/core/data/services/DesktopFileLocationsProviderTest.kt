@@ -28,7 +28,7 @@ class DesktopFileLocationsProviderTest {
             val picked = File(home, "Archives").apply { mkdirs() }
             val inPicked = File(provider.archivesDir(picked.absolutePath), "App.zip").apply { writeText("zip") }
             val inDefault = File(provider.archivesDir(null), "App.zip").apply { writeText("zip") }
-            val installer = File(provider.userDownloadsDir(), "setup.exe").apply { writeText("exe") }
+            val installer = File(provider.userDownloadsDir(), "owner_repo_setup.exe").apply { writeText("exe") }
 
             val clearable = provider.clearableFiles()
 

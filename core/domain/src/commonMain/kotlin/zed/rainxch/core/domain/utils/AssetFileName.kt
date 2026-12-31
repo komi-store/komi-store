@@ -7,6 +7,8 @@ object AssetFileName {
 
     private val FORBIDDEN_ON_DISK = Regex("""[\x00-\x1f\x7f:*?"<>|]""")
 
+    private val SCOPED = Regex("""[a-z0-9.\-]*_[a-z0-9.\-]*_[a-z0-9._\-]*""")
+
     private const val MAX_COMPONENT_LEN = 64
 
     fun scoped(
@@ -46,6 +48,9 @@ object AssetFileName {
         val expectedPrefix = MULTI_UNDERSCORE.replace("${ownerPart}_${repoPart}_", "_")
         return fileName.lowercase().startsWith(expectedPrefix)
     }
+
+    // Also true for the partial files, which only add a suffix to the scoped name.
+    fun looksScoped(fileName: String): Boolean = SCOPED.matches(fileName)
 
     fun readable(
         originalName: String,
