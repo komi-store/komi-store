@@ -23,6 +23,7 @@ kotlin {
                 implementation(libs.coil3.svg)
                 implementation(libs.ktor.client.core)
 
+                implementation(libs.jetbrains.compose.viewmodel)
                 implementation(libs.jetbrains.lifecycle.compose)
 
                 implementation(libs.jetbrains.compose.components.resources)

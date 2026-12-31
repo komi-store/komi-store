@@ -34,16 +34,6 @@ public fun zed.rainxch.githubstore.app.components.SessionExpiredDialog(onDismiss
     - onSignIn: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.githubstore.app.navigation.AdaptiveDetailPaneBody(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - args: STABLE (marked @Stable or @Immutable)
-    - navController: UNSTABLE (cross-module type without @Stable/@Immutable)
-    - onCrossNavToRepo: STABLE (function type)
-    - onClearPane: STABLE (function type)
-
-@Composable
 public fun zed.rainxch.githubstore.app.navigation.AdaptiveDetailPaneContent(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
