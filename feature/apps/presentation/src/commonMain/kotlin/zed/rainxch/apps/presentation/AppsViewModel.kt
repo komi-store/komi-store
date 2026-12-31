@@ -103,6 +103,7 @@ import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.presentation.utils.CoalescedProgressDispatcher
 import zed.rainxch.core.presentation.utils.DEFAULT_PROGRESS_COALESCE_WINDOW_MS
 import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
+import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
@@ -2201,6 +2202,9 @@ class AppsViewModel(
         ) : OrchestratorResult
     }
 
+    private suspend fun OrchestratedDownload.explainFailure(): String? =
+        failureCode.downloadFailureResource()?.let { getString(it) } ?: errorMessage
+
     private suspend fun waitForOrchestratorReady(
         packageName: String,
         onProgress: (Int) -> Unit,
@@ -2234,7 +2238,7 @@ class AppsViewModel(
             }
 
             terminal.stage == OrchestratorStage.Failed -> {
-                OrchestratorResult.Failed(terminal.errorMessage)
+                OrchestratorResult.Failed(terminal.explainFailure())
             }
 
             else -> {

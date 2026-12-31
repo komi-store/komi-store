@@ -117,6 +117,64 @@ class DigestSovereigntyRefetchTest {
         }
 
     @Test
+    fun signed_out_refetch_takes_the_file_our_server_lists_for_the_same_release(): Unit =
+        runBlocking {
+            val github = mockGithubClient { error("signed out, GitHub must not be asked") }
+            val backend = mockBackendClient(releaseId = 500L, assetId = 200L, digest = DIGEST_NEW)
+            try {
+                val known = sampleSpec(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD)
+                val withoutId = sampleSpec(releaseId = 500L, assetId = 0L, digest = null)
+                val refetcher = signedOutRefetcher(github, backend)
+
+                for (spec in listOf(known, withoutId)) {
+                    val moved = assertIs<AssetRefetchOutcome.Moved>(refetcher.refetchOutcome(spec))
+                    assertEquals("v1.0.0", moved.spec.releaseTag)
+                    assertEquals("app.apk", moved.spec.asset.name)
+                    assertEquals(200L, moved.spec.asset.id)
+                }
+            } finally {
+                github.close()
+                backend.close()
+            }
+        }
+
+    @Test
+    fun signed_out_refetch_asks_for_sign_in_when_our_server_knows_no_newer_file(): Unit =
+        runBlocking {
+            val github = mockGithubClient { error("signed out, GitHub must not be asked") }
+            val backend = mockBackendClient(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD)
+            try {
+                val sameFile = sampleSpec(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD)
+                val newerFile = sampleSpec(releaseId = 500L, assetId = 150L, digest = DIGEST_NEW)
+                val refetcher = signedOutRefetcher(github, backend)
+
+                for (spec in listOf(sameFile, newerFile)) {
+                    val outcome = assertIs<AssetRefetchOutcome.Unverifiable>(refetcher.refetchOutcome(spec))
+                    assertEquals(FailureCode.AuthRequired, outcome.failureCode)
+                }
+            } finally {
+                github.close()
+                backend.close()
+            }
+        }
+
+    @Test
+    fun signed_out_refetch_does_not_ask_for_sign_in_when_the_release_lost_the_file(): Unit =
+        runBlocking {
+            val github = mockGithubClient { error("signed out, GitHub must not be asked") }
+            val backend = mockBackendClient(releaseId = 500L, assetId = 200L, digest = DIGEST_NEW)
+            try {
+                val spec = sampleSpec(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD)
+                val removed = spec.copy(asset = spec.asset.copy(name = "removed.apk"))
+
+                assertEquals(AssetRefetchOutcome.Unchanged, signedOutRefetcher(github, backend).refetchOutcome(removed))
+            } finally {
+                github.close()
+                backend.close()
+            }
+        }
+
+    @Test
     fun auto_update_verify_handles_moved_zero_redownload_and_direct_clobber(): Unit =
         runBlocking {
             val dir = Files.createTempDirectory("komi-autoupdate-refetch").toFile()
@@ -200,6 +258,16 @@ class DigestSovereigntyRefetchTest {
                 dir.deleteRecursively()
             }
         }
+
+    private fun signedOutRefetcher(
+        github: HttpClient,
+        backend: BackendApiClient,
+    ) = DefaultAssetSourceRefetcher(
+        httpClient = { github },
+        logger = NoopLogger,
+        gateway = RecordingGateway(githubCredGroup = "github-core:anon"),
+        backendApiClient = backend,
+    )
 
     private fun mockBackendClient(
         releaseId: Long,

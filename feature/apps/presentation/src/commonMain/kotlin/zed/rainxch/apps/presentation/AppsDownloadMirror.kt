@@ -12,6 +12,7 @@ import zed.rainxch.core.domain.system.DownloadStagePhase
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.utils.VersionMath
+import zed.rainxch.core.presentation.utils.downloadFailureResource
 
 internal val transientCardStages =
     setOf(
@@ -93,11 +94,14 @@ internal fun resolveRowUpdateState(
 ): UpdateState =
     when {
         hasActiveLocalJob -> existingState
-        entry != null -> mirroredUpdateState(entry.stage, entry.errorMessage, failedFallback)
+        entry != null -> mirroredUpdateState(entry.stage, entry.readableError(), failedFallback)
         existingState is UpdateState.CheckingUpdate -> existingState
         existingState is UpdateState.Error && (app.isUpdateAvailable || app.isPendingInstall) -> existingState
         else -> UpdateState.Idle
     }
+
+// The download's own row explains a file that is gone; the exception's text stays out of the app's row.
+private fun OrchestratedDownload.readableError(): String? = errorMessage.takeIf { failureCode.downloadFailureResource() == null }
 
 @Suppress("LongParameterList")
 internal fun projectAppItemWithProgress(

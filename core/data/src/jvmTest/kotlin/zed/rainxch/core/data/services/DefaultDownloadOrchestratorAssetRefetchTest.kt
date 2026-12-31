@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.download.AssetRefetchOutcome
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.download.DownloadFailureException
@@ -39,6 +40,7 @@ import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // The host is asked once where a gone asset lives now. The download, the digest check, the parked
 // record and the notification then follow the replacement. When nothing moved, the failure stands.
@@ -267,6 +269,45 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
                 entry.errorMessage,
                 "the user-visible failure keeps its exact message when no replacement exists",
             )
+            assertEquals(FailureCode.AssetExpired, entry.failureCode)
+        }
+
+    @Test
+    fun aDeadLinkSaysWhenOnlySigningInCanFindTheFile() =
+        runBlocking {
+            val downloader = TrackingDownloader()
+            val multi = ThrowingOnceMultiSource()
+            val repo = FakeInstalledAppsRepository()
+            val refetcher = RecordingRefetcher(null, AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired))
+            val orchestrator =
+                orchestrator(downloader, multi, RecordingVerifier(), repo, RecordingNotifier(), refetcher, scope = this)
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                }[PKG]!!
+
+            assertEquals(FailureCode.AuthRequired, entry.failureCode)
+        }
+
+    @Test
+    fun aRebuiltFileInTheSameReleaseIsReportedAsReplaced() =
+        runBlocking {
+            val downloader = TrackingDownloader()
+            val multi = ThrowingOnceMultiSource()
+            val repo = FakeInstalledAppsRepository()
+            val refetcher = RecordingRefetcher(spec().copy(asset = newAsset()))
+            val orchestrator =
+                orchestrator(downloader, multi, RecordingVerifier(), repo, RecordingNotifier(), refetcher, scope = this)
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.AwaitingInstall }
+                }[PKG]!!
+
+            assertTrue(entry.isFileReplaced)
         }
 
     @Test
@@ -451,8 +492,11 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
     private class RecordingRefetcher(
         private val result: DownloadSpec?,
+        private val failure: AssetRefetchOutcome.Unverifiable? = null,
     ) : AssetSourceRefetcher {
         val calls = mutableListOf<DownloadSpec>()
+
+        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome = failure ?: super.refetchOutcome(spec)
 
         override suspend fun refetch(spec: DownloadSpec): DownloadSpec? {
             calls += spec

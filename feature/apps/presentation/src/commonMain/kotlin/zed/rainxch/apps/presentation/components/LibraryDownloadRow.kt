@@ -16,6 +16,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.icons.rounded.Pause
+import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -23,6 +24,7 @@ import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
 import zed.rainxch.githubstore.core.presentation.res.download_failed
+import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
 import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
@@ -86,7 +88,9 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
         }
 
         DownloadStage.Downloading -> {
-            "${stringResource(Res.string.downloading)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+            val status = "${stringResource(Res.string.downloading)} · ${sizeLabel()}"
+            val replaced = if (isFileReplaced) "\n${stringResource(Res.string.download_file_replaced)}" else ""
+            status + replaced to LibraryStatusTone.Plain
         }
 
         DownloadStage.Paused -> {
@@ -104,7 +108,10 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
         }
 
         DownloadStage.Failed -> {
-            val message = errorMessage ?: stringResource(Res.string.download_failed)
+            val message =
+                failureCode.downloadFailureResource()?.let { stringResource(it) }
+                    ?: errorMessage
+                    ?: stringResource(Res.string.download_failed)
             stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
         }
 

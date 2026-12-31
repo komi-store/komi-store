@@ -7,6 +7,8 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.download_file_gone
+import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
@@ -63,6 +65,13 @@ class ErrorMessagesTest {
             Res.string.gateway_cooldown_active_message_short,
             cooldownError.userMessageResource(Res.string.failed_to_load),
         )
+    }
+
+    @Test
+    fun a_download_whose_file_is_gone_says_whether_signing_in_helps() {
+        assertSame(Res.string.download_file_gone_sign_in, FailureCode.AuthRequired.downloadFailureResource())
+        assertSame(Res.string.download_file_gone, FailureCode.AssetExpired.downloadFailureResource())
+        assertNull(FailureCode.NetworkUnreachable.downloadFailureResource())
     }
 
     @Test

@@ -3,9 +3,12 @@ package zed.rainxch.core.presentation.utils
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.download_file_gone
+import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
 import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
@@ -141,6 +144,13 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
         }
     }
 }
+
+fun FailureCode?.downloadFailureResource(): StringResource? =
+    when (this) {
+        FailureCode.AuthRequired -> Res.string.download_file_gone_sign_in
+        FailureCode.AssetExpired -> Res.string.download_file_gone
+        else -> null
+    }
 
 private fun GatewayAccessNotice.toMessageResource(): StringResource =
     when (this) {
