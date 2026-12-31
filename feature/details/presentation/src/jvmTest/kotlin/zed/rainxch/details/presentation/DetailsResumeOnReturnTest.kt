@@ -87,6 +87,7 @@ class DetailsResumeOnReturnTest {
         val vm = createViewModel(reviews = reviews)
         onLoadedPage(vm) {
             vm.awaitState { it.reviewSummary?.count == 1 }
+            awaitListener(reviews.changes.subscriptionCount)
 
             vm.cancelExclusiveReads()
             reviews.changes.emit(ReviewTarget(owner = "acme", name = "demo-app"))
@@ -129,6 +130,9 @@ class DetailsResumeOnReturnTest {
                 },
             )
         onLoadedPage(vm) {
+            delay(SETTLE_MS)
+            awaitListener(autoTranslate.subscriptionCount)
+
             vm.cancelExclusiveReads()
             autoTranslate.value = true
             delay(SETTLE_MS)
@@ -386,6 +390,11 @@ class DetailsResumeOnReturnTest {
         } finally {
             collectJob.cancel()
         }
+    }
+
+    // In a test the page can finish loading before its listeners have started, and they miss any earlier change.
+    private suspend fun awaitListener(subscriptions: StateFlow<Int>) {
+        withTimeout(TIMEOUT_MS) { subscriptions.first { it > 0 } }
     }
 
     private suspend fun DetailsViewModel.awaitState(predicate: (DetailsState) -> Boolean): DetailsState =
