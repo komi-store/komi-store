@@ -88,6 +88,7 @@ internal class UpdateOperationModels {
         val packageName: String,
         val operationId: String,
         val parent: CheckAllOperation? = null,
+        val isUserRetry: Boolean = false,
     ) : ManagedOperation<UpdateCheckResult> {
         val taskKey: String = "update-window:$packageName"
         val parentOperationId: String? get() = activeParents().lastOrNull()?.operationId

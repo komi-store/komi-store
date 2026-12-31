@@ -65,6 +65,9 @@ internal class DefaultNetworkGateway(
 
     @Volatile
     private var networkGen = 0L
+
+    @Volatile
+    private var windowOpensAtMs: Long? = null
     private var timerJob: Job? = null
     private var scheduledWakeAtMs: Long? = null
     private var anonymousDirectRestricted = false
@@ -91,6 +94,8 @@ internal class DefaultNetworkGateway(
     override val networkGeneration: Long get() = networkGen
 
     override fun currentMonotonicMs(): Long = monotonicClock.nowMs()
+
+    override fun requestWindowOpensAtMs(): Long? = windowOpensAtMs
 
     override fun githubCredentialGroup(): String = cooldownSource.githubCredentialGroup()
 
@@ -204,9 +209,9 @@ internal class DefaultNetworkGateway(
     private suspend fun offlineBeforeSignIn(refusal: Admission): Admission {
         if (refusal !is Admission.FailFast || refusal.code != FailureCode.AuthRequired) return refusal
         val start = mutex.withLock { GatewayConnectivityTracker.RejudgeStart(null, networkGen, connectivity.currentEpoch(), false) }
-        if (connectivity.judgeWithTimeout(connectivityJudge) == ConnectivityJudge.Verdict.Online) return refusal
-        finishConnectivity(start, ConnectivityJudge.Verdict.Offline)
-        return Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended")
+        val isOnline = connectivity.judgeWithTimeout(connectivityJudge) == ConnectivityJudge.Verdict.Online
+        if (!isOnline) finishConnectivity(start, ConnectivityJudge.Verdict.Offline)
+        return if (isOnline) refusal else Admission.FailFast(FailureCode.NetworkUnreachable, reason = "offlineSuspended")
     }
 
     override suspend fun <T> useGrantedLease(
@@ -224,8 +229,9 @@ internal class DefaultNetworkGateway(
 
     override suspend fun reevaluateWaiters() =
         mutex.withLock {
-            waitQueue.clearDeferredReadinessLocked()
-            pumpAndNotifyLocked(syncClockAndFencesLocked().first)
+            val nowMs = syncClockAndFencesLocked().first
+            waitQueue.clearDeferredReadinessLocked(nowMs)
+            pumpAndNotifyLocked(nowMs)
         }
 
     override suspend fun release(lease: Lease) = withContext(NonCancellable) { mutex.withLock { releaseActiveLeaseLocked(lease) } }
@@ -301,7 +307,7 @@ internal class DefaultNetworkGateway(
                 ProxyManager.clearAllStickyRoutes()
                 cooldownSource.clearNonAccountCooldowns()
             }
-            waitQueue.clearDeferredReadinessLocked()
+            waitQueue.clearDeferredReadinessLocked(nowMs)
             NetworkGatewayDiagnostics.reportNetworkGenerationAdvanced(reporter, reason, networkGen, ProxyManager.proxyTypeSummary())
             pumpAndNotifyLocked(nowMs)
         }
@@ -310,7 +316,7 @@ internal class DefaultNetworkGateway(
         mutex.withLock {
             val nowMs = syncClockAndFencesLocked().first
             if (!cooldownSource.githubCredentialGroup().endsWith(ANON_SUFFIX)) anonymousDirectRestricted = false
-            waitQueue.clearDeferredReadinessLocked()
+            waitQueue.clearDeferredReadinessLocked(nowMs)
             pumpAndNotifyLocked(nowMs)
         }
 
@@ -324,7 +330,7 @@ internal class DefaultNetworkGateway(
             cooldownSource.clearNonAccountCooldowns()
             val sev = DiagnosticSeverity.WARN
             NetworkGatewayDiagnostics.reportFallback(reporter, "SoftStateReset", sev, "reset", stage = "network-gateway")
-            waitQueue.clearDeferredReadinessLocked()
+            waitQueue.clearDeferredReadinessLocked(nowMs)
             pumpAndNotifyLocked(nowMs)
         }
 
@@ -468,6 +474,9 @@ internal class DefaultNetworkGateway(
             if (connectivity.offlineSuspended) connectivity.consumeOfflineIceBreak(context, OFFLINE_ICE_BREAK_KEY)
             if (cd.bypassedSoftCooldown) connectivity.markIceBreakUsed(context, egress.host)
         }
+        if (decision is Admission.DeferUntil) {
+            windowOpensAtMs = maxOf(windowOpensAtMs ?: decision.monotonicAtMs, decision.monotonicAtMs)
+        }
         val isFreeze = decision is Admission.WaitSignal && decision.bucketId == AUTH_FREEZE_BUCKET_ID
         val repPool = if (isFreeze) POOL_DATA else pool.wireName
         NetworkGatewayDiagnostics.reportGatewayAdmission(this, egress, context, repPool, decision, recordWait, gateAllow.state.wireName)
@@ -573,7 +582,7 @@ internal class DefaultNetworkGateway(
                 ProxyManager.clearAllStickyRoutes()
                 cooldownSource.clearNonAccountCooldowns()
             }
-            waitQueue.clearDeferredReadinessLocked()
+            waitQueue.clearDeferredReadinessLocked(nowMs)
             unlocked = true
             NetworkGatewayDiagnostics.reportNetworkGenerationAdvanced(reporter, reason, networkGen, ProxyManager.proxyTypeSummary())
             availabilitySignalsMutable.tryEmit(Unit)

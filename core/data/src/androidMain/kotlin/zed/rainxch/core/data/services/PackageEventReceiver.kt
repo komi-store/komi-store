@@ -253,7 +253,7 @@ class PackageEventReceiver() :
         packageName: String,
         repo: InstalledAppsRepository,
     ) {
-        getBackstopScope().launch {
+        getBackstopScope().launch(BackgroundRequest()) {
             try {
                 repo.checkForUpdates(packageName)
             } catch (e: CancellationException) {

@@ -61,7 +61,7 @@ internal class CheckAllRunner(
         isStopRequested: () -> Boolean,
         refreshPackagesSignal: Channel<Unit>,
         onStageChange: suspend (TaskStage) -> Unit,
-        registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
+        registerChild: suspend (target: PackageTarget, isUserRetry: Boolean) -> TaskHandle<UpdateCheckResult>,
         closeRefreshGate: suspend () -> Boolean = { false },
         isUserInitiated: () -> Boolean = { false },
     ): TaskOutcome<UpdateSummary> {
@@ -400,8 +400,9 @@ internal class CheckAllRunner(
 
             is LoopEvent.WatchdogExpired -> {
                 if (event.epoch != state.watchdogEpoch) return null
-                if (state.allUnfinishedTargetsFrozen(isTargetFrozen)) {
-                    armWatchdog(state)
+                val renewalMs = watchdogRenewalMs(state)
+                if (renewalMs > 0L) {
+                    armWatchdog(state, renewalMs)
                     return null
                 }
                 UpdateTasksDiagnostics.reportFallback(
@@ -449,16 +450,16 @@ internal class CheckAllRunner(
         while (state.activeHandles.size < currentCap && state.hasPendingTargets()) {
             if (ctx.isStopRequested()) return
             val parkingEnabled = ctx.gateway != null
+            // Only the first app of a refresh by the user may pass a pause.
+            val isUserRetry = parkingEnabled && !state.iceBreakUsedInRound && ctx.isUserInitiated()
             val target =
                 state.pollNextBackfillTarget(
                     effectiveCapOf = ::effectiveCapOf,
                     allowForcedFallback = !parkingEnabled,
-                    allowIceBreak = parkingEnabled && !state.iceBreakUsedInRound && ctx.isUserInitiated(),
+                    allowIceBreak = isUserRetry,
                 ) ?: break
-            if (parkingEnabled && state.activeHandles.isEmpty() && effectiveCapOf(target.channelKey) <= 0) {
-                state.iceBreakUsedInRound = true
-            }
-            val handle = ctx.registerChild(target)
+            if (isUserRetry) state.iceBreakUsedInRound = true
+            val handle = ctx.registerChild(target, isUserRetry)
             state.markActive(target, handle)
             state.watcherJobs[target.packageName] =
                 state.childrenScope.launch {
@@ -484,12 +485,22 @@ internal class CheckAllRunner(
         return true
     }
 
-    private fun armWatchdog(state: RunState) {
+    // An app held back by the request window cannot finish before it opens, so the limit starts over at that moment.
+    private fun watchdogRenewalMs(state: RunState): Long {
+        if (state.allUnfinishedTargetsFrozen(isTargetFrozen)) return zeroProgressTimeoutMs
+        val msSinceWindowOpened = gateway?.let { gw -> gw.requestWindowOpensAtMs()?.let { gw.currentMonotonicMs() - it } }
+        return if (msSinceWindowOpened == null) 0L else zeroProgressTimeoutMs - msSinceWindowOpened
+    }
+
+    private fun armWatchdog(
+        state: RunState,
+        timeoutMs: Long = zeroProgressTimeoutMs,
+    ) {
         state.watchdogJob?.cancel()
         val epoch = ++state.watchdogEpoch
         state.watchdogJob =
             state.childrenScope.launch {
-                delay(zeroProgressTimeoutMs)
+                delay(timeoutMs)
                 state.watchdogExpired.trySend(epoch)
             }
     }
@@ -501,7 +512,7 @@ internal class CheckAllRunner(
         val refreshPackagesSignal: Channel<Unit>,
         val onStageChange: suspend (TaskStage) -> Unit,
         val closeRefreshGate: suspend () -> Boolean,
-        val registerChild: suspend (PackageTarget) -> TaskHandle<UpdateCheckResult>,
+        val registerChild: suspend (target: PackageTarget, isUserRetry: Boolean) -> TaskHandle<UpdateCheckResult>,
         val gateway: NetworkGateway?,
         val isUserInitiated: () -> Boolean,
         val isSourceSuspended: (String) -> Boolean,

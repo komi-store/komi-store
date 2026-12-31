@@ -8,6 +8,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.retry
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -65,7 +66,9 @@ class ForgejoApiClient private constructor(
         repo: String,
         perPage: Int = 50,
         page: Int = 1,
-    ): Result<List<ReleaseNetwork>> = client.getForgejoReleases("$baseUrl/repos/$owner/$repo/releases", perPage, page)
+        singleAttemptTimeoutMs: Long? = null,
+    ): Result<List<ReleaseNetwork>> =
+        client.getForgejoReleases("$baseUrl/repos/$owner/$repo/releases", perPage, page, singleAttemptTimeoutMs)
 
     suspend fun getLatestRelease(
         owner: String,
@@ -193,11 +196,16 @@ internal suspend fun HttpClient.getForgejoReleases(
     url: String,
     perPage: Int,
     page: Int,
+    singleAttemptTimeoutMs: Long? = null,
 ): Result<List<ReleaseNetwork>> {
     var isMissing = false
     val releases =
         executeRequest<List<ReleaseNetwork>> {
             get(url) {
+                if (singleAttemptTimeoutMs != null) {
+                    retry { noRetry() }
+                    timeout { requestTimeoutMillis = singleAttemptTimeoutMs }
+                }
                 parameter("limit", perPage)
                 parameter("page", page)
             }.also { isMissing = it.status == HttpStatusCode.NotFound }

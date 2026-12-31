@@ -3,6 +3,8 @@ package zed.rainxch.core.data.scheduling
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeoutCapability
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendException
+import zed.rainxch.core.data.network.ForgejoApiClient
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.RateLimitedException
@@ -31,8 +34,10 @@ import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -351,6 +356,44 @@ class GatewayWindowFetcherTest {
             assertEquals(121_000L, failure.failure.retryAfterMs)
             val signal = assertIs<AdapterSignal.RateLimited>(gateway.signals.single().second)
             assertEquals(120L, signal.retryAfterSeconds)
+        }
+
+    @Test
+    fun a_broken_forgejo_server_is_asked_once_and_gives_up_before_the_whole_check_does() =
+        runBlocking {
+            val requests = CopyOnWriteArrayList<HttpRequestData>()
+            val baseClient =
+                HttpClient(
+                    MockEngine { request ->
+                        requests += request
+                        respond("upstream down", HttpStatusCode.BadGateway)
+                    },
+                )
+            val registry =
+                ForgejoClientRegistry(
+                    proxyConfigFlow = MutableStateFlow(OFFLINE_PROXY),
+                    hostTokenRepository = FakeHostTokenRepository(),
+                    clientFactory = { host, _ -> ForgejoApiClient.createForTesting(host, baseClient, FakeHostTokenRepository()) },
+                )
+            val fetcher =
+                GatewayWindowFetcher(
+                    backendApiClient = BackendApiClient(MutableStateFlow(OFFLINE_PROXY), FakeTokenStore()),
+                    githubClient = { baseClient },
+                    forgejoClientRegistry = registry,
+                    gateway = RecordingGateway(),
+                    updateEgress = UpdateEgress(CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())),
+                    logger = NoopLogger,
+                )
+            try {
+                val result = fetcher.fetchWindow(testApp().copy(sourceHost = "codeberg.org"), CONTEXT)
+
+                assertFalse(result is WindowFetchResult.Releases)
+                val timeoutMs = requests.single().getCapabilityOrNull(HttpTimeoutCapability)?.requestTimeoutMillis
+                assertTrue(timeoutMs != null && timeoutMs < UpdateTasksImpl.DEFAULT_ZERO_PROGRESS_TIMEOUT_MS)
+            } finally {
+                registry.close()
+                baseClient.close()
+            }
         }
 
     @Test

@@ -39,6 +39,7 @@ import zed.rainxch.core.domain.scheduling.TaskWaitReason
 import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTaskOutcomeEvent
 import zed.rainxch.core.domain.scheduling.UpdateTaskStopEvent
+import zed.rainxch.core.domain.scheduling.UserRetry
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -1577,6 +1578,25 @@ class UpdateTasksTest {
         }
 
     @Test
+    fun only_the_first_app_of_a_refresh_by_the_user_may_pass_a_pause() =
+        withTasks { scope ->
+            val retried = Collections.synchronizedList(mutableListOf<String>())
+            val checker =
+                RecordingChecker { req ->
+                    if (currentCoroutineContext()[UserRetry] != null) retried += req.packageName
+                    completed()
+                }
+            val packages = (0 until 10).map { PackageTarget("com.example.app$it") }
+            val tasks = newTasks(scope, checker, packages, gateway = newGateway(scope))
+
+            val handle = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(5_000L) { handle.await() }).value
+            assertEquals(10, summary.completed)
+            assertEquals(listOf("com.example.app0"), retried.toList())
+        }
+
+    @Test
     fun online_check_all_fails_only_the_remaining_targets_of_an_attempted_suspended_source() =
         withTasks { scope ->
             val gateway = newGateway(scope)
@@ -2161,7 +2181,7 @@ class UpdateTasksTest {
             checkAllRunner.afterParkSubscriptionHook = afterCheckAllParkSubscription
         }
 
-    private fun requestContext(request: WindowCheckRequest): NetworkAttemptContext =
+    private suspend fun requestContext(request: WindowCheckRequest): NetworkAttemptContext =
         NetworkAttemptContext(
             operationId = request.operationId,
             owner = "UpdateTasks",
@@ -2169,7 +2189,7 @@ class UpdateTasksTest {
             parentOperationId = request.parentOperationId,
             demand = request.demand,
             userInitiated = request.userInitiated,
-            userTappedRetry = request.userInitiated,
+            userTappedRetry = currentCoroutineContext()[UserRetry] != null,
             demandProvider = request.demandProvider,
             userInitiatedProvider = request.userInitiatedProvider,
         )

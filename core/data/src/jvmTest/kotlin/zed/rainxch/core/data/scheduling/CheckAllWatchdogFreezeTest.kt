@@ -19,9 +19,12 @@ import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskHandle
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
+import zed.rainxch.core.domain.scheduling.UpdateSummary
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -51,7 +54,7 @@ class CheckAllWatchdogFreezeTest {
                             refreshPackagesSignal = Channel(Channel.CONFLATED),
                             onStageChange = {},
                             closeRefreshGate = { false },
-                            registerChild = { UnfinishedHandle() },
+                            registerChild = { _, _ -> UnfinishedHandle() },
                         )
                     }
 
@@ -91,7 +94,7 @@ class CheckAllWatchdogFreezeTest {
                         refreshPackagesSignal = Channel(Channel.CONFLATED),
                         onStageChange = {},
                         closeRefreshGate = { false },
-                        registerChild = { UnfinishedHandle() },
+                        registerChild = { _, _ -> UnfinishedHandle() },
                     )
                 }
 
@@ -102,6 +105,46 @@ class CheckAllWatchdogFreezeTest {
                     .filterIsInstance<SchedulingFallbackEvent>()
                     .any { it.fallbackKind == "ZeroProgressWatchdog" },
             )
+        }
+
+    @Test
+    fun a_round_that_waits_for_the_next_request_window_finishes() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val reporter = RecordingDiagnosticReporter()
+                // Three update checks fit into one window, so two of the five apps wait a full second for the next.
+                val gateway =
+                    realTimeGateway(scope, reporter, NetworkGatewayConfig(requestsPerWindow = 4, requestWindowMs = 1_000L))
+                val runner =
+                    CheckAllRunner(
+                        inFlightCapProvider = { 5 },
+                        zeroProgressTimeoutMs = 400L,
+                        enabledPackages = { List(5) { PackageTarget("pkg-$it") } },
+                        reporter = reporter,
+                        sourceEffectiveCap = { 5 },
+                        gateway = gateway,
+                    )
+                val outcome =
+                    withTimeout(10_000L) {
+                        runner.run(
+                            operationId = "window-run",
+                            isStopRequested = { false },
+                            refreshPackagesSignal = Channel(Channel.CONFLATED),
+                            onStageChange = {},
+                            closeRefreshGate = { false },
+                            registerChild = { target, _ ->
+                                ControllableHandle().also { handle ->
+                                    scope.launch { handle.complete(checkThrough(gateway, target.packageName)) }
+                                }
+                            },
+                        )
+                    }
+
+                assertEquals(5, assertIs<TaskOutcome.Completed<UpdateSummary>>(outcome).value.completed)
+            } finally {
+                scope.cancel()
+            }
         }
 
     @Test
@@ -148,7 +191,7 @@ class CheckAllWatchdogFreezeTest {
                                 }
                             },
                             closeRefreshGate = { false },
-                            registerChild = { target -> handles.getValue(target.packageName) },
+                            registerChild = { target, _ -> handles.getValue(target.packageName) },
                         )
                     }
 
@@ -174,6 +217,47 @@ class CheckAllWatchdogFreezeTest {
                 scope.cancel()
             }
         }
+
+    private fun realTimeGateway(
+        scope: CoroutineScope,
+        reporter: RecordingDiagnosticReporter,
+        config: NetworkGatewayConfig,
+    ): DefaultNetworkGateway {
+        val clock =
+            object : MonotonicClock {
+                override val sleepWakeGeneration: StateFlow<Long> = MutableStateFlow(0L)
+
+                override fun nowMs(): Long = System.nanoTime() / 1_000_000L
+
+                override fun wallNowMs(): Long = System.currentTimeMillis()
+            }
+        val credentials = CredentialGenerationTracker(FakeTokenStore("gho_tok"), FakeHostTokenRepository())
+        return DefaultNetworkGateway(
+            cooldownSource = DefaultEgressCooldownSource(FakeRateLimitRepository(), credentials, clock),
+            monotonicClock = clock,
+            reporter = reporter,
+            scope = scope,
+            initialConfig = config,
+        )
+    }
+
+    private suspend fun checkThrough(
+        gateway: NetworkGateway,
+        packageName: String,
+    ): TaskOutcome<UpdateCheckResult> {
+        val egress =
+            NetworkEgress(
+                host = "api.github.com",
+                credentialGroup = "github-core:test",
+                trafficClass = NetworkTrafficClass.Metadata,
+                source = NetworkSource.UpdateCheck,
+            )
+        val context = NetworkAttemptContext(operationId = packageName, owner = "tests", demand = TaskDemand.ForegroundNeeded)
+        return when (gateway.withLease(egress, context) {}) {
+            is NetworkGateway.LeaseOutcome.Executed -> completedResult()
+            is NetworkGateway.LeaseOutcome.Refused -> TaskOutcome.Failed(TaskFailure(FailureCode.ResourceStuck))
+        }
+    }
 
     private class UnfinishedHandle : TaskHandle<UpdateCheckResult> {
         override val stage: StateFlow<TaskStage> = MutableStateFlow(TaskStage.Running(0, 1))

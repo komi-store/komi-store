@@ -114,7 +114,7 @@ import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.daysSinceIso
 import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.messageResource
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.details.domain.model.ApkValidationResult
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.FingerprintCheckResult
@@ -155,7 +155,6 @@ import zed.rainxch.githubstore.core.presentation.res.archive_save_failed
 import zed.rainxch.githubstore.core.presentation.res.archive_saved
 import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
 import zed.rainxch.githubstore.core.presentation.res.external_import_undo_failed
-import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load_details
 import zed.rainxch.githubstore.core.presentation.res.failed_to_open_app
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
@@ -168,6 +167,7 @@ import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded_signin_
 import zed.rainxch.githubstore.core.presentation.res.releases_unavailable_temporarily
 import zed.rainxch.githubstore.core.presentation.res.remove_from_library_done
 import zed.rainxch.githubstore.core.presentation.res.removed_from_favourites
+import zed.rainxch.githubstore.core.presentation.res.reviews_error_generic
 import zed.rainxch.githubstore.core.presentation.res.star_added
 import zed.rainxch.githubstore.core.presentation.res.star_removed
 import zed.rainxch.githubstore.core.presentation.res.star_sign_in_required
@@ -2271,13 +2271,14 @@ class DetailsViewModel(
 
                     is WriteOutcome.TimedOut -> {
                         _state.update { it.copy(isStarred = previousStarred) }
-                        _events.trySend(DetailsEvent.OnMessage(getString(Res.string.failed_to_load)))
+                        _events.trySend(DetailsEvent.OnMessage(getString(Res.string.reviews_error_generic)))
                     }
 
                     is WriteOutcome.Failed -> {
+                        logger.warn("Star update failed: ${outcome.error.message}")
                         _state.update { it.copy(isStarred = previousStarred) }
                         _events.trySend(
-                            DetailsEvent.OnMessage(outcome.error.toUserMessage(Res.string.failed_to_load)),
+                            DetailsEvent.OnMessage(outcome.error.toLoadErrorMessage(Res.string.reviews_error_generic)),
                         )
                     }
                 }

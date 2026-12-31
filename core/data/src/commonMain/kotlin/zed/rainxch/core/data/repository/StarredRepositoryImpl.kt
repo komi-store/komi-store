@@ -44,6 +44,7 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safePut
+import zed.rainxch.core.domain.model.error.ActionNotAllowedException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.repository.StarredPage
@@ -168,6 +169,10 @@ class StarredRepositoryImpl(
 
                             response.status.value == HTTP_UNAUTHORIZED -> {
                                 Result.failure(Exception("Authentication required. Please sign in with GitHub."))
+                            }
+
+                            response.status == HttpStatusCode.Forbidden -> {
+                                Result.failure(ActionNotAllowedException())
                             }
 
                             else -> {

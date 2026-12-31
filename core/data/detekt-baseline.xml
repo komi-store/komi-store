@@ -30,6 +30,7 @@
     <ID>EmptyFunctionBlock:DesktopUpdateScheduleManager.kt$DesktopUpdateScheduleManager${ }</ID>
     <ID>InstanceOfCheckForException:AnnouncementsRepositoryImpl.kt$AnnouncementsRepositoryImpl$t is CancellationException</ID>
     <ID>LargeClass:DefaultDownloadOrchestrator.kt$DefaultDownloadOrchestrator : DownloadOrchestrator</ID>
+    <ID>LargeClass:DefaultNetworkGateway.kt$DefaultNetworkGateway : NetworkGateway</ID>
     <ID>LargeClass:DesktopInstaller.kt$DesktopInstaller : Installer</ID>
     <ID>LargeClass:SystemInstallReconcileTest.kt$SystemInstallReconcileTest</ID>
     <ID>LongMethod:AndroidDownloader.kt$AndroidDownloader$override fun download( url: String, suggestedFileName: String?, bypassMirror: Boolean, identity: AssetIdentity?, ): Flow&lt;DownloadProgress&gt;</ID>

@@ -178,9 +178,9 @@ internal class GatewayWaitQueue(
         businessWaiters.any { it.readyAtMs?.let { at -> at <= nowMs } == true } ||
             mediaWaiters.any { it.readyAtMs?.let { at -> at <= nowMs } == true }
 
-    fun clearDeferredReadinessLocked() {
-        businessWaiters.forEach { it.readyAtMs = null }
-        mediaWaiters.forEach { it.readyAtMs = null }
+    // Due now instead of null: the time a waiter spent held back must not count towards its stall limit.
+    fun clearDeferredReadinessLocked(nowMs: Long) {
+        (businessWaiters + mediaWaiters).forEach { it.readyAtMs = it.readyAtMs?.let { nowMs } }
     }
 
     fun earliestDeadlineAtMs(nowMs: Long): Long? {

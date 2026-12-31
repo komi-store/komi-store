@@ -5,10 +5,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkGateway
@@ -22,6 +24,8 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.scheduling.TaskWaitReason
+import zed.rainxch.core.domain.scheduling.UserRetry
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.domain.update.IngressGate
 import zed.rainxch.core.domain.update.ObservationBatch
 import zed.rainxch.core.domain.update.ObservationFetchOptions
@@ -166,15 +170,19 @@ internal class SourceObservationIngress(
         return join
     }
 
+    // The flight outlives its first caller in appScope, so it takes the marks of that caller along.
     @Suppress("TooGenericExceptionCaught")
-    private fun launchFlightJob(
+    private suspend fun launchFlightJob(
         key: WindowFlightKey,
         target: RepoObservationTarget,
         flight: FlightEntry,
         operationId: String,
         parentOperationId: String?,
-    ): Job =
-        appScope.launch(start = CoroutineStart.LAZY) {
+    ): Job {
+        val marks =
+            BackgroundRequest { flight.computeDemand() != TaskDemand.ForegroundNeeded } +
+                userRetryIf(currentCoroutineContext()[UserRetry] != null)
+        return appScope.launch(marks, start = CoroutineStart.LAZY) {
             try {
                 val outcome = executeFlight(key, target, flight, operationId, parentOperationId)
                 flight.completion.complete(outcome)
@@ -197,6 +205,7 @@ internal class SourceObservationIngress(
                 }
             }
         }
+    }
 
     private suspend fun executeFlight(
         key: WindowFlightKey,
@@ -213,7 +222,7 @@ internal class SourceObservationIngress(
                 parentOperationId = parentOperationId,
                 demand = flight.currentDemand,
                 userInitiated = flight.currentUserInitiated,
-                userTappedRetry = flight.currentUserInitiated,
+                userTappedRetry = currentCoroutineContext()[UserRetry] != null,
                 demandProvider = { flight.computeDemand() },
                 userInitiatedProvider = { flight.computeUserInitiated() },
                 residency = flight.currentResidency,

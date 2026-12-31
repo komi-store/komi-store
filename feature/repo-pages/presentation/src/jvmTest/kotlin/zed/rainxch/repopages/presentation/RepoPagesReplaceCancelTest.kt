@@ -7,24 +7,32 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.UserProfile
+import zed.rainxch.core.domain.model.error.ActionNotAllowedException
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.error_action_not_allowed
+import zed.rainxch.githubstore.core.presentation.res.repo_pages_new_issue_failed
 import zed.rainxch.repopages.domain.model.IssueComment
 import zed.rainxch.repopages.domain.model.IssueState
 import zed.rainxch.repopages.domain.model.IssuesPage
@@ -35,6 +43,7 @@ import zed.rainxch.repopages.domain.model.RepoPullRequest
 import zed.rainxch.repopages.domain.model.SecurityOverview
 import zed.rainxch.repopages.domain.repository.RepoPagesRepository
 import zed.rainxch.repopages.presentation.issues.IssuesAction
+import zed.rainxch.repopages.presentation.issues.IssuesEvent
 import zed.rainxch.repopages.presentation.issues.IssuesViewModel
 import zed.rainxch.repopages.presentation.pulls.PullsAction
 import zed.rainxch.repopages.presentation.pulls.PullsViewModel
@@ -385,6 +394,30 @@ class RepoPagesReplaceCancelTest {
             } finally {
                 store.clear()
                 runnerScope.cancel()
+            }
+        }
+
+    @Test
+    fun aFailedNewIssueNeverShowsTheExceptionText() =
+        runBlocking<Unit> {
+            val expected =
+                mapOf(
+                    ActionNotAllowedException() to Res.string.error_action_not_allowed,
+                    IllegalStateException("stream was reset: CANCEL") to Res.string.repo_pages_new_issue_failed,
+                )
+            expected.forEach { (failure, text) ->
+                val repo = StubRepoPagesRepository(onCreateIssue = { _, _ -> Result.failure(failure) })
+                val vm = IssuesViewModel("acme", "app", repo, LoggedOutSession)
+                val store = attachToStore(vm)
+                try {
+                    val event = async(start = CoroutineStart.UNDISPATCHED) { vm.events.first() }
+                    vm.onAction(IssuesAction.OnNewIssueTitleChange("Bug report"))
+                    vm.onAction(IssuesAction.OnSubmitNewIssue)
+
+                    assertEquals(IssuesEvent.OnMessage(getString(text)), withTimeout(5_000L) { event.await() })
+                } finally {
+                    store.clear()
+                }
             }
         }
 

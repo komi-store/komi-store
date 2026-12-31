@@ -2,6 +2,7 @@ package zed.rainxch.core.presentation.utils
 
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.model.error.ActionNotAllowedException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
@@ -12,7 +13,7 @@ import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
-import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
+import zed.rainxch.githubstore.core.presentation.res.error_action_not_allowed
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_host
@@ -39,69 +40,7 @@ private val IO_ERROR_CLASS_NAMES =
         "ClosedReceiveChannelException",
     )
 
-suspend fun Throwable.toUserMessage(fallback: StringResource): String {
-    if (this is GatewayAccessDeniedException) {
-        return when (val current = notice) {
-            GatewayAccessNotice.AuthRequired -> {
-                getString(Res.string.gateway_auth_required_message)
-            }
-
-            is GatewayAccessNotice.CooldownActive -> {
-                current.toCountdownMessage() ?: getString(Res.string.gateway_cooldown_active_message_short)
-            }
-        }
-    }
-    return userMessageResource(fallback)?.let { getString(it) } ?: message.orEmpty()
-}
-
-internal fun Throwable.userMessageResource(fallback: StringResource): StringResource? {
-    val rawMessage = message
-    return when {
-        this is RateLimitException -> {
-            Res.string.rate_limit_try_again
-        }
-
-        this is GatewayAccessDeniedException -> {
-            notice.toMessageResource()
-        }
-
-        this is GatewayFailure -> {
-            failureCode.toMessageResource(offline = Res.string.error_state_subtitle_offline, fallback = fallback)
-        }
-
-        rawMessage == null -> {
-            fallback
-        }
-
-        rawMessage.contains("anonDirectRestricted") -> {
-            Res.string.gateway_auth_required_message
-        }
-
-        rawMessage.contains("cooldownActive") -> {
-            Res.string.gateway_cooldown_active_message_short
-        }
-
-        rawMessage.contains("offlineSuspended") || rawMessage.contains("hostSuspended") -> {
-            Res.string.error_state_subtitle_offline
-        }
-
-        rawMessage.contains("resourceStuck") ||
-            rawMessage.contains("sceneNotVisible") ||
-            rawMessage.contains("Gateway refused") -> {
-            fallback
-        }
-
-        isNetworkIoFailure() -> {
-            Res.string.error_state_subtitle_offline
-        }
-
-        else -> {
-            null
-        }
-    }
-}
-
-// Unlike toUserMessage, never shows the exception's own text, so log it at the call site.
+// Never shows the exception's own text, so log it at the call site.
 suspend fun Throwable.toLoadErrorMessage(fallback: StringResource): String {
     if (this is GatewayAccessDeniedException) {
         val current = notice
@@ -112,46 +51,41 @@ suspend fun Throwable.toLoadErrorMessage(fallback: StringResource): String {
     return getString(loadErrorResource(fallback))
 }
 
-internal fun Throwable.loadErrorResource(fallback: StringResource): StringResource {
-    val rawMessage = message
-    return when {
-        this is RateLimitException -> {
+internal fun Throwable.loadErrorResource(fallback: StringResource): StringResource =
+    when (this) {
+        is RateLimitException -> {
             Res.string.rate_limit_try_again
         }
 
-        this is GatewayAccessDeniedException -> {
+        is ActionNotAllowedException -> {
+            Res.string.error_action_not_allowed
+        }
+
+        is GatewayAccessDeniedException -> {
             notice.toMessageResource()
         }
 
-        this is GatewayFailure -> {
-            failureCode.toMessageResource(offline = Res.string.reviews_error_network, fallback = fallback)
+        is GatewayFailure -> {
+            failureCode.toMessageResource(fallback)
         }
 
-        this is InstallFailedException -> {
+        is InstallFailedException -> {
             installFailureReason.messageResource
         }
 
-        rawMessage != null && rawMessage.contains("anonDirectRestricted") -> {
-            Res.string.gateway_auth_required_message
-        }
-
-        rawMessage != null && rawMessage.contains("cooldownActive") -> {
-            Res.string.gateway_cooldown_active_message_short
-        }
-
-        rawMessage != null && (rawMessage.contains("offlineSuspended") || rawMessage.contains("hostSuspended")) -> {
-            Res.string.reviews_error_network
-        }
-
-        this is IOException || isNetworkIoFailure() -> {
-            Res.string.reviews_error_network
-        }
-
         else -> {
-            fallback
+            message?.gatewayReasonResource()
+                ?: if (this is IOException || isNetworkIoFailure()) Res.string.reviews_error_network else fallback
         }
     }
-}
+
+private fun String.gatewayReasonResource(): StringResource? =
+    when {
+        contains("anonDirectRestricted") -> Res.string.gateway_auth_required_message
+        contains("cooldownActive") -> Res.string.gateway_cooldown_active_message_short
+        contains("offlineSuspended") || contains("hostSuspended") -> Res.string.reviews_error_network
+        else -> null
+    }
 
 fun FailureCode?.downloadFailureResource(): StringResource? =
     when (this) {
@@ -176,16 +110,13 @@ private fun GatewayAccessNotice.toMessageResource(): StringResource =
         is GatewayAccessNotice.CooldownActive -> Res.string.gateway_cooldown_active_message_short
     }
 
-private fun FailureCode.toMessageResource(
-    offline: StringResource,
-    fallback: StringResource,
-): StringResource =
+private fun FailureCode.toMessageResource(fallback: StringResource): StringResource =
     when (this) {
         FailureCode.AuthRequired -> Res.string.gateway_auth_required_message
 
         FailureCode.CooldownActive -> Res.string.gateway_cooldown_active_message_short
 
-        FailureCode.NetworkUnreachable -> offline
+        FailureCode.NetworkUnreachable -> Res.string.reviews_error_network
 
         FailureCode.TargetNotFound,
         FailureCode.AssetExpired,

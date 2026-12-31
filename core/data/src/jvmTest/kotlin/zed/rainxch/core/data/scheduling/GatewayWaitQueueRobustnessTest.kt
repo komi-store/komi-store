@@ -661,6 +661,40 @@ class GatewayWaitQueueRobustnessTest {
         }
 
     @Test
+    fun a_waiter_held_back_by_the_request_window_outlasts_a_second_look_at_the_queue() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val gateway =
+                buildGateway(
+                    clock = clock,
+                    scope = scope,
+                    reporter = RecordingDiagnosticReporter(),
+                    config = NetworkGatewayConfig(requestsPerWindow = 1, requestWindowMs = 60_000L),
+                    delayFn = { awaitCancellation() },
+                )
+            try {
+                gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(businessEgress("h1"), ctx("first"))).lease)
+                val queued = CompletableDeferred<Unit>()
+                val waiter =
+                    async {
+                        gateway.withLease(businessEgress("h1"), ctx("second"), onWait = { queued.complete(Unit) }) { "done" }
+                    }
+                withTimeout(5_000L) { queued.await() }
+
+                clock.advanceMs(40_000L)
+                gateway.reevaluateWaiters()
+                assertEquals(1, gateway.pendingWaiterCountForTest(), "the wait for the window must not count as a stall")
+
+                clock.advanceMs(20_000L)
+                gateway.mutex.withLock { gateway.wakeNextWaitersLocked() }
+                assertEquals("done", assertIs<NetworkGateway.LeaseOutcome.Executed<String>>(withTimeout(5_000L) { waiter.await() }).value)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun a_deferred_waiter_that_is_due_but_still_blocked_does_not_arm_the_timer_every_millisecond() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
