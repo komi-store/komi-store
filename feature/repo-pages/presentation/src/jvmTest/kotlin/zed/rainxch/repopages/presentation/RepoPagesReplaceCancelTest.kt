@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +20,10 @@ import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.model.account.SessionSnapshot
 import zed.rainxch.core.domain.model.account.UserProfile
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.repopages.domain.model.IssueComment
 import zed.rainxch.repopages.domain.model.IssueState
@@ -33,6 +38,7 @@ import zed.rainxch.repopages.presentation.issues.IssuesAction
 import zed.rainxch.repopages.presentation.issues.IssuesViewModel
 import zed.rainxch.repopages.presentation.pulls.PullsAction
 import zed.rainxch.repopages.presentation.pulls.PullsViewModel
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
@@ -380,6 +386,108 @@ class RepoPagesReplaceCancelTest {
                 store.clear()
                 runnerScope.cancel()
             }
+        }
+
+    @Test
+    fun aSignInWhileThePageIsHiddenLoadsTheIssuesOnceItIsBack() =
+        runBlocking {
+            val loggedIn = MutableStateFlow(false)
+            val calls = AtomicInteger(0)
+            val repo =
+                StubRepoPagesRepository(
+                    onGetIssues = { _, _ ->
+                        calls.incrementAndGet()
+                        if (loggedIn.value) Result.success(IssuesPage(emptyList(), hasMore = false)) else Result.failure(signInRefusal())
+                    },
+                )
+            val vm = IssuesViewModel("acme", "app", repo, sessionOf(loggedIn))
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (!vm.state.value.isAuthRequired) delay(10L)
+                }
+                vm.onSceneLeft()
+                loggedIn.value = true
+                withTimeout(5_000L) {
+                    while (!vm.state.value.isLoggedIn) delay(10L)
+                }
+                delay(40L)
+                assertEquals(1, calls.get(), "a hidden page must not load")
+
+                vm.onSceneEntered()
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading || vm.state.value.errorMessage != null) delay(10L)
+                }
+                assertEquals(2, calls.get())
+                assertFalse(vm.state.value.isAuthRequired)
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun comingBackSignedOutKeepsTheSignInPage() =
+        runBlocking {
+            val calls = AtomicInteger(0)
+            val repo =
+                StubRepoPagesRepository(
+                    onGetIssues = { _, _ ->
+                        calls.incrementAndGet()
+                        Result.failure(signInRefusal())
+                    },
+                )
+            val vm = IssuesViewModel("acme", "app", repo, LoggedOutSession)
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (!vm.state.value.isAuthRequired) delay(10L)
+                }
+                vm.onSceneLeft()
+                vm.onSceneEntered()
+                delay(40L)
+                assertEquals(1, calls.get())
+                assertTrue(vm.state.value.isAuthRequired)
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun retryMarksTheRequestsAsAskedForByTheUser() =
+        runBlocking {
+            val retries = CopyOnWriteArrayList<Boolean>()
+            val repo =
+                StubRepoPagesRepository(
+                    onGetIssues = { _, _ ->
+                        retries += currentCoroutineContext()[UserRetry] != null
+                        Result.failure(IllegalStateException("no answer"))
+                    },
+                )
+            val vm = IssuesViewModel("acme", "app", repo, LoggedOutSession)
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.errorMessage == null) delay(10L)
+                }
+                vm.onAction(IssuesAction.OnRetry)
+                withTimeout(5_000L) {
+                    while (retries.size < 2) delay(10L)
+                }
+                assertEquals(listOf(false, true), retries.toList())
+            } finally {
+                store.clear()
+            }
+        }
+
+    private fun signInRefusal(): Exception =
+        GatewayAccessDeniedException(
+            notice = GatewayAccessNotice.AuthRequired,
+            failureCode = FailureCode.AuthRequired,
+        )
+
+    private fun sessionOf(loggedIn: Flow<Boolean>): UserSessionRepository =
+        object : UserSessionRepository by LoggedOutSession {
+            override fun isUserLoggedIn(): Flow<Boolean> = loggedIn
         }
 
     private fun attachToStore(vm: ViewModel): ViewModelStore {

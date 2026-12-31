@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -40,6 +41,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.components.reviews.toUi
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -142,6 +144,10 @@ class ReviewsViewModel(
     // Until /mine answers, the viewer's own review is unknown, and a composer opened then would start a
     // new review over it.
     private var mineLoaded = false
+    private var mineFailed = false
+
+    // The network refuses a hidden page, and the sign-in happens on another one, so /mine waits until this page is back.
+    private val isSceneVisible = MutableStateFlow(true)
 
     init {
         load()
@@ -150,6 +156,7 @@ class ReviewsViewModel(
                 .isUserLoggedIn()
                 .distinctUntilChanged()
                 .collectLatest { loggedIn ->
+                    isSceneVisible.first { it }
                     signedIn = loggedIn
                     viewerId =
                         if (loggedIn) {
@@ -167,12 +174,28 @@ class ReviewsViewModel(
         }
     }
 
+    fun onSceneLeft() {
+        isSceneVisible.value = false
+    }
+
+    fun onSceneEntered() {
+        if (isSceneVisible.value) return
+        isSceneVisible.value = true
+        if (_state.value.errorMessage != null) load()
+        retryMine()
+    }
+
+    private fun retryMine(isRetry: Boolean = false) {
+        if (mineFailed) sceneScope.launch(userRetryIf(isRetry)) { loadMine() }
+    }
+
     fun onAction(action: ReviewsAction) {
         when (action) {
             ReviewsAction.OnBackClick, ReviewsAction.OnSignInClick, ReviewsAction.OnOpenModeration -> {}
 
             ReviewsAction.OnRetry -> {
-                load()
+                load(isRetry = true)
+                retryMine(isRetry = true)
             }
 
             ReviewsAction.OnLoadMore -> {
@@ -268,6 +291,7 @@ class ReviewsViewModel(
     private fun load(
         sort: ReviewSort = _state.value.sort,
         rating: Int? = _state.value.ratingFilter,
+        isRetry: Boolean = false,
     ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
@@ -285,7 +309,7 @@ class ReviewsViewModel(
                 reviews = persistentListOf(),
             )
         }
-        loadJob = loadPage(page = 1, generation = requestGeneration)
+        loadJob = loadPage(page = 1, generation = requestGeneration, isRetry = isRetry)
     }
 
     private fun loadNextPage() {
@@ -293,15 +317,16 @@ class ReviewsViewModel(
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
         if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         _state.update { it.copy(loadMoreFailed = false) }
-        loadMoreJob = loadPage(page = current.page + 1, generation = requestGeneration)
+        loadMoreJob = loadPage(page = current.page + 1, generation = requestGeneration, isRetry = current.loadMoreFailed)
     }
 
     private fun loadPage(
         page: Int,
         generation: Int,
+        isRetry: Boolean,
     ): Job {
         val append = page > 1
-        return sceneScope.launch {
+        return sceneScope.launch(userRetryIf(isRetry)) {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val current = _state.value
             val response = repository.getReviews(target, current.sort, current.ratingFilter, page)
@@ -340,6 +365,7 @@ class ReviewsViewModel(
 
     private suspend fun loadMine() {
         mineLoaded = false
+        mineFailed = false
         if (!signedIn) {
             mine = null
             votes = emptyMap()
@@ -372,7 +398,8 @@ class ReviewsViewModel(
                     openComposer()
                 }
             }.onFailure { error ->
-                if (composerPending) {
+                mineFailed = true
+                if (composerPending && isSceneVisible.value) {
                     composerPending = false
                     message(error.reviewMessage())
                 }

@@ -250,7 +250,7 @@ internal class GatewayBucketLedger(
         bucket.windowMs = requestWindowMs
         pruneWindow(bucket.timestamps, nowMs, requestWindowMs)
         return if (bucket.timestamps.size >= requestsPerWindow) {
-            bucket.timestamps.first() + requestWindowMs
+            bucket.timestamps[bucket.timestamps.size - requestsPerWindow] + requestWindowMs
         } else {
             null
         }
@@ -353,7 +353,7 @@ internal class GatewayBucketLedger(
         holderJob: Job?,
     ): NetworkGateway.Admission {
         val windowKey = dynamicProfile?.sourceKey ?: egress.credentialGroup
-        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindow
+        val requestsPerWindow = dynamicProfile?.requestsPerWindow ?: config.requestsPerWindowFor(egress.source)
         val requestWindowMs = dynamicProfile?.requestWindowMs ?: config.requestWindowMs
         checkRequestWindowDeferUntil(windowKey, nowMs, requestsPerWindow, requestWindowMs)?.let { deferAtMs ->
             return NetworkGateway.Admission.DeferUntil(monotonicAtMs = deferAtMs, reason = "requestWindow")

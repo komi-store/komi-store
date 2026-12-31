@@ -29,6 +29,8 @@ import zed.rainxch.core.domain.model.reviews.ReportReason
 import zed.rainxch.core.domain.model.reviews.Review
 import zed.rainxch.core.domain.model.reviews.ReviewAuthor
 import zed.rainxch.core.domain.model.reviews.ReviewDraft
+import zed.rainxch.core.domain.model.reviews.ReviewError
+import zed.rainxch.core.domain.model.reviews.ReviewException
 import zed.rainxch.core.domain.model.reviews.ReviewReply
 import zed.rainxch.core.domain.model.reviews.ReviewSort
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
@@ -43,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -435,6 +438,114 @@ class ReviewsReplaceCancelTest {
                 runnerScope.cancel()
             }
         }
+
+    @Test
+    fun aSignInWhileThePageIsHiddenLoadsTheViewersReviewOnceItIsBack() =
+        runBlocking {
+            val loggedIn = MutableStateFlow(false)
+            val mineCalls = AtomicInteger(0)
+            val repo =
+                StubReviewsRepository(
+                    onGetMine = {
+                        mineCalls.incrementAndGet()
+                        Result.success(
+                            MyReviewState(
+                                review = null,
+                                votes = emptyMap(),
+                                canReview = true,
+                                cannotReviewReason = null,
+                                canReply = false,
+                                isModerator = false,
+                            ),
+                        )
+                    },
+                )
+            val session =
+                object : UserSessionRepository by LoggedOutSession {
+                    override fun isUserLoggedIn(): Flow<Boolean> = loggedIn
+                }
+            val vm = reviewsViewModel(repo, session)
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading) delay(10L)
+                }
+                vm.onSceneLeft()
+                loggedIn.value = true
+                delay(40L)
+                assertEquals(0, mineCalls.get(), "a hidden page must not ask for the viewer's review")
+
+                vm.onSceneEntered()
+                withTimeout(5_000L) {
+                    while (!vm.state.value.canReview) delay(10L)
+                }
+                assertEquals(1, mineCalls.get())
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun retryAlsoLoadsTheViewersReviewWhenItFailed() =
+        runBlocking {
+            val mineCalls = AtomicInteger(0)
+            val repo =
+                StubReviewsRepository(
+                    onGetMine = {
+                        if (mineCalls.incrementAndGet() == 1) {
+                            Result.failure(ReviewException(ReviewError.NETWORK))
+                        } else {
+                            Result.success(
+                                MyReviewState(
+                                    review = null,
+                                    votes = emptyMap(),
+                                    canReview = true,
+                                    cannotReviewReason = null,
+                                    canReply = false,
+                                    isModerator = false,
+                                ),
+                            )
+                        }
+                    },
+                )
+            val session =
+                object : UserSessionRepository by LoggedOutSession {
+                    override fun isUserLoggedIn(): Flow<Boolean> = MutableStateFlow(true)
+                }
+            val vm = reviewsViewModel(repo, session)
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (mineCalls.get() == 0) delay(10L)
+                }
+                delay(40L)
+                assertFalse(vm.state.value.canReview)
+
+                vm.onAction(ReviewsAction.OnRetry)
+                withTimeout(5_000L) {
+                    while (!vm.state.value.canReview) delay(10L)
+                }
+                assertEquals(2, mineCalls.get())
+            } finally {
+                store.clear()
+            }
+        }
+
+    private fun reviewsViewModel(
+        repository: ReviewsRepository,
+        session: UserSessionRepository,
+    ): ReviewsViewModel =
+        ReviewsViewModel(
+            owner = "acme",
+            repo = "app",
+            sourceHost = null,
+            openComposer = false,
+            composerRating = 0,
+            version = null,
+            appLabel = null,
+            repository = repository,
+            userSessionRepository = session,
+        )
 
     private fun attachToStore(vm: ViewModel): ViewModelStore {
         val store = ViewModelStore()

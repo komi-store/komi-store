@@ -173,10 +173,6 @@ fun App(
 
                     navController.navigate(GithubStoreGraph.AuthenticationScreen)
                 },
-                onOpenConnectionSettings = {
-                    mainViewModel.onAction(MainAction.DismissRateLimitDialog)
-                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
-                },
             )
         }
 

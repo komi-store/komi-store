@@ -213,6 +213,7 @@ internal class SourceObservationIngress(
                 parentOperationId = parentOperationId,
                 demand = flight.currentDemand,
                 userInitiated = flight.currentUserInitiated,
+                userTappedRetry = flight.currentUserInitiated,
                 demandProvider = { flight.computeDemand() },
                 userInitiatedProvider = { flight.computeUserInitiated() },
                 residency = flight.currentResidency,

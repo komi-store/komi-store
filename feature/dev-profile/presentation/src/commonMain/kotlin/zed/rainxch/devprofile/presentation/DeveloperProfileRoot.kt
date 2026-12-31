@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -76,6 +78,11 @@ fun DeveloperProfileRoot(
     DisposableEffect(viewModel) {
         viewModel.onSceneVisible()
         onDispose { viewModel.onSceneParked() }
+    }
+
+    // Swiping back shows the previous profile, which takes over the slot. After a cancelled swipe this page is only resumed.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onSceneVisible()
     }
 
     CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {

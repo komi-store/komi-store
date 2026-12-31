@@ -21,6 +21,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -121,7 +122,7 @@ class CategoryListViewModel(
         }
         val pageToLoad = nextPage
         val launched =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(forceRefresh)) {
                 _state.update {
                     if (initial) it.copy(isLoading = true, isLoadingMore = false) else it.copy(isLoadingMore = true)
                 }

@@ -28,6 +28,10 @@ data class NetworkGatewayConfig(
 
     fun sourceKeyCap(sourceKey: String): Int = sourceKeyOverrides[sourceKey] ?: sourceMaxConcurrent
 
+    // Update checks share the window of a server with the pages, so a check of a big library leaves a quarter of it free.
+    fun requestsPerWindowFor(source: NetworkSource): Int =
+        if (source == NetworkSource.UpdateCheck) requestsPerWindow - requestsPerWindow / PAGE_SHARE_DIVISOR else requestsPerWindow
+
     fun validated(): NetworkGatewayConfig? {
         val perSourceCaps =
             listOf(
@@ -80,6 +84,7 @@ data class NetworkGatewayConfig(
         const val DEFAULT_AUTH_FREEZE_TIMEOUT_MS = 60_000L
 
         const val MAX_GLOBAL_CONCURRENCY_CAP = 32
+        private const val PAGE_SHARE_DIVISOR = 4
         private const val MAX_CONTROL_POOL_CAP = 32
         private const val MIN_QUEUE_CAPACITY = 1
         private const val MAX_QUEUE_CAPACITY = 2_048

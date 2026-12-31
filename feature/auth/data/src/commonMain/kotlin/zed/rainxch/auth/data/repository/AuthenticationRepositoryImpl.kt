@@ -313,13 +313,12 @@ class AuthenticationRepositoryImpl(
                 }
 
             val primaryError = primaryResult.exceptionOrNull()
-            if (path == AuthPath.Backend && primaryError != null && primaryError.isAuthInfrastructureError()) {
-                logger.debug(
-                    "Backend poll infra error (${primaryError::class.simpleName}: " +
-                        "${primaryError.message}) — escalating to Direct for rest of session",
-                )
+            if (path == AuthPath.Backend && primaryError?.isUnreachable() == true) {
+                logger.debug("Backend poll infra error (${primaryError::class.simpleName}: ${primaryError.message}), trying Direct")
                 val fallbackResult = gitHubAuthApi.pollDeviceTokenDirect(clientId, deviceCode)
-                return@withContext PollOutcome(interpretPollResult(fallbackResult), AuthPath.Direct)
+                // When GitHub does not answer either, the connection is gone and says nothing about the backend.
+                val nextPath = if (fallbackResult.exceptionOrNull()?.isUnreachable() == true) path else AuthPath.Direct
+                return@withContext PollOutcome(interpretPollResult(fallbackResult), nextPath)
             }
 
             PollOutcome(interpretPollResult(primaryResult), path)
@@ -355,6 +354,11 @@ class AuthenticationRepositoryImpl(
                 "expired_device_code" in errorMsg ||
                 "token_expired" in errorMsg -> {
                 DevicePollResult.Failed(AuthException.CodeExpired())
+            }
+
+            error?.isUnreachable() == true -> {
+                logger.debug("Single poll got no answer, keep waiting: $errorMsg")
+                DevicePollResult.Pending
             }
 
             else -> {
@@ -464,6 +468,8 @@ class AuthenticationRepositoryImpl(
         if (token.any { it.isWhitespace() }) return false
         return token.startsWith("ghp_") || token.startsWith("github_pat_")
     }
+
+    private fun Throwable.isUnreachable(): Boolean = toAuthException() is AuthException.Unreachable
 
     private fun Throwable.isBackendStartFallbackEligible(): Boolean {
         if (isAuthInfrastructureError()) return true

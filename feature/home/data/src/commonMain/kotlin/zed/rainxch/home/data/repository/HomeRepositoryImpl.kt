@@ -451,7 +451,7 @@ class HomeRepositoryImpl(
                 .runGithubResult(
                     owner = OWNER,
                     operationId = "home-search:${spec.category}:$apiPage",
-                    source = NetworkSource.Browse,
+                    source = NetworkSource.Search,
                     trafficClass = searchTraffic,
                     demand = demand,
                     userInitiated = spec.userInitiated && apiPage == 1,

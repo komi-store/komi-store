@@ -473,6 +473,7 @@ internal class ExternalImportNetworkHelper(
                             query = query,
                             page = 1,
                             limit = FORGEJO_SEARCH_LIMIT,
+                            repeatOnFailure = false,
                         )
                     }.getOrThrow()
             response.data

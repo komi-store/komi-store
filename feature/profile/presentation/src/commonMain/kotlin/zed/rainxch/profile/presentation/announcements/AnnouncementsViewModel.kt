@@ -23,6 +23,7 @@ import zed.rainxch.core.domain.model.announcement.AnnouncementsFeedSnapshot
 import zed.rainxch.core.domain.repository.AnnouncementsRepository
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.userRetryIf
 
 class AnnouncementsViewModel(
     private val repository: AnnouncementsRepository,
@@ -105,7 +106,7 @@ class AnnouncementsViewModel(
             return
         }
         refreshJob =
-            viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident)) {
+            viewModelScope.launch(RequestResidencyElement(RequestResidency.BackgroundResident) + userRetryIf(showIndicator)) {
                 if (showIndicator) _isRefreshing.value = true
                 try {
                     repository.refresh(userInitiated = showIndicator)

@@ -824,7 +824,7 @@ class AppsViewModel(
                                 it.copy(
                                     linkSearchLoading = false,
                                     linkWaitingForNetwork = false,
-                                    linkSearchError = e.message ?: "search failed",
+                                    linkSearchError = e.toUserMessage(Res.string.search_failed),
                                 )
                             }
                         }
@@ -2619,7 +2619,7 @@ class AppsViewModel(
                         it.copy(
                             linkSearchLoading = false,
                             linkWaitingForNetwork = false,
-                            linkSearchError = e.message ?: "search failed",
+                            linkSearchError = e.toUserMessage(Res.string.search_failed),
                         )
                     }
                 }
@@ -2963,7 +2963,7 @@ class AppsViewModel(
                         linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
+                        repoValidationError = getString(Res.string.failed_to_link, e.toUserMessage(Res.string.error_unknown)),
                     )
                 }
             }

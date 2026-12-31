@@ -6,11 +6,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import zed.rainxch.core.domain.scheduling.BACKGROUND_RESIDENT_HEADER_VALUE
 import zed.rainxch.core.domain.scheduling.SCENE_TICKET_HEADER
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneTicket
 
@@ -47,11 +51,25 @@ fun ProvideSceneTicket(
 ) {
     val currentOnEnter by rememberUpdatedState(onEnter)
     val currentOnCancel by rememberUpdatedState(onCancel)
-    DisposableEffect(sceneRegistry, ticket) {
-        sceneRegistry?.enterVisible(ticket)
-        val registration = sceneRegistry?.registerCancellation(ticket) { currentOnCancel() }
-        currentOnEnter()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(sceneRegistry, ticket, lifecycle) {
+        var registration: SceneCancelRegistration? = null
+
+        fun enter() {
+            sceneRegistry?.enterVisible(ticket)
+            registration = sceneRegistry?.registerCancellation(ticket) { currentOnCancel() }
+            currentOnEnter()
+        }
+
+        // A back swipe shows the previous page, which takes over the slot. After a cancelled swipe this page is only resumed.
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && sceneRegistry?.isVisible(ticket) == false) enter()
+            }
+        enter()
+        lifecycle.addObserver(observer)
         onDispose {
+            lifecycle.removeObserver(observer)
             if (closeOnDispose) {
                 sceneRegistry?.close(ticket)
             } else {

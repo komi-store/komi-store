@@ -12,7 +12,9 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -492,6 +494,7 @@ class BackendApiClient private constructor(
             }
 
             else -> {
+                BackendRateLimitTracker.record(response, bodyRetryAfterSeconds = retryAfter)
                 RateLimitedException(
                     retryAfterSeconds = retryAfter,
                     resetEpochSeconds = response.headers["X-RateLimit-Reset"]?.toLongOrNull(),
@@ -546,6 +549,13 @@ class BackendApiClient private constructor(
                 tokenStore = tokenStore,
             )
 
+        // The body says whether only this refresh is limited or the whole server, so refreshRepo records it.
+        private fun HttpResponse.isRepoRefreshRefusal(): Boolean =
+            status == HttpStatusCode.TooManyRequests &&
+                call.request.method == HttpMethod.Post &&
+                call.request.url.encodedPath
+                    .endsWith("/refresh")
+
         private fun configureBackendClient(baseClient: HttpClient): HttpClient =
             baseClient.config {
                 install(ContentNegotiation) {
@@ -559,7 +569,7 @@ class BackendApiClient private constructor(
                 install(BackgroundRequestMarker)
                 install(io.ktor.client.plugins.observer.ResponseObserver) {
                     onResponse { response ->
-                        BackendRateLimitTracker.record(response)
+                        if (!response.isRepoRefreshRefusal()) BackendRateLimitTracker.record(response)
                     }
                 }
                 defaultRequest {

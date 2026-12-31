@@ -1,8 +1,6 @@
 package zed.rainxch.core.data.scheduling
 
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpStatusCode
-import io.ktor.util.network.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,6 +11,7 @@ import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.UserRetry
 
 // Enforces the single-attempt gateway contract: 1 attempt = 1 lease -> immediate release in
 // finally -> 1 Narrow Gate 1 signal, always rethrowing CancellationException.
@@ -34,9 +33,10 @@ class GatewayHttpExecutor(
         ) : Execution<Nothing>
     }
 
-    private suspend fun resolveAttemptContext(context: NetworkAttemptContext): NetworkAttemptContext {
-        if (context.residency != RequestResidency.Unspecified) return context
+    private suspend fun resolveAttemptContext(attempt: NetworkAttemptContext): NetworkAttemptContext {
         val ctx = currentCoroutineContext()
+        val context = if (ctx[UserRetry] != null) attempt.copy(userTappedRetry = true) else attempt
+        if (context.residency != RequestResidency.Unspecified) return context
         val resolved =
             ctx[RequestResidencyElement]?.residency
                 ?: if (ctx.isBackgroundRequestActive()) RequestResidency.BackgroundResident else RequestResidency.Unspecified
@@ -127,16 +127,8 @@ class GatewayHttpExecutor(
                     }
                 return GatewayNetworkRunner.classifyThrowableSignal(error) to code
             }
-            val name = error::class.simpleName.orEmpty()
-            val isConnectivity =
-                error is HttpRequestTimeoutException ||
-                    error is UnresolvedAddressException ||
-                    name.contains("IOException") ||
-                    name.contains("Socket") ||
-                    name.contains("Timeout") ||
-                    name.contains("Connect")
-            val reason = name.ifEmpty { "httpError" }
-            return AdapterSignal.HardFail(reason = reason, isConnectivityError = isConnectivity) to
+            val reason = error::class.simpleName.orEmpty().ifEmpty { "httpError" }
+            return AdapterSignal.HardFail(reason, isConnectivityError = GatewayNetworkRunner.isConnectivityError(error)) to
                 FailureCode.NetworkUnreachable
         }
     }

@@ -5,6 +5,7 @@ sealed interface GatewayAccessNotice {
 
     data class CooldownActive(
         val remainingMs: Long,
+        val host: String? = null,
     ) : GatewayAccessNotice
 }
 

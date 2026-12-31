@@ -103,6 +103,25 @@ class NetworkGatewayTest {
         }
 
     @Test
+    fun update_checks_leave_a_share_of_the_request_window_for_pages() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val gateway = gateway(config = NetworkGatewayConfig(requestsPerWindow = 4, requestWindowMs = 60_000L), clock = clock)
+            val check = egress(host = "a", group = "g1", source = NetworkSource.UpdateCheck)
+            val page = egress(host = "a", group = "g1", source = NetworkSource.Details)
+
+            repeat(3) {
+                gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(check, CONTEXT)).lease)
+                clock.advanceMs(1_000L)
+            }
+            assertEquals(61_000L, assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(check, CONTEXT)).monotonicAtMs)
+
+            gateway.release(assertIs<NetworkGateway.Admission.Grant>(gateway.admit(page, CONTEXT)).lease)
+            assertEquals(61_000L, assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(page, CONTEXT)).monotonicAtMs)
+            assertEquals(62_000L, assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(check, CONTEXT)).monotonicAtMs)
+        }
+
+    @Test
     fun control_pool_is_isolated_from_full_data_pool_and_business_zombies() =
         runBlocking {
             val gateway =
@@ -199,6 +218,26 @@ class NetworkGatewayTest {
                 val refusal = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(blocked, CONTEXT))
                 assertEquals(FailureCode.AuthRequired, refusal.code, "source=$source must fail fast with AuthRequired")
             }
+        }
+
+    @Test
+    fun an_anonymous_github_request_reports_a_lost_connection_before_it_asks_for_sign_in() =
+        runBlocking {
+            var verdict = ConnectivityJudge.Verdict.Offline
+            val gateway = gateway(NetworkGatewayConfig(), connectivityJudge = ConnectivityJudge { verdict })
+            val browse = egress(host = "api.github.com", group = "github-core:anon", source = NetworkSource.Browse)
+
+            val first = assertIs<NetworkGateway.LeaseOutcome.Refused>(gateway.withLease(browse, CONTEXT) { "unused" })
+            assertEquals(FailureCode.NetworkUnreachable, assertIs<NetworkGateway.Admission.FailFast>(first.admission).code)
+            assertTrue(gateway.isOfflineSuspended())
+
+            val whileOffline = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(browse, CONTEXT))
+            assertEquals("offlineSuspended", whileOffline.reason)
+
+            verdict = ConnectivityJudge.Verdict.Online
+            gateway.onNetworkGenerationChanged()
+            val online = assertIs<NetworkGateway.LeaseOutcome.Refused>(gateway.withLease(browse, CONTEXT) { "unused" })
+            assertEquals(FailureCode.AuthRequired, assertIs<NetworkGateway.Admission.FailFast>(online.admission).code)
         }
 
     @Test

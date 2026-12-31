@@ -8,19 +8,26 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import zed.rainxch.core.data.network.BackendRateLimitTracker
+import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.interceptor.RateLimitInterceptor
+import zed.rainxch.core.data.repository.RateLimitRepositoryImpl
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -401,6 +408,57 @@ class MonotonicClockAndCooldownTest {
             } finally {
                 scope.cancel()
             }
+        }
+
+    @Test
+    fun a_used_up_github_search_limit_pauses_searches_only() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L, initialWallMs = 1_760_000_000_000L)
+            val rateLimitRepo = FakeRateLimitRepository()
+            val tracker = CredentialGenerationTracker(FakeTokenStore("gho_token"), FakeHostTokenRepository())
+            val source = DefaultEgressCooldownSource(rateLimitRepo, tracker, clock)
+            val page = UpdateEgress(tracker).github().copy(source = NetworkSource.Details)
+            val search = page.copy(source = NetworkSource.Search)
+
+            rateLimitRepo.info = RateLimitInfo(30, 0, 0L, "search", retryAfterSeconds = 60L)
+            assertNotNull(source.activeCooldownFor(search, clock.nowMs()))
+            assertNull(source.activeCooldownFor(page, clock.nowMs()))
+            assertEquals(0L, source.hostCooldownUntilMs("api.github.com", clock.nowMs()))
+
+            rateLimitRepo.info = RateLimitInfo(5_000, 4_000, 0L, "core")
+            assertNotNull(source.activeCooldownFor(search, clock.nowMs()), "other requests must not end the search pause")
+
+            rateLimitRepo.info = RateLimitInfo(5_000, 0, 0L, "core", retryAfterSeconds = 60L)
+            assertNotNull(source.activeCooldownFor(page, clock.nowMs()))
+            Unit
+        }
+
+    @Test
+    fun the_first_request_a_used_up_limit_refuses_announces_it_once_unless_it_runs_in_the_background() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L, initialWallMs = 1_760_000_000_000L)
+            val rateLimitRepo = RateLimitRepositoryImpl()
+            val tracker = CredentialGenerationTracker(FakeTokenStore(), FakeHostTokenRepository())
+            val gateway = DefaultNetworkGateway(DefaultEgressCooldownSource(rateLimitRepo, tracker, clock), clock)
+            val egress = UpdateEgress(tracker).github()
+            val announced = mutableListOf<RateLimitInfo>()
+            val collector =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    rateLimitRepo.rateLimitExhaustedEvent.collect { announced += it }
+                }
+            val lastAllowedAnswer = RateLimitInfo(60, 0, resetTimestamp = 1_760_003_600L)
+            rateLimitRepo.updateRateLimit(lastAllowedAnswer, notifyExhausted = false)
+
+            withContext(BackgroundRequest()) { gateway.admit(egress, CONTEXT) }
+            gateway.admit(egress, CONTEXT.copy(demand = TaskDemand.SpareCapacityOnly))
+            yield()
+            assertEquals(emptyList(), announced)
+
+            assertIs<NetworkGateway.LeaseOutcome.Refused>(gateway.withLease(egress, CONTEXT) {})
+            gateway.admit(egress, CONTEXT)
+            yield()
+            assertEquals(listOf(lastAllowedAnswer), announced)
+            collector.cancel()
         }
 
     private companion object {

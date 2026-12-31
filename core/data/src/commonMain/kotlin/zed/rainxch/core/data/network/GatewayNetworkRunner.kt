@@ -29,20 +29,25 @@ import zed.rainxch.core.domain.model.reviews.ReviewException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayFailure
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.UserRetry
+import java.io.IOException
 
 class GatewayRefusedException(
-    val failureCode: FailureCode,
+    override val failureCode: FailureCode,
     val reason: String = failureCode.wireName,
-) : Exception(reason)
+) : Exception(reason),
+    GatewayFailure
 
 class GatewaySwitchHopException(
-    val failureCode: FailureCode,
+    override val failureCode: FailureCode,
     val retryAfterMs: Long? = null,
     val reason: String = failureCode.wireName,
-) : Exception(reason)
+) : Exception(reason),
+    GatewayFailure
 
 // Executes repository HTTP calls through NetworkGateway pools with automatic lease release on
 // response completion, 6-signal classification, CancellationException rethrow, and FailFast notices.
@@ -69,9 +74,10 @@ class GatewayNetworkRunner(
 
     fun currentMonotonicMs(): Long = gateway?.currentMonotonicMs() ?: 0L
 
-    private suspend fun resolveAttemptContext(context: NetworkAttemptContext): NetworkAttemptContext {
-        if (context.residency != RequestResidency.Unspecified) return context
+    private suspend fun resolveAttemptContext(attempt: NetworkAttemptContext): NetworkAttemptContext {
         val ctx = currentCoroutineContext()
+        val context = if (ctx[UserRetry] != null) attempt.copy(userTappedRetry = true) else attempt
+        if (context.residency != RequestResidency.Unspecified) return context
         val resolved =
             ctx[RequestResidencyElement]?.residency
                 ?: if (ctx.isBackgroundRequestActive()) RequestResidency.BackgroundResident else RequestResidency.Unspecified
@@ -123,7 +129,7 @@ class GatewayNetworkRunner(
             }
         return when (outcome) {
             is NetworkGateway.LeaseOutcome.Refused -> {
-                throw refusalException(outcome.admission)
+                throw refusalException(outcome.admission, egress.host)
             }
 
             is NetworkGateway.LeaseOutcome.Executed -> {
@@ -418,10 +424,13 @@ class GatewayNetworkRunner(
         )
     }
 
-    private fun refusalException(admission: NetworkGateway.Admission): Exception =
+    private fun refusalException(
+        admission: NetworkGateway.Admission,
+        host: String,
+    ): Exception =
         when (admission) {
             is NetworkGateway.Admission.FailFast -> {
-                mapFailFast(admission)
+                mapFailFast(admission, host)
             }
 
             is NetworkGateway.Admission.SwitchHop -> {
@@ -437,7 +446,10 @@ class GatewayNetworkRunner(
             }
         }
 
-    private fun mapFailFast(admission: NetworkGateway.Admission.FailFast): Exception =
+    private fun mapFailFast(
+        admission: NetworkGateway.Admission.FailFast,
+        host: String,
+    ): Exception =
         when (admission.code) {
             FailureCode.AuthRequired -> {
                 GatewayAccessDeniedException(
@@ -449,7 +461,7 @@ class GatewayNetworkRunner(
 
             FailureCode.CooldownActive -> {
                 GatewayAccessDeniedException(
-                    notice = GatewayAccessNotice.CooldownActive(admission.retryAfterMs ?: 0L),
+                    notice = GatewayAccessNotice.CooldownActive(admission.retryAfterMs ?: 0L, host),
                     failureCode = admission.code,
                     reason = admission.reason,
                 )
@@ -622,6 +634,10 @@ class GatewayNetworkRunner(
                         AdapterSignal.SoftGlitch("repoRefreshCooldown")
                     }
 
+                    is RefreshBudgetExhaustedException -> {
+                        AdapterSignal.SoftGlitch("refreshBudgetExhausted")
+                    }
+
                     is RepoNotFoundException, is RepoArchivedException -> {
                         AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
                     }
@@ -644,10 +660,6 @@ class GatewayNetworkRunner(
                         resetEpochSeconds = error.resetEpochSeconds,
                         httpDateHeader = error.httpDateHeader,
                     )
-                }
-
-                is RefreshBudgetExhaustedException -> {
-                    AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
                 }
 
                 is RateLimitException -> {
@@ -681,22 +693,16 @@ class GatewayNetworkRunner(
                 }
 
                 else -> {
-                    val name = error::class.simpleName.orEmpty()
                     AdapterSignal.HardFail(
-                        reason = name.ifEmpty { "httpError" },
-                        isConnectivityError = isConnectivityThrowable(error, name),
+                        reason = error::class.simpleName.orEmpty().ifEmpty { "httpError" },
+                        isConnectivityError = isConnectivityError(error),
                     )
                 }
             }
         }
 
-        private fun isConnectivityThrowable(
-            error: Throwable,
-            simpleName: String,
-        ): Boolean =
-            error is HttpRequestTimeoutException ||
-                error is UnresolvedAddressException ||
-                listOf("IOException", "Socket", "Timeout", "Connect").any { keyword -> simpleName.contains(keyword) }
+        fun isConnectivityError(error: Throwable): Boolean =
+            error is IOException || error is HttpRequestTimeoutException || error is UnresolvedAddressException
 
         private fun classifyReviewException(error: ReviewException): AdapterSignal =
             when (error.kind) {

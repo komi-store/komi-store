@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.SigningFingerprintDao
@@ -47,6 +48,7 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.ExternalDecisionSnapshot
@@ -361,6 +363,7 @@ class ExternalImportRepositoryImpl(
         val completedForgejoTasks = mutableSetOf<ExternalForgejoSearchTask>()
         val forgejoHits = mutableMapOf<String, MutableList<RepoMatchSuggestion>>()
         var blockedWakeSources: List<ExternalMatchWakeSource> = emptyList()
+        var isUserRetry = false
 
         fun allBackendBatchesDone(): Boolean = completedBackendBatches.size == batches.size
 
@@ -459,7 +462,10 @@ class ExternalImportRepositoryImpl(
                     if (!allBackendBatchesDone()) {
                         for ((index, batch) in batches.withIndex()) {
                             if (index in completedBackendBatches) continue
-                            val outcome = networkHelper.matchExternalBatch(batch, index)
+                            val outcome =
+                                withContext(userRetryIf(isUserRetry)) {
+                                    networkHelper.matchExternalBatch(batch, index)
+                                }
                             if (outcome.failure != null) {
                                 failure = outcome.failure
                                 blockedWakeSources = listOf(BACKEND_WAKE_SOURCE)
@@ -483,7 +489,10 @@ class ExternalImportRepositoryImpl(
                                 pendingTasks
                                     .map { it.toWakeSource() }
                                     .distinct()
-                            val outcome = networkHelper.searchForgejoTasks(pendingTasks)
+                            val outcome =
+                                withContext(userRetryIf(isUserRetry)) {
+                                    networkHelper.searchForgejoTasks(pendingTasks)
+                                }
                             outcome.hitsByPackage.forEach { (packageName, suggestions) ->
                                 forgejoHits.getOrPut(packageName) { mutableListOf() }.addAll(suggestions)
                             }
@@ -543,6 +552,7 @@ class ExternalImportRepositoryImpl(
                                 ),
                             )
                         }
+                    isUserRetry = wakeReason == WAKE_REASON_RETRY
                     reporter.report(
                         SchedulingFallbackEvent(
                             fallbackKind = "ExternalMatchResumed",
@@ -612,7 +622,7 @@ class ExternalImportRepositoryImpl(
         if (activeGateway == null) {
             onWaiting()
             handle.retry.receive()
-            return "retry"
+            return WAKE_REASON_RETRY
         }
         val parkedGeneration = activeGateway.networkGeneration
         val blocked = blockedSources.distinct()
@@ -642,7 +652,7 @@ class ExternalImportRepositoryImpl(
                             }
                         wakeReason =
                             when {
-                                retryRequested -> "retry"
+                                retryRequested -> WAKE_REASON_RETRY
 
                                 canWakeOnAvailability(
                                     activeGateway,
@@ -981,6 +991,7 @@ class ExternalImportRepositoryImpl(
         private const val SKIP_TTL_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
         private const val MAX_SEED_PAGES = 50
         private const val SEED_SOURCE_BACKEND = "backend_seed"
+        private const val WAKE_REASON_RETRY = "retry"
 
         private val TRUSTED_GITHUB_INSTALLERS =
             setOf(

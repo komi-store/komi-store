@@ -6,12 +6,14 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayFailure
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
 import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
+import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_host
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
@@ -43,12 +45,7 @@ suspend fun Throwable.toUserMessage(fallback: StringResource): String {
             }
 
             is GatewayAccessNotice.CooldownActive -> {
-                val seconds = ((current.remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
-                if (seconds > 0) {
-                    getString(Res.string.gateway_cooldown_active_message, seconds)
-                } else {
-                    getString(Res.string.gateway_cooldown_active_message_short)
-                }
+                current.toCountdownMessage() ?: getString(Res.string.gateway_cooldown_active_message_short)
             }
         }
     }
@@ -64,6 +61,10 @@ internal fun Throwable.userMessageResource(fallback: StringResource): StringReso
 
         this is GatewayAccessDeniedException -> {
             notice.toMessageResource()
+        }
+
+        this is GatewayFailure -> {
+            failureCode.toMessageResource(offline = Res.string.error_state_subtitle_offline, fallback = fallback)
         }
 
         rawMessage == null -> {
@@ -103,10 +104,7 @@ suspend fun Throwable.toLoadErrorMessage(fallback: StringResource): String {
     if (this is GatewayAccessDeniedException) {
         val current = notice
         if (current is GatewayAccessNotice.CooldownActive) {
-            val seconds = ((current.remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
-            if (seconds > 0) {
-                return getString(Res.string.gateway_cooldown_active_message, seconds)
-            }
+            current.toCountdownMessage()?.let { return it }
         }
     }
     return getString(loadErrorResource(fallback))
@@ -121,6 +119,10 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
 
         this is GatewayAccessDeniedException -> {
             notice.toMessageResource()
+        }
+
+        this is GatewayFailure -> {
+            failureCode.toMessageResource(offline = Res.string.reviews_error_network, fallback = fallback)
         }
 
         rawMessage != null && rawMessage.contains("anonDirectRestricted") -> {
@@ -152,10 +154,39 @@ fun FailureCode?.downloadFailureResource(): StringResource? =
         else -> null
     }
 
+private suspend fun GatewayAccessNotice.CooldownActive.toCountdownMessage(): String? {
+    val seconds = ((remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
+    val pausedHost = host
+    return when {
+        seconds <= 0 -> null
+        pausedHost != null -> getString(Res.string.gateway_cooldown_active_message_host, pausedHost, seconds)
+        else -> getString(Res.string.gateway_cooldown_active_message, seconds)
+    }
+}
+
 private fun GatewayAccessNotice.toMessageResource(): StringResource =
     when (this) {
         GatewayAccessNotice.AuthRequired -> Res.string.gateway_auth_required_message
         is GatewayAccessNotice.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+    }
+
+private fun FailureCode.toMessageResource(
+    offline: StringResource,
+    fallback: StringResource,
+): StringResource =
+    when (this) {
+        FailureCode.AuthRequired -> Res.string.gateway_auth_required_message
+
+        FailureCode.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+
+        FailureCode.NetworkUnreachable -> offline
+
+        FailureCode.TargetNotFound,
+        FailureCode.AssetExpired,
+        FailureCode.ResourceStuck,
+        FailureCode.InsufficientStorage,
+        FailureCode.Unexpected,
+        -> fallback
     }
 
 private fun Throwable.isNetworkIoFailure(): Boolean {

@@ -58,6 +58,27 @@ class SceneRegistryTest {
     }
 
     @Test
+    fun aPageThatLostItsSlotToACancelledBackSwipeCanEnterAgain() {
+        val previous = SceneTicket(SceneSlot.DetailPane, "repo:100")
+        val current = SceneTicket(SceneSlot.DetailPane, "repo:200")
+
+        for (previousLeavesFirst in listOf(true, false)) {
+            val registry = DefaultSceneRegistry()
+            registry.enterVisible(current)
+            registry.enterVisible(previous)
+            assertTrue(registry.isDeactivated(current))
+
+            if (previousLeavesFirst) registry.markInvisibleBackable(previous)
+            registry.enterVisible(current)
+            if (!previousLeavesFirst) registry.markInvisibleBackable(previous)
+
+            assertTrue(registry.isVisible(current))
+            assertFalse(registry.isDeactivated(current))
+            assertEquals(current, registry.activeTicket(SceneSlot.DetailPane))
+        }
+    }
+
+    @Test
     fun callbacksExecuteOutsideLockAndSupportReentrantCallsWithoutDeadlock() =
         runBlocking {
             val registry = DefaultSceneRegistry()

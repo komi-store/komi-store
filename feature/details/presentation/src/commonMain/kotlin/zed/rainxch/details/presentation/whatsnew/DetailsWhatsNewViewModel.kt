@@ -15,6 +15,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.details.domain.repository.DetailsRepository
@@ -86,7 +87,7 @@ class DetailsWhatsNewViewModel(
 
     fun onAction(action: DetailsWhatsNewAction) {
         when (action) {
-            DetailsWhatsNewAction.Retry -> retry()
+            DetailsWhatsNewAction.Retry -> retry(isRetry = true)
             is DetailsWhatsNewAction.TranslateRelease -> translate(action.releaseId, action.targetLanguageCode)
             is DetailsWhatsNewAction.ToggleReleaseTranslation -> toggleTranslation(action.releaseId)
             is DetailsWhatsNewAction.ClearReleaseTranslation -> clearTranslation(action.releaseId)
@@ -122,12 +123,12 @@ class DetailsWhatsNewViewModel(
         rebuild()
     }
 
-    private fun retry() {
+    private fun retry(isRetry: Boolean = false) {
         translationJobs.values.forEach { it.cancel() }
         translationJobs.clear()
         releaseTranslations.clear()
         releaseTranslationErrors.clear()
-        load()
+        load(isRetry)
     }
 
     private fun translate(
@@ -237,10 +238,10 @@ class DetailsWhatsNewViewModel(
         }
     }
 
-    private fun load() {
+    private fun load(isRetry: Boolean) {
         loadJob?.cancel()
         loadJob =
-            scope.launch {
+            scope.launch(userRetryIf(isRetry)) {
                 _state.update { it.copy(isLoading = true, loadError = null) }
                 try {
                     val resolved =

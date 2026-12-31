@@ -31,6 +31,7 @@ import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_actio
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_title
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
+import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_host
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_title
 import zed.rainxch.githubstore.core.presentation.res.gateway_escape_connection_settings
@@ -170,11 +171,12 @@ private fun resolveNoticeText(
         }
 
         is GatewayAccessNoticeUi.CooldownActive -> {
+            val host = notice.host
             val body =
-                if (remainingSeconds > 0) {
-                    stringResource(Res.string.gateway_cooldown_active_message, remainingSeconds)
-                } else {
-                    stringResource(Res.string.gateway_cooldown_active_message_short)
+                when {
+                    remainingSeconds <= 0 -> stringResource(Res.string.gateway_cooldown_active_message_short)
+                    host != null -> stringResource(Res.string.gateway_cooldown_active_message_host, host, remainingSeconds)
+                    else -> stringResource(Res.string.gateway_cooldown_active_message, remainingSeconds)
                 }
             stringResource(Res.string.gateway_cooldown_active_title) to body
         }

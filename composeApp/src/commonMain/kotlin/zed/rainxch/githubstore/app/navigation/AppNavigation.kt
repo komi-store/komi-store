@@ -671,7 +671,12 @@ fun AppNavigation(
 
                             composable<GithubStoreGraph.ReviewsScreen> {
                                 val reviewsViewModel: ReviewsViewModel = koinViewModel()
-                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = reviewsViewModel.sceneTicket) {
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = reviewsViewModel.sceneTicket,
+                                    onEnter = { reviewsViewModel.onSceneEntered() },
+                                    onCancel = { reviewsViewModel.onSceneLeft() },
+                                ) {
                                     ReviewsRoot(
                                         onNavigateBack = { navController.navigateUp() },
                                         onNavigateToAuthentication = {
@@ -708,7 +713,12 @@ fun AppNavigation(
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.RepoIssuesScreen>()
                                 val issuesViewModel: IssuesViewModel = koinViewModel()
-                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = issuesViewModel.sceneTicket) {
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = issuesViewModel.sceneTicket,
+                                    onEnter = { issuesViewModel.onSceneEntered() },
+                                    onCancel = { issuesViewModel.onSceneLeft() },
+                                ) {
                                     IssuesRoot(
                                         onNavigateBack = { navController.navigateUp() },
                                         onOpenIssue = { issueNumber ->
@@ -730,7 +740,12 @@ fun AppNavigation(
 
                             composable<GithubStoreGraph.RepoIssueDetailScreen> {
                                 val issueDetailViewModel: IssueDetailViewModel = koinViewModel()
-                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = issueDetailViewModel.sceneTicket) {
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = issueDetailViewModel.sceneTicket,
+                                    onEnter = { issueDetailViewModel.onSceneEntered() },
+                                    onCancel = { issueDetailViewModel.onSceneLeft() },
+                                ) {
                                     IssueDetailRoot(
                                         onNavigateBack = { navController.navigateUp() },
                                         onNavigateToAuthentication = {
@@ -743,7 +758,12 @@ fun AppNavigation(
 
                             composable<GithubStoreGraph.RepoSecurityScreen> {
                                 val securityViewModel: SecurityViewModel = koinViewModel()
-                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = securityViewModel.sceneTicket) {
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = securityViewModel.sceneTicket,
+                                    onEnter = { securityViewModel.onSceneEntered() },
+                                    onCancel = { securityViewModel.onSceneLeft() },
+                                ) {
                                     SecurityRoot(
                                         onNavigateBack = { navController.navigateUp() },
                                         onNavigateToAuthentication = {
@@ -758,7 +778,12 @@ fun AppNavigation(
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.RepoPullsScreen>()
                                 val pullsViewModel: PullsViewModel = koinViewModel()
-                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = pullsViewModel.sceneTicket) {
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = pullsViewModel.sceneTicket,
+                                    onEnter = { pullsViewModel.onSceneEntered() },
+                                    onCancel = { pullsViewModel.onSceneLeft() },
+                                ) {
                                     PullsRoot(
                                         onNavigateBack = { navController.navigateUp() },
                                         onOpenPull = { number ->

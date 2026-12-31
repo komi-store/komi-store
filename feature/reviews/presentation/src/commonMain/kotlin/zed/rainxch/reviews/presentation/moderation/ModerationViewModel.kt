@@ -24,6 +24,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.components.reviews.toUi
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.reviews_load_failed
@@ -59,7 +60,7 @@ class ModerationViewModel(
             ModerationAction.OnBackClick, is ModerationAction.OnOpenRepo -> {}
 
             ModerationAction.OnRetry -> {
-                load(_state.value.status)
+                load(_state.value.status, isRetry = true)
             }
 
             ModerationAction.OnLoadMore -> {
@@ -92,7 +93,10 @@ class ModerationViewModel(
         }
     }
 
-    private fun load(status: ModerationStatus) {
+    private fun load(
+        status: ModerationStatus,
+        isRetry: Boolean = false,
+    ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         requestGeneration += 1
@@ -106,7 +110,7 @@ class ModerationViewModel(
                 errorMessage = null,
             )
         }
-        loadJob = loadPage(page = 1, generation = requestGeneration, append = false)
+        loadJob = loadPage(page = 1, generation = requestGeneration, append = false, isRetry = isRetry)
     }
 
     // A decision takes its review out of the server's queue as well, so the first unseen review sits at
@@ -117,15 +121,22 @@ class ModerationViewModel(
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
         if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         _state.update { it.copy(loadMoreFailed = false) }
-        loadMoreJob = loadPage(page = current.items.size / QUEUE_PAGE_SIZE + 1, generation = requestGeneration, append = true)
+        loadMoreJob =
+            loadPage(
+                page = current.items.size / QUEUE_PAGE_SIZE + 1,
+                generation = requestGeneration,
+                append = true,
+                isRetry = current.loadMoreFailed,
+            )
     }
 
     private fun loadPage(
         page: Int,
         generation: Int,
         append: Boolean,
+        isRetry: Boolean,
     ): Job =
-        sceneScope.launch {
+        sceneScope.launch(userRetryIf(isRetry)) {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val response = repository.getModerationQueue(_state.value.status, page)
             response

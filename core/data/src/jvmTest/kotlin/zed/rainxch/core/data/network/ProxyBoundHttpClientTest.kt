@@ -18,6 +18,7 @@ import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -201,6 +202,36 @@ class ProxyBoundHttpClientTest {
                     listOf(ProxyConfig.None, ProxyConfig.Socks("127.0.0.1", 1080), ProxyConfig.None),
                     seenConfigs.toList(),
                 )
+            } finally {
+                registry.close()
+            }
+        }
+
+    @Test
+    fun forgejo_registry_uses_a_changed_proxy_for_the_very_next_client() =
+        runBlocking {
+            val proxy = ProxyConfig.Socks("127.0.0.1", 1080)
+            val flow = MutableStateFlow<ProxyConfig>(ProxyConfig.None)
+            val configs = ConcurrentHashMap<ForgejoApiClient, ProxyConfig>()
+            val registry =
+                ForgejoClientRegistry(
+                    proxyConfigFlow = flow,
+                    hostTokenRepository = EmptyHostTokenRepository,
+                ) { host, cfg ->
+                    ForgejoApiClient(
+                        host = host,
+                        proxyConfig = cfg,
+                        hostTokenRepository = EmptyHostTokenRepository,
+                    ).also { configs[it] = cfg }
+                }
+            try {
+                registry.clientFor("codeberg.org")
+                flow.value = proxy
+                assertEquals(proxy, configs[registry.clientFor("codeberg.org")])
+
+                flow.value = ProxyConfig.None
+                assertEquals(ProxyConfig.None, configs[registry.clientFor("git.example.org")])
+                assertEquals(ProxyConfig.None, configs[registry.clientFor("codeberg.org")])
             } finally {
                 registry.close()
             }
