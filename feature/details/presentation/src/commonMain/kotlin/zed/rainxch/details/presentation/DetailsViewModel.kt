@@ -4739,7 +4739,8 @@ class DetailsViewModel(
                             sourceHost = sourceHostParam,
                         ) ?: return@launch
                     val ageMs = System.now().toEpochMilliseconds() - cached.cachedAtEpochMs
-                    if (ageMs < RELEASES_REVALIDATE_MIN_AGE_MS) return@launch
+                    // A refresh that was cut off may have saved a newer list than the page shows.
+                    if (ageMs < RELEASES_REVALIDATE_MIN_AGE_MS && cached.releases == _state.value.allReleases) return@launch
 
                     val freshReleases =
                         detailsRepository.getAllReleases(
@@ -4747,7 +4748,7 @@ class DetailsViewModel(
                             repo = repo.name,
                             defaultBranch = repo.defaultBranch,
                             sourceHost = sourceHostParam,
-                            bypassCache = true,
+                            bypassCache = ageMs >= RELEASES_REVALIDATE_MIN_AGE_MS,
                         )
                     if (freshReleases.isEmpty()) return@launch
                     checkForWindowsZip(repo, freshReleases)

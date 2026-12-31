@@ -50,6 +50,7 @@ import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
 import zed.rainxch.details.domain.model.TranslationResult
 import zed.rainxch.details.domain.model.WindowsZip
@@ -157,6 +158,74 @@ class DetailsResumeOnReturnTest {
             vm.onSceneEntered()
 
             vm.awaitState { it.aboutTranslation.translatedText == "[fr] # Readme" }
+        }
+    }
+
+    @Test
+    fun cutOffRereadOfOldReleasesStartsAgainOnReturn() {
+        val entered = CompletableDeferred<Unit>()
+        val old = release(asset(1L, "demo-arm64.apk"))
+        val vm =
+            createViewModel(
+                details =
+                    FakeDetails(
+                        onGetCached = { CachedReleases(releases = listOf(old), cachedAtEpochMs = 1L) },
+                        onGetReleases = { attempt ->
+                            if (attempt == 1) {
+                                entered.complete(Unit)
+                                awaitCancellation()
+                            }
+                            listOf(old.copy(id = 11L, tagName = "v1.1.0"), old)
+                        },
+                    ),
+            )
+        onLoadedPage(vm) {
+            withTimeout(TIMEOUT_MS) { entered.await() }
+
+            vm.cancelExclusiveReads()
+            vm.onSceneEntered()
+
+            vm.awaitState { it.allReleases.size == 2 }
+        }
+    }
+
+    @Test
+    fun listSavedByACutOffRefreshShowsOnReturn() {
+        val old = release(asset(1L, "demo-arm64.apk"))
+        val saved = MutableStateFlow(listOf(old))
+        val statsCalls = AtomicInteger(0)
+        val refreshEntered = CompletableDeferred<Unit>()
+        val vm =
+            createViewModel(
+                details =
+                    FakeDetails(
+                        onGetCached = { CachedReleases(releases = saved.value, cachedAtEpochMs = System.currentTimeMillis()) },
+                        onGetReleases = {
+                            saved.value = listOf(old.copy(id = 11L, tagName = "v1.1.0"), old)
+                            saved.value
+                        },
+                        onGetStats = {
+                            if (statsCalls.incrementAndGet() == 2) {
+                                refreshEntered.complete(Unit)
+                                awaitCancellation()
+                            }
+                            STATS
+                        },
+                    ),
+            )
+        onLoadedPage(vm) {
+            vm.awaitState { it.stats != null }
+            vm.onAction(DetailsAction.Refresh)
+            withTimeout(TIMEOUT_MS) {
+                refreshEntered.await()
+                saved.first { it.size == 2 }
+            }
+            assertEquals(1, vm.state.value.allReleases.size)
+
+            vm.cancelExclusiveReads()
+            vm.onSceneEntered()
+
+            vm.awaitState { it.allReleases.size == 2 }
         }
     }
 
@@ -316,6 +385,8 @@ class DetailsResumeOnReturnTest {
 
     private class FakeDetails(
         private val onGetLatest: suspend () -> GithubRelease? = { null },
+        private val onGetCached: suspend () -> CachedReleases? = { null },
+        private val onGetStats: suspend () -> RepoStats = { STATS },
         private val onGetWindowsZip: suspend () -> Result<WindowsZip?> = { Result.success(null) },
         private val onGetReleases: suspend (attempt: Int) -> List<GithubRelease> = { listOf(release(asset(1L, "demo-arm64.apk"))) },
     ) : DetailsRepository by proxyStub(DetailsRepository::class.java) {
@@ -327,6 +398,17 @@ class DetailsResumeOnReturnTest {
             name: String,
             sourceHost: String?,
         ): GithubRepoSummary = counted { REPO }
+
+        override suspend fun refreshRepository(
+            owner: String,
+            name: String,
+        ): GithubRepoSummary = counted { REPO }
+
+        override suspend fun getCachedReleases(
+            owner: String,
+            repo: String,
+            sourceHost: String?,
+        ): CachedReleases? = onGetCached()
 
         override suspend fun getLatestPublishedRelease(
             owner: String,
@@ -361,7 +443,7 @@ class DetailsResumeOnReturnTest {
             owner: String,
             repo: String,
             sourceHost: String?,
-        ): RepoStats = counted { RepoStats(stars = 42, forks = 7, openIssues = 3) }
+        ): RepoStats = counted { onGetStats() }
 
         private suspend fun <T> counted(read: suspend () -> T): T {
             calls.incrementAndGet()
@@ -491,6 +573,8 @@ class DetailsResumeOnReturnTest {
     private companion object {
         const val TIMEOUT_MS = 10_000L
         const val SETTLE_MS = 100L
+
+        val STATS = RepoStats(stars = 42, forks = 7, openIssues = 3)
 
         val REPO =
             GithubRepoSummary(
