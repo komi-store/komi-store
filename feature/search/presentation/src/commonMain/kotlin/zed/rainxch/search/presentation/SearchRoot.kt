@@ -423,7 +423,7 @@ fun SearchScreen(
                 }
 
                 Box(Modifier.fillMaxSize()) {
-                    if (state.isLoading && state.repositories.isEmpty()) {
+                    if (!isIdle && state.repositories.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize().imePadding(),
                             contentAlignment = Alignment.Center,
@@ -446,13 +446,15 @@ fun SearchScreen(
                         }
                     }
 
-                    if (!state.isLoading &&
-                        !state.isLoadingMore &&
-                        state.errorMessage == null &&
-                        state.repositories.isEmpty() &&
-                        state.query.isNotBlank() &&
-                        !state.hasMorePages
-                    ) {
+                    // One search checks a limited number of GitHub results, so it can end without a match while there are more.
+                    val hasMoreToCheck = state.hasMorePages && state.totalCount == 0
+                    val isNothingFound =
+                        isIdle &&
+                            loadError == null &&
+                            state.repositories.isEmpty() &&
+                            state.query.isNotBlank() &&
+                            (!state.hasMorePages || hasMoreToCheck)
+                    if (isNothingFound) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -463,7 +465,15 @@ fun SearchScreen(
                                     role = KomiTextRole.Body,
                                 )
 
-                                if (state.passthroughAttempted != true) {
+                                if (hasMoreToCheck) {
+                                    Spacer(Modifier.height(8.dp))
+                                    KomiButton(
+                                        onClick = { onAction(SearchAction.LoadMore) },
+                                        label = stringResource(Res.string.fetch_more_from_github),
+                                        variant = KomiButtonVariant.Outline,
+                                        leadingIcon = Icons.Outlined.TravelExplore,
+                                    )
+                                } else if (state.passthroughAttempted != true) {
                                     Spacer(Modifier.height(8.dp))
                                     ExploreFromGithubButton(
                                         status = state.exploreStatus,
