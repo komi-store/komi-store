@@ -4353,7 +4353,12 @@ class DetailsViewModel(
                     logger.error("Rate limited: ${e.message}")
                     val message = formatRateLimitMessage(e)
                     _state.update {
-                        it.copy(isLoading = false, areSectionsPending = false, errorMessage = message)
+                        it.copy(
+                            isLoading = false,
+                            areSectionsPending = false,
+                            errorMessage = message,
+                            errorKind = ErrorKind.RATE_LIMIT,
+                        )
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -4365,6 +4370,7 @@ class DetailsViewModel(
                             isLoading = false,
                             areSectionsPending = false,
                             errorMessage = getString(Res.string.failed_to_load_details),
+                            errorKind = t.toErrorKind(),
                         )
                     }
                 }

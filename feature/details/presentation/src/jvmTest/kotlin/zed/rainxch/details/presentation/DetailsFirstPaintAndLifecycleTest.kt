@@ -59,6 +59,8 @@ import zed.rainxch.details.domain.repository.ReadmePath
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
+import zed.rainxch.details.presentation.components.states.ErrorKind
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -514,6 +516,27 @@ class DetailsFirstPaintAndLifecycleTest {
             } finally {
                 collectJob.cancel()
                 store.clear()
+            }
+        }
+
+    @Test
+    fun failedLoadShowsTheCardThatFitsTheError() =
+        runBlocking {
+            val failures =
+                mapOf(
+                    IOException("unexpected end of stream") to ErrorKind.OFFLINE,
+                    IllegalStateException("HTTP 404: Not Found") to ErrorKind.NOT_FOUND,
+                )
+            failures.forEach { (failure, expected) ->
+                val (vm, store) = buildFixture(FakeDetailsRepository(onGetRepo = { throw failure }))
+                val collectJob = launch { vm.state.collect {} }
+                try {
+                    val failed = withTimeout(5_000L) { vm.state.first { it.errorMessage != null } }
+                    assertEquals(expected, failed.errorKind)
+                } finally {
+                    collectJob.cancel()
+                    store.clear()
+                }
             }
         }
 
