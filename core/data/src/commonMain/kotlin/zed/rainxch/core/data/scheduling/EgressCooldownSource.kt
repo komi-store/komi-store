@@ -56,6 +56,7 @@ internal class DefaultEgressCooldownSource(
 ) : EgressCooldownSource {
     private val lock = Any()
     private val githubRepoSlot = CachedCooldownSlot()
+    private val githubSearchSlot = CachedCooldownSlot()
     private val backendRepoSlot = CachedCooldownSlot()
     private val backendTrackerSlot = CachedCooldownSlot()
     private var lastBackendSnapshot: BackendRateLimitTracker.Snapshot? = null
@@ -91,8 +92,10 @@ internal class DefaultEgressCooldownSource(
             if (info != null && (info.resource == BACKEND_GROUP || isAnonGithub)) {
                 rateLimitRepository.clear()
                 githubRepoSlot.clear()
+                githubSearchSlot.clear()
             } else if (isAnonGithub) {
                 githubRepoSlot.clear()
+                githubSearchSlot.clear()
             }
         }
     }
@@ -104,7 +107,7 @@ internal class DefaultEgressCooldownSource(
     ): ActiveCooldown? =
         when {
             egress.credentialGroup.startsWith(GITHUB_GROUP_PREFIX) -> {
-                githubCooldownLocked(egress.credentialGroup, nowMonotonicMs, consumeClampReport)
+                githubCooldownLocked(egress, nowMonotonicMs, consumeClampReport)
             }
 
             egress.credentialGroup == BACKEND_GROUP -> {
@@ -166,36 +169,38 @@ internal class DefaultEgressCooldownSource(
             syncRepoProjectionLocked(current, nowMonotonicMs)
             syncBackendTrackerProjectionLocked(backendSnapshotProvider(), nowMonotonicMs)
             val group = credentialTracker.githubCredentialGroup()
-            val githubUntil =
-                if (githubRepoSlot.originGroup == group) {
-                    githubRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
-                } else {
-                    null
-                }
+            val githubExpiries =
+                listOf(githubRepoSlot, githubSearchSlot)
+                    .filter { it.originGroup == group }
+                    .mapNotNull { slot -> slot.untilMonotonicMs?.takeIf { nowMonotonicMs < it } }
             val backendRepoUntil =
                 backendRepoSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
             val backendTrackerUntil = backendTrackerSlot.untilMonotonicMs?.takeIf { nowMonotonicMs < it }
             val backendUntil = listOfNotNull(backendRepoUntil, backendTrackerUntil).maxOrNull()
-            listOfNotNull(githubUntil, backendUntil)
+            githubExpiries + listOfNotNull(backendUntil)
         }
 
-    @Suppress("ReturnCount")
     private fun githubCooldownLocked(
-        credentialGroup: String,
+        egress: NetworkEgress,
         nowMonotonicMs: Long,
         consumeClampReport: Boolean,
     ): ActiveCooldown? {
-        val current = rateLimitRepository.getCurrentRateLimit()
-        syncRepoProjectionLocked(current, nowMonotonicMs)
-        // Logging in or rotating a token changes the credential generation, isolating old cooldowns.
-        if (githubRepoSlot.originGroup != credentialGroup) return null
-        // GitHub's own quota exhaustion always waits and shows reset time even on manual Retry.
-        val isGithubQuotaExhausted = current?.isExhausted == true && current.remaining <= 0
-        return githubRepoSlot.toActiveCooldown(
-            nowMonotonicMs = nowMonotonicMs,
-            isAccountScoped = credentialGroup.contains(AUTH_MARKER) || isGithubQuotaExhausted,
-            consumeClampReport = consumeClampReport,
-        )
+        syncRepoProjectionLocked(rateLimitRepository.getCurrentRateLimit(), nowMonotonicMs)
+        // GitHub counts searches on their own, so a used up search limit only pauses searches.
+        val slots =
+            if (egress.source == NetworkSource.Search) listOf(githubRepoSlot, githubSearchSlot) else listOf(githubRepoSlot)
+        return slots
+            // Logging in or rotating a token changes the credential generation, isolating old cooldowns.
+            .filter { it.originGroup == egress.credentialGroup }
+            .mapNotNull { slot ->
+                // GitHub's own quota exhaustion always waits and shows reset time even on manual Retry.
+                val isGithubQuotaExhausted = slot.lastInfo?.let { it.isExhausted && it.remaining <= 0 } == true
+                slot.toActiveCooldown(
+                    nowMonotonicMs = nowMonotonicMs,
+                    isAccountScoped = egress.credentialGroup.contains(AUTH_MARKER) || isGithubQuotaExhausted,
+                    consumeClampReport = consumeClampReport,
+                )
+            }.maxByOrNull { it.untilMonotonicMs }
     }
 
     private fun backendCooldownLocked(
@@ -229,12 +234,13 @@ internal class DefaultEgressCooldownSource(
         when {
             current == null -> {
                 githubRepoSlot.clear()
+                githubSearchSlot.clear()
                 backendRepoSlot.clear()
             }
 
-            current.resource in GITHUB_RESOURCES -> {
+            current.resource in GITHUB_RESOURCES || current.resource == GITHUB_SEARCH_RESOURCE -> {
                 syncRepoSlotLocked(
-                    slot = githubRepoSlot,
+                    slot = if (current.resource == GITHUB_SEARCH_RESOURCE) githubSearchSlot else githubRepoSlot,
                     current = current,
                     originGroup = credentialTracker.githubCredentialGroup(),
                     maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
@@ -365,6 +371,7 @@ internal class DefaultEgressCooldownSource(
         const val BACKEND_GROUP = "backend"
         const val AUTH_MARKER = ":auth#"
         const val ANON_SUFFIX = ":anon"
-        val GITHUB_RESOURCES = setOf("core", "graphql", "search")
+        const val GITHUB_SEARCH_RESOURCE = "search"
+        val GITHUB_RESOURCES = setOf("core", "graphql")
     }
 }

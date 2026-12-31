@@ -403,6 +403,29 @@ class MonotonicClockAndCooldownTest {
             }
         }
 
+    @Test
+    fun a_used_up_github_search_limit_pauses_searches_only() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L, initialWallMs = 1_760_000_000_000L)
+            val rateLimitRepo = FakeRateLimitRepository()
+            val tracker = CredentialGenerationTracker(FakeTokenStore("gho_token"), FakeHostTokenRepository())
+            val source = DefaultEgressCooldownSource(rateLimitRepo, tracker, clock)
+            val page = UpdateEgress(tracker).github().copy(source = NetworkSource.Details)
+            val search = page.copy(source = NetworkSource.Search)
+
+            rateLimitRepo.info = RateLimitInfo(30, 0, 0L, "search", retryAfterSeconds = 60L)
+            assertNotNull(source.activeCooldownFor(search, clock.nowMs()))
+            assertNull(source.activeCooldownFor(page, clock.nowMs()))
+            assertEquals(0L, source.hostCooldownUntilMs("api.github.com", clock.nowMs()))
+
+            rateLimitRepo.info = RateLimitInfo(5_000, 4_000, 0L, "core")
+            assertNotNull(source.activeCooldownFor(search, clock.nowMs()), "other requests must not end the search pause")
+
+            rateLimitRepo.info = RateLimitInfo(5_000, 0, 0L, "core", retryAfterSeconds = 60L)
+            assertNotNull(source.activeCooldownFor(page, clock.nowMs()))
+            Unit
+        }
+
     private companion object {
         val CONTEXT = NetworkAttemptContext(operationId = "op-1", owner = "tests", attemptId = "a1")
     }

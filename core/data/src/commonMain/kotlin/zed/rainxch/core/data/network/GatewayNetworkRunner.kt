@@ -626,6 +626,10 @@ class GatewayNetworkRunner(
                         AdapterSignal.SoftGlitch("repoRefreshCooldown")
                     }
 
+                    is RefreshBudgetExhaustedException -> {
+                        AdapterSignal.SoftGlitch("refreshBudgetExhausted")
+                    }
+
                     is RepoNotFoundException, is RepoArchivedException -> {
                         AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.TargetNotFound)
                     }
@@ -648,10 +652,6 @@ class GatewayNetworkRunner(
                         resetEpochSeconds = error.resetEpochSeconds,
                         httpDateHeader = error.httpDateHeader,
                     )
-                }
-
-                is RefreshBudgetExhaustedException -> {
-                    AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
                 }
 
                 is RateLimitException -> {

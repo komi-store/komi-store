@@ -9,6 +9,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.download.RecordingGateway
 import zed.rainxch.core.data.network.interceptor.RateLimitInterceptor
@@ -18,6 +20,7 @@ import zed.rainxch.core.data.scheduling.FakeRateLimitRepository
 import zed.rainxch.core.data.scheduling.FakeTokenStore
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.scheduling.FailureCode
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
@@ -26,6 +29,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -201,6 +205,33 @@ class RateLimitMetadataTest {
                 assertTrue(BackendRateLimitTracker.snapshot().isRateLimited)
             } finally {
                 client.close()
+            }
+        }
+
+    @Test
+    fun the_refresh_limit_of_one_repo_does_not_pause_the_backend() =
+        runBlocking {
+            var body = ""
+            val api =
+                BackendApiClient(
+                    proxyConfigFlow = MutableStateFlow(ProxyConfig.None),
+                    tokenStore = FakeTokenStore(),
+                    clientFactory = { HttpClient(MockEngine { respond(body, HttpStatusCode.TooManyRequests) }) },
+                )
+            try {
+                for (tag in listOf("cooldown", "budget_exhausted")) {
+                    body = """{"error":"$tag","retry_after":90}"""
+                    val error = api.refreshRepo("a", "b").exceptionOrNull()
+                    assertIs<AdapterSignal.SoftGlitch>(GatewayNetworkRunner.classifyThrowableSignal(assertNotNull(error)))
+                }
+                delay(50L)
+                assertFalse(BackendRateLimitTracker.snapshot().isRateLimited)
+
+                body = """{"error":"rate_limited","retry_after":90}"""
+                assertIs<RateLimitedException>(api.refreshRepo("a", "b").exceptionOrNull())
+                assertTrue(BackendRateLimitTracker.snapshot().isRateLimited)
+            } finally {
+                api.close()
             }
         }
 
