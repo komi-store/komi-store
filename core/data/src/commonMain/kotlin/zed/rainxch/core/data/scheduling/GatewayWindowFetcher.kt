@@ -24,6 +24,9 @@ import kotlin.time.Clock
 
 private const val RELEASE_WINDOW = 50
 
+// Must stay below the 45 seconds without progress after which the whole update check gives up.
+private const val FORGEJO_CHECK_TIMEOUT_MS = 35_000L
+
 // Executes the full route inside one call for a lightweight repo target, returning the raw
 // non-draft 50-release window so callers can share observations across channel policies.
 @Suppress("TooGenericExceptionCaught", "LongParameterList")
@@ -53,7 +56,7 @@ internal class GatewayWindowFetcher(
     private val forgejoFetch: suspend (String, RepoWindowTarget) -> Result<List<ReleaseNetwork>> = { host, target ->
         forgejoClientRegistry
             .clientFor(host)
-            .getReleases(target.owner, target.repo, perPage = RELEASE_WINDOW)
+            .getReleases(target.owner, target.repo, perPage = RELEASE_WINDOW, singleAttemptTimeoutMs = FORGEJO_CHECK_TIMEOUT_MS)
     },
 ) : UpdateWindowFetcher {
     override fun routeFor(target: RepoWindowTarget): List<UpdateHop> =
