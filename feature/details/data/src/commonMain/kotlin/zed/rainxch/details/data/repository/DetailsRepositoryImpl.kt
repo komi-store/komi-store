@@ -46,6 +46,7 @@ import zed.rainxch.details.data.utils.ReadmeLocalizationHelper
 import zed.rainxch.details.data.utils.preprocessMarkdown
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.domain.model.WindowsZip
 import zed.rainxch.details.domain.repository.DetailsRepository
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
@@ -333,6 +334,15 @@ class DetailsRepositoryImpl(
             throw e
         }
     }
+
+    override suspend fun getWindowsZip(
+        owner: String,
+        repo: String,
+    ): Result<WindowsZip?> =
+        backendApiClient.getWindowsPackage(owner, repo).mapCatching { answer ->
+            check(answer.checked || answer.windowsPackage != null) { "The server is still opening the files" }
+            answer.windowsPackage?.tag?.let { WindowsZip(it, answer.files) }
+        }
 
     override suspend fun getCachedReleases(
         owner: String,

@@ -114,6 +114,11 @@ object AssetVariant {
         return found
     }
 
+    fun isSameEdition(
+        assetName: String,
+        otherName: String,
+    ): Boolean = extractTokens(assetName) - ARCH_TOKENS == extractTokens(otherName) - ARCH_TOKENS
+
     fun extractBaseStem(assetName: String): String {
         val tokens = tokenize(assetName)
         if (tokens.isEmpty()) return ""

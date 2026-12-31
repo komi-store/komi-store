@@ -6,6 +6,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -39,6 +40,7 @@ import zed.rainxch.core.data.dto.BackendFeedResponse
 import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
 import zed.rainxch.core.data.dto.BackendRepoResponse
 import zed.rainxch.core.data.dto.BackendSearchResponse
+import zed.rainxch.core.data.dto.BackendWindowsPackageResponse
 import zed.rainxch.core.data.dto.ExternalMatchRequest
 import zed.rainxch.core.data.dto.ExternalMatchResponse
 import zed.rainxch.core.data.dto.GithubReadmeResponseDto
@@ -47,7 +49,9 @@ import zed.rainxch.core.data.dto.MirrorListResponse
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.dto.SigningFingerprintSeedResponse
 import zed.rainxch.core.data.dto.UserProfileNetwork
+import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.model.system.Platform
 import kotlin.coroutines.cancellation.CancellationException
 
 class BackendApiClient(
@@ -107,7 +111,7 @@ class BackendApiClient(
         platform: String,
     ): Result<List<BackendRepoResponse>> =
         safeCall {
-            val response = httpClient.get("categories/$category/$platform")
+            val response = httpClient.get("categories/$category/$platform") { askForWindowsPackages() }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
                 response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
@@ -120,7 +124,7 @@ class BackendApiClient(
         platform: String,
     ): Result<List<BackendRepoResponse>> =
         safeCall {
-            val response = httpClient.get("topics/$bucket/$platform")
+            val response = httpClient.get("topics/$bucket/$platform") { askForWindowsPackages() }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
                 response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
@@ -144,6 +148,7 @@ class BackendApiClient(
                     if (sort != null) parameter("sort", sort)
                     parameter("limit", limit)
                     parameter("offset", offset)
+                    askForWindowsPackages()
                     if (token != null) header(X_GITHUB_TOKEN_HEADER, token)
                 }
             when {
@@ -164,6 +169,7 @@ class BackendApiClient(
                     if (platform != null) parameter("platform", platform)
                     parameter("page", page)
                     parameter("limit", limit)
+                    askForWindowsPackages()
                     timeout {
                         requestTimeoutMillis = 30_000
                         socketTimeoutMillis = 30_000
@@ -189,6 +195,7 @@ class BackendApiClient(
             val response =
                 httpClient.get(path) {
                     if (platform != null) parameter("platform", platform)
+                    askForWindowsPackages()
                     timeout {
                         requestTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
                         socketTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
@@ -213,6 +220,7 @@ class BackendApiClient(
                     parameter("q", query)
                     if (platform != null) parameter("platform", platform)
                     parameter("page", page)
+                    askForWindowsPackages()
 
                     timeout {
                         requestTimeoutMillis = 30_000
@@ -227,6 +235,11 @@ class BackendApiClient(
                 else -> Result.failure(BackendException(response.status.value))
             }
         }
+
+    // Without this the server leaves out Windows apps that ship only as a ZIP or MSIX: Details offers those on Windows alone.
+    private fun HttpRequestBuilder.askForWindowsPackages() {
+        if (getPlatform() == Platform.WINDOWS) parameter("windows_packages", true)
+    }
 
     private suspend fun currentUserGithubToken(): String? =
         try {
@@ -298,6 +311,23 @@ class BackendApiClient(
                         requestTimeoutMillis = 15_000
                         socketTimeoutMillis = 15_000
                     }
+                }
+            when {
+                response.status.isSuccess() -> Result.success(response.body())
+                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
+                else -> Result.failure(BackendException(response.status.value))
+            }
+        }
+
+    suspend fun getWindowsPackage(
+        owner: String,
+        name: String,
+    ): Result<BackendWindowsPackageResponse> =
+        safeCall {
+            val token = currentUserGithubToken()
+            val response =
+                httpClient.get("releases/$owner/$name/windows-package") {
+                    if (token != null) header(X_GITHUB_TOKEN_HEADER, token)
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())

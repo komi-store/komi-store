@@ -29,11 +29,13 @@ import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
+import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.repository.RepositoryReference
+import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
@@ -50,6 +52,7 @@ import zed.rainxch.search.data.utils.buildGithubSearchQuery
 import zed.rainxch.search.data.utils.firstInstallablePage
 import zed.rainxch.search.data.utils.getOrNullIfNotFound
 import zed.rainxch.search.data.utils.installerCandidates
+import zed.rainxch.search.data.utils.mayHoldWindowsApp
 import zed.rainxch.search.data.utils.needsGithubHits
 import zed.rainxch.search.data.utils.withGithubHits
 
@@ -543,28 +546,39 @@ class SearchRepositoryImpl(
             return null
         }
 
-        val hasRelevantAssets =
-            stableRelease.assets.any { asset ->
-                assetMatchesPlatform(asset.name, targetPlatform)
-            }
+        val assetNames = stableRelease.assets.map { it.name }
+        val hasRelevantAssets = assetNames.any { assetMatchesPlatform(it, targetPlatform) }
+        val hasWindowsPackage =
+            !hasRelevantAssets &&
+                viaBackend &&
+                getPlatform() == Platform.WINDOWS &&
+                mayHoldWindowsApp(assetNames, targetPlatform) &&
+                hasWindowsPackage(repo)
 
-        return if (hasRelevantAssets) {
-            val assetNames = stableRelease.assets.map { it.name }
+        return if (hasRelevantAssets || hasWindowsPackage) {
             val platforms = detectAvailablePlatforms(assetNames)
             val summary = repo.toSummary()
             summary.copy(
                 updatedAt = stableRelease.publishedAt ?: summary.updatedAt,
-                availablePlatforms = platforms,
+                availablePlatforms = if (hasWindowsPackage) platforms + DiscoveryPlatform.Windows else platforms,
             )
         } else {
             null
         }
     }
 
+    private suspend fun hasWindowsPackage(repo: GithubRepoNetworkModel): Boolean {
+        val answer = backendApiClient.getWindowsPackage(repo.owner.login, repo.name).getOrThrow()
+        // Failing keeps a "not yet" out of releaseCheckCache, so the next search asks again.
+        check(answer.checked || answer.windowsPackage != null) { "The server is still opening the files" }
+        return answer.windowsPackage != null
+    }
+
     private fun releaseCheckKey(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
-    ): String = "${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}"
+        viaBackend: Boolean,
+    ): String = "${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}:$viaBackend"
 
     // A failed or slow check leaves no entry, so it is asked again next time.
     private suspend fun areAllChecked(
@@ -572,7 +586,7 @@ class SearchRepositoryImpl(
         targetPlatform: DiscoveryPlatform,
     ): Boolean =
         cacheMutex.withLock {
-            repos.all { releaseCheckCache.contains(releaseCheckKey(it, targetPlatform)) }
+            repos.all { releaseCheckCache.contains(releaseCheckKey(it, targetPlatform, viaBackend = true)) }
         }
 
     private suspend fun checkRepoHasInstallersCached(
@@ -580,7 +594,7 @@ class SearchRepositoryImpl(
         targetPlatform: DiscoveryPlatform,
         viaBackend: Boolean,
     ): GithubRepoSummary? {
-        val key = releaseCheckKey(repo, targetPlatform)
+        val key = releaseCheckKey(repo, targetPlatform, viaBackend)
         val cached =
             cacheMutex.withLock {
                 if (releaseCheckCache.contains(key)) releaseCheckCache.get(key) else null
