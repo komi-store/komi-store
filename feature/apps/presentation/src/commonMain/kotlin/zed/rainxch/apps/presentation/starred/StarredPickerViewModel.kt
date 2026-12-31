@@ -22,7 +22,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.userRetryIf
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.sync_starred_failed
 import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
@@ -61,6 +61,7 @@ class StarredPickerViewModel(
             }
         return copy(
             apkCount = candidates.count { it.hasApkRelease },
+            notCheckedCount = candidates.count { !it.hasApkRelease && !it.isReleaseChecked },
             trackedCount = candidates.count { it.isAlreadyTracked },
             visibleCandidates = sorted.toImmutableList(),
         )
@@ -98,6 +99,7 @@ class StarredPickerViewModel(
                     candidate.copy(
                         hasApkRelease = repo.latestVersion != null,
                         latestReleaseTag = repo.latestVersion,
+                        isReleaseChecked = repo.isReleaseChecked,
                         stargazersCount = repo.stargazersCount,
                         description = repo.repoDescription ?: candidate.description,
                     )
@@ -202,6 +204,9 @@ class StarredPickerViewModel(
                         loadMoreErrorMessage = null,
                     )
                 }
+                if (firstPage?.hasMore == true) {
+                    starredRepository.startBackgroundFullSync()
+                }
             }
     }
 
@@ -261,10 +266,13 @@ class StarredPickerViewModel(
                                 loadMoreErrorMessage = null,
                             )
                         }
+                        if (page.hasMore) {
+                            starredRepository.startBackgroundFullSync()
+                        }
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
-                        val message = error.toUserMessage(Res.string.sync_starred_failed)
+                        val message = error.toLoadErrorMessage(Res.string.sync_starred_failed)
                         updateState {
                             it.copy(
                                 isLoadingMore = false,
@@ -295,5 +303,6 @@ class StarredPickerViewModel(
             hasApkRelease = latestVersion != null,
             isAlreadyTracked = "${repoOwner.lowercase()}/${repoName.lowercase()}" in tracked,
             latestReleaseTag = latestVersion,
+            isReleaseChecked = isReleaseChecked,
         )
 }

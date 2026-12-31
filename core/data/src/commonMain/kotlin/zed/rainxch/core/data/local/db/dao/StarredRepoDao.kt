@@ -69,6 +69,9 @@ interface StarredRepoDao {
         timestamp: Long,
     )
 
+    @Query("UPDATE starred_repos SET latestReleaseUrl = '' WHERE repoId = :repoId AND latestVersion IS NULL")
+    suspend fun markNothingToInstall(repoId: Long)
+
     @Query("SELECT COUNT(*) FROM starred_repos")
     suspend fun getCount(): Int
 

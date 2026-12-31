@@ -16,6 +16,7 @@ data class StarredPickerState(
     val errorMessage: String? = null,
     val rateLimited: Boolean = false,
     val apkCount: Int = 0,
+    val notCheckedCount: Int = 0,
     val trackedCount: Int = 0,
     val visibleCandidates: ImmutableList<StarredCandidateUi> = persistentListOf(),
     val currentPage: Int = 1,

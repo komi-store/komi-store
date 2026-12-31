@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.dto.ExternalMatchRequest
 import zed.rainxch.core.data.dto.ExternalMatchResponse
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures
+import zed.rainxch.core.data.local.db.entities.SigningFingerprintEntity
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ForgejoClientRegistry
@@ -349,10 +350,40 @@ class ExternalImportSessionTest {
             }
         }
 
+    @Test
+    fun a_key_match_that_shares_the_app_name_still_asks_first() =
+        runBlocking {
+            val candidate =
+                candidates(1, withHints = false).single().copy(appLabel = "Repo", signingFingerprint = "AA:BB")
+            val env =
+                fixture(
+                    signingFingerprints =
+                        listOf(
+                            SigningFingerprintEntity(
+                                fingerprint = "AA:BB",
+                                repoOwner = "owner",
+                                repoName = "repo",
+                                source = "backend_seed",
+                                observedAt = 1L,
+                            ),
+                        ),
+                )
+            try {
+                val results = withTimeout(8_000L) { env.repository.startMatchSession(listOf(candidate)) }
+
+                val match = results.single().topSuggestion
+                assertEquals("owner/repo", "${match?.owner}/${match?.repo}")
+                assertEquals(FINGERPRINT_ONLY_CONFIDENCE, match?.confidence)
+            } finally {
+                env.close()
+            }
+        }
+
     private suspend fun fixture(
         reporter: zed.rainxch.core.domain.diagnostics.DiagnosticReporter? = null,
         singleCandidate: ExternalAppCandidate? = null,
         customForgeHosts: Set<String> = emptySet(),
+        signingFingerprints: List<SigningFingerprintEntity> = emptyList(),
     ): Fixture {
         val tempDir = Files.createTempDirectory("external-session-test").toFile()
         val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -362,6 +393,7 @@ class ExternalImportSessionTest {
                 produceFile = { File(tempDir, "prefs.preferences_pb") },
             )
         val db = DatabaseTestFixtures.inMemoryDatabase()
+        db.signingFingerprintDao.upsertAll(signingFingerprints)
         val backend = BackendApiClient(MutableStateFlow(ProxyConfig.Http("127.0.0.1", 9)), FakeTokenStore())
         val hostTokens = FakeHostTokenRepository()
         val forgejo =

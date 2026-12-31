@@ -53,7 +53,6 @@ import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.model.VariantOption
 import zed.rainxch.apps.presentation.model.VariantPickerError
 import zed.rainxch.apps.presentation.res.apps_remove_from_library_failure
-import zed.rainxch.apps.presentation.res.apps_remove_from_library_success
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
@@ -101,7 +100,10 @@ import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.update.UpdateAdvisory
+import zed.rainxch.core.domain.use_cases.RemovedLibraryApp
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.use_cases.removeFromLibrary
+import zed.rainxch.core.domain.use_cases.undoRemoveFromLibrary
 import zed.rainxch.core.domain.utils.AssetFileName
 import zed.rainxch.core.domain.utils.AssetFilter
 import zed.rainxch.core.domain.utils.AssetVariant
@@ -112,7 +114,6 @@ import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
-import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.io.File
 import kotlin.time.Clock
@@ -683,6 +684,10 @@ class AppsViewModel(
                 _state.update { it.copy(appPendingRemoveFromLibrary = null) }
             }
 
+            is AppsAction.OnUndoRemoveFromLibrary -> {
+                undoRemoveFromLibrary(action.removed)
+            }
+
             is AppsAction.OnShowAheadWarning -> {
                 _state.update { it.copy(appAheadWarning = action.app) }
             }
@@ -820,11 +825,12 @@ class AppsViewModel(
                             throw e
                         } catch (e: Exception) {
                             logger.warn("Smart match retry failed for ${app.packageName}: ${e.message}")
+                            val message = e.toLoadErrorMessage(Res.string.link_smart_search_failed)
                             _state.update {
                                 it.copy(
                                     linkSearchLoading = false,
                                     linkWaitingForNetwork = false,
-                                    linkSearchError = e.toUserMessage(Res.string.search_failed),
+                                    linkSearchError = message,
                                 )
                             }
                         }
@@ -1728,7 +1734,7 @@ class AppsViewModel(
                                 if (target.fromStoredMatch) storedMatchFailures += app.packageName
                                 updateAppState(
                                     app.packageName,
-                                    UpdateState.Error(orchestratorResult.message ?: "Download failed", orchestratorResult.reason),
+                                    UpdateState.Error(orchestratorResult.message ?: getString(Res.string.download_failed), orchestratorResult.reason),
                                 )
                                 return@launch
                             }
@@ -1955,7 +1961,7 @@ class AppsViewModel(
                         AppsEvent.ShowError(
                             getString(
                                 Res.string.update_all_failed,
-                                e.toUserMessage(Res.string.error_unknown),
+                                e.toLoadErrorMessage(Res.string.reviews_error_generic),
                             ),
                         ),
                     )
@@ -2400,7 +2406,7 @@ class AppsViewModel(
                             if (target.fromStoredMatch) storedMatchFailures += app.packageName
                             updateAppState(
                                 app.packageName,
-                                UpdateState.Error(result.message ?: "Download failed", result.reason),
+                                UpdateState.Error(result.message ?: getString(Res.string.download_failed), result.reason),
                             )
                         }
 
@@ -2432,7 +2438,6 @@ class AppsViewModel(
         activeUpdates[app.packageName] = job
     }
 
-    @Suppress("ThrowsCount")
     private fun removeFromLibrary(app: InstalledAppUi) {
         val packageName = app.packageName
         viewModelScope.launch {
@@ -2445,22 +2450,7 @@ class AppsViewModel(
                 } catch (t: Throwable) {
                     logger.warn("removeFromLibrary: orchestrator discard failed for $packageName: ${t.message}")
                 }
-                val row =
-                    try {
-                        installedAppsRepository.getAppByPackage(packageName)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (t: Throwable) {
-                        logger.warn("removeFromLibrary: row lookup failed for $packageName: ${t.message}")
-                        null
-                    }
-                val pendingPath = row?.pendingInstallFilePath ?: app.pendingInstallFilePath
-                if (pendingPath != null) {
-                    installedAppsRepository.discardParkedInstall(packageName, pendingPath)
-                }
-                installedAppsRepository.deleteInstalledApp(packageName)
-                externalImportRepository.unlink(packageName)
-                externalImportRepository.skipPackage(packageName, neverAsk = true)
+                val removed = installedAppsRepository.removeFromLibrary(packageName, externalImportRepository)
                 _state.update { current ->
                     current.copy(
                         apps =
@@ -2469,10 +2459,13 @@ class AppsViewModel(
                                 .toImmutableList(),
                     )
                 }
+                val message = getString(Res.string.remove_from_library_done, app.appName)
                 _events.send(
-                    AppsEvent.ShowSuccess(
-                        getString(AppsRes.string.apps_remove_from_library_success, app.appName),
-                    ),
+                    if (removed != null) {
+                        AppsEvent.ShowRemovedFromLibrary(message, removed)
+                    } else {
+                        AppsEvent.ShowSuccess(message)
+                    },
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -2483,6 +2476,19 @@ class AppsViewModel(
                         getString(AppsRes.string.apps_remove_from_library_failure, app.appName),
                     ),
                 )
+            }
+        }
+    }
+
+    private fun undoRemoveFromLibrary(removed: RemovedLibraryApp) {
+        viewModelScope.launch {
+            try {
+                installedAppsRepository.undoRemoveFromLibrary(removed, externalImportRepository)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Undo of the removal failed for ${removed.row.packageName}: ${e.message}")
+                _events.send(AppsEvent.ShowError(getString(Res.string.external_import_undo_failed)))
             }
         }
     }
@@ -2615,11 +2621,12 @@ class AppsViewModel(
                     throw e
                 } catch (e: Exception) {
                     logger.warn("Smart match failed for ${app.packageName}: ${e.message}")
+                    val message = e.toLoadErrorMessage(Res.string.link_smart_search_failed)
                     _state.update {
                         it.copy(
                             linkSearchLoading = false,
                             linkWaitingForNetwork = false,
-                            linkSearchError = e.toUserMessage(Res.string.search_failed),
+                            linkSearchError = message,
                         )
                     }
                 }
@@ -2958,12 +2965,13 @@ class AppsViewModel(
                 throw e
             } catch (e: Exception) {
                 logger.error("Failed to link app: ${e.message}")
+                val message = e.toLoadErrorMessage(Res.string.external_import_error_link_failed)
                 _state.update {
                     it.copy(
                         linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
-                        repoValidationError = getString(Res.string.failed_to_link, e.toUserMessage(Res.string.error_unknown)),
+                        repoValidationError = message,
                     )
                 }
             }
@@ -3009,7 +3017,7 @@ class AppsViewModel(
                     AppsEvent.ShowError(
                         getString(
                             Res.string.export_failed,
-                            e.message ?: "",
+                            getString(Res.string.reviews_error_generic),
                         ),
                     ),
                 )
@@ -3038,7 +3046,8 @@ class AppsViewModel(
             throw e
         } catch (e: Exception) {
             logger.error("Import failed: ${e.message}")
-            _events.send(AppsEvent.ShowError(getString(Res.string.import_failed, e.message ?: "")))
+            val message = e.toLoadErrorMessage(Res.string.reviews_error_generic)
+            _events.send(AppsEvent.ShowError(getString(Res.string.import_failed, message)))
         } finally {
             _state.update { it.copy(isImporting = false) }
         }
@@ -3057,7 +3066,7 @@ class AppsViewModel(
                 logger.error("Obtainium export failed: ${e.message}")
                 _events.send(
                     AppsEvent.ShowError(
-                        getString(Res.string.export_failed, e.message ?: ""),
+                        getString(Res.string.export_failed, getString(Res.string.reviews_error_generic)),
                     ),
                 )
             } finally {

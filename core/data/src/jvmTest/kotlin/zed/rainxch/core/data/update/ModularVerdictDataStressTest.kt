@@ -608,7 +608,7 @@ class ModularVerdictDataStressTest {
         )
 
     @Test
-    fun update_lists_exclude_disabled_and_pending_install_apps_and_fingerprint_confidence_blocks_owner_collision() =
+    fun update_lists_exclude_disabled_and_pending_install_apps() =
         runBlocking {
             val db = inMemoryDatabase()
             try {
@@ -659,34 +659,6 @@ class ModularVerdictDataStressTest {
                         .toSet(),
                 )
                 assertEquals(2, repo.getUpdateCount().first())
-
-                val obtainX =
-                    zed.rainxch.core.domain.system.ExternalAppCandidate(
-                        packageName = "dev.bikram.obtainx",
-                        appLabel = "ObtainX",
-                        versionName = "1.0.0",
-                        versionCode = 1L,
-                        signingFingerprint = "AA:BB",
-                        installerKind = zed.rainxch.core.domain.system.InstallerKind.UNKNOWN,
-                        manifestHint = null,
-                        firstSeenAt = 1L,
-                    )
-                val filePipe = obtainX.copy(packageName = "dev.bikram.filepipe.gh", appLabel = "FilePipe")
-                assertEquals(
-                    0.65,
-                    zed.rainxch.core.data.repository
-                        .resolveFingerprintConfidence(obtainX, "FilePipe"),
-                )
-                assertEquals(
-                    0.92,
-                    zed.rainxch.core.data.repository
-                        .resolveFingerprintConfidence(filePipe, "FilePipe"),
-                )
-                assertEquals(
-                    0.65,
-                    zed.rainxch.core.data.repository
-                        .resolveFingerprintConfidence(obtainX, "Android-App"),
-                )
             } finally {
                 db.close()
             }

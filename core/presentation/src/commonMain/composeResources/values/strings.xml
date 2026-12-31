@@ -401,6 +401,11 @@
         <item quantity="one">Including %1$d starred repo with no installable release</item>
         <item quantity="other">Including %1$d starred repos with no installable release</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d starred repo is not checked yet</item>
+        <item quantity="other">%1$d starred repos are not checked yet</item>
+    </plurals>
+    <string name="starred_not_checked">Not checked yet</string>
     <string name="starred_show_all">Show all</string>
     <string name="starred_installable_only">Installable only</string>
     <string name="star_repos_hint">Star repositories on GitHub with installable releases to see them here</string>
@@ -714,13 +719,17 @@
     <string name="starred_picker_cd_latest">latest %1$s</string>
 
     <string name="import_stars_title">Import starred repos by username</string>
-    <string name="import_stars_subtitle">Sign in with GitHub and enter any username to browse their starred repositories that ship installable apps.</string>
+    <string name="import_stars_subtitle">Sign in with GitHub and enter any username to see their starred repositories. The ones with an app to install are marked.</string>
     <string name="import_stars_hint">GitHub username</string>
     <string name="import_stars_user_not_found">No GitHub user with this name.</string>
     <string name="import_stars_button">View starred repos</string>
     <string name="import_stars_header_count">@%1$s · %2$d starred repos</string>
     <string name="import_stars_search_hint">Search owner / repo / description</string>
     <string name="import_stars_add_all">Add %1$d to favourites</string>
+    <string name="import_stars_add_all_apps">Add all with an app to favourites</string>
+    <string name="import_stars_add_all_progress">Added to favourites: %1$d. Stars checked: %2$d of %3$d.</string>
+    <string name="import_stars_has_app">Has an app to install</string>
+    <string name="import_stars_no_app">No app to install</string>
     <string name="import_stars_empty">@%1$s has no starred repositories.</string>
     <string name="import_stars_no_match">Nothing matches.</string>
     <string name="import_stars_add">Add to favourites</string>
@@ -736,6 +745,9 @@
     <string name="confirm_discard_pending_message">Drop the parked installer for %1$s and remove the row from your apps list? The downloaded APK will be deleted.</string>
     <string name="confirm_discard_staged_update_title">Discard staged update?</string>
     <string name="confirm_discard_staged_update_message">Discard the downloaded staged update for %1$s? The downloaded APK will be deleted, and the app will remain in your library.</string>
+
+    <string name="remove_from_library_message">Komi Store will stop tracking %1$s and won't suggest it again. The app stays on your device, and you can link it by hand at any time. Its downloads are deleted, including an update that waits to be installed.</string>
+    <string name="remove_from_library_done">Removed %1$s from your library</string>
 
     <string name="invalid_github_url">Invalid GitHub URL. Use format: github.com/owner/repo</string>
     <string name="repo_not_found">Repository not found: %1$s/%2$s</string>

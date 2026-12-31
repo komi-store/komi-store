@@ -82,7 +82,7 @@ internal suspend fun checkStarredRepoValidAssets(
     backendApiClient: BackendApiClient,
     httpClient: HttpClient,
     matcher: (String) -> Boolean,
-): StableReleaseInfo? {
+): StarredReleaseCheck? {
     val backendResult =
         networkRunner.runBackendResult(
             owner = STARRED_VALIDATOR_OWNER,
@@ -96,7 +96,7 @@ internal suspend fun checkStarredRepoValidAssets(
             backendApiClient.getReleases(owner, repo, perPage = RELEASE_CHECK_PER_PAGE)
         }
     if (backendResult.isSuccess) {
-        return pickValidStableFromBackend(backendResult.getOrThrow(), matcher)
+        return StarredReleaseCheck(pickValidStableFromBackend(backendResult.getOrThrow(), matcher))
     }
     val backendError = backendResult.exceptionOrNull()
     val canFallback = backendError == null || shouldFallbackToGithubOrRethrow(backendError, signedIn)
@@ -115,7 +115,7 @@ private suspend fun checkStarredRepoValidAssetsFromGithub(
     networkRunner: GatewayNetworkRunner,
     httpClient: HttpClient,
     matcher: (String) -> Boolean,
-): StableReleaseInfo? =
+): StarredReleaseCheck? =
     try {
         val allReleases =
             networkRunner.runGithubHttp(
@@ -140,12 +140,12 @@ private suspend fun checkStarredRepoValidAssetsFromGithub(
                     if (!response.status.isSuccess()) null else response.body<List<GithubReleaseNetworkModel>>()
                 },
             )
-        val stableRelease = allReleases?.firstOrNull { it.draft != true && it.prerelease != true }
-        val hasMatch = stableRelease != null && stableRelease.assets.any { asset -> matcher(asset.name) }
-        if (hasMatch) {
-            StableReleaseInfo(version = stableRelease.tagName, url = stableRelease.htmlUrl)
-        } else {
-            null
+        allReleases?.let { releases ->
+            val stableRelease = releases.firstOrNull { it.draft != true && it.prerelease != true }
+            val hasMatch = stableRelease != null && stableRelease.assets.any { asset -> matcher(asset.name) }
+            StarredReleaseCheck(
+                if (hasMatch) StableReleaseInfo(version = stableRelease.tagName, url = stableRelease.htmlUrl) else null,
+            )
         }
     } catch (e: GatewayAccessDeniedException) {
         throw e
@@ -158,12 +158,10 @@ private suspend fun checkStarredRepoValidAssetsFromGithub(
         null
     }
 
-@Suppress("LongParameterList")
 internal fun buildStarredRepository(
     wrapped: GitHubStarredResponseWithTimestamp,
     installedApps: List<InstalledAppEntity>,
-    latestVersion: String?,
-    latestReleaseUrl: String?,
+    existing: StarredRepoModel?,
     addedAt: Long,
     now: Long,
 ): StarredRepoModel {
@@ -182,11 +180,12 @@ internal fun buildStarredRepository(
         openIssuesCount = repo.openIssuesCount,
         isInstalled = firstInstalled != null,
         installedPackageName = firstInstalled?.packageName,
-        latestVersion = latestVersion,
-        latestReleaseUrl = latestReleaseUrl,
+        latestVersion = existing?.latestVersion,
+        latestReleaseUrl = existing?.latestReleaseUrl,
         starredAt = wrapped.starredAt.toEpochMillisecondsOrNull(),
         addedAt = addedAt,
         lastSyncedAt = now,
+        isReleaseChecked = existing?.isReleaseChecked == true,
     )
 }
 
@@ -195,6 +194,11 @@ internal data class StarredPagePayload(
     val repositories: List<StarredRepoModel>,
     val hasMore: Boolean,
     val repoIds: List<Long>,
+)
+
+// No check at all (null) means that the releases could not be read.
+internal data class StarredReleaseCheck(
+    val release: StableReleaseInfo?,
 )
 
 internal data class StableReleaseInfo(

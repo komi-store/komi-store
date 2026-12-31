@@ -7,6 +7,8 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayFailure
+import zed.rainxch.core.domain.system.InstallFailedException
+import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
@@ -123,6 +125,10 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
 
         this is GatewayFailure -> {
             failureCode.toMessageResource(offline = Res.string.reviews_error_network, fallback = fallback)
+        }
+
+        this is InstallFailedException -> {
+            installFailureReason.messageResource
         }
 
         rawMessage != null && rawMessage.contains("anonDirectRestricted") -> {

@@ -89,6 +89,7 @@ class StarredRepositoryImpl(
     private val streamingSeenRepoIds = mutableSetOf<Long>()
     private var streamingRoundActive = false
     private var streamingExpectedNextPage = 1
+    private var streamingLastPageAtMs = 0L
     private var currentRoundGeneration = 0L
     private var streamingRoundGeneration = 0L
     private var backgroundWalkJob: Job? = null
@@ -103,6 +104,9 @@ class StarredRepositoryImpl(
     companion object {
         private const val OWNER = "StarredRepository"
         private const val SYNC_THRESHOLD_MS = 24 * 60 * 60 * 1000L
+
+        // Stars added or removed on the website shift the pages, so an old unfinished round starts over.
+        private const val ROUND_RESUME_LIMIT_MS = 60 * 60 * 1000L
         private const val STARRED_MEDIA_TYPE = "application/vnd.github.star+json"
         private const val STARRED_PAGE_SIZE = 50
         private const val STARRED_PAGE_TIMEOUT_MS = 30_000L
@@ -302,27 +306,31 @@ class StarredRepositoryImpl(
             )
         }
 
-    override suspend fun getLastSyncTime(): Long? {
-        val cached =
-            lastFullSyncAtMs
-                ?: ksafe
-                    ?.let { store ->
-                        try {
-                            store.safeGet<Long?>(K_FULL_SYNC_AT_MS, null)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }?.takeIf { it > 0L }
-                    ?.also { lastFullSyncAtMs = it }
-        return cached ?: starredRepoDao.getLastSyncTime()
-    }
+    override suspend fun getLastSyncTime(): Long? = lastFullSyncTime() ?: starredRepoDao.getLastSyncTime()
+
+    private suspend fun lastFullSyncTime(): Long? =
+        lastFullSyncAtMs
+            ?: ksafe
+                ?.let { store ->
+                    try {
+                        store.safeGet<Long?>(K_FULL_SYNC_AT_MS, null)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }?.takeIf { it > 0L }
+                ?.also { lastFullSyncAtMs = it }
 
     override suspend fun needsSync(): Boolean {
-        val lastSync = getLastSyncTime() ?: return true
         val now = Clock.System.now().toEpochMilliseconds()
-        return (now - lastSync) > SYNC_THRESHOLD_MS
+        val unfinishedRoundAt =
+            streamingRoundLock.withLock {
+                streamingLastPageAtMs.takeIf { streamingRoundActive && streamingExpectedNextPage > 1 }
+            }
+        if (unfinishedRoundAt != null) return now - unfinishedRoundAt > ROUND_RESUME_LIMIT_MS
+        val lastFullSync = lastFullSyncTime() ?: return true
+        return now - lastFullSync > SYNC_THRESHOLD_MS
     }
 
     suspend fun clearAll() {
@@ -397,7 +405,7 @@ class StarredRepositoryImpl(
         withContext(Dispatchers.IO + BackgroundRequest()) {
             try {
                 val signedIn = isSignedIn()
-                val release =
+                val check =
                     checkStarredRepoValidAssets(
                         owner = owner,
                         repo = repo,
@@ -407,7 +415,7 @@ class StarredRepositoryImpl(
                         httpClient = httpClient,
                         matcher = { assetName -> matchesStarredPlatformAsset(platform, assetName) },
                     )
-                release != null
+                check?.let { it.release != null }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GatewayAccessDeniedException) {
@@ -518,15 +526,11 @@ class StarredRepositoryImpl(
             if (roundGeneration != null && roundGeneration != streamingRoundGeneration) {
                 return@withLock
             }
-            if (!streamingRoundActive || page != streamingExpectedNextPage) {
-                if (roundGeneration == null) {
-                    streamingRoundActive = false
-                    streamingSeenRepoIds.clear()
-                }
-                return@withLock
-            }
+            // "Load more" asks for pages on its own: the next page joins the round, any other leaves it alone.
+            if (!streamingRoundActive || page != streamingExpectedNextPage) return@withLock
             streamingSeenRepoIds.addAll(repoIds)
             streamingExpectedNextPage = page + 1
+            streamingLastPageAtMs = Clock.System.now().toEpochMilliseconds()
             if (!hasMore) {
                 pruneStarredNotIn(streamingSeenRepoIds)
                 streamingSeenRepoIds.clear()
@@ -646,8 +650,7 @@ class StarredRepositoryImpl(
                 buildStarredRepository(
                     wrapped = wrapped,
                     installedApps = installedAppsDao.getAppsByRepoId(repo.id),
-                    latestVersion = existing?.latestVersion,
-                    latestReleaseUrl = existing?.latestReleaseUrl,
+                    existing = existing?.toDomain(),
                     addedAt = existing?.addedAt ?: now,
                     now = now,
                 )

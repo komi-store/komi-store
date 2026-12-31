@@ -455,7 +455,7 @@ private fun SmartMatchStep(
 
             error != null && !waitingForNetwork -> {
                 KomiText(
-                    text = stringResource(Res.string.link_smart_search_failed),
+                    text = error,
                     role = KomiTextRole.Body,
                     color = colors.error,
                 )

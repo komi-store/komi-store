@@ -7,6 +7,8 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayFailure
+import zed.rainxch.core.domain.system.InstallFailedException
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
@@ -14,6 +16,7 @@ import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offlin
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
+import zed.rainxch.githubstore.core.presentation.res.install_failed_permission
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
 import java.io.IOException
@@ -128,5 +131,7 @@ class ErrorMessagesTest {
         assertSame(Res.string.gateway_auth_required_message, auth.loadErrorResource(Res.string.failed_to_load))
         assertSame(Res.string.gateway_cooldown_active_message_short, busy.loadErrorResource(Res.string.failed_to_load))
         assertSame(Res.string.failed_to_load, server.loadErrorResource(Res.string.failed_to_load))
+        val noPermission = InstallFailedException(InstallFailureReason.PERMISSION, "Please enable 'Install unknown apps'")
+        assertSame(Res.string.install_failed_permission, noPermission.loadErrorResource(Res.string.failed_to_load))
     }
 }

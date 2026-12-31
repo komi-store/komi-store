@@ -94,7 +94,7 @@ internal class StarredReleaseValidator(
         repo: GitHubStarredResponse,
         signedIn: Boolean,
     ) {
-        val release =
+        val check =
             try {
                 checkStarredRepoValidAssets(
                     owner = repo.owner.login,
@@ -118,7 +118,10 @@ internal class StarredReleaseValidator(
                 Logger.w(e) { "Failed to validate starred release for ${repo.owner.login}/${repo.name}" }
                 null
             }
-        if (release != null) {
+        val release = check?.release
+        if (check != null && release == null) {
+            starredRepoDao.markNothingToInstall(repo.id)
+        } else if (release != null) {
             starredRepoDao.updateLatestVersion(
                 repoId = repo.id,
                 version = release.version,
