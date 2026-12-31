@@ -61,9 +61,11 @@ class CacheRepositoryImpl(
             .map(::File)
             .filter { file ->
                 val name = PartialNaming.assetNameOfMeta(file.name) ?: PartialNaming.assetNameOfPart(file.name) ?: file.name
-                file.isFile &&
+                val folder = file.absoluteFile.parentFile
+                folder != null &&
+                    file.isFile &&
                     name !in namesInUse &&
-                    !fileKeyLock.isLocked(DownloadFileKeyLock.fileKey(file.absoluteFile.parentFile, name))
+                    !fileKeyLock.isLocked(DownloadFileKeyLock.fileKey(folder, name))
             }
     }
 

@@ -232,7 +232,7 @@ class DeveloperProfileViewModel(
         }
     }
 
-    private fun loadContributions(isRetry: Boolean) {
+    private fun loadContributions(isRetry: Boolean = false) {
         var previous: Job? = null
         val job =
             synchronized(jobLock) {
