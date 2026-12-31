@@ -1,6 +1,7 @@
 package zed.rainxch.search.data.repository
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -41,6 +42,7 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.domain.model.ProgrammingLanguage
 import zed.rainxch.domain.model.SortBy
 import zed.rainxch.domain.model.SortOrder
@@ -224,6 +226,104 @@ class SearchRepositoryCancellationTest {
         }
 
     @Test
+    fun aRefusedReleaseCheckSkipsOnlyItsRepoAndIsAskedAgain() =
+        runBlocking {
+            val gateway = RecordingGateway(refused = "search-verify:acme/app-0")
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    cacheDao = InMemoryCacheDao(),
+                    gateway = gateway,
+                    githubHandler = { request ->
+                        val isSearch = request.url.encodedPath.endsWith("/search/repositories")
+                        respond(
+                            content = if (isSearch) searchResponseJson(3) else RELEASE_WITH_APK_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                )
+            try {
+                val names = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                assertEquals(listOf("app-1", "app-2"), names)
+
+                gateway.refused = null
+                val retried = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                assertEquals(listOf("app-0", "app-1", "app-2"), retried)
+                assertEquals(1, gateway.admissions.count { it.first == "search-verify:acme/app-1" })
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aRefusedPrivateSearchKeepsThePublicResultsAndIsAskedAgain() =
+        runBlocking {
+            val gateway = RecordingGateway(refused = "search-private:demo")
+            val token = GithubDeviceTokenSuccessDto(accessToken = "token-a", tokenType = "bearer")
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(token),
+                    cacheDao = InMemoryCacheDao(),
+                    gateway = gateway,
+                    githubHandler = { request ->
+                        val isSearch = request.url.encodedPath.endsWith("/search/repositories")
+                        respond(
+                            content = if (isSearch) searchResponseJson(1) else RELEASE_WITH_APK_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                )
+            try {
+                val names = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                assertEquals(listOf("app-0"), names)
+
+                gateway.refused = null
+                fixture.repo.search(1).toList()
+                assertEquals(2, gateway.admissions.count { it.first == "search-private:demo" })
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aRefusedCheckKeepsTheOtherGithubHitsBelowTheIndex() =
+        runBlocking {
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    gateway = RecordingGateway(refused = "search-verify-be:acme/app-0"),
+                    configureBackend = {
+                        install(ContentNegotiation) {
+                            json(Json { ignoreUnknownKeys = true })
+                        }
+                    },
+                    backendHandler = { request ->
+                        val isSearch = request.url.encodedPath.endsWith("/search")
+                        respond(
+                            content = if (isSearch) EMPTY_INDEX_RESPONSE else BACKEND_RELEASE_WITH_APK_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                    githubHandler = {
+                        respond(
+                            content = searchResponseJson(3),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                )
+            try {
+                val names = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                assertEquals(listOf("app-1", "app-2"), names)
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
     fun cacheIsCredentialScopedAndInvalidatedWhenLoginStateChanges() =
         runBlocking {
             val searchCalls = AtomicInteger(0)
@@ -393,7 +493,9 @@ class SearchRepositoryCancellationTest {
         override suspend fun isTokenExpired(): Boolean = false
     }
 
-    private class RecordingGateway : NetworkGateway {
+    private class RecordingGateway(
+        @Volatile var refused: String? = null,
+    ) : NetworkGateway {
         override val config = NetworkGatewayConfig()
         override val availabilitySignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         override val statusFlow =
@@ -411,6 +513,9 @@ class SearchRepositoryCancellationTest {
             context: NetworkAttemptContext,
         ): NetworkGateway.Admission {
             admissions += context.operationId to context.userInitiated
+            if (context.operationId == refused) {
+                return NetworkGateway.Admission.FailFast(FailureCode.CooldownActive, retryAfterMs = 9_000L)
+            }
             val ctor = NetworkGateway.Lease::class.java.getDeclaredConstructor(Long::class.javaPrimitiveType)
             ctor.isAccessible = true
             return NetworkGateway.Admission.Grant(ctor.newInstance(nextLeaseId++))
@@ -498,6 +603,7 @@ class SearchRepositoryCancellationTest {
         backendHandler: suspend io.ktor.client.engine.mock.MockRequestHandleScope.(
             io.ktor.client.request.HttpRequestData,
         ) -> io.ktor.client.request.HttpResponseData = { respond("unavailable", HttpStatusCode.ServiceUnavailable) },
+        configureBackend: HttpClientConfig<*>.() -> Unit = {},
     ): RepoFixture {
         val githubMockClient =
             HttpClient(MockEngine(githubHandler)) {
@@ -505,7 +611,7 @@ class SearchRepositoryCancellationTest {
                     json(Json { ignoreUnknownKeys = true })
                 }
             }
-        val backendMockClient = HttpClient(MockEngine(backendHandler))
+        val backendMockClient = HttpClient(MockEngine(backendHandler), configureBackend)
         val hostTokenRepo = createNoOpHostTokenRepo()
         val clientProvider = GitHubClientProvider.fixed(githubMockClient)
         val backendClient = BackendApiClient.fixed(backendMockClient, tokenStore)
@@ -662,6 +768,23 @@ class SearchRepositoryCancellationTest {
         }
 
     private companion object {
+        const val EMPTY_INDEX_RESPONSE = """{"items":[],"totalHits":0,"processingTimeMs":1}"""
+
+        val BACKEND_RELEASE_WITH_APK_RESPONSE =
+            """
+            [
+              {
+                "id": 1,
+                "tag_name": "v1",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-01-01T00:00:00Z",
+                "html_url": "https://github.com/acme/app/releases/v1",
+                "assets": [{"id": 1, "name": "app.apk", "size": 1, "browser_download_url": "https://example.invalid/app.apk"}]
+              }
+            ]
+            """.trimIndent()
+
         val RELEASE_WITH_APK_RESPONSE =
             """
             [
