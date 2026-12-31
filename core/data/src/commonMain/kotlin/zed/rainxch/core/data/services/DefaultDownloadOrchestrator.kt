@@ -66,11 +66,35 @@ class DefaultDownloadOrchestrator(
     private val _downloads = MutableStateFlow<Map<String, OrchestratedDownload>>(emptyMap())
     override val downloads: StateFlow<Map<String, OrchestratedDownload>> = _downloads.asStateFlow()
 
+    private val _isAppInForeground = MutableStateFlow(true)
+    override val isAppInForeground: StateFlow<Boolean> = _isAppInForeground.asStateFlow()
+
     private val stateMutex = Mutex()
 
     private val activeJobs = mutableMapOf<String, Job>()
 
     private var orphanSweepStarted = false
+
+    override fun setAppInForeground(inForeground: Boolean) {
+        _isAppInForeground.value = inForeground
+        if (!inForeground) {
+            appScope.launch {
+                val keys =
+                    _downloads.value.values
+                        .filter { it.installPolicy == InstallPolicy.InstallWhileForeground }
+                        .map { it.packageName }
+                for (packageName in keys) {
+                    try {
+                        downgradeToDeferred(packageName)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Logger.w(t) { "Orchestrator: failed to defer $packageName on background" }
+                    }
+                }
+            }
+        }
+    }
 
     override fun observe(packageName: String): Flow<OrchestratedDownload?> =
         _downloads
@@ -382,7 +406,13 @@ class DefaultDownloadOrchestrator(
             }
 
             InstallPolicy.InstallWhileForeground -> {
-                parkForUser(effectiveSpec, filePath, notify = false)
+                val deferred = !_isAppInForeground.value
+                if (deferred) {
+                    updateEntry(spec.packageName) {
+                        it.copy(installPolicy = InstallPolicy.DeferUntilUserAction)
+                    }
+                }
+                parkForUser(effectiveSpec, filePath, notify = deferred)
             }
 
             InstallPolicy.DeferUntilUserAction -> {
@@ -518,6 +548,9 @@ class DefaultDownloadOrchestrator(
                 }
 
                 InstallOutcome.DELEGATED_TO_SYSTEM -> {
+                    if (parkedTarget) {
+                        parkDelegatedInstallPath(spec, filePath)
+                    }
                     Logger.i {
                         "Orchestrator: AlwaysInstall path returned DELEGATED_TO_SYSTEM " +
                             "for ${spec.packageName}; Completed-with-pending so DB row stays pending"
@@ -538,6 +571,24 @@ class DefaultDownloadOrchestrator(
             }
             Logger.e(t) { "Orchestrator: install failed for ${spec.packageName}" }
             markFailed(spec.packageName, t.message)
+        }
+    }
+
+    private suspend fun parkDelegatedInstallPath(
+        spec: DownloadSpec,
+        filePath: String,
+    ) {
+        try {
+            installedAppsRepository.setPendingInstallFilePath(
+                packageName = spec.packageName,
+                path = filePath,
+                version = spec.releaseTag,
+                assetName = spec.asset.name,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            Logger.w(e) { "Orchestrator: failed to park delegated install path" }
         }
     }
 
@@ -870,6 +921,7 @@ class DefaultDownloadOrchestrator(
                 }
 
                 InstallOutcome.DELEGATED_TO_SYSTEM -> {
+                    pendingInstallNotifier.clearPending(packageName)
                     if (entryId != null) {
                         updateEntry(packageName, onlyId = entryId) {
                             it.copy(stage = DownloadStage.Completed, installOutcome = outcome)

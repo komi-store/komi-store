@@ -29,6 +29,7 @@ import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.data.utils.AndroidShareManager
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
@@ -44,11 +45,13 @@ class MainActivity : ComponentActivity() {
     private val syncInstalledAppsUseCase: SyncInstalledAppsUseCase by inject()
     private val appScope: CoroutineScope by inject()
     private val systemInstallSerializer: SystemInstallSerializer by inject()
+    private val downloadOrchestrator: DownloadOrchestrator by inject()
 
     private val contentPainted =
         java.util.concurrent.atomic
             .AtomicBoolean(false)
 
+    private var hasPaused = false
     private var localNetworkPromptedFor = emptySet<String>()
     private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -124,19 +127,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        downloadOrchestrator.setAppInForeground(true)
+    }
+
     override fun onResume() {
         super.onResume()
         systemInstallSerializer.onAppResumed()
+        if (hasPaused) {
+            hasPaused = false
+            appScope.launch {
+                val result = syncInstalledAppsUseCase()
+                if (result.isFailure) {
+                    Logger.w { "onResume sync failed: ${result.exceptionOrNull()?.message}" }
+                }
+            }
+        }
     }
 
-    override fun onRestart() {
-        super.onRestart()
-        appScope.launch {
-            runCatching { syncInstalledAppsUseCase() }
-                .onFailure {
-                    Logger.w(it) { "onRestart sync failed" }
-                }
+    override fun onPause() {
+        hasPaused = true
+        super.onPause()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            downloadOrchestrator.setAppInForeground(false)
         }
+        super.onStop()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

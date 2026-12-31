@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 interface DownloadOrchestrator {
     val downloads: StateFlow<Map<String, OrchestratedDownload>>
 
+    val isAppInForeground: StateFlow<Boolean>
+
+    fun setAppInForeground(inForeground: Boolean)
+
     fun observe(packageName: String): Flow<OrchestratedDownload?>
 
     suspend fun enqueue(spec: DownloadSpec): String

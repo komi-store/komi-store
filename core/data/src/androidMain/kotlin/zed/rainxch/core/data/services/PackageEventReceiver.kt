@@ -136,12 +136,12 @@ class PackageEventReceiver() :
                                 newAssetId = settled.installedAssetId,
                                 newAssetDigest = settled.installedAssetDigest,
                                 newReleasePublishedAt = settled.installedReleasePublishedAt,
-                                newAssetName = app.latestAssetName ?: "",
+                                newAssetName = app.pendingInstallAssetName ?: app.latestAssetName ?: "",
                                 newAssetUrl = app.latestAssetUrl ?: "",
                                 newVersionName = resolution.versionName,
                                 newVersionCode = resolution.versionCode,
                                 signingFingerprint = app.signingFingerprint,
-                                isPendingInstall = true,
+                                isPendingInstall = false,
                             )
                             try {
                                 val disposal =

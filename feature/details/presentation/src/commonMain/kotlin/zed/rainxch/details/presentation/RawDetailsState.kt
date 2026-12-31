@@ -100,4 +100,6 @@ internal data class RawDetailsState(
     val reviewSummary: RatingSummary? = null,
     val topReviews: List<Review> = emptyList(),
     val seedColorsEnabled: Boolean = true,
+    val awaitingInstallTag: String? = null,
+    val awaitingInstallAssetName: String? = null,
 )

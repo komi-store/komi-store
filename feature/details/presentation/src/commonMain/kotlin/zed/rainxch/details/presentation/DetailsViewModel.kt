@@ -48,6 +48,8 @@ import zed.rainxch.core.domain.model.error.RefreshException
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.markPending
+import zed.rainxch.core.domain.model.installation.withLatestSnapshot
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
@@ -1318,10 +1320,27 @@ class DetailsViewModel(
         }
 
     private fun List<GithubRelease>.updateTargetOf(app: InstalledApp?): GithubRelease? {
-        if (app == null || !app.isUpdateAvailable) return null
-        return app.latestReleaseId?.let { id -> firstOrNull { it.id == id } }
-            ?: firstOrNull { VersionMath.isExactSameVersion(it.tagName, app.latestVersion) }
+        val parked =
+            if (app != null && app.isPendingInstall && !app.pendingInstallFilePath.isNullOrBlank()) {
+                findReleaseByIdentity(app.pendingInstallReleaseId, app.pendingInstallVersion)
+            } else {
+                null
+            }
+        return when {
+            parked != null -> parked
+            app == null || !app.isUpdateAvailable -> null
+            else -> findReleaseByIdentity(app.latestReleaseId, app.latestVersion)
+        }
     }
+
+    private fun List<GithubRelease>.findReleaseByIdentity(
+        releaseId: Long?,
+        versionTag: String?,
+    ): GithubRelease? =
+        releaseId?.let { id -> firstOrNull { it.id == id } }
+            ?: versionTag?.let { tag ->
+                firstOrNull { VersionMath.isExactSameVersion(it.tagName, tag) }
+            }
 
     private fun observeInstalledApp(repoId: Long) {
         viewModelScope.launch {
@@ -2174,6 +2193,7 @@ class DetailsViewModel(
                             sizeBytes = sizeBytes,
                             releaseTag = releaseTag,
                         )
+                        downloadOrchestrator.dismiss(packageKey)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -2207,6 +2227,14 @@ class DetailsViewModel(
                 },
         )
 
+        val releaseId =
+            _state.value.selectedRelease
+                ?.takeIf { it.tagName == releaseTag }
+                ?.id
+                ?: _state.value.allReleases
+                    .firstOrNull { it.tagName == releaseTag }
+                    ?.id
+
         currentDownloadJob =
             viewModelScope.launch {
                 try {
@@ -2239,6 +2267,7 @@ class DetailsViewModel(
                             displayAppName = repository.name,
                             installPolicy = policy,
                             releaseTag = releaseTag,
+                            releaseId = releaseId,
                         ),
                     )
 
@@ -2285,12 +2314,19 @@ class DetailsViewModel(
         releaseTag: String,
         assetName: String,
     ): String? {
-        val installedApp = _state.value.installedApp ?: return null
-        val parkedPath = installedApp.pendingInstallFilePath ?: return null
-        val parkedVersion = installedApp.pendingInstallVersion ?: return null
-        val parkedAsset = installedApp.pendingInstallAssetName ?: return null
-        if (parkedVersion != releaseTag) return null
-        if (parkedAsset != assetName) return null
+        val dbPath =
+            _state.value.installedApp
+                ?.takeIf {
+                    it.pendingInstallVersion == releaseTag && it.pendingInstallAssetName == assetName
+                }?.pendingInstallFilePath
+        val orchestratorPath =
+            downloadOrchestrator.downloads.value[orchestratorKey()]
+                ?.takeIf {
+                    it.stage == OrchestratorStage.AwaitingInstall &&
+                        it.releaseTag == releaseTag &&
+                        it.assetName == assetName
+                }?.filePath
+        val parkedPath = dbPath ?: orchestratorPath ?: return null
 
         return try {
             val file = File(parkedPath)
@@ -2332,50 +2368,72 @@ class DetailsViewModel(
             when (entry?.stage) {
                 OrchestratorStage.Queued,
                 OrchestratorStage.Downloading,
+                OrchestratorStage.Paused,
                 -> {
+                    val stage =
+                        if (entry.stage == OrchestratorStage.Paused) {
+                            DownloadStage.PAUSED
+                        } else {
+                            DownloadStage.DOWNLOADING
+                        }
                     current.copy(
-                        downloadStage = DownloadStage.DOWNLOADING,
+                        downloadStage = stage,
                         downloadProgressPercent = entry.progressPercent,
                         downloadedBytes = entry.bytesDownloaded,
                         totalBytes = entry.totalBytes ?: current.totalBytes,
-                    )
-                }
-
-                OrchestratorStage.Paused -> {
-                    current.copy(
-                        downloadStage = DownloadStage.PAUSED,
-                        downloadProgressPercent = entry.progressPercent,
-                        downloadedBytes = entry.bytesDownloaded,
-                        totalBytes = entry.totalBytes ?: current.totalBytes,
+                        awaitingInstallTag = null,
+                        awaitingInstallAssetName = null,
                     )
                 }
 
                 OrchestratorStage.Installing -> {
-                    current.copy(downloadStage = DownloadStage.INSTALLING)
+                    current.copy(
+                        downloadStage = DownloadStage.INSTALLING,
+                        awaitingInstallTag = null,
+                        awaitingInstallAssetName = null,
+                    )
+                }
+
+                OrchestratorStage.AwaitingInstall -> {
+                    current.copy(
+                        downloadStage = DownloadStage.IDLE,
+                        downloadProgressPercent = null,
+                        downloadedBytes = 0L,
+                        totalBytes = null,
+                        awaitingInstallTag = entry.releaseTag,
+                        awaitingInstallAssetName = entry.assetName,
+                    )
                 }
 
                 null,
-                OrchestratorStage.AwaitingInstall,
                 OrchestratorStage.Completed,
                 OrchestratorStage.Cancelled,
                 OrchestratorStage.Failed,
                 -> {
-                    val isResting =
-                        current.downloadStage == DownloadStage.IDLE &&
-                            current.downloadProgressPercent == null &&
-                            current.totalBytes == null
-                    if (isResting) {
-                        current
-                    } else {
-                        current.copy(
-                            downloadStage = DownloadStage.IDLE,
-                            downloadProgressPercent = null,
-                            downloadedBytes = 0L,
-                            totalBytes = null,
-                        )
-                    }
+                    current.withClearedOrchestratorStage()
                 }
             }
+        }
+    }
+
+    private fun RawDetailsState.withClearedOrchestratorStage(): RawDetailsState {
+        val isResting =
+            downloadStage == DownloadStage.IDLE &&
+                downloadProgressPercent == null &&
+                totalBytes == null &&
+                awaitingInstallTag == null &&
+                awaitingInstallAssetName == null
+        return if (isResting) {
+            this
+        } else {
+            copy(
+                downloadStage = DownloadStage.IDLE,
+                downloadProgressPercent = null,
+                downloadedBytes = 0L,
+                totalBytes = null,
+                awaitingInstallTag = null,
+                awaitingInstallAssetName = null,
+            )
         }
     }
 
@@ -2433,6 +2491,29 @@ class DetailsViewModel(
                         if (installFired) return@collect
                         installFired = true
                         val filePath = entry.filePath ?: return@collect
+                        val deferred =
+                            entry.installPolicy == InstallPolicy.DeferUntilUserAction ||
+                                !downloadOrchestrator.isAppInForeground.value
+                        if (deferred) {
+                            _state.value =
+                                _state.value.copy(
+                                    downloadStage = DownloadStage.IDLE,
+                                    downloadProgressPercent = null,
+                                    downloadedBytes = 0L,
+                                    totalBytes = null,
+                                    awaitingInstallTag = entry.releaseTag,
+                                    awaitingInstallAssetName = entry.assetName,
+                                )
+                            currentAssetName = null
+                            appendLog(
+                                assetName = assetName,
+                                size = sizeBytes,
+                                tag = releaseTag,
+                                result = LogResult.Downloaded,
+                            )
+                            return@collect
+                        }
+
                         _state.value =
                             _state.value.copy(downloadStage = DownloadStage.VERIFYING)
                         appendLog(
@@ -2760,8 +2841,9 @@ class DetailsViewModel(
         val sourceAsset = sourceRelease?.assets?.firstOrNull { it.name == assetName }
         val identityKnown = sourceRelease != null && sourceAsset != null
 
-        if (isUpdate) {
-            installationManager.updateInstalledAppVersion(
+        val existingApp = installedAppsRepository.getAppByPackage(apkInfo.packageName)
+        if (isUpdate || existingApp != null) {
+            val params =
                 UpdateInstalledAppParams(
                     apkInfo = apkInfo,
                     assetName = assetName,
@@ -2772,21 +2854,12 @@ class DetailsViewModel(
                     assetDigest = sourceAsset?.digest.takeIf { identityKnown },
                     releasePublishedAt = sourceRelease?.publishedAt,
                     isPendingInstall = isPending,
-                ),
+                )
+            saveExistingAppUpdate(
+                existingApp = existingApp,
+                params = params,
+                pendingPath = pendingPath,
             )
-
-            if (pendingPath != null) {
-                runCatching {
-                    installedAppsRepository.setPendingInstallFilePath(
-                        packageName = apkInfo.packageName,
-                        path = pendingPath,
-                        version = releaseTag,
-                        assetName = assetName,
-                    )
-                }.onFailure { t ->
-                    logger.warn("Failed to park pending install path on update: ${t.message}")
-                }
-            }
         } else {
             val installable = _state.value.installableAssets
             val pickedIndex =
@@ -2815,6 +2888,57 @@ class DetailsViewModel(
                     ),
                 )
             _state.value = _state.value.copy(installedApp = reloaded)
+        }
+    }
+
+    private suspend fun saveExistingAppUpdate(
+        existingApp: InstalledApp?,
+        params: UpdateInstalledAppParams,
+        pendingPath: String?,
+    ) {
+        if (params.isPendingInstall && pendingPath != null && existingApp != null) {
+            try {
+                installedAppsRepository.updateApp(
+                    existingApp
+                        .markPending(
+                            releaseId = params.releaseId,
+                            assetId = params.assetId,
+                            assetDigest = params.assetDigest ?: existingApp.pendingInstallAssetDigest,
+                            releasePublishedAt = params.releasePublishedAt,
+                        ).withLatestSnapshot(
+                            version = params.releaseTag,
+                            assetName = params.assetName,
+                            assetUrl = params.assetUrl,
+                            versionName = params.apkInfo.versionName,
+                            versionCode = params.apkInfo.versionCode,
+                        ).copy(
+                            pendingInstallFilePath = pendingPath,
+                            pendingInstallVersion = params.releaseTag,
+                            pendingInstallAssetName = params.assetName,
+                        ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                logger.warn("Failed to park pending update: ${e.message}")
+            }
+            return
+        }
+
+        installationManager.updateInstalledAppVersion(params)
+        if (pendingPath != null) {
+            try {
+                installedAppsRepository.setPendingInstallFilePath(
+                    packageName = params.apkInfo.packageName,
+                    path = pendingPath,
+                    version = params.releaseTag,
+                    assetName = params.assetName,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                logger.warn("Failed to park pending install path on update: ${e.message}")
+            }
         }
     }
 

@@ -172,13 +172,18 @@ private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease
 }
 
 private fun RawDetailsState.computeIsPendingInstallReady(): Boolean {
-    val app = installedApp ?: return false
-    val parkedVersion = app.pendingInstallVersion ?: return false
-    val parkedAsset = app.pendingInstallAssetName ?: return false
-    if (app.pendingInstallFilePath.isNullOrBlank()) return false
     val tag = selectedRelease?.tagName ?: return false
     val assetName = primaryAsset?.name ?: return false
-    return parkedVersion == tag && parkedAsset == assetName
+    val app = installedApp
+    val parkedInDb =
+        app != null &&
+            !app.pendingInstallFilePath.isNullOrBlank() &&
+            app.pendingInstallVersion == tag &&
+            app.pendingInstallAssetName == assetName
+    val parkedInOrchestrator =
+        awaitingInstallTag == tag &&
+            awaitingInstallAssetName == assetName
+    return parkedInDb || parkedInOrchestrator
 }
 
 private fun TranslationState.visibleTranslation(): String? =
