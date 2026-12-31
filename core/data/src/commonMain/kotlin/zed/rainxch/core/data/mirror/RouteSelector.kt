@@ -1,15 +1,15 @@
 package zed.rainxch.core.data.mirror
 
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.HttpStatement
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorRewriter
 import zed.rainxch.core.data.network.ProxyManager
@@ -327,10 +327,10 @@ object RouteSelector {
         trafficClass: NetworkTrafficClass,
         demand: TaskDemand,
         userInitiated: Boolean,
-        request: suspend (String) -> HttpResponse,
+        request: suspend (String) -> HttpStatement,
         decode: suspend (HttpResponse) -> T,
         finalHopTimeoutMs: Long = FINAL_README_HOP_TTFB_MS,
-        requestWithTimeout: (suspend (String, Long) -> HttpResponse)? = null,
+        requestWithTimeout: (suspend (String, Long) -> HttpStatement)? = null,
     ): T {
         if (MirrorRewriter.classify(rawUrl) != TrafficKind.RAW_FILE) {
             return executeNonRawHostHttp(
@@ -395,8 +395,8 @@ object RouteSelector {
         demand: TaskDemand,
         userInitiated: Boolean,
         finalHopTimeoutMs: Long,
-        requestWithTimeout: (suspend (String, Long) -> HttpResponse)?,
-        request: suspend (String) -> HttpResponse,
+        requestWithTimeout: (suspend (String, Long) -> HttpStatement)?,
+        request: suspend (String) -> HttpStatement,
         decode: suspend (HttpResponse) -> T,
     ): T {
         val host = MirrorRewriter.extractHost(rawUrl, RAW_GITHUB_HOST)
@@ -411,7 +411,7 @@ object RouteSelector {
             trafficClass = trafficClass,
             demand = demand,
             userInitiated = userInitiated,
-            request = { requestWithTimeout?.invoke(rawUrl, directTimeout) ?: request(rawUrl) },
+            request = { (requestWithTimeout?.invoke(rawUrl, directTimeout) ?: request(rawUrl)).execute() },
             decode = decode,
         )
     }
@@ -431,7 +431,7 @@ object RouteSelector {
         trafficClass: NetworkTrafficClass,
         demand: TaskDemand,
         userInitiated: Boolean,
-        request: suspend (String) -> HttpResponse,
+        request: suspend (String) -> HttpStatement,
         decode: suspend (HttpResponse) -> T,
     ): RawHopOutcome<T> {
         val targetUrl = route.urlTemplate?.let { MirrorRewriter.rewrite(rawUrl, it) } ?: rawUrl
@@ -463,7 +463,7 @@ object RouteSelector {
         }
     }
 
-    @Suppress("LongParameterList", "TooGenericExceptionCaught", "SwallowedException")
+    @Suppress("LongParameterList")
     private suspend fun <T> executeSingleRawHop(
         runner: GatewayNetworkRunner,
         route: ResolvedRoute,
@@ -472,7 +472,7 @@ object RouteSelector {
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         targetUrl: String,
-        request: suspend (String) -> HttpResponse,
+        request: suspend (String) -> HttpStatement,
         decode: suspend (HttpResponse) -> T,
     ): RawHopOutcome<T> {
         var capturedSignal: AdapterSignal = AdapterSignal.Ok
@@ -481,55 +481,66 @@ object RouteSelector {
             context = context,
             classifyResult = { capturedSignal },
         ) {
-            val response =
-                coroutineScope {
-                    val slowHint =
-                        if (hasNext) {
-                            launch {
-                                delay(SLOW_HOP_HINT_MS)
-                                ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
-                            }
-                        } else {
-                            null
+            coroutineScope {
+                val slowHint =
+                    if (hasNext) {
+                        launch {
+                            delay(SLOW_HOP_HINT_MS)
+                            ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
                         }
-                    try {
-                        withTimeout(hopTimeoutMs) { request(targetUrl) }
-                    } finally {
-                        slowHint?.cancel()
+                    } else {
+                        null
                     }
+                val answered = CompletableDeferred<Unit>()
+                val hop =
+                    async {
+                        try {
+                            request(targetUrl).execute { response ->
+                                slowHint?.cancel()
+                                answered.complete(Unit)
+                                capturedSignal = classifyRawHopSignal(response, route)
+                                resolveRawResponse(response, route, hasNext, decode)
+                            }
+                        } finally {
+                            answered.complete(Unit)
+                        }
+                    }
+                // An IOException on purpose: a TimeoutCancellationException reads as a cancel and skips the next route.
+                // Only the wait for the answer is limited, a slow file that keeps moving is not.
+                if (withTimeoutOrNull(hopTimeoutMs) { answered.await() } == null) {
+                    throw IOException("No answer from ${route.primaryHost} within ${hopTimeoutMs}ms")
                 }
-            val status = response.status.value
-            capturedSignal = classifyRawHopSignal(response, route)
-            try {
-                when {
-                    response.status.isSuccess() -> {
-                        val decoded = decode(response)
-                        ProxyManager.markRouteSucceeded(TrafficKind.RAW_FILE, route.id)
-                        RawHopOutcome.Completed(decoded)
-                    }
+                hop.await()
+            }
+        }
+    }
 
-                    (status == HTTP_NOT_FOUND || status == HTTP_GONE) && route.isDirect -> {
-                        RawHopOutcome.Completed(decode(response))
-                    }
+    private suspend fun <T> resolveRawResponse(
+        response: HttpResponse,
+        route: ResolvedRoute,
+        hasNext: Boolean,
+        decode: suspend (HttpResponse) -> T,
+    ): RawHopOutcome<T> {
+        val status = response.status.value
+        return when {
+            response.status.isSuccess() -> {
+                val decoded = decode(response)
+                ProxyManager.markRouteSucceeded(TrafficKind.RAW_FILE, route.id)
+                RawHopOutcome.Completed(decoded)
+            }
 
-                    hasNext -> {
-                        ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
-                        RawHopOutcome.Failover
-                    }
+            (status == HTTP_NOT_FOUND || status == HTTP_GONE) && route.isDirect -> {
+                RawHopOutcome.Completed(decode(response))
+            }
 
-                    else -> {
-                        ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
-                        RawHopOutcome.Completed(decode(response))
-                    }
-                }
-            } finally {
-                withContext(NonCancellable) {
-                    try {
-                        response.bodyAsChannel().cancel(null)
-                    } catch (_: Exception) {
-                        Unit
-                    }
-                }
+            hasNext -> {
+                ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
+                RawHopOutcome.Failover
+            }
+
+            else -> {
+                ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
+                RawHopOutcome.Completed(decode(response))
             }
         }
     }

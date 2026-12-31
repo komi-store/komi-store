@@ -1,6 +1,7 @@
 package zed.rainxch.details.data.repository
 
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.HttpStatement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -193,7 +194,7 @@ internal class DetailsGatewayHelper(
     suspend fun <T> raw(
         url: String,
         operationId: String,
-        request: suspend (String, Long) -> HttpResponse,
+        request: suspend (String, Long) -> HttpStatement,
         decode: suspend (HttpResponse) -> T,
     ): T =
         runner.runRawGithubHttp(

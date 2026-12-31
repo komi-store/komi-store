@@ -4,10 +4,16 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.writeStringUtf8
+import io.ktor.utils.io.writer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.mirror.BundledMirrors
 import zed.rainxch.core.data.mirror.RoutePlanSnapshot
@@ -30,6 +36,79 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RawGithubAttributionAndTokenIsolationTest {
+    @Test
+    fun a_route_that_never_answers_hands_over_to_the_next_one() =
+        runBlocking {
+            val saved = ProxyManager.captureTestSnapshot()
+            val visitedHosts = mutableListOf<String>()
+            val client =
+                HttpClient(
+                    MockEngine { req ->
+                        visitedHosts += req.url.host
+                        if (req.url.host == "silent.example") awaitCancellation()
+                        respond("# README", HttpStatusCode.OK)
+                    },
+                )
+            try {
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(
+                        preference = MirrorPreference.PinnedSingle("silent"),
+                        catalog = listOf(BundledMirrors.ALL.first { it.id == MirrorConfig.DIRECT_ID }, silentMirror),
+                    ),
+                )
+                assertEquals("# README", readme(client))
+                assertEquals(listOf("silent.example", "raw.githubusercontent.com"), visitedHosts)
+            } finally {
+                client.close()
+                ProxyManager.restoreTestSnapshot(saved)
+            }
+        }
+
+    @Test
+    fun only_the_wait_for_the_answer_is_limited_not_the_whole_file() =
+        runBlocking {
+            val saved = ProxyManager.captureTestSnapshot()
+            val body =
+                writer(Dispatchers.IO) {
+                    delay(600L)
+                    channel.writeStringUtf8("# README")
+                }.channel
+            val client = HttpClient(MockEngine { respond(body, HttpStatusCode.OK) })
+            try {
+                ProxyManager.setRoutePlan(RoutePlanSnapshot(preference = MirrorPreference.DirectOnly))
+                assertEquals("# README", readme(client, answerTimeoutMs = 300L))
+            } finally {
+                client.close()
+                ProxyManager.restoreTestSnapshot(saved)
+            }
+        }
+
+    private val silentMirror =
+        MirrorConfig(
+            id = "silent",
+            name = "Silent Mirror",
+            urlTemplate = "https://silent.example/{url}",
+            type = MirrorType.COMMUNITY,
+            status = MirrorStatus.OK,
+            latencyMs = null,
+            lastCheckedAt = null,
+        )
+
+    private suspend fun readme(
+        client: HttpClient,
+        answerTimeoutMs: Long = 10_000L,
+    ): String? =
+        GatewayNetworkRunner(createInMemoryNetworkGateway(FakeMonotonicClock(initialMonotonicMs = 1_000L))).runRawGithubHttp(
+            rawUrl = "https://raw.githubusercontent.com/acme/repo/main/README.md",
+            sourcePrefix = "raw",
+            owner = "Test",
+            operationId = "raw-answer-wait",
+            source = NetworkSource.Details,
+            finalHopTimeoutMs = answerTimeoutMs,
+            request = { targetUrl -> client.prepareGet(targetUrl) },
+            decode = { resp -> if (resp.status.isSuccess()) resp.bodyAsText() else null },
+        )
+
     @Test
     @Suppress("LongMethod")
     fun mirror_502_suspends_mirror_host_only_while_raw_github_stays_healthy_and_auth_headers_never_leak() =
@@ -92,7 +171,7 @@ class RawGithubAttributionAndTokenIsolationTest {
                             source = NetworkSource.Details,
                             trafficClass = NetworkTrafficClass.InteractiveUi,
                             request = { targetUrl ->
-                                client.get(targetUrl) {
+                                client.prepareGet(targetUrl) {
                                     attributes.put(NO_MIRROR_REWRITE, true)
                                 }
                             },
@@ -198,7 +277,7 @@ class RawGithubAttributionAndTokenIsolationTest {
                         operationId = "raw-mirror-404",
                         source = NetworkSource.Details,
                         request = { targetUrl ->
-                            client.get(targetUrl) { attributes.put(NO_MIRROR_REWRITE, true) }
+                            client.prepareGet(targetUrl) { attributes.put(NO_MIRROR_REWRITE, true) }
                         },
                         decode = { resp -> if (resp.status.isSuccess()) resp.bodyAsText() else null },
                     )
@@ -222,7 +301,7 @@ class RawGithubAttributionAndTokenIsolationTest {
                         operationId = "raw-direct-404",
                         source = NetworkSource.Details,
                         request = { targetUrl ->
-                            client.get(targetUrl) { attributes.put(NO_MIRROR_REWRITE, true) }
+                            client.prepareGet(targetUrl) { attributes.put(NO_MIRROR_REWRITE, true) }
                         },
                         decode = { resp -> if (resp.status.isSuccess()) resp.bodyAsText() else null },
                     )
