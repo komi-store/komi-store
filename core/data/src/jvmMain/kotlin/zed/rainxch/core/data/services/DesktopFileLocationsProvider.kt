@@ -145,48 +145,10 @@ class DesktopFileLocationsProvider(
             }
         }
 
-    override fun getCacheSizeBytes(): Long =
-        calculateDirSize(tempCacheDir()) + calculateClearableUserDownloadsSize(File(userDownloadsDir()))
-
-    override fun clearCacheFiles(): Boolean {
-        val userCleared = deleteClearableUserDownloads(File(userDownloadsDir()))
-        val tempCleared = deleteDirectoryContents(tempCacheDir())
-        return userCleared && tempCleared
-    }
-
-    private fun isInFlightPartialFile(file: File): Boolean =
-        file.name.endsWith(".part", ignoreCase = true) ||
-            file.name.endsWith(".part.meta", ignoreCase = true)
-
-    private fun calculateClearableUserDownloadsSize(dir: File): Long {
-        if (!dir.exists()) return 0L
-        return dir
-            .walkTopDown()
-            .filter { it.isFile && !isInFlightPartialFile(it) }
-            .sumOf { it.length() }
-    }
-
-    private fun deleteClearableUserDownloads(dir: File): Boolean {
-        if (!dir.exists()) return true
-        return dir
-            .listFiles()
-            .orEmpty()
-            .filterNot(::isInFlightPartialFile)
-            .all { child -> child.deleteRecursively() }
-    }
-
-    private fun calculateDirSize(dir: File): Long {
-        if (!dir.exists()) return 0L
-        return dir
-            .walkTopDown()
-            .filter { it.isFile }
-            .sumOf { it.length() }
-    }
-
-    private fun deleteDirectoryContents(dir: File): Boolean {
-        if (!dir.exists()) return true
-        return dir.listFiles()?.all { child -> child.deleteRecursively() } ?: true
-    }
+    override fun clearableFiles(): List<String> =
+        listOf(tempCacheDir(), File(appDownloadsDir()), File(userDownloadsDir()))
+            .flatMap { dir -> dir.walkTopDown().filter { it.isFile } }
+            .map { it.absolutePath }
 
     private fun getXdgDownloadsDir(): String? {
         return try {

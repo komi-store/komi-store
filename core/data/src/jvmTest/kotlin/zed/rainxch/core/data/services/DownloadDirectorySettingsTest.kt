@@ -322,10 +322,6 @@ class DownloadDirectorySettingsTest {
                     }
 
                     override fun setExecutableIfNeeded(path: String) = Unit
-
-                    override fun getCacheSizeBytes(): Long = 0L
-
-                    override fun clearCacheFiles(): Boolean = true
                 }
             try {
                 val tweaks =

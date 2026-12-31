@@ -29,9 +29,6 @@ interface FileLocationsProvider {
 
     fun setExecutableIfNeeded(path: String)
 
-    fun getCacheSizeBytes(): Long
-
-    fun clearCacheFiles(): Boolean
-
-    fun clearDownloadCacheFiles(): Boolean = true
+    // Every file in Komi's own folders that Clear may delete, the ones still in use included.
+    fun clearableFiles(): List<String> = emptyList()
 }

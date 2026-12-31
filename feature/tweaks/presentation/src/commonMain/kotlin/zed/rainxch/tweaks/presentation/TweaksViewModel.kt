@@ -61,6 +61,7 @@ import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_timeout
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unknown
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unreachable
 import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_some_left
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
@@ -193,7 +194,7 @@ class TweaksViewModel(
     }
 
     private fun refreshCacheSize() {
-        if (cacheSizeJob?.isActive == true) return
+        cacheSizeJob?.cancel()
         cacheSizeJob =
             viewModelScope.launch {
                 cacheRepository.observeCacheSize().collect { sizeBytes ->
@@ -1339,6 +1340,7 @@ class TweaksViewModel(
             }
 
             TweaksAction.OnClearCacheClick -> {
+                refreshCacheSize()
                 _state.update { it.copy(isClearDownloadsDialogVisible = true) }
             }
 
@@ -1346,11 +1348,15 @@ class TweaksViewModel(
                 _state.update { it.copy(isClearDownloadsDialogVisible = false) }
                 viewModelScope.launch {
                     try {
-                        cacheRepository.clearCache()
-                        cacheSizeJob?.cancel()
-                        cacheSizeJob = null
+                        val allDeleted = cacheRepository.clearCache()
                         refreshCacheSize()
-                        _events.send(TweaksEvent.OnCacheCleared)
+                        _events.send(
+                            if (allDeleted) {
+                                TweaksEvent.OnCacheCleared
+                            } else {
+                                TweaksEvent.OnCacheClearError(getString(Res.string.tweaks_clear_downloads_some_left))
+                            },
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

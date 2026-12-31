@@ -562,8 +562,8 @@
 
     <string name="delete_all">Delete All</string>
     <string name="delete_downloads_confirmation_title">Delete all downloads?</string>
-    <string name="delete_downloads_confirmation_message">This will permanently remove all downloaded APKs and installers (%1$s). You can re-download them anytime.</string>
-    <string name="downloads_cleared">All downloaded packages have been deleted.</string>
+    <string name="delete_downloads_confirmation_message">This permanently deletes the downloaded APKs and installers (%1$s). Files that are still downloading or waiting to be installed stay. You can download the others again anytime.</string>
+    <string name="downloads_cleared">Downloads deleted. Files that are still downloading or waiting to be installed were kept.</string>
     <string name="clear">Clear</string>
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
@@ -1471,6 +1471,7 @@
     <string name="tweaks_licenses_load_failed">Couldn't load licenses.</string>
     <string name="tweaks_app_info_website">Website</string>
     <string name="tweaks_clear_downloads_failed">Failed to clear downloads</string>
+    <string name="tweaks_clear_downloads_some_left">Some files are in use and couldn't be deleted. The others are gone.</string>
     <string name="tweaks_custom_forge_invalid_hostname">Enter a valid hostname (e.g. forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">Couldn't save the host. Try again.</string>
     <string name="tweaks_custom_forge_remove_failed">Couldn't remove the host. Try again.</string>

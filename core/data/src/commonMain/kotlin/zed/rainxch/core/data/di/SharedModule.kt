@@ -137,6 +137,10 @@ val coreModule =
                 logger = get(),
                 fileLocationsProvider = get(),
                 cacheManager = get(),
+                installedAppsDao = get(),
+                downloadOrchestrator = get(),
+                fileKeyLock = get(),
+                customFolderDownloads = get(),
             )
         }
 

@@ -17,10 +17,6 @@ internal class FakeFileLocations(
     override fun archivesDir(picked: String?): String = picked ?: dir.absolutePath
 
     override fun setExecutableIfNeeded(path: String) = Unit
-
-    override fun getCacheSizeBytes(): Long = 0L
-
-    override fun clearCacheFiles(): Boolean = false
 }
 
 internal class FakeTokenStore : TokenStore {
