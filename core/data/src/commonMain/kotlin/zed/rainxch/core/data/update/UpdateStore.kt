@@ -236,7 +236,7 @@ internal class UpdateStore(
                 false
             } else {
                 installedAppsDao.updateIncludePreReleases(packageName, enabled)
-                fenceDao.advanceForInstall(packageName)
+                markSettingChanged(packageName)
                 true
             }
         }
@@ -256,7 +256,7 @@ internal class UpdateStore(
                 false
             } else {
                 installedAppsDao.updateAssetFilter(packageName, regex, fallbackToOlderReleases)
-                fenceDao.advanceForInstall(packageName)
+                markSettingChanged(packageName)
                 true
             }
         }
@@ -271,7 +271,7 @@ internal class UpdateStore(
                 false
             } else {
                 installedAppsDao.updateDetectAssetRebuildsInRelease(packageName, enabled)
-                fenceDao.advanceForInstall(packageName)
+                markSettingChanged(packageName)
                 true
             }
         }
@@ -307,10 +307,16 @@ internal class UpdateStore(
                     pickedIndex = pickedIndex,
                     siblingCount = normalizedSiblingCount,
                 )
-                fenceDao.advanceForInstall(packageName)
+                markSettingChanged(packageName)
                 true
             }
         }
+
+    // The stored offer belongs to the old setting now. InstalledApp.isRecheckPending reads this zero until a check answers.
+    private suspend fun markSettingChanged(packageName: String) {
+        installedAppsDao.updateLastChecked(packageName, 0L)
+        fenceDao.advanceForInstall(packageName)
+    }
 
     suspend fun setUpdateCheckEnabled(
         packageName: String,
@@ -371,8 +377,8 @@ internal class UpdateStore(
 
     suspend fun markChecked(packageName: String) {
         inTransaction {
-            if (installedAppsDao.getAppByPackage(packageName) == null) return@inTransaction
-            installedAppsDao.updateLastChecked(packageName, Clock.System.now().toEpochMilliseconds())
+            val current = installedAppsDao.getAppByPackage(packageName) ?: return@inTransaction
+            installedAppsDao.updateLastChecked(packageName, answerlessCheckTime(current))
             fenceDao.advanceForInstall(packageName)
         }
     }
@@ -498,8 +504,11 @@ internal class UpdateStore(
         installedAppsDao.updateCheckMetadata(
             packageName = app.packageName,
             updateCheckMetadataJson = UpdateCheckMetadataCodec.encode(outcome, app.updateCheckMetadataJson),
-            timestamp = Clock.System.now().toEpochMilliseconds(),
+            timestamp = answerlessCheckTime(app),
         ) > 0
+
+    private fun answerlessCheckTime(app: InstalledAppEntity): Long =
+        if (app.isUpdateAvailable && app.lastCheckedAt == 0L) 0L else Clock.System.now().toEpochMilliseconds()
 
     private suspend fun commitKnown(
         app: InstalledAppEntity,

@@ -405,6 +405,22 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun confirmInstallDoesNotCountAsACheckForAnOfferOfAnOldSetting() {
+        val result =
+            app(latestVersion = "3.0.0", latestVersionCode = 300L).copy(lastCheckedAt = 0L).confirmInstall(
+                tag = "2.0.0",
+                assetName = "a",
+                assetUrl = "u",
+                versionName = "2.0.0",
+                versionCode = 200L,
+                signingFingerprint = null,
+                at = 1L,
+            )
+        assertTrue(result.isUpdateAvailable)
+        assertTrue(result.isRecheckPending)
+    }
+
+    @Test
     fun confirmInstallKeepsASkippedLatestHiddenAfterARollback() {
         val result =
             app(

@@ -266,8 +266,39 @@ class UpdateStoreTest {
             assertEquals(app.latestVersion, row.latestVersion)
             assertEquals(app.latestReleasePublishedAt, row.latestReleasePublishedAt)
             assertEquals(app.updateCheckMetadataJson, row.updateCheckMetadataJson)
-            assertEquals(initialCheckedAt, row.lastCheckedAt)
+            assertEquals(0L, row.lastCheckedAt)
             assertEquals(1L, db.updateFenceDao.revisionOf(app.packageName))
+        }
+
+    @Test
+    fun a_changed_setting_stays_unchecked_until_a_check_answers_for_the_offered_update() =
+        withStore { store, db ->
+            val app = testApp().copy(isUpdateAvailable = true, latestVersion = "2.0.0", lastCheckedAt = 123_456L)
+            db.installedAppDao.insertApp(app)
+            val noAnswer = UpdateCheckResult(UpdateAvailability.Unknown(emptyList()), UpdateReason.INSUFFICIENT_EVIDENCE)
+
+            suspend fun checkedAt() = assertNotNull(db.installedAppDao.getAppByPackage(app.packageName)).lastCheckedAt
+
+            assertTrue(store.setAssetFilter(app.packageName, ".*arm64.*", false))
+            store.markChecked(app.packageName)
+            assertEquals(0L, checkedAt())
+            assertTrue(
+                store.commit(
+                    assertNotNull(store.snapshot(app.packageName)),
+                    UpdateWrite.Unverified(noAnswer),
+                    VariantReport.Keep,
+                ),
+            )
+            assertEquals(0L, checkedAt())
+
+            assertTrue(
+                store.commit(
+                    assertNotNull(store.snapshot(app.packageName)),
+                    UpdateWrite.Known(releaseMatch(), isUpdateAvailable = true, outcome = updateAvailableResult()),
+                    VariantReport.Keep,
+                ),
+            )
+            assertTrue(checkedAt() > 0L)
         }
 
     @Test

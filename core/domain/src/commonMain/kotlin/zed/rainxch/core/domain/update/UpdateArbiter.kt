@@ -398,7 +398,11 @@ private fun resolveBackfilledInstalledPublishedAt(
     matched: SelectedAssetMatch,
     state: UpdateEvaluationInput,
 ): String? {
-    if (!state.app.installedReleasePublishedAt.isNullOrBlank()) return null
+    // The offered release must not lend its time here. A proven time also replaces one that an earlier check guessed.
+    val needsProvenTime = ScopeNarrower.isStableOfferedToRollingBuild(narrowed, matched, state.app)
+    if (needsProvenTime || !state.app.installedReleasePublishedAt.isNullOrBlank()) {
+        return if (needsProvenTime) ScopeNarrower.installedBuildTime(narrowed, state.binding)?.first else null
+    }
     val bound = state.binding as? InstallBindingState.VerifiedBound
     val boundRelease = bound?.releaseId?.let { id -> narrowed.batch.releases.firstOrNull { it.id == id } }
     val fromBound = boundRelease?.let { resolveReleaseBaselineTime(it, bound.assetId, bound.assetDigest) }

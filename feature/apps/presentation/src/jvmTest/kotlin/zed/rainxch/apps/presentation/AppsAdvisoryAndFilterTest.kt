@@ -150,15 +150,15 @@ class AppsAdvisoryAndFilterTest {
                     override suspend fun setIncludePreReleases(
                         packageName: String,
                         enabled: Boolean,
-                    ) = Unit
+                    ) {
+                        apps.value = listOf(stored.copy(includePreReleases = enabled, lastCheckedAt = 0L))
+                    }
 
                     override suspend fun checkForUpdates(
                         packageName: String,
                         demand: TaskDemand?,
                         userInitiated: Boolean,
                     ): Boolean = false
-
-                    override suspend fun getAppByPackage(packageName: String): InstalledApp = stored
                 }
             val vm = createAppsViewModel(installedRepo = installedRepo, apps = apps)
             val store = attachToStore(vm)
@@ -175,6 +175,23 @@ class AppsAdvisoryAndFilterTest {
 
                 val settled = withTimeout(5_000L) { vm.state.first { it.recheckPendingPackages.isEmpty() } }
                 assertEquals(emptySet<String>(), settled.recheckPendingPackages.toSet())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun aSettingChangeWithoutAnAnswerIsStillMarkedAfterARestart() =
+        runBlocking {
+            val stored = sampleAppUi(advisory = null).toDomain().copy(lastCheckedAt = 0L)
+            val vm = createAppsViewModel(installedRepo = proxyInstalledRepo(), apps = flowOf(listOf(stored)))
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                val shown = withTimeout(5_000L) { vm.state.first { it.apps.isNotEmpty() } }
+
+                assertEquals(setOf(stored.packageName), shown.recheckPendingPackages.toSet())
             } finally {
                 collectJob.cancel()
                 store.clear()

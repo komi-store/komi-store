@@ -19,6 +19,7 @@ import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
+import zed.rainxch.core.domain.model.installation.isRecheckPending
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
@@ -92,7 +93,7 @@ class UpdateCheckWorker(
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { it.hasActualUpdate() && !isPackageArchived(it.packageName) }
+                    .filter { it.hasActualUpdate() && !it.isRecheckPending && !isPackageArchived(it.packageName) }
             val needsRetry =
                 outcome == null ||
                     shouldRetryUpdateCheck(outcome)

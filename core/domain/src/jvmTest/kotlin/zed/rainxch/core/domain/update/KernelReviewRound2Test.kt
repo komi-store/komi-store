@@ -634,6 +634,93 @@ class KernelReviewRound2Test {
     }
 
     @Test
+    fun a_nightly_build_is_never_offered_an_older_stable_on_a_later_check() {
+        val installedDigest = "sha256:" + "a".repeat(64)
+        val stable = release(id = 200L, tag = "v1.13.2", publishedAt = "2026-11-13T00:00:00Z")
+
+        fun nightly(
+            digest: String,
+            builtAt: String,
+        ) = release(
+            id = 100L,
+            tag = "nightly",
+            publishedAt = "2024-01-01T00:00:00Z",
+            isPrerelease = true,
+            assets = listOf(asset(id = 1000L, name = "app.apk", size = 20_000L, digest = digest, updatedAt = builtAt)),
+        )
+
+        fun check(
+            window: List<RawReleaseEntry>,
+            storedTime: String?,
+        ): ArbiterDecision.Final {
+            val input =
+                UpdateEvaluationInput(
+                    app = sampleApp(installedVersion = "nightly", installedReleasePublishedAt = storedTime),
+                    binding = InstallBindingState.LocalDigestOnly(localDigest = installedDigest),
+                    systemVersionCode = 100L,
+                    canReadInstalledFile = false,
+                )
+            return assertIs(UpdateArbiter.decide(ScopeNarrower.narrow(admit(window), input, apkMatcher), input))
+        }
+
+        val replaced = listOf(nightly("sha256:" + "b".repeat(64), "2026-12-20T00:00:00Z"), stable)
+        val first = check(replaced, storedTime = null)
+        assertEquals(UpdateAvailability.UpToDate, first.result.availability)
+        assertNull(first.backfilledInstalledPublishedAt, "the offered stable must not date the installed build")
+
+        val afterOldGuess = check(replaced, storedTime = "2026-11-13T00:00:00Z")
+        assertEquals(UpdateAvailability.UpToDate, afterOldGuess.result.availability)
+        val beforeOldGuess = check(replaced, storedTime = "2026-11-12T00:00:00Z")
+        assertEquals(UpdateAvailability.UpToDate, beforeOldGuess.result.availability)
+
+        val stillListed = check(listOf(nightly(installedDigest, "2026-12-10T00:00:00Z"), stable), storedTime = "2026-11-13T00:00:00Z")
+        assertEquals(UpdateAvailability.UpToDate, stillListed.result.availability)
+        assertEquals("2026-12-10T00:00:00Z", stillListed.backfilledInstalledPublishedAt)
+    }
+
+    @Test
+    fun an_equally_old_stable_is_no_update_for_a_recorded_nightly_and_the_first_publish_date_proves_nothing() {
+        val replacedNightly =
+            release(
+                id = 100L,
+                tag = "nightly",
+                publishedAt = "2024-01-01T00:00:00Z",
+                isPrerelease = true,
+                assets = listOf(asset(id = 1001L, name = "app.apk", size = 20_000L, digest = null, updatedAt = "2026-12-20T00:00:00Z")),
+            )
+
+        fun availabilityFor(
+            recordedTime: String,
+            stablePublishedAt: String,
+        ): UpdateAvailability {
+            val input =
+                UpdateEvaluationInput(
+                    app = sampleApp(installedVersion = "nightly", installedReleasePublishedAt = recordedTime),
+                    binding =
+                        InstallBindingState.VerifiedBound(
+                            releaseId = 100L,
+                            assetId = 1000L,
+                            assetDigest = null,
+                            releasePublishedAt = recordedTime,
+                            boundAt = 1_000L,
+                        ),
+                    systemVersionCode = 100L,
+                    canReadInstalledFile = false,
+                )
+            val batch = admit(listOf(replacedNightly, release(id = 200L, tag = "v1.13.2", publishedAt = stablePublishedAt)))
+            val narrowed = ScopeNarrower.narrow(batch, input, apkMatcher)
+            return assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(narrowed, input)).result.availability
+        }
+
+        assertEquals(UpdateAvailability.UpToDate, availabilityFor("2026-11-13T00:00:00Z", stablePublishedAt = "2026-11-13T00:00:00Z"))
+        assertEquals(UpdateAvailability.UpToDate, availabilityFor("2024-01-01T00:00:00Z", stablePublishedAt = "2025-06-01T00:00:00Z"))
+        assertEquals(
+            UpdateAvailability.UpdateAvailable,
+            availabilityFor("2026-11-13T00:00:00Z", stablePublishedAt = "2026-11-14T00:00:00Z"),
+        )
+    }
+
+    @Test
     fun rolling_external_install_clears_update_flag_and_prerelease_external_install_blocks_stable_downgrade() {
         val rollingShowingUpdate =
             sampleApp(

@@ -3,10 +3,13 @@
 package zed.rainxch.apps.presentation
 
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
 import zed.rainxch.apps.presentation.mappers.toAppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.update.UpdateAdvisory
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -70,6 +73,23 @@ class AppItemDowngradeGuardTest {
                 )
             val item = advisoryApp.toAppItem()
             assertTrue(item.isVersionDowngrade)
+        }
+
+    @Test
+    fun an_update_found_under_the_old_setting_says_that_a_recheck_is_pending() =
+        runBlocking {
+            val offered =
+                sampleUiApp(
+                    installedVersion = "v1.0.0",
+                    latestVersion = "v2.0.0",
+                    isUpdateAvailable = true,
+                    isPendingInstall = false,
+                )
+            val mark = getString(Res.string.apps_recheck_pending)
+
+            assertFalse(mark in offered.toAppItem().versionLabel)
+            val label = offered.toAppItem(isRecheckPending = true).versionLabel
+            assertTrue("v2.0.0" in label && mark in label, "the update stays on offer and names the open check: $label")
         }
 
     @Suppress("LongParameterList")

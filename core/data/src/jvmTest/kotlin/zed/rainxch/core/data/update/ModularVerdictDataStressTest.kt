@@ -328,7 +328,7 @@ class ModularVerdictDataStressTest {
         }
 
     @Test
-    fun all_four_policy_writes_keep_the_known_update_and_last_checked_at_and_overwrite_clears_advisory() =
+    fun all_four_policy_writes_keep_the_known_update_as_unchecked_and_overwrite_clears_advisory() =
         runBlocking {
             val db = inMemoryDatabase()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -364,7 +364,7 @@ class ModularVerdictDataStressTest {
                     seedApp()
                     assertTrue(op(), "policy op #$idx should report changed")
                     val row = assertNotNull(db.installedAppDao.getAppByPackage("com.example.app"))
-                    assertEquals(baseCheckedAt, row.lastCheckedAt, "policy op #$idx must not mutate lastCheckedAt")
+                    assertEquals(0L, row.lastCheckedAt, "policy op #$idx must mark the stored update as unchecked")
                     assertEquals("2.0.0", row.latestVersion)
                     assertEquals(200L, row.latestReleaseId)
                     assertEquals(2000L, row.latestAssetId)

@@ -91,6 +91,10 @@ fun InstalledApp?.isReallyInstalled(): Boolean = this != null && isReallyInstall
 fun InstalledApp?.hasActualUpdate(): Boolean =
     this != null && this.isUpdateAvailable && this.updateCheckEnabled && (!this.isPendingInstall || this.isParkedBuildOutdated)
 
+// No check has answered since the user changed which file is offered, so the stored release must be looked up again first.
+val InstalledApp.isRecheckPending: Boolean
+    get() = updateCheckEnabled && lastCheckedAt == 0L && latestVersion != null
+
 val InstalledApp.isParkedBuildOutdated: Boolean
     get() =
         when {
