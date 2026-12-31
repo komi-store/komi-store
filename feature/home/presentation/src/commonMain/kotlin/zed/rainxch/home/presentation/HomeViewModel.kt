@@ -47,6 +47,7 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -137,7 +138,7 @@ class HomeViewModel(
     fun onAction(action: HomeAction) {
         when (action) {
             HomeAction.OnRetry -> {
-                loadChart(selectedChart, isRefresh = false)
+                loadChart(selectedChart, isRefresh = false, isRetry = true)
             }
 
             HomeAction.OnRefresh -> {
@@ -259,11 +260,12 @@ class HomeViewModel(
     private fun loadChart(
         tab: ChartTab,
         isRefresh: Boolean,
+        isRetry: Boolean = isRefresh,
     ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 val c = cache.getValue(tab)
                 c.nextPage = 1
                 c.hasMore = true

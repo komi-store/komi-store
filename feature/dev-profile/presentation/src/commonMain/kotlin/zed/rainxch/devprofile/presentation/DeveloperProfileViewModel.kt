@@ -30,6 +30,7 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.devprofile.domain.model.RepoFilterType
@@ -120,12 +121,12 @@ class DeveloperProfileViewModel(
         }
     }
 
-    private fun loadDeveloperData() {
+    private fun loadDeveloperData(isRetry: Boolean = false) {
         val job =
             synchronized(jobLock) {
                 if (loadJob?.isInFlight == true) return
                 val created =
-                    sceneScope.launch(start = CoroutineStart.LAZY) {
+                    sceneScope.launch(userRetryIf(isRetry), start = CoroutineStart.LAZY) {
                         try {
                             _state.update {
                                 it.copy(
@@ -153,7 +154,7 @@ class DeveloperProfileViewModel(
                                 )
                             }
                             if (!profile.isOrganization) {
-                                loadContributions()
+                                loadContributions(isRetry)
                             }
 
                             val reposResult = repository.getDeveloperRepositories(username)
@@ -231,13 +232,13 @@ class DeveloperProfileViewModel(
         }
     }
 
-    private fun loadContributions() {
+    private fun loadContributions(isRetry: Boolean) {
         var previous: Job? = null
         val job =
             synchronized(jobLock) {
                 previous = contributionsJob
                 val created =
-                    sceneScope.launch(start = CoroutineStart.LAZY) {
+                    sceneScope.launch(userRetryIf(isRetry), start = CoroutineStart.LAZY) {
                         repository
                             .getContributionCalendar(username)
                             .onSuccess { cal ->
@@ -392,7 +393,7 @@ class DeveloperProfileViewModel(
             }
 
             DeveloperProfileAction.OnRetry -> {
-                loadDeveloperData()
+                loadDeveloperData(isRetry = true)
             }
         }
     }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,7 +38,12 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.UserRetry
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -597,5 +603,40 @@ class GatewayNetworkRunnerTest {
                 ) { Result.success("never") }
             assertIs<GatewaySwitchHopException>(forgejoResult.exceptionOrNull())
             Unit
+        }
+
+    @Test
+    fun aRetryTapMarksTheRequestsItStarts() =
+        runBlocking {
+            lateinit var gateway: RecordingGateway
+            gateway = RecordingGateway { _, _ -> gateway.grantLease() }
+            val runner = GatewayNetworkRunner(gateway)
+            val scene = RequestResidency.SceneBound(SceneTicket(SceneSlot.StackScreen, "retry"))
+
+            suspend fun load(): String =
+                runner.runGithub(
+                    owner = "HomeRepo",
+                    operationId = "trending",
+                    source = NetworkSource.Browse,
+                ) { "ok" }
+
+            withContext(RequestResidencyElement(scene)) { load() }
+            withContext(RequestResidencyElement(scene) + UserRetry) { load() }
+            withContext(UserRetry) {
+                runner.execute(
+                    egress =
+                        NetworkEgress(
+                            host = "codeberg.org",
+                            credentialGroup = "forgejo:codeberg.org:anon",
+                            trafficClass = NetworkTrafficClass.InteractiveUi,
+                            source = NetworkSource.Browse,
+                        ),
+                    context = NetworkAttemptContext(operationId = "bound", owner = "tests", residency = scene),
+                ) { "ok" }
+            }
+
+            val contexts = gateway.admitted.map { it.second }
+            assertEquals(listOf(false, true, true), contexts.map { it.effectiveUserTappedRetry() })
+            assertTrue(contexts.all { it.residency == scene })
         }
 }

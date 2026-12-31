@@ -41,6 +41,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.components.reviews.toUi
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -184,8 +185,8 @@ class ReviewsViewModel(
         retryMine()
     }
 
-    private fun retryMine() {
-        if (mineFailed) sceneScope.launch { loadMine() }
+    private fun retryMine(isRetry: Boolean = false) {
+        if (mineFailed) sceneScope.launch(userRetryIf(isRetry)) { loadMine() }
     }
 
     fun onAction(action: ReviewsAction) {
@@ -193,8 +194,8 @@ class ReviewsViewModel(
             ReviewsAction.OnBackClick, ReviewsAction.OnSignInClick, ReviewsAction.OnOpenModeration -> {}
 
             ReviewsAction.OnRetry -> {
-                load()
-                retryMine()
+                load(isRetry = true)
+                retryMine(isRetry = true)
             }
 
             ReviewsAction.OnLoadMore -> {
@@ -290,6 +291,7 @@ class ReviewsViewModel(
     private fun load(
         sort: ReviewSort = _state.value.sort,
         rating: Int? = _state.value.ratingFilter,
+        isRetry: Boolean = false,
     ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
@@ -307,7 +309,7 @@ class ReviewsViewModel(
                 reviews = persistentListOf(),
             )
         }
-        loadJob = loadPage(page = 1, generation = requestGeneration)
+        loadJob = loadPage(page = 1, generation = requestGeneration, isRetry = isRetry)
     }
 
     private fun loadNextPage() {
@@ -315,15 +317,16 @@ class ReviewsViewModel(
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
         if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         _state.update { it.copy(loadMoreFailed = false) }
-        loadMoreJob = loadPage(page = current.page + 1, generation = requestGeneration)
+        loadMoreJob = loadPage(page = current.page + 1, generation = requestGeneration, isRetry = current.loadMoreFailed)
     }
 
     private fun loadPage(
         page: Int,
         generation: Int,
+        isRetry: Boolean,
     ): Job {
         val append = page > 1
-        return sceneScope.launch {
+        return sceneScope.launch(userRetryIf(isRetry)) {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val current = _state.value
             val response = repository.getReviews(target, current.sort, current.ratingFilter, page)

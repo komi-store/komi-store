@@ -25,6 +25,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.core.presentation.utils.toUserMessage
@@ -129,7 +130,7 @@ class IssueDetailViewModel(
             }
 
             IssueDetailAction.OnRetryClick -> {
-                load()
+                load(isRetry = true)
             }
         }
     }
@@ -324,8 +325,8 @@ class IssueDetailViewModel(
         }
     }
 
-    private fun load() {
-        sceneScope.launch {
+    private fun load(isRetry: Boolean = false) {
+        sceneScope.launch(userRetryIf(isRetry)) {
             _state.update { it.copy(isLoading = true, errorMessage = null, isAuthRequired = false) }
             repository
                 .getIssueDetail(owner, repo, issueNumber)

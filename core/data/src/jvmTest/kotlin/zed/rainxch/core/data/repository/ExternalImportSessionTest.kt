@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -39,6 +40,7 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.InstallerKind
@@ -287,8 +289,10 @@ class ExternalImportSessionTest {
             try {
                 val candidates = candidates(30)
                 var calls = 0
+                val retries = mutableListOf<Boolean>()
                 env.api.handler = { request ->
                     calls += 1
+                    retries += currentCoroutineContext()[UserRetry] != null
                     if (calls == 2) {
                         Result.failure(GatewayRefusedException(FailureCode.NetworkUnreachable))
                     } else {
@@ -306,6 +310,7 @@ class ExternalImportSessionTest {
 
                 assertEquals(30, withTimeout(3_000L) { session.await() }.size)
                 assertEquals(3, calls)
+                assertEquals(listOf(false, false, true), retries)
             } finally {
                 env.close()
             }

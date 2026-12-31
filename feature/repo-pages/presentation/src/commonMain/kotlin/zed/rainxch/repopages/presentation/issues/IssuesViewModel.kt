@@ -26,6 +26,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.core.presentation.utils.toUserMessage
@@ -142,7 +143,7 @@ class IssuesViewModel(
             }
 
             IssuesAction.OnRetry -> {
-                load(_state.value.filter)
+                load(_state.value.filter, isRetry = true)
             }
 
             IssuesAction.OnSubmitNewIssue -> {
@@ -225,7 +226,10 @@ class IssuesViewModel(
         )
     }
 
-    private fun load(filter: IssueState) {
+    private fun load(
+        filter: IssueState,
+        isRetry: Boolean = false,
+    ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         requestGeneration += 1
@@ -240,7 +244,7 @@ class IssuesViewModel(
                 isAuthRequired = false,
             )
         }
-        loadJob = loadPage(filter, page = 1, append = false, generation = generation)
+        loadJob = loadPage(filter, page = 1, append = false, generation = generation, isRetry = isRetry)
     }
 
     private fun loadPage(
@@ -248,8 +252,9 @@ class IssuesViewModel(
         page: Int,
         append: Boolean,
         generation: Int,
+        isRetry: Boolean = false,
     ): Job =
-        sceneScope.launch {
+        sceneScope.launch(userRetryIf(isRetry)) {
             _state.update {
                 if (append) {
                     it.copy(isLoadingMore = true)

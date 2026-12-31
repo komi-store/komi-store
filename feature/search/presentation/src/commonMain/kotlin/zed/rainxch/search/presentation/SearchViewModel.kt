@@ -47,6 +47,7 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
@@ -414,7 +415,10 @@ class SearchViewModel(
         }
     }
 
-    private fun performSearch(isInitial: Boolean = false) {
+    private fun performSearch(
+        isInitial: Boolean = false,
+        isRetry: Boolean = false,
+    ) {
         val query = _state.value.query.trim()
         if (query.isBlank() || query.length < MIN_QUERY_LENGTH) {
             if (query.isBlank()) {
@@ -449,7 +453,7 @@ class SearchViewModel(
         }
 
         currentSearchJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 _state.update {
                     it.copy(
                         isLoading = isInitial,
@@ -763,7 +767,7 @@ class SearchViewModel(
             SearchAction.Retry -> {
                 currentPage = 1
 
-                performSearch(isInitial = true)
+                performSearch(isInitial = true, isRetry = true)
             }
 
             SearchAction.OnClearClick -> {

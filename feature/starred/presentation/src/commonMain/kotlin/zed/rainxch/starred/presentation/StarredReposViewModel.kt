@@ -25,6 +25,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.starred.presentation.mappers.toStarredRepositoryUi
@@ -178,7 +179,7 @@ class StarredReposViewModel(
     private fun syncStarredRepos(forceRefresh: Boolean = false) {
         if (syncJob?.isActive == true) return
         syncJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(forceRefresh)) {
                 _state.update { it.copy(isSyncing = true, errorMessage = null, lastSyncSubtitle = null) }
 
                 val result = starredRepository.syncStarredPage(page = 1, forceRefresh = forceRefresh)
@@ -222,7 +223,7 @@ class StarredReposViewModel(
         if (loadMoreJob?.isActive == true) return
         val nextPage = (current.currentPage + 1).coerceAtLeast(2)
         loadMoreJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(current.loadMoreErrorMessage != null)) {
                 _state.update { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
                 val result = starredRepository.syncStarredPage(page = nextPage, forceRefresh = false)
                 result

@@ -18,6 +18,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -85,12 +86,12 @@ class SecurityViewModel(
     fun onAction(action: SecurityAction) {
         when (action) {
             SecurityAction.OnBackClick -> Unit
-            SecurityAction.OnRetry -> load()
+            SecurityAction.OnRetry -> load(isRetry = true)
         }
     }
 
-    private fun load() {
-        sceneScope.launch {
+    private fun load(isRetry: Boolean = false) {
+        sceneScope.launch(userRetryIf(isRetry)) {
             _state.update { it.copy(isLoading = true, errorMessage = null, isAuthRequired = false) }
             repository
                 .getSecurityOverview(owner, repo)

@@ -13,6 +13,7 @@ import zed.rainxch.core.data.network.isBackgroundRequestActive
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.UserRetry
 
 // Enforces the single-attempt gateway contract: 1 attempt = 1 lease -> immediate release in
 // finally -> 1 Narrow Gate 1 signal, always rethrowing CancellationException.
@@ -34,9 +35,10 @@ class GatewayHttpExecutor(
         ) : Execution<Nothing>
     }
 
-    private suspend fun resolveAttemptContext(context: NetworkAttemptContext): NetworkAttemptContext {
-        if (context.residency != RequestResidency.Unspecified) return context
+    private suspend fun resolveAttemptContext(attempt: NetworkAttemptContext): NetworkAttemptContext {
         val ctx = currentCoroutineContext()
+        val context = if (ctx[UserRetry] != null) attempt.copy(userTappedRetry = true) else attempt
+        if (context.residency != RequestResidency.Unspecified) return context
         val resolved =
             ctx[RequestResidencyElement]?.residency
                 ?: if (ctx.isBackgroundRequestActive()) RequestResidency.BackgroundResident else RequestResidency.Unspecified

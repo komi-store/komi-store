@@ -25,6 +25,7 @@ import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.repository.MirrorRepository
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_validation_https
 import zed.rainxch.githubstore.core.presentation.res.mirror_custom_validation_invalid
@@ -427,7 +428,7 @@ class MirrorPickerViewModel(
     private fun refresh() {
         if (refreshCatalogJob?.isActive == true) return
         refreshCatalogJob =
-            viewModelScope.launch {
+            viewModelScope.launch(UserRetry) {
                 _state.update { it.copy(isRefreshing = true) }
                 try {
                     mirrorRepository.refreshCatalog(userInitiated = true)

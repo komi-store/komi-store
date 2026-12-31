@@ -76,8 +76,10 @@ import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.scheduling.WriteOutcome
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -491,7 +493,7 @@ class DetailsViewModel(
         when (action) {
             DetailsAction.Retry -> {
                 hasLoadedInitialData = false
-                loadInitial()
+                loadInitial(isRetry = true)
             }
 
             DetailsAction.RetryReleases -> {
@@ -506,7 +508,7 @@ class DetailsViewModel(
                 val sections = _state.value.sectionsLoad
                 when {
                     sections.phase == SectionsLoadPhase.Deferred ||
-                        sections.phase == SectionsLoadPhase.Failed -> loadDeferredSections()
+                        sections.phase == SectionsLoadPhase.Failed -> loadDeferredSections(isRetry = true)
 
                     else -> refresh()
                 }
@@ -1362,7 +1364,7 @@ class DetailsViewModel(
         revalidateReleasesJob?.cancel()
         retryReleasesJob?.cancel()
         val job =
-            sceneScope.launch {
+            sceneScope.launch(UserRetry) {
                 val prevCategory = _state.value.selectedReleaseCategory
                 _state.update { it.copy(isRetryingReleases = true, releasesLoadFailed = false) }
                 try {
@@ -4309,7 +4311,7 @@ class DetailsViewModel(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun loadInitial() {
+    private fun loadInitial(isRetry: Boolean = false) {
         cancelAllReadJobs()
         releaseWindowGate.advancePageGeneration()
         favouriteTouched = false
@@ -4317,7 +4319,7 @@ class DetailsViewModel(
         initialLoadCompleted = false
         val lease = releaseWindowGate.tryAcquire(ReleaseWindowOwner.Initial) ?: return
         val job =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 try {
                     executeInitialLoad(lease)
                 } catch (e: GatewayAccessDeniedException) {
@@ -4356,7 +4358,7 @@ class DetailsViewModel(
         job.invokeOnCompletion { releaseWindowGate.release(lease) }
     }
 
-    private fun loadDeferredSections() {
+    private fun loadDeferredSections(isRetry: Boolean = false) {
         val repo = _state.value.repository ?: return
         val lease =
             if (_state.value.sectionsLoad.canStart) {
@@ -4374,7 +4376,7 @@ class DetailsViewModel(
             )
         }
         val job =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 executeDeferredSectionsLoad(repo = repo, lease = lease, readmeToken = readmeToken)
             }
         deferredSectionsJob = job
@@ -4666,7 +4668,7 @@ class DetailsViewModel(
 
         _state.update { it.copy(isRefreshing = true) }
         val job =
-            sceneScope.launch {
+            sceneScope.launch(UserRetry) {
                 try {
                     executeRefresh(
                         repo = repo,

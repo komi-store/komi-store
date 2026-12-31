@@ -21,6 +21,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.sync_starred_failed
@@ -123,7 +124,7 @@ class StarredPickerViewModel(
             }
 
             StarredPickerAction.OnRetry -> {
-                bootstrap()
+                bootstrap(isRetry = true)
             }
 
             StarredPickerAction.OnResume -> {
@@ -160,10 +161,10 @@ class StarredPickerViewModel(
         }
     }
 
-    private fun bootstrap() {
+    private fun bootstrap(isRetry: Boolean = false) {
         scanJob?.cancel()
         scanJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 val isAuthenticated = userSessionRepository.isCurrentlyUserLoggedIn()
                 updateState {
                     it.copy(
@@ -230,7 +231,7 @@ class StarredPickerViewModel(
         }
         scanJob?.cancel()
         scanJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(current.loadMoreErrorMessage != null)) {
                 updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
                 val result =
                     runCatching {

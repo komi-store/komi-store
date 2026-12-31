@@ -45,6 +45,7 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
@@ -136,7 +137,7 @@ class FeedViewModel(
             }
 
             FeedAction.OnRetry -> {
-                reload(isRefresh = false)
+                reload(isRefresh = false, isRetry = true)
             }
 
             FeedAction.OnLoadMore -> {
@@ -242,11 +243,14 @@ class FeedViewModel(
         }
     }
 
-    private fun reload(isRefresh: Boolean) {
+    private fun reload(
+        isRefresh: Boolean,
+        isRetry: Boolean = isRefresh,
+    ) {
         loadJob?.cancel()
         pageJob?.cancel()
         loadJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 _state.update {
                     it.copy(
                         isRefreshing = isRefresh,

@@ -21,6 +21,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -95,7 +96,7 @@ class PullsViewModel(
             is PullsAction.OnOpenPull -> Unit
             is PullsAction.OnFilterChange -> setFilter(action.state)
             PullsAction.OnLoadMore -> loadNextPage()
-            PullsAction.OnRetry -> load(_state.value.filter)
+            PullsAction.OnRetry -> load(_state.value.filter, isRetry = true)
         }
     }
 
@@ -111,7 +112,10 @@ class PullsViewModel(
         loadMoreJob = loadPage(current.filter, current.page + 1, append = true, generation = requestGeneration)
     }
 
-    private fun load(filter: IssueState) {
+    private fun load(
+        filter: IssueState,
+        isRetry: Boolean = false,
+    ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         requestGeneration += 1
@@ -126,7 +130,7 @@ class PullsViewModel(
                 isAuthRequired = false,
             )
         }
-        loadJob = loadPage(filter, page = 1, append = false, generation = generation)
+        loadJob = loadPage(filter, page = 1, append = false, generation = generation, isRetry = isRetry)
     }
 
     private fun loadPage(
@@ -134,8 +138,9 @@ class PullsViewModel(
         page: Int,
         append: Boolean,
         generation: Int,
+        isRetry: Boolean = false,
     ): Job =
-        sceneScope.launch {
+        sceneScope.launch(userRetryIf(isRetry)) {
             _state.update {
                 if (append) {
                     it.copy(isLoadingMore = true)

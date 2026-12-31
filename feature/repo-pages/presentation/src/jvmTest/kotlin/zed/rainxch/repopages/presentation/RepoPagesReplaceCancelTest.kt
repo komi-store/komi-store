@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +23,7 @@ import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.repopages.domain.model.IssueComment
 import zed.rainxch.repopages.domain.model.IssueState
@@ -36,6 +38,7 @@ import zed.rainxch.repopages.presentation.issues.IssuesAction
 import zed.rainxch.repopages.presentation.issues.IssuesViewModel
 import zed.rainxch.repopages.presentation.pulls.PullsAction
 import zed.rainxch.repopages.presentation.pulls.PullsViewModel
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.test.Test
@@ -444,6 +447,33 @@ class RepoPagesReplaceCancelTest {
                 delay(40L)
                 assertEquals(1, calls.get())
                 assertTrue(vm.state.value.isAuthRequired)
+            } finally {
+                store.clear()
+            }
+        }
+
+    @Test
+    fun retryMarksTheRequestsAsAskedForByTheUser() =
+        runBlocking {
+            val retries = CopyOnWriteArrayList<Boolean>()
+            val repo =
+                StubRepoPagesRepository(
+                    onGetIssues = { _, _ ->
+                        retries += currentCoroutineContext()[UserRetry] != null
+                        Result.failure(IllegalStateException("no answer"))
+                    },
+                )
+            val vm = IssuesViewModel("acme", "app", repo, LoggedOutSession)
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (vm.state.value.errorMessage == null) delay(10L)
+                }
+                vm.onAction(IssuesAction.OnRetry)
+                withTimeout(5_000L) {
+                    while (retries.size < 2) delay(10L)
+                }
+                assertEquals(listOf(false, true), retries.toList())
             } finally {
                 store.clear()
             }
