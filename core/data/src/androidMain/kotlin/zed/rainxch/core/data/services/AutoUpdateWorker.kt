@@ -131,22 +131,21 @@ class AutoUpdateWorker(
                 }
             }
             val packageMonitor = runCatching { getKoin().getOrNull<PackageMonitor>() }.getOrNull()
-            val appsWithUpdates =
+            // Rebuilt apps are never installed here, but every notice names them: it replaces the one
+            // UpdateCheckWorker posted.
+            val (rebuiltUpdates, appsWithUpdates) =
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { app ->
-                        app.hasActualUpdate() &&
-                            !app.isRebuiltUpdate &&
-                            !isPackageArchived(packageMonitor, app.packageName)
-                    }
+                    .filter { app -> app.hasActualUpdate() && !isPackageArchived(packageMonitor, app.packageName) }
+                    .partition { it.isRebuiltUpdate }
 
             if (!autoUpdateEnabled || (!silentReady && !unattendedDefaultReady)) {
                 if (autoUpdateEnabled && silentBackend && appsWithUpdates.isNotEmpty()) {
                     val shown =
                         UpdateNotificationHelper.showUpdatesAvailable(
                             context = applicationContext,
-                            appsWithUpdates = appsWithUpdates,
+                            appsWithUpdates = appsWithUpdates + rebuiltUpdates,
                             tag = "AutoUpdateWorker",
                         )
                     diagnostics.report(
@@ -190,7 +189,7 @@ class AutoUpdateWorker(
                         val _ =
                             UpdateNotificationHelper.showUpdatesAvailable(
                                 context = applicationContext,
-                                appsWithUpdates = unowned,
+                                appsWithUpdates = unowned + rebuiltUpdates,
                                 tag = "AutoUpdateWorker",
                             )
                     }

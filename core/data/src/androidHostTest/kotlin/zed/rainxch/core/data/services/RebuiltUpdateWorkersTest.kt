@@ -166,8 +166,6 @@ class RebuiltUpdateWorkersTest {
 
             val rebuiltOnly = sampleUpdateApp("com.example.rebuilt", "RebuiltApp", UpdateReason.SAME_VERSION_REPUBLISHED)
             var downloadCalls = 0
-            val repo = SimpleAppsRepo(listOf(rebuiltOnly))
-            val tweaks = SimpleTweaksRepo(autoUpdateEnabled = true, installerType = InstallerType.ROOT)
             val downloader =
                 object : Downloader by workerUnsupported(Downloader::class.java) {
                     override suspend fun getDownloadedFilePath(fileName: String): String? {
@@ -176,28 +174,54 @@ class RebuiltUpdateWorkersTest {
                     }
                 }
 
-            stopKoin()
-            startKoin {
-                modules(
-                    module {
-                        single<InstalledAppsRepository> { repo }
-                        single<Installer> { workerUnsupported(Installer::class.java) }
-                        single<Downloader> { downloader }
-                        single<DigestVerifier> { workerUnsupported(DigestVerifier::class.java) }
-                        single<TweaksRepository> { tweaks }
-                        single { ShizukuServiceManager(context) }
-                        single { DhizukuServiceManager(context) }
-                        single { RootServiceManager(context, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
-                        single<SystemInstallSerializer> { DefaultSystemInstallSerializer() }
-                    },
-                )
-            }
+            startAutoUpdateKoin(listOf(rebuiltOnly), InstallerType.ROOT, downloader)
 
             val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
 
             assertIs<ListenableWorker.Result.Success>(result)
             assertEquals(0, downloadCalls, "AutoUpdateWorker must skip rebuilt updates")
         }
+
+    @Test
+    @Config(sdk = [34])
+    fun autoUpdateWorkerKeepsRebuiltUpdatesInTheNoticeItReplaces() =
+        runBlocking {
+            shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+            val rebuilt = sampleUpdateApp("com.example.rebuilt", "RebuiltApp", UpdateReason.SAME_VERSION_REPUBLISHED)
+            val unowned = sampleUpdateApp("com.example.unowned", "UnownedApp", UpdateReason.VERSION_ADVANCED)
+            startAutoUpdateKoin(listOf(rebuilt, unowned), InstallerType.DEFAULT, workerUnsupported(Downloader::class.java))
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            val nm = context.getSystemService(NotificationManager::class.java)
+            val notification = shadowOf(nm).getNotification(UpdateNotificationHelper.NOTIFICATION_ID)
+            assertNotNull(notification)
+            assertEquals("UnownedApp, RebuiltApp", shadowOf(notification).contentText.toString())
+        }
+
+    private fun startAutoUpdateKoin(
+        apps: List<InstalledApp>,
+        installerType: InstallerType,
+        downloader: Downloader,
+    ) {
+        stopKoin()
+        startKoin {
+            modules(
+                module {
+                    single<InstalledAppsRepository> { SimpleAppsRepo(apps) }
+                    single<Installer> { workerUnsupported(Installer::class.java) }
+                    single<Downloader> { downloader }
+                    single<DigestVerifier> { workerUnsupported(DigestVerifier::class.java) }
+                    single<TweaksRepository> { SimpleTweaksRepo(autoUpdateEnabled = true, installerType = installerType) }
+                    single { ShizukuServiceManager(context) }
+                    single { DhizukuServiceManager(context) }
+                    single { RootServiceManager(context, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+                    single<SystemInstallSerializer> { DefaultSystemInstallSerializer() }
+                },
+            )
+        }
+    }
 
     private fun startCheckWorkerKoin(
         apps: List<InstalledApp>,
