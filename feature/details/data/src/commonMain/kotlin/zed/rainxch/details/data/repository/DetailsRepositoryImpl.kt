@@ -36,6 +36,7 @@ import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.GatewayRefusedException
 import zed.rainxch.core.data.network.GatewaySwitchHopException
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.NO_MIRROR_REWRITE
 import zed.rainxch.core.data.network.RateLimitedException
 import zed.rainxch.core.data.network.executeRequest
@@ -819,42 +820,35 @@ class DetailsRepositoryImpl internal constructor(
                 onFailure = { e ->
                     // The second hop is public raw.githubusercontent.com, so fallback is always
                     // available regardless of GitHub sign-in state.
-                    if (!shouldFallbackToGithubOrRethrow(e, isSignedIn = true)) {
-                        cacheManager.getStale<CachedReadme>(cacheKey)?.let { stale ->
-                            logger.debug("Backend 4xx for readme $owner/$repo, serving stale cache")
-                            return Triple(stale.content, stale.languageCode, stale.path)
-                        }
-
-                        return null
-                    }
+                    if (!shouldFallbackToGithubOrRethrow(e, isSignedIn = true)) throw e
                     logger.debug(
                         "Backend infra error for readme $owner/$repo (${e.message}), falling back to raw URL",
                     )
                 },
             )
+
+            val result = fetchReadmeFromApi(owner, repo, defaultBranch)
+
+            if (result != null) {
+                val cachedReadme =
+                    CachedReadme(
+                        content = result.first,
+                        languageCode = result.second,
+                        path = result.third,
+                    )
+                cacheManager.put(cacheKey, cachedReadme, README)
+            }
+
+            return result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             cacheManager.getStale<CachedReadme>(cacheKey)?.let { stale ->
-                logger.debug("Backend readme failure for $owner/$repo, serving stale cache")
+                logger.debug("Readme failure for $owner/$repo, serving stale cache")
                 return Triple(stale.content, stale.languageCode, stale.path)
             }
             throw e
         }
-
-        val result = fetchReadmeFromApi(owner, repo, defaultBranch)
-
-        if (result != null) {
-            val cachedReadme =
-                CachedReadme(
-                    content = result.first,
-                    languageCode = result.second,
-                    path = result.third,
-                )
-            cacheManager.put(cacheKey, cachedReadme, README)
-        }
-
-        return result
     }
 
     private fun processReadmeFromBackend(
@@ -888,42 +882,38 @@ class DetailsRepositoryImpl internal constructor(
         val baseUrl = "https://raw.githubusercontent.com/$owner/$repo/$defaultBranch/"
         val path = "README.md"
 
-        return try {
-            val rawMarkdown =
-                gw.raw(
-                    url = "$baseUrl$path",
-                    operationId = "details-readme-raw:$owner/$repo",
-                    request = { targetUrl, ttfbTimeoutMs ->
-                        httpClient.get(targetUrl) {
-                            attributes.put(NO_MIRROR_REWRITE, true)
-                            timeout {
-                                connectTimeoutMillis = ttfbTimeoutMs
-                                socketTimeoutMillis = ttfbTimeoutMs
-                                requestTimeoutMillis = ttfbTimeoutMs * 2L
-                            }
+        val rawMarkdown =
+            gw.raw(
+                url = "$baseUrl$path",
+                operationId = "details-readme-raw:$owner/$repo",
+                request = { targetUrl, ttfbTimeoutMs ->
+                    httpClient.get(targetUrl) {
+                        attributes.put(NO_MIRROR_REWRITE, true)
+                        timeout {
+                            connectTimeoutMillis = ttfbTimeoutMs
+                            socketTimeoutMillis = ttfbTimeoutMs
+                            requestTimeoutMillis = ttfbTimeoutMs * 2L
                         }
-                    },
-                    decode = { response ->
-                        if (response.status.isSuccess()) response.bodyAsText() else null
-                    },
-                )
-
-            if (rawMarkdown != null) {
-                val linkBaseUrl = "https://github.com/$owner/$repo/blob/$defaultBranch/"
-                val processed = preprocessMarkdown(markdown = rawMarkdown, baseUrl = baseUrl, linkBaseUrl = linkBaseUrl)
-                val detectedLang = readmeHelper.detectReadmeLanguage(processed)
-                logger.debug("Fetched README.md (detected language: ${detectedLang ?: "unknown"})")
-                Triple(processed, detectedLang, path)
-            } else {
-                logger.error("Failed to fetch README.md for $owner/$repo")
-                null
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            logger.error("Failed to fetch README.md: ${e.message}")
-            null
+                    }
+                },
+                decode = { response ->
+                    when {
+                        response.status.isSuccess() -> response.bodyAsText()
+                        response.status == HttpStatusCode.NotFound -> null
+                        else -> throw HttpStatusException.fromResponse(response)
+                    }
+                },
+            )
+        if (rawMarkdown == null) {
+            logger.debug("No README.md in $owner/$repo")
+            return null
         }
+
+        val linkBaseUrl = "https://github.com/$owner/$repo/blob/$defaultBranch/"
+        val processed = preprocessMarkdown(markdown = rawMarkdown, baseUrl = baseUrl, linkBaseUrl = linkBaseUrl)
+        val detectedLang = readmeHelper.detectReadmeLanguage(processed)
+        logger.debug("Fetched README.md (detected language: ${detectedLang ?: "unknown"})")
+        return Triple(processed, detectedLang, path)
     }
 
     override suspend fun getRepoStats(
@@ -1161,31 +1151,17 @@ class DetailsRepositoryImpl internal constructor(
         cacheManager.get<CachedReadme>(cacheKey)?.let {
             return Triple(it.content, it.languageCode, it.path)
         }
-        val client = requireForgejoRegistry().clientFor(sourceHost)
-
         val dto =
-            gw
-                .forgejo(sourceHost, "details-fj-readme:$owner/$repo", demand = TaskDemand.NormalProgress) {
-                    client.getContentsFile(owner, repo, "README.md", defaultBranch)
-                }.getOrNull()
-                ?: gw
-                    .forgejo(sourceHost, "details-fj-root:$owner/$repo", demand = TaskDemand.NormalProgress) {
-                        client.listContentsRoot(owner, repo, defaultBranch)
-                    }.getOrNull()
-                    ?.firstOrNull { entry ->
-                        entry.type == "file" && entry.name?.let { READMEFileNameRegex.matches(it) } == true
-                    }?.let { entry ->
-                        gw
-                            .forgejo(sourceHost, "details-fj-readme-alt:$owner/$repo", demand = TaskDemand.NormalProgress) {
-                                client.getContentsFile(owner, repo, entry.path ?: entry.name!!, defaultBranch)
-                            }.getOrNull()
-                    }
-                ?: run {
-                    cacheManager.getStale<CachedReadme>(cacheKey)?.let {
-                        return Triple(it.content, it.languageCode, it.path)
-                    }
-                    return null
+            try {
+                findForgejoReadme(owner, repo, defaultBranch, sourceHost)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                cacheManager.getStale<CachedReadme>(cacheKey)?.let {
+                    return Triple(it.content, it.languageCode, it.path)
                 }
+                throw e
+            } ?: return null
 
         val rawContent = dto.content ?: return null
         val decoded =
@@ -1208,6 +1184,36 @@ class DetailsRepositoryImpl internal constructor(
         )
         return Triple(processed, detected, path)
     }
+
+    private suspend fun findForgejoReadme(
+        owner: String,
+        repo: String,
+        defaultBranch: String,
+        sourceHost: String,
+    ): GithubReadmeResponseDto? {
+        val client = requireForgejoRegistry().clientFor(sourceHost)
+        return gw
+            .forgejo(sourceHost, "details-fj-readme:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                client.getContentsFile(owner, repo, "README.md", defaultBranch)
+            }.orNullWhenNotFound()
+            ?: gw
+                .forgejo(sourceHost, "details-fj-root:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                    client.listContentsRoot(owner, repo, defaultBranch)
+                }.orNullWhenNotFound()
+                ?.firstOrNull { entry ->
+                    entry.type == "file" && entry.name?.let { READMEFileNameRegex.matches(it) } == true
+                }?.let { entry ->
+                    gw
+                        .forgejo(sourceHost, "details-fj-readme-alt:$owner/$repo", demand = TaskDemand.NormalProgress) {
+                            client.getContentsFile(owner, repo, entry.path ?: entry.name!!, defaultBranch)
+                        }.orNullWhenNotFound()
+                }
+    }
+
+    private fun <T> Result<T>.orNullWhenNotFound(): T? =
+        getOrElse { e ->
+            if (e is HttpStatusException && e.statusCode == HttpStatusCode.NotFound.value) null else throw e
+        }
 
     private companion object {
         private val READMEFileNameRegex = Regex("""^README(\..+)?$""", RegexOption.IGNORE_CASE)

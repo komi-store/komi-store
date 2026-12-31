@@ -4099,13 +4099,16 @@ class DetailsViewModel(
         sections: ResolvedReleaseSections,
     ) {
         val isAndroid = platform == Platform.ANDROID
-        val nextSectionsLoad =
-            if (autoLoad) {
-                SectionsLoad().finish(releasesFailed = releasesRead.failed, readmeFailed = false)
-            } else {
-                SectionsLoad()
-            }
         _state.update {
+            val nextSectionsLoad =
+                if (autoLoad) {
+                    SectionsLoad().finish(
+                        releasesFailed = releasesRead.failed,
+                        readmeFailed = it.sectionsLoad.readmeFailed,
+                    )
+                } else {
+                    SectionsLoad()
+                }
             it.copy(
                 isLoading = false,
                 areSectionsPending = false,
@@ -4811,14 +4814,13 @@ class DetailsViewModel(
         _state.update { current ->
             val base = freshReleases?.let { current.withFreshReleases(it) } ?: current
             val releasesFailed = freshReleases == null && current.releasesLoadFailed
+            val readmeFailed =
+                if (freshReadme == null) current.sectionsLoad.readmeFailed else freshReadme is ReadmeRead.Failed
             val nextSectionsLoad =
                 if (freshReleases != null) {
-                    SectionsLoad().finish(
-                        releasesFailed = false,
-                        readmeFailed = freshReadme is ReadmeRead.Failed || current.sectionsLoad.readmeFailed,
-                    )
+                    SectionsLoad().finish(releasesFailed = false, readmeFailed = readmeFailed)
                 } else {
-                    current.sectionsLoad
+                    current.sectionsLoad.copy(readmeFailed = readmeFailed)
                 }
             val updated =
                 base.copy(

@@ -541,6 +541,34 @@ class DetailsFirstPaintAndLifecycleTest {
         }
 
     @Test
+    fun readmeFailureStaysOnThePageWhenTheReleaseListArrivesLater() =
+        runBlocking {
+            val allReleasesGate = CompletableDeferred<List<GithubRelease>>()
+            val repo =
+                FakeDetailsRepository(
+                    onGetAllReleases = { allReleasesGate.await() },
+                    onGetReadme = { throw IOException("connection reset") },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.sectionsLoad.readmeFailed } }
+
+                allReleasesGate.complete(listOf(sampleRelease(id = 1L, tag = "v1.0.0")))
+                val loaded = withTimeout(5_000L) { vm.state.first { it.sectionsLoad.phase == SectionsLoadPhase.Loaded } }
+                assertTrue(loaded.sectionsLoad.readmeFailed)
+
+                repo.onGetReadme = { Triple("# Readme", "en", "README.md") }
+                vm.onAction(DetailsAction.Refresh)
+                val refreshed = withTimeout(5_000L) { vm.state.first { it.readmeMarkdown != null } }
+                assertFalse(refreshed.sectionsLoad.readmeFailed)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
     fun starMissingInTheLocalListIsCheckedOnGitHub() =
         runBlocking {
             val (vm, store) = buildFixture(FakeDetailsRepository(), onVerifyStarred = { true })
