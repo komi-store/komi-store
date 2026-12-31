@@ -81,7 +81,7 @@ fun FavouritesRoot(
                     val repo = action.favouriteRepository
                     val forgeOwnerUrl = RepoIdCodec.forgeOwnerUrlOf(repo.repoId, repo.repoUrl)
                     if (forgeOwnerUrl != null) {
-                        uriHandler.openUri(forgeOwnerUrl)
+                        runCatching { uriHandler.openUri(forgeOwnerUrl) }
                     } else {
                         onNavigateToDeveloperProfile(repo.repoOwner)
                     }
