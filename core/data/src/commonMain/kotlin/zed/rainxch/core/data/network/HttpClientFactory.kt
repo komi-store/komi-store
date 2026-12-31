@@ -82,7 +82,7 @@ internal fun createGitHubHttpClientForTesting(
             )
         }.also { it.installMirrorRewrite() }
 
-// Gateway clients deliberately disable Ktor-level retries: one gateway admission must map to
+// The GitHub client deliberately has no Ktor-level retries: one gateway admission must map to
 // exactly one HTTP attempt, one request-window slot, and one reported adapter signal.
 private fun HttpClientConfig<*>.configureGitHubClient(
     tokenStore: TokenStore,

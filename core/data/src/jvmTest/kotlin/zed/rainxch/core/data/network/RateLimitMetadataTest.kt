@@ -414,14 +414,17 @@ class RateLimitMetadataTest {
         }
 
     @Test
-    fun forgejo_client_sends_one_http_attempt_per_gateway_admission() =
+    fun forgejo_client_repeats_a_read_after_a_server_error_within_one_gateway_admission() =
         runBlocking {
             val engineCalls = AtomicInteger(0)
             val baseClient =
                 HttpClient(
                     MockEngine {
-                        engineCalls.incrementAndGet()
-                        respond("upstream down", HttpStatusCode.InternalServerError)
+                        if (engineCalls.incrementAndGet() == 1) {
+                            respond("upstream down", HttpStatusCode.InternalServerError)
+                        } else {
+                            respond("[]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
                     },
                 ) {
                     expectSuccess = false
@@ -439,15 +442,19 @@ class RateLimitMetadataTest {
                     runner.runForgejoResult(
                         host = "codeberg.org",
                         owner = "UpdateTasks",
-                        operationId = "forgejo-single-attempt",
+                        operationId = "forgejo-read",
                         source = NetworkSource.UpdateCheck,
                     ) {
                         client.getReleases("owner", "repo")
                     }
-                assertTrue(result.isFailure)
-                assertEquals(1, engineCalls.get(), "Forgejo clients must not retry inside one gateway lease")
+                assertTrue(result.isSuccess)
+                assertEquals(2, engineCalls.get())
                 assertEquals(1, gateway.admitted.size)
-                assertEquals(1, gateway.signals.size)
+                assertIs<AdapterSignal.Ok>(gateway.signals.single().second)
+
+                engineCalls.set(0)
+                assertTrue(client.searchRepositories("app", repeatOnFailure = false).isFailure)
+                assertEquals(1, engineCalls.get())
             } finally {
                 client.close()
                 baseClient.close()

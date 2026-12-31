@@ -3,14 +3,17 @@ package zed.rainxch.core.data.network
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.retry
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.url
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.StateFlow
@@ -79,9 +82,11 @@ class ForgejoApiClient private constructor(
         query: String,
         page: Int = 1,
         limit: Int = 30,
+        repeatOnFailure: Boolean = true,
     ): Result<ForgejoSearchResponse> =
         client.executeRequest {
             get("$baseUrl/repos/search") {
+                if (!repeatOnFailure) retry { noRetry() }
                 parameter("q", query)
                 parameter("page", page)
                 parameter("limit", limit)
@@ -151,7 +156,6 @@ class ForgejoApiClient private constructor(
             return ForgejoApiClient(baseUrl = baseUrl, client = configured)
         }
 
-        // No Ktor-level retry: gateway routing owns all re-admission and re-attempts.
         private fun HttpClientConfig<*>.configureForgejoClient(
             baseUrl: String,
             hostTokenRepository: HostTokenRepository,
@@ -163,6 +167,15 @@ class ForgejoApiClient private constructor(
                 requestTimeoutMillis = REQUEST_TIMEOUT_MS
                 connectTimeoutMillis = CONNECT_TIMEOUT_MS
                 socketTimeoutMillis = SOCKET_TIMEOUT_MS
+            }
+            // A forge has no second route the gateway could switch to, so reads are repeated here.
+            install(HttpRequestRetry) {
+                maxRetries = MAX_READ_RETRIES
+                retryIf { request, response -> request.method == HttpMethod.Get && response.status.value in SERVER_ERRORS }
+                retryOnExceptionIf { request, cause ->
+                    request.method == HttpMethod.Get && GatewayNetworkRunner.isConnectivityError(cause)
+                }
+                exponentialDelay()
             }
             install(HttpRedirect) { checkHttpMethod = false }
             install(HostTokenInterceptor) { repository = hostTokenRepository }
@@ -177,6 +190,8 @@ class ForgejoApiClient private constructor(
         private const val REQUEST_TIMEOUT_MS = 60_000L
         private const val CONNECT_TIMEOUT_MS = 30_000L
         private const val SOCKET_TIMEOUT_MS = 30_000L
+        private const val MAX_READ_RETRIES = 3
+        private val SERVER_ERRORS = 500..599
     }
 }
 
