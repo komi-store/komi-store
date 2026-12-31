@@ -226,7 +226,7 @@ class DownloadStallWatchdogTest {
             try {
                 ProxyManager.setRoutePlan(
                     RoutePlanSnapshot(
-                        preference = MirrorPreference.PinnedSingle("ghfast_top"),
+                        preference = MirrorPreference.PinnedSingle("gh_proxy_com"),
                     ),
                 )
                 withTimeout(2_000L) { mirrorCanceled.await() }

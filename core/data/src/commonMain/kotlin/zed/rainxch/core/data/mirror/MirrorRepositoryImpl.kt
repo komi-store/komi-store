@@ -8,12 +8,9 @@ import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
@@ -77,11 +74,7 @@ class MirrorRepositoryImpl(
 
     private val _catalog = MutableStateFlow<List<MirrorConfig>>(emptyList())
     private val _measuredLatencies = MutableStateFlow<Map<String, Int>>(emptyMap())
-    private val _removedNotices = MutableSharedFlow<MirrorRemoved>(
-        replay = 1,
-        extraBufferCapacity = 4,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val removedNoticesMutex = Mutex()
     private val migrationGate =
         KSafeMigrationGate(appScope) {
             migrateDataStoreToKSafe(
@@ -118,6 +111,7 @@ class MirrorRepositoryImpl(
                 val cachedEntries = readCachedMirrorEntries()
                 _catalog.value = readCachedCatalogOrBundled(cachedEntries)
                 resetDeprecatedPreferenceIfNeeded(cachedEntries)
+                resetDeadCustomMirrorIfNeeded()
                 persistLegacyMigrationIfNeeded()
             } finally {
                 catalogLoaded.complete(Unit)
@@ -295,7 +289,29 @@ class MirrorRepositoryImpl(
             Result.failure(e)
         }
 
-    override fun observeRemovedNotices(): Flow<MirrorRemoved> = _removedNotices.asSharedFlow()
+    override fun observeRemovedNotices(): Flow<MirrorRemoved> =
+        flow {
+            migrationGate.await()
+            var emitted = emptySet<String>()
+            ksafe.safeGetFlow<List<String>>(K_REMOVED_NOTICES, emptyList()).collect { pending ->
+                pending.filter { it !in emitted }.forEach { emit(MirrorRemoved(displayName = it)) }
+                emitted = pending.toSet()
+            }
+        }
+
+    override suspend fun markRemovedNoticeShown(notice: MirrorRemoved) {
+        removedNoticesMutex.withLock {
+            val pending = ksafe.safeGet<List<String>>(K_REMOVED_NOTICES, emptyList())
+            ksafe.safePut(K_REMOVED_NOTICES, pending - notice.displayName)
+        }
+    }
+
+    private suspend fun saveRemovedNotice(displayName: String) {
+        removedNoticesMutex.withLock {
+            val pending = ksafe.safeGet<List<String>>(K_REMOVED_NOTICES, emptyList())
+            if (displayName !in pending) ksafe.safePut(K_REMOVED_NOTICES, pending + displayName)
+        }
+    }
 
     @Suppress("ReturnCount", "LongParameterList")
     private fun resolvePreference(
@@ -525,7 +541,7 @@ class MirrorRepositoryImpl(
                     ?: DEPRECATED_MIRROR_NAMES[preferredId]
                     ?: preferredId
             setPreference(MirrorPreference.DirectOnly)
-            _removedNotices.tryEmit(MirrorRemoved(displayName = displayName))
+            saveRemovedNotice(displayName)
         }
         val autoPoolRaw = ksafe.safeGet(K_AUTO_POOL_IDS, "")
         if (autoPoolRaw.isNotBlank()) {
@@ -546,6 +562,17 @@ class MirrorRepositoryImpl(
         }
     }
 
+    private suspend fun resetDeadCustomMirrorIfNeeded() {
+        val host = MirrorRewriter.extractHost(ksafe.safeGet(K_CUSTOM_TEMPLATE, ""))
+        if (host !in DEPRECATED_MIRROR_NAMES.values) return
+        val pref = observePreference().first()
+        val wasPinned = pref is MirrorPreference.PinnedSingle && pref.id == MirrorConfig.CUSTOM_ID
+        val wasInPool = pref is MirrorPreference.AutoPool && MirrorConfig.CUSTOM_ID in pref.enabledIds
+        if (wasPinned) setPreference(MirrorPreference.DirectOnly)
+        setCustomTemplate("")
+        if (wasPinned || wasInPool) saveRemovedNotice(host)
+    }
+
     private suspend fun checkSelectedMirrorStillExists(
         fresh: List<MirrorConfig>,
         previous: List<MirrorConfig>,
@@ -558,7 +585,7 @@ class MirrorRepositoryImpl(
                 if (pref.id !in freshIds) {
                     val previousName = previous.firstOrNull { it.id == pref.id }?.name ?: pref.id
                     setPreference(MirrorPreference.DirectOnly)
-                    _removedNotices.tryEmit(MirrorRemoved(displayName = previousName))
+                    saveRemovedNotice(previousName)
                 }
             }
 
@@ -579,7 +606,7 @@ class MirrorRepositoryImpl(
                 setPreference(MirrorPreference.AutoPool(nextIds))
                 removedIds.forEach { id ->
                     val previousName = previous.firstOrNull { it.id == id }?.name ?: id
-                    _removedNotices.tryEmit(MirrorRemoved(displayName = previousName))
+                    saveRemovedNotice(previousName)
                 }
             }
 
@@ -643,14 +670,16 @@ class MirrorRepositoryImpl(
         const val K_CUSTOM_TEMPLATE = "mirror_custom_template"
         const val K_CACHED_JSON = "mirror_cached_list_json"
         const val K_CACHED_AT = "mirror_cached_list_at"
+        const val K_REMOVED_NOTICES = "mirror_removed_notices"
         const val MODE_DIRECT_ONLY = "direct_only"
         const val MODE_AUTO_POOL = "auto_pool"
         const val MODE_PINNED_SINGLE = "pinned_single"
         const val CATALOG_STALE_MS = 60 * 60 * 1000L
         const val FAILURE_REFRESH_COOLDOWN_MS = 10 * 60 * 1000L
-        val DEPRECATED_MIRROR_IDS = setOf("moeyy_xyz", "ghps_cc", "gh_99988866_xyz")
+        val DEPRECATED_MIRROR_IDS = setOf("ghfast_top", "moeyy_xyz", "ghps_cc", "gh_99988866_xyz")
         val DEPRECATED_MIRROR_NAMES =
             mapOf(
+                "ghfast_top" to "ghfast.top",
                 "moeyy_xyz" to "github.moeyy.xyz",
                 "ghps_cc" to "ghps.cc",
                 "gh_99988866_xyz" to "gh.api.99988866.xyz",

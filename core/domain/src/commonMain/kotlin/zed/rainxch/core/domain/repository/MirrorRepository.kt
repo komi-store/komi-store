@@ -33,4 +33,6 @@ interface MirrorRepository {
     suspend fun measureLatencies(userInitiated: Boolean): Result<Map<String, Int>> = measureLatencies()
 
     fun observeRemovedNotices(): Flow<MirrorRemoved>
+
+    suspend fun markRemovedNoticeShown(notice: MirrorRemoved) {}
 }

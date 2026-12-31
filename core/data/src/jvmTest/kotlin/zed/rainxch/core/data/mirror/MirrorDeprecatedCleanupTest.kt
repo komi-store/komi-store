@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.dto.MirrorEntry
 import zed.rainxch.core.data.dto.MirrorListResponse
@@ -27,10 +28,11 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MirrorDeprecatedCleanupTest {
-    private val deadIds = setOf("moeyy_xyz", "ghps_cc", "gh_99988866_xyz")
+    private val deadIds = setOf("ghfast_top", "moeyy_xyz", "ghps_cc", "gh_99988866_xyz")
 
     @Test
     fun bundled_catalog_no_longer_contains_dead_mirrors() {
@@ -63,7 +65,6 @@ class MirrorDeprecatedCleanupTest {
 
                 assertTrue(ids.none { it in deadIds }, "deprecated cached mirrors must be filtered: $ids")
                 assertTrue("direct" in ids)
-                assertTrue("ghfast_top" in ids)
                 assertTrue("gh_proxy_com" in ids)
             }
         }
@@ -80,7 +81,7 @@ class MirrorDeprecatedCleanupTest {
                         cachedCatalogJson(
                             listOf(
                                 entry("direct", "Direct GitHub", "official"),
-                                entry("ghfast_top", "ghfast.top"),
+                                entry("gh_proxy_com", "gh-proxy.com"),
                                 entry("moeyy_xyz", "github.moeyy.xyz"),
                             ),
                         ),
@@ -99,10 +100,47 @@ class MirrorDeprecatedCleanupTest {
                 assertEquals("direct", ksafe.safeGet("mirror_preferred_id", ""))
                 assertEquals("https://old.custom/{owner}/{repo}", ksafe.safeGet("mirror_custom_template", ""))
                 assertFalse("moeyy_xyz" in catalog.map { it.id })
-                assertFalse(
-                    ksafe.safeGet("mirror_preferred_id", "") in
-                        setOf("moeyy_xyz", "ghps_cc", "gh_99988866_xyz"),
-                )
+                assertFalse(ksafe.safeGet("mirror_preferred_id", "") in deadIds)
+            }
+        }
+
+    @Test
+    fun ghfast_chosen_in_an_older_version_moves_to_direct_and_the_notice_waits_until_it_was_shown() =
+        runBlocking {
+            withMirrorFixture(
+                prepare = { ksafe -> ksafe.safePut("mirror_preferred_id", "ghfast_top") },
+            ) { repository, ksafe ->
+                val notice = withTimeout(3_000L) { repository.observeRemovedNotices().first() }
+
+                assertEquals("ghfast.top", notice.displayName)
+                assertEquals(MirrorPreference.DirectOnly, repository.observePreference().first())
+                assertEquals("direct", ksafe.safeGet("mirror_preferred_id", ""))
+                assertEquals(notice, withTimeout(3_000L) { repository.observeRemovedNotices().first() })
+                assertEquals(listOf("ghfast.top"), ksafe.safeGet<List<String>>("mirror_removed_notices", emptyList()))
+
+                repository.markRemovedNoticeShown(notice)
+
+                assertNull(withTimeoutOrNull(200L) { repository.observeRemovedNotices().first() })
+            }
+        }
+
+    @Test
+    fun a_custom_mirror_on_a_dead_host_is_reset_with_a_notice() =
+        runBlocking {
+            for (host in listOf("ghfast.top", "github.moeyy.xyz", "ghps.cc", "gh.api.99988866.xyz")) {
+                withMirrorFixture(
+                    prepare = { ksafe ->
+                        ksafe.safePut("mirror_preferred_id", MirrorConfig.CUSTOM_ID)
+                        ksafe.safePut("mirror_custom_template", "https://$host/{url}")
+                    },
+                ) { repository, ksafe ->
+                    val notice = withTimeout(3_000L) { repository.observeRemovedNotices().first() }
+
+                    assertEquals(host, notice.displayName)
+                    assertEquals(MirrorPreference.DirectOnly, repository.observePreference().first())
+                    assertEquals("direct", ksafe.safeGet("mirror_preferred_id", ""))
+                    assertEquals("", ksafe.safeGet("mirror_custom_template", ""))
+                }
             }
         }
 
@@ -119,6 +157,7 @@ class MirrorDeprecatedCleanupTest {
                                 entry("moeyy_xyz", "github.moeyy.xyz"),
                                 entry("ghps_cc", "ghps.cc"),
                                 entry("gh_99988866_xyz", "gh.api.99988866.xyz"),
+                                entry("gh_proxy_com", "gh-proxy.com"),
                             ),
                         generatedAt = "2026-01-01T00:00:00Z",
                     ),
@@ -127,20 +166,20 @@ class MirrorDeprecatedCleanupTest {
                 prepare = {},
                 inspect = { probe, _ ->
                     assertTrue(probe.lastMirrors.none { it.id in deadIds })
-                    assertTrue("ghfast_top" in probe.lastMirrors.map { it.id })
+                    assertTrue("gh_proxy_com" in probe.lastMirrors.map { it.id })
                 },
             ) { repository, ksafe ->
                 repository.refreshCatalog().getOrThrow()
                 val catalog = withTimeout(3_000L) { repository.observeCatalog().first { it.isNotEmpty() } }
                 assertTrue(catalog.none { it.id in deadIds }, "fresh refresh must filter dead mirrors: ${catalog.map { it.id }}")
-                assertTrue("ghfast_top" in catalog.map { it.id })
+                assertTrue("gh_proxy_com" in catalog.map { it.id })
                 val cached =
                     Json.decodeFromString(
                         MirrorListResponse.serializer(),
                         ksafe.safeGet("mirror_cached_list_json", ""),
                     )
                 assertTrue(cached.mirrors.none { it.id in deadIds }, "cached JSON must not persist dead mirrors")
-                repository.setPreference(MirrorPreference.AutoPool(setOf("direct", "ghfast_top")))
+                repository.setPreference(MirrorPreference.AutoPool(setOf("direct", "gh_proxy_com")))
                 val _ = repository.measureLatencies().getOrThrow()
             }
         }

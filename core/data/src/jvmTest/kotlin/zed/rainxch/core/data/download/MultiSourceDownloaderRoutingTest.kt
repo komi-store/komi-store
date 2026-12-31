@@ -63,7 +63,7 @@ class MultiSourceDownloaderRoutingTest {
             val saved = ProxyManager.captureTestSnapshot()
             try {
                 ProxyManager.setRoutePlan(
-                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true)),
+                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com", onlyThisMirror = true)),
                 )
                 val attemptedUrls = mutableListOf<String>()
                 val reporter = RecordingDiagnosticReporter()
@@ -92,7 +92,7 @@ class MultiSourceDownloaderRoutingTest {
 
                 assertTrue(attemptedUrls.isNotEmpty())
                 assertTrue(
-                    attemptedUrls.all { it.startsWith("https://ghfast.top/") },
+                    attemptedUrls.all { it.startsWith("https://gh-proxy.com/") },
                     "PinnedSingle must never touch github.com: $attemptedUrls",
                 )
                 val events = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
