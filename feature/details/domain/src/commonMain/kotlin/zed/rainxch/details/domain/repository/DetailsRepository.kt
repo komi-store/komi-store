@@ -43,11 +43,11 @@ interface DetailsRepository {
         preferDirectSource: Boolean = false,
     ): List<GithubRelease>
 
-    // Null unless the server opened the ZIPs of this GitHub repo and found a Windows program in one.
+    // Null when the server opened the ZIPs of this GitHub repo and found no Windows program. A failure is worth asking again.
     suspend fun getWindowsZip(
         owner: String,
         repo: String,
-    ): WindowsZip?
+    ): Result<WindowsZip?>
 
     suspend fun getCachedReleases(
         owner: String,

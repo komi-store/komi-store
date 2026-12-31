@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
@@ -109,6 +111,7 @@ import zed.rainxch.details.presentation.utils.hasCurrentInstaller
 import zed.rainxch.details.presentation.utils.likelyWindowsZips
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.details.presentation.utils.windowsZipsIn
+import zed.rainxch.details.presentation.utils.withoutRefusedMsix
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
 import zed.rainxch.githubstore.core.presentation.res.archive_save_failed
@@ -139,11 +142,16 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock.System
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import zed.rainxch.core.domain.system.DownloadStage as OrchestratorStage
 
 // The backend serves a copy up to an hour old, so re-reading a younger list can't return anything newer.
 private const val RELEASES_REVALIDATE_MIN_AGE_MS = 60L * 60L * 1000L
+private const val WINDOWS_ZIP_RETRIES = 2
+private val WINDOWS_ZIP_WAIT = 1500.milliseconds
+private val WINDOWS_ZIP_RETRY_DELAY = 4.seconds
 
 class DetailsViewModel(
     private val repositoryId: Long,
@@ -201,6 +209,7 @@ class DetailsViewModel(
 
     // Set on Windows only, for a repo without a current installer.
     private var windowsZip: WindowsZip? = null
+    private var windowsZipRetryJob: Job? = null
 
     private val _state = MutableStateFlow(RawDetailsState(devicePlatform = platform.toDiscoveryPlatform()))
     val state: StateFlow<DetailsState> =
@@ -1157,8 +1166,9 @@ class DetailsViewModel(
                 ?.filter { asset ->
                     installer.isAssetInstallable(asset.name)
                 }.orEmpty()
-        val candidates =
-            assetsOfSameApp(installable, releaseTag, installedAppOverride, anchorAssetName)
+        val windowsZips = release?.windowsBuildZips().orEmpty()
+        val sameApp = assetsOfSameApp(installable, releaseTag, installedAppOverride, anchorAssetName)
+        val candidates = if (windowsZips.isEmpty()) sameApp else sameApp.withoutRefusedMsix(windowsZip)
 
         val variantMatch =
             AssetVariant.resolvePreferredAsset(
@@ -1181,7 +1191,7 @@ class DetailsViewModel(
         val primary =
             variantMatch
                 ?: samePositionMatch
-                ?: installer.choosePrimaryAsset(candidates.ifEmpty { release?.windowsBuildZips().orEmpty() })
+                ?: installer.choosePrimaryAsset(candidates.ifEmpty { windowsZips })
         return installable to primary
     }
 
@@ -1550,10 +1560,56 @@ class DetailsViewModel(
         releases: List<GithubRelease>,
     ) {
         if (platform != Platform.WINDOWS || sourceHostParam != null || windowsZip != null) return
-        val hasOnlyZips =
-            !hasCurrentInstaller(releases, installer::isAssetInstallable) &&
-                releases.any { likelyWindowsZips(it.assets).isNotEmpty() }
-        if (hasOnlyZips) windowsZip = detailsRepository.getWindowsZip(repo.owner.login, repo.name)
+        if (hasCurrentInstaller(releases) || releases.none { likelyWindowsZips(it.assets).isNotEmpty() }) return
+        val answer = withTimeoutOrNull(WINDOWS_ZIP_WAIT) { detailsRepository.getWindowsZip(repo.owner.login, repo.name) }
+        if (answer?.isSuccess == true) {
+            windowsZip = answer.getOrNull()
+        } else {
+            askForWindowsZipAgain(repo)
+        }
+    }
+
+    // The page is shown without the answer when the server is slow or still has to open the files.
+    private fun askForWindowsZipAgain(repo: GithubRepoSummary) {
+        if (windowsZipRetryJob?.isActive == true) return
+        windowsZipRetryJob =
+            viewModelScope.launch {
+                repeat(WINDOWS_ZIP_RETRIES) {
+                    delay(WINDOWS_ZIP_RETRY_DELAY)
+                    val answer = detailsRepository.getWindowsZip(repo.owner.login, repo.name)
+                    if (answer.isSuccess) {
+                        windowsZip = answer.getOrNull()
+                        if (windowsZip != null) showWindowsZip()
+                        return@launch
+                    }
+                }
+            }
+    }
+
+    private fun showWindowsZip() {
+        val releases = _state.value.allReleases
+        val deviceBuildIds = deviceBuildReleaseIds(releases)
+        val newestBuild =
+            releases
+                .filter { it.id in deviceBuildIds }
+                .firstInCategory(_state.value.selectedReleaseCategory)
+                .takeUnless { hasUserPickedRelease }
+        showReleases(releases, newestBuild)
+    }
+
+    private fun showReleases(
+        releases: List<GithubRelease>,
+        target: GithubRelease? = null,
+    ) {
+        val previousSelectedId = _state.value.selectedRelease?.id
+        _state.update { it.withFreshReleases(releases, target) }
+        if (_state.value.selectedRelease?.id != previousSelectedId) {
+            whatsNewTranslationJob?.cancel()
+            maybeAutoTranslate(
+                readmeBody = null,
+                releaseDescription = _state.value.selectedRelease?.description,
+            )
+        }
     }
 
     private fun openAppManager() {
@@ -3282,16 +3338,7 @@ class DetailsViewModel(
                     )
                 if (freshReleases.isEmpty()) return@launch
                 checkForWindowsZip(repo, freshReleases)
-
-                val previousSelectedId = _state.value.selectedRelease?.id
-                _state.update { it.withFreshReleases(freshReleases) }
-                if (_state.value.selectedRelease?.id != previousSelectedId) {
-                    whatsNewTranslationJob?.cancel()
-                    maybeAutoTranslate(
-                        readmeBody = null,
-                        releaseDescription = _state.value.selectedRelease?.description,
-                    )
-                }
+                showReleases(freshReleases)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -3300,9 +3347,12 @@ class DetailsViewModel(
         }
     }
 
-    private fun RawDetailsState.withFreshReleases(freshReleases: List<GithubRelease>): RawDetailsState {
+    private fun RawDetailsState.withFreshReleases(
+        freshReleases: List<GithubRelease>,
+        target: GithubRelease? = null,
+    ): RawDetailsState {
         val carried =
-            selectedRelease?.let { prev ->
+            target ?: selectedRelease?.let { prev ->
                 freshReleases.firstOrNull { it.id == prev.id }
                     ?: freshReleases.firstOrNull { it.tagName == prev.tagName }
             }
@@ -3339,7 +3389,8 @@ class DetailsViewModel(
     }
 
     private fun RawDetailsState.pickedArchiveIn(release: GithubRelease?): GithubAsset? {
-        val picked = primaryAsset?.name?.takeIf { isArchiveAsset(it) } ?: return null
+        val (_, automatic) = recomputeAssetsForRelease(selectedRelease, installedApp)
+        val picked = primaryAsset?.name?.takeIf { isArchiveAsset(it) && it != automatic?.name } ?: return null
         return release?.assets?.firstOrNull { it.name == picked }
     }
 

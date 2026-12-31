@@ -338,10 +338,11 @@ class DetailsRepositoryImpl(
     override suspend fun getWindowsZip(
         owner: String,
         repo: String,
-    ): WindowsZip? {
-        val answer = backendApiClient.getWindowsPackage(owner, repo).getOrNull()
-        return answer?.windowsPackage?.tag?.let { WindowsZip(it, answer.files) }
-    }
+    ): Result<WindowsZip?> =
+        backendApiClient.getWindowsPackage(owner, repo).mapCatching { answer ->
+            check(answer.checked || answer.windowsPackage != null) { "The server is still opening the files" }
+            answer.windowsPackage?.tag?.let { WindowsZip(it, answer.files) }
+        }
 
     override suspend fun getCachedReleases(
         owner: String,

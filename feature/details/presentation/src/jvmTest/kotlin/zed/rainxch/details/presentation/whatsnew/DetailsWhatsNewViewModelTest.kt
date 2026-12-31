@@ -473,7 +473,7 @@ class DetailsWhatsNewViewModelTest {
         override suspend fun getWindowsZip(
             owner: String,
             repo: String,
-        ): WindowsZip? = null
+        ): Result<WindowsZip?> = Result.success(null)
 
         override suspend fun getCachedReleases(
             owner: String,

@@ -29,7 +29,7 @@ class WindowsZipTest {
 
     private fun zipsAmong(vararg names: String) = likelyWindowsZips(release("2026-09-01T00:00:00Z", *names).assets).map { it.name }
 
-    private fun hasCurrentInstaller(vararg releases: GithubRelease) = hasCurrentInstaller(releases.toList()) { it.endsWith(".exe") }
+    private fun hasCurrentInstaller(vararg releases: GithubRelease) = hasCurrentInstaller(releases.toList())
 
     @Test
     fun files_named_for_windows_come_before_the_rest() {
@@ -51,6 +51,31 @@ class WindowsZipTest {
         val sdkOnly = release("2026-01-01T00:00:00Z", "x64dbg-pluginsdk.zip", tag = "2026.01.01")
         assertEquals(listOf("snapshot_2026-01-02_10-11.zip"), windowsZipsIn(older, confirmed).map { it.name })
         assertEquals(emptyList(), windowsZipsIn(sdkOnly, confirmed))
+    }
+
+    @Test
+    fun files_the_server_did_not_open_count_when_they_are_of_the_same_family() {
+        val confirmed = WindowsZip(tag = "v1.5.0", fileNames = listOf("bun-windows-aarch64.zip"))
+        val release = release("2026-05-27T00:00:00Z", "bun-windows-aarch64.zip", "bun-windows-x64.zip", "bun-linux-x64.zip", tag = "v1.5.0")
+
+        assertEquals(listOf("bun-windows-aarch64.zip", "bun-windows-x64.zip"), windowsZipsIn(release, confirmed).map { it.name })
+    }
+
+    @Test
+    fun an_msix_the_server_did_not_name_is_left_out() {
+        val assets = release("2026-05-27T00:00:00Z", "app-x64.msix", "app-x64.zip").assets
+
+        fun namesFor(vararg confirmed: String) = assets.withoutRefusedMsix(WindowsZip("v1.0", confirmed.toList())).map { it.name }
+        assertEquals(listOf("app-x64.zip"), namesFor("app-x64.zip"))
+        assertEquals(listOf("app-x64.msix", "app-x64.zip"), namesFor("app-x64.msix"))
+        assertEquals(assets, assets.withoutRefusedMsix(null))
+    }
+
+    @Test
+    fun only_a_setup_file_in_a_stable_release_is_a_current_installer() {
+        val stable = release("2026-08-01T00:00:00Z", "app-win64.zip", "app.msix")
+        assertFalse(hasCurrentInstaller(release("2026-09-01T00:00:00Z", "setup.exe", isPrerelease = true), stable))
+        assertTrue(hasCurrentInstaller(release("2026-09-01T00:00:00Z", "setup.msi"), stable))
     }
 
     @Test

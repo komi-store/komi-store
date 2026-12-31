@@ -29,12 +29,13 @@ import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
-import zed.rainxch.core.domain.isDesktop
+import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.repository.RepositoryReference
+import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
@@ -550,7 +551,7 @@ class SearchRepositoryImpl(
         val hasWindowsPackage =
             !hasRelevantAssets &&
                 viaBackend &&
-                isDesktop() &&
+                getPlatform() == Platform.WINDOWS &&
                 mayHoldWindowsApp(assetNames, targetPlatform) &&
                 hasWindowsPackage(repo)
 

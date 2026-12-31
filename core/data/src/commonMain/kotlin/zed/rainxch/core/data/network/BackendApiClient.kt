@@ -49,8 +49,9 @@ import zed.rainxch.core.data.dto.MirrorListResponse
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.dto.SigningFingerprintSeedResponse
 import zed.rainxch.core.data.dto.UserProfileNetwork
-import zed.rainxch.core.domain.isDesktop
+import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.model.system.Platform
 import kotlin.coroutines.cancellation.CancellationException
 
 class BackendApiClient(
@@ -235,9 +236,9 @@ class BackendApiClient(
             }
         }
 
-    // Without this the server leaves out apps that ship only as a ZIP or MSIX: Android can't save them.
+    // Without this the server leaves out Windows apps that ship only as a ZIP or MSIX: Details offers those on Windows alone.
     private fun HttpRequestBuilder.askForWindowsPackages() {
-        if (isDesktop()) parameter("windows_packages", true)
+        if (getPlatform() == Platform.WINDOWS) parameter("windows_packages", true)
     }
 
     private suspend fun currentUserGithubToken(): String? =

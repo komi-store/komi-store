@@ -2,8 +2,8 @@ package zed.rainxch.details.presentation.utils
 
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
-import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
 import zed.rainxch.core.domain.utils.AssetOwnership
+import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.core.presentation.utils.daysSinceIso
 import zed.rainxch.details.domain.model.WindowsZip
 
@@ -28,26 +28,35 @@ internal fun likelyWindowsZips(assets: List<GithubAsset>): List<GithubAsset> {
         .ifEmpty { zips.filterNot { otherSystemName.containsMatchIn(it.name.lowercase()) } }
 }
 
-// The server names the files of one release. Other releases get the ZIPs of the same family.
+// The server opens at most three files of one release. The rest of their family holds the same program.
 internal fun windowsZipsIn(
     release: GithubRelease,
     confirmed: WindowsZip,
 ): List<GithubAsset> {
-    if (release.tagName == confirmed.tag) return release.assets.filter { it.name in confirmed.fileNames }
-    return likelyWindowsZips(release.assets).filter { asset ->
-        confirmed.fileNames.any { AssetOwnership.isSameApp(asset.name, it, release.tagName, confirmed.tag) }
+    val likely = likelyWindowsZips(release.assets)
+    return release.assets.filter { asset ->
+        val isConfirmed = release.tagName == confirmed.tag && asset.name in confirmed.fileNames
+        val isSameFamily =
+            asset in likely &&
+                confirmed.fileNames.any { AssetOwnership.isSameApp(asset.name, it, release.tagName, confirmed.tag) }
+        isConfirmed || isSameFamily
     }
 }
 
-// As on the server: an installer a year older than the newest stable release counts as dropped.
-internal fun hasCurrentInstaller(
-    releases: List<GithubRelease>,
-    isInstallable: (String) -> Boolean,
-): Boolean {
-    val newestAge = daysSinceIso(releases.firstOrNull { !it.isEffectivelyPreRelease() }?.publishedAt)
-    return releases.any { release ->
+// Windows refuses a self-signed MSIX, so the server leaves it out of the files it names.
+internal fun List<GithubAsset>.withoutRefusedMsix(confirmed: WindowsZip?): List<GithubAsset> =
+    if (confirmed == null || confirmed.fileNames.any(::isMsix)) this else filterNot { isMsix(it.name) }
+
+private fun isMsix(assetName: String): Boolean =
+    assetName.endsWith(".msix", ignoreCase = true) || assetName.endsWith(".msixbundle", ignoreCase = true)
+
+// As on the server: only stable releases count, and an installer a year older than the newest one counts as dropped.
+internal fun hasCurrentInstaller(releases: List<GithubRelease>): Boolean {
+    val stable = releases.filterNot { it.isPrerelease }
+    val newestAge = daysSinceIso(stable.firstOrNull()?.publishedAt)
+    return stable.any { release ->
         val age = daysSinceIso(release.publishedAt)
         val isCurrent = age == null || newestAge == null || age - newestAge <= STALE_INSTALLER_DAYS
-        isCurrent && release.assets.any { isInstallable(it.name) }
+        isCurrent && release.assets.any { isWindowsInstaller(it.name) && !isMsix(it.name) }
     }
 }

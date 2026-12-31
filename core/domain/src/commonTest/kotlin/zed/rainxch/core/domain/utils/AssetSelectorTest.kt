@@ -213,6 +213,8 @@ class AssetSelectorTest {
         assertEquals(2, AssetSelector.flavorRank("app-1.0-beta.apk"))
         assertEquals(1, AssetSelector.flavorRank("app-nightly.apk"))
         assertEquals(0, AssetSelector.flavorRank("app-debug.apk"))
+        assertEquals(0, AssetSelector.flavorRank("bun-windows-x64-profile.zip"))
+        assertEquals(0, AssetSelector.flavorRank("xemu-0.8.141-dbg-windows-x86_64.zip"))
     }
 
     @Test
