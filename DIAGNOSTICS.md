@@ -12,7 +12,7 @@ Module that observes a fact
   -> per-severity bounded queue
   -> redact and write one JSONL record to log.txt
   -> in-app diagnostics screen queries one retained history
-  -> user exports or shares the same redacted records; nothing is uploaded automatically
+  -> user exports or shares the redacted records, on Android with the app log and the latest crash report; nothing is uploaded automatically
 ```
 
 - Record at the semantic boundary that can confirm the fact: decision, transaction completion, state publication, or lifecycle transition. Each layer reports its own fact, not another copy of the same failure.
@@ -49,17 +49,17 @@ Module that observes a fact
 | `processSessionId`, `sequence`, `recordOrder`, `timestamp` | Sequence and record order are assigned by the recorder within a process session. Use monotonic time for durations, never subtraction across processes. |
 | `data` | Per-event allowlisted typed fields, such as flags, counts, evidence categories, and controlled error codes. |
 
-A durable workflow may use an existing opaque ID, such as `downloadId`, to correlate restart and recovery. If the cause or source operation is unknown, say so; time proximity is not correlation. Do not add diagnostic fields to business DTOs or the Room schema simply to carry an ID. Reject or sanitize fields before buffering or persisting them. Do not record credentials, cookies, account identifiers, full URLs, local paths, request or response bodies, SQL or bind values, full business objects, or unsanitized exception text. Viewing and export use the same redacted records.
+A durable workflow may use an existing opaque ID, such as `downloadId`, to correlate restart and recovery. If the cause or source operation is unknown, say so; time proximity is not correlation. Do not add diagnostic fields to business DTOs or the Room schema simply to carry an ID. Reject or sanitize fields before buffering or persisting them. Do not record credentials, cookies, account identifiers, full URLs, local paths, request or response bodies, SQL or bind values, full business objects, or unsanitized exception text. Viewing and export use the same redacted records. The app log and crash reports in the Android share bundle are free text: they are redacted for credentials only and can hold repository names and searches, so the user confirms a warning before every share.
 
 `DiagnosticEvent.alwaysRecord` remains as a source-compatible event property but no longer affects retention: all events are recorded at their declared severity.
 
 ## Retention, query and export
 
-- Android writes the shared file under `filesDir/diagnostics/v2/log.txt`; Desktop writes it under the app-data directory at `diagnostics/v2/log.txt`. The sink appends one record at a time, enforces the live capacity, and never creates a second history.
+- Android writes the shared file under `filesDir/diagnostics/v2/log.txt`; Desktop writes it under the app-data directory at `diagnostics/v2/log.txt`. The sink appends one record at a time, enforces the live capacity, and never creates a second history. Separate from this history, Android appends the plain app log to `filesDir/diagnostics/app.log` (2 MB, trimmed to 1 MB) and `CrashLogs` keeps the last crash reports in `filesDir/crashes`.
 - `DiagnosticManagement.query(filter, cursor, limit)` pages newest-first. The cursor is the `recordOrder` of the last record on the page, so records that arrive in between do not shift the next page. Filters support severity set, component, event name, and exact operation ID; time-range fields are reserved in the filter model. The UI uses the same history and shows at most 50 records per page.
-- `DiagnosticManagement.prepareExport(scope, filter)` supports `CURRENT_RESULTS` (the current view filter) and `ALL_RETAINED` (every retained level). Export content includes the retained JSONL records; the app adds capacity, level counts, dropped-event and write-failure totals plus app/platform details in the share bundle. Exports are explicit user actions and are never uploaded automatically.
-- `clearHistory()` clears the shared file plus legacy lane/unified files (`debug/info/warn/error.jsonl`, `events.jsonl`) and starts a new history generation. Existing legacy files are never read or merged into the new viewer or export.
-- `DiagnosticsViewModel` backs the Tweaks diagnostics screen: capacity input, show-level chips, recent-record paging, clear confirmation, and export-current/export-all. Its state is driven by `DiagnosticManagement.status` and the persisted `TweaksRepository` settings (`getDiagnosticVisibleLevels` / `getDiagnosticCapacityMiB`).
+- `DiagnosticManagement.prepareExport(scope, filter)` supports `CURRENT_RESULTS` (the current view filter) and `ALL_RETAINED` (every retained level). Export content includes the retained JSONL records; the app adds capacity, level counts, dropped-event and write-failure totals plus app/platform details in the share bundle, which `DiagnosticSessionController` builds for export-all. On Android it also holds the app log and the latest crash report. Exports are explicit user actions and are never uploaded automatically.
+- `clearHistory()` clears the shared file plus legacy lane/unified files (`debug/info/warn/error.jsonl`, `events.jsonl`) and starts a new history generation. The clear action on the screen also removes the Android app log and crash reports (`DiagnosticSessionController.clearSessionLogs()`). Existing legacy files are never read or merged into the new viewer or export.
+- `DiagnosticsViewModel` backs the Tweaks diagnostics screen: capacity input, show-level chips, recent-record paging, clear confirmation, and export-current/export-all behind the share warning. Its state is driven by `DiagnosticManagement.status` and the persisted `TweaksRepository` settings (`getDiagnosticVisibleLevels` / `getDiagnosticCapacityMiB`).
 - Android restores the persisted capacity into `DiagnosticManagement` during app startup. The recorder's default capacity is 4 MiB before that read completes.
 
 ## Instrumentation in the update stack

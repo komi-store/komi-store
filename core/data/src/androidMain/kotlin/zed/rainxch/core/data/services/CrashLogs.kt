@@ -26,6 +26,10 @@ object CrashLogs {
 
     fun latest(context: Context): File? = crashDir(context).listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
 
+    fun clear(context: Context) {
+        crashDir(context).listFiles()?.forEach { it.delete() }
+    }
+
     private fun write(
         context: Context,
         thread: Thread,
