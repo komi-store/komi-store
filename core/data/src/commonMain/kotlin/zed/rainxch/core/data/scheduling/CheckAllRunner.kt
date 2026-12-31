@@ -400,8 +400,9 @@ internal class CheckAllRunner(
 
             is LoopEvent.WatchdogExpired -> {
                 if (event.epoch != state.watchdogEpoch) return null
-                if (state.allUnfinishedTargetsFrozen(isTargetFrozen)) {
-                    armWatchdog(state)
+                val renewalMs = watchdogRenewalMs(state)
+                if (renewalMs > 0L) {
+                    armWatchdog(state, renewalMs)
                     return null
                 }
                 UpdateTasksDiagnostics.reportFallback(
@@ -484,12 +485,22 @@ internal class CheckAllRunner(
         return true
     }
 
-    private fun armWatchdog(state: RunState) {
+    // An app held back by the request window cannot finish before it opens, so the limit starts over at that moment.
+    private fun watchdogRenewalMs(state: RunState): Long {
+        if (state.allUnfinishedTargetsFrozen(isTargetFrozen)) return zeroProgressTimeoutMs
+        val msSinceWindowOpened = gateway?.let { gw -> gw.requestWindowOpensAtMs()?.let { gw.currentMonotonicMs() - it } }
+        return if (msSinceWindowOpened == null) 0L else zeroProgressTimeoutMs - msSinceWindowOpened
+    }
+
+    private fun armWatchdog(
+        state: RunState,
+        timeoutMs: Long = zeroProgressTimeoutMs,
+    ) {
         state.watchdogJob?.cancel()
         val epoch = ++state.watchdogEpoch
         state.watchdogJob =
             state.childrenScope.launch {
-                delay(zeroProgressTimeoutMs)
+                delay(timeoutMs)
                 state.watchdogExpired.trySend(epoch)
             }
     }

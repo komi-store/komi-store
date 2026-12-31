@@ -24,6 +24,9 @@ interface NetworkGateway : GatewayStatusObserver {
 
     fun currentMonotonicMs(): Long = 0L
 
+    // Null while no request had to wait for the next request window.
+    fun requestWindowOpensAtMs(): Long? = null
+
     fun githubCredentialGroup(): String = "github-core:anon"
 
     fun forgejoCredentialGroup(host: String): String = "forgejo:${host.trim().lowercase()}:anon"
