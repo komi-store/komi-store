@@ -31,6 +31,7 @@ class CacheRepositoryImpl(
     private val fileKeyLock: DownloadFileKeyLock,
     private val customFolderDownloads: CustomFolderDownloads,
     private val filesInUse: FilesInUse? = null,
+    private val isLibraryTemporary: () -> Boolean = { false },
     private val deleteFile: (File) -> Boolean = { it.delete() },
 ) : CacheRepository {
     private val refresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -57,6 +58,8 @@ class CacheRepositoryImpl(
     private suspend fun clearableSizeBytes(): Long = clearableFiles().sumOf { it.length() }
 
     private suspend fun clearableFiles(): List<File> {
+        // A stand-in library is empty and cannot say which files still wait to be installed.
+        if (isLibraryTemporary()) return emptyList()
         // Listed first, so that a download that finishes meanwhile is not in the list.
         val files = (fileLocationsProvider.clearableFiles() + customFolderDownloads.paths()).distinct().map(::File)
         val namesInUse = namesInUse()

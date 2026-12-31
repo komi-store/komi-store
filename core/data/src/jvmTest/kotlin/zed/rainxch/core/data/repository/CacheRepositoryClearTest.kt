@@ -145,6 +145,19 @@ class CacheRepositoryClearTest {
         }
 
     @Test
+    fun clear_deletes_nothing_while_the_library_is_only_temporary() =
+        withFixture {
+            val waiting = file(downloads, "owner_repo_waiting.apk", size = 90)
+
+            assertEquals(0L, repository(isLibraryTemporary = true).observeCacheSize().first())
+            assertTrue(repository(isLibraryTemporary = true).clearCache())
+            assertTrue(waiting.exists())
+
+            assertTrue(repository().clearCache())
+            assertFalse(waiting.exists())
+        }
+
+    @Test
     fun one_locked_file_does_not_stop_clear() =
         withFixture {
             val files = listOf("owner_repo_a.exe", "owner_repo_b.exe", "owner_repo_c.exe").map { file(downloads, it, size = 10) }
@@ -190,6 +203,7 @@ class CacheRepositoryClearTest {
 
         fun repository(
             filesInUse: FilesInUse = this.filesInUse,
+            isLibraryTemporary: Boolean = false,
             deleteFile: (File) -> Boolean = { it.delete() },
         ) = CacheRepositoryImpl(
             logger = NoopLogger,
@@ -200,6 +214,7 @@ class CacheRepositoryClearTest {
             fileKeyLock = fileKeyLock,
             customFolderDownloads = customFolderDownloads,
             filesInUse = filesInUse,
+            isLibraryTemporary = { isLibraryTemporary },
             deleteFile = deleteFile,
         )
 
