@@ -386,6 +386,86 @@ class DownloadGatewayExecutorTest {
             }
         }
 
+    @Test
+    fun aDownloadThatDropsOftenButKeepsMovingIsFinishedOnItsRoute() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-moving").toFile()
+            try {
+                val payload = ByteArray(20) { it.toByte() }
+                val gateway = RecordingGateway()
+                val calls = AtomicInteger(0)
+                val executor = DownloadGatewayExecutor(gateway = gateway, digestVerifier = PassDigestVerifier, delayFn = {})
+
+                executor.executeDownload(
+                    request = droppingRequest(dir, "moving.apk"),
+                    isCancelled = { false },
+                    registerCall = {},
+                    callFactory = { req ->
+                        calls.incrementAndGet()
+                        val from = req.rangeHeader?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+                        val until = minOf(from + 4, payload.size)
+                        FakeHttpCall(
+                            FakeHttpResponse(
+                                statusCode = if (from == 0) 200 else 206,
+                                contentLength = (payload.size - from).toLong(),
+                                headers = if (from == 0) emptyMap() else mapOf("Content-Range" to "bytes $from-19/20"),
+                                streamFactory = { DroppingStream(payload.copyOfRange(from, until), drops = until < payload.size) },
+                            ),
+                        )
+                    },
+                    emit = {},
+                )
+
+                assertEquals(5, calls.get())
+                assertEquals(payload.toList(), File(dir, "moving.apk").readBytes().toList())
+                assertTrue(gateway.signals.none { it.second is AdapterSignal.HardFail }, "a host that delivers bytes must not be suspended")
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun aServerThatStartsOverEveryTimeStillRunsOutOfAttempts() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-restarting").toFile()
+            try {
+                val calls = AtomicInteger(0)
+                val executor =
+                    DownloadGatewayExecutor(gateway = RecordingGateway(), digestVerifier = PassDigestVerifier, delayFn = {})
+
+                assertFailsWith<IOException> {
+                    executor.executeDownload(
+                        request = droppingRequest(dir, "restarting.apk"),
+                        isCancelled = { false },
+                        registerCall = {},
+                        callFactory = {
+                            calls.incrementAndGet()
+                            FakeHttpCall(FakeHttpResponse(200, 20L, streamFactory = { DroppingStream(ByteArray(4), drops = true) }))
+                        },
+                        emit = {},
+                    )
+                }
+
+                assertEquals(DownloadGatewayExecutor.MAX_CONTROLLED_ATTEMPTS, calls.get())
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    private fun droppingRequest(
+        dir: File,
+        name: String,
+    ): DownloadTransferRequest =
+        DownloadTransferRequest(
+            downloadId = "dl-$name",
+            initialUrl = "https://objects.githubusercontent.com/$name",
+            safeName = name,
+            targetDir = dir,
+            bypassMirror = true,
+            identity = AssetIdentity(assetId = 45L, size = 20L),
+            hasNextRoute = true,
+        )
+
     private fun buildRedirectHopCall(
         req: DownloadHttpRequest,
         gateway: RecordingGateway,
@@ -894,6 +974,29 @@ private class TestDirectoryFallback(
 
     override fun activateInternalFallback() {
         active = true
+    }
+}
+
+private class DroppingStream(
+    private val chunk: ByteArray,
+    private val drops: Boolean,
+) : InputStream() {
+    private var delivered = false
+
+    override fun read(): Int = error("read in chunks")
+
+    override fun read(
+        b: ByteArray,
+        off: Int,
+        len: Int,
+    ): Int {
+        if (!delivered) {
+            delivered = true
+            chunk.copyInto(b, off)
+            return chunk.size
+        }
+        if (drops) throw IOException("connection reset")
+        return -1
     }
 }
 

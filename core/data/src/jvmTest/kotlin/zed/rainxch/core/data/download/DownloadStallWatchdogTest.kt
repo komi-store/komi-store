@@ -76,6 +76,36 @@ class DownloadStallWatchdogTest {
         }
 
     @Test
+    fun waitingForTheFirstByteHasItsOwnLongerLimit() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val watchdog = DownloadStallWatchdog(clock = clock, networkGenerationProvider = { 0L }, pollIntervalMs = 5L)
+            val lastRouteCanceled = CompletableDeferred<Unit>()
+            val lastRoute = watchdog.startSession(watchMirror = true) { lastRouteCanceled.complete(Unit) }
+            val otherRouteCanceled = CompletableDeferred<Unit>()
+            val otherRoute =
+                watchdog.startSession(
+                    watchMirror = true,
+                    ttfbTimeoutMs = DownloadStallWatchdog.DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS,
+                ) { otherRouteCanceled.complete(Unit) }
+            try {
+                clock.advanceMs(DownloadStallWatchdog.DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS)
+                withTimeout(2_000L) { otherRouteCanceled.await() }
+
+                clock.advanceMs(15_000L)
+                delay(25L)
+                assertNull(lastRoute.interruptReason(), "Connecting must not be measured with the 10s stall limit")
+
+                clock.advanceMs(5_000L)
+                withTimeout(2_000L) { lastRouteCanceled.await() }
+                assertEquals(StallInterruptReason.StallTimeout, lastRoute.interruptReason())
+            } finally {
+                lastRoute.stop()
+                otherRoute.stop()
+            }
+        }
+
+    @Test
     fun networkGenerationChangeTriggers1500msExemptReconnectUpToTwice() =
         runBlocking {
             val dir = Files.createTempDirectory("komi-dl-netgen-ok").toFile()

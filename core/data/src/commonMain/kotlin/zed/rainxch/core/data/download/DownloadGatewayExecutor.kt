@@ -27,7 +27,7 @@ import java.io.IOException
 import java.io.OutputStream
 
 // Executes resumable downloads through NetworkGateway BulkTransfer leases with explicit
-// redirect-hop isolation, immediate lease release on stream close, 3-tier stall watchdog,
+// redirect-hop isolation, immediate lease release on stream close, a stall watchdog,
 // and pre-lease zombie file-key locking.
 @Suppress("TooManyFunctions", "TooGenericExceptionCaught", "LongParameterList", "ReturnCount", "LargeClass")
 class DownloadGatewayExecutor(
@@ -193,7 +193,7 @@ class DownloadGatewayExecutor(
         isCancelled: () -> Boolean,
     ): Exception? {
         currentCoroutineContext().ensureActive()
-        val maxAttempts = if (request.hasNextRoute) 1 else MAX_CONTROLLED_ATTEMPTS
+        val maxAttempts = if (request.hasNextRoute && !state.movedForwardInAttempt) 1 else MAX_CONTROLLED_ATTEMPTS
         if (isCancelled() || state.errorAttempts + 1 >= maxAttempts) {
             Logger.e(error) { "Download failed after ${state.errorAttempts + 1} controlled attempt(s)" }
             return error
@@ -219,6 +219,7 @@ class DownloadGatewayExecutor(
         val resumeFrom = DownloadTransferSupport.preparePartialForAttempt(files, stored, request.identity)
         state.lastResumeFrom = resumeFrom
         state.bytesReceivedInAttempt = 0L
+        state.movedForwardInAttempt = false
         state.lastHttpStatus = null
         state.lastHopHost = GatewayNetworkRunner.extractHost(request.initialUrl, UNKNOWN_HOST)
         if (DownloadTransferSupport.tryReuseCompletedFile(files, request.identity, digestVerifier, emit)) return
@@ -574,11 +575,14 @@ class DownloadGatewayExecutor(
                 onLocalOpenFailure = { targetFiles, error ->
                     switchToInternalOnOpenFailure(request, targetFiles, error)
                 },
-                onChunkWritten = { bytesRead -> state.bytesReceivedInAttempt += bytesRead },
+                onChunkWritten = { bytesRead ->
+                    state.bytesReceivedInAttempt += bytesRead
+                    state.onPositionReached(base + state.bytesReceivedInAttempt)
+                },
             )
         if (DownloadTransferSupport.isIncompleteDownload(written, total)) {
             throw HopClassifiedFailure(
-                AdapterSignal.HardFail("incomplete_download", isConnectivityError = true),
+                state.transferFailureSignal("incomplete_download"),
                 IOException("Incomplete download: got $written of $total bytes"),
             )
         }
@@ -633,7 +637,7 @@ class DownloadGatewayExecutor(
         val reason = error::class.simpleName.orEmpty().ifEmpty { "downloadIoError" }
         gateway?.reportSignal(
             egress = egress,
-            signal = AdapterSignal.HardFail(reason = reason, isConnectivityError = true),
+            signal = state.transferFailureSignal(reason),
             context = context,
         )
         return error
@@ -695,10 +699,10 @@ class DownloadGatewayExecutor(
             StallInterruptReason.StallTimeout -> {
                 gateway?.reportSignal(
                     egress = egress,
-                    signal = AdapterSignal.HardFail(REASON_STALL_TIMEOUT, isConnectivityError = true),
+                    signal = state.transferFailureSignal(REASON_STALL_TIMEOUT),
                     context = context,
                 )
-                IOException("Download stalled for ${stallWatchdog?.normalStallTimeoutMs ?: 0L}ms", error)
+                IOException("Download stalled", error)
             }
         }
 

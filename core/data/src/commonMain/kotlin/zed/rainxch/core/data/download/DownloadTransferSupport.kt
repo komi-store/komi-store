@@ -161,7 +161,25 @@ internal class RetryBudgetState {
     var lastHopHost: String = ""
     var lastResumeFrom: Long = 0L
     var bytesReceivedInAttempt: Long = 0L
+    var movedForwardInAttempt: Boolean = false
     var lastHttpStatus: Int? = null
+    private var furthestPosition: Long = 0L
+
+    // Only bytes past the furthest point count: a server that starts over every time still runs out of attempts.
+    fun onPositionReached(position: Long) {
+        if (position <= furthestPosition) return
+        furthestPosition = position
+        movedForwardInAttempt = true
+        errorAttempts = 0
+    }
+
+    // A host that delivered new bytes is alive, so a drop in the middle does not count towards its suspension.
+    fun transferFailureSignal(reason: String): AdapterSignal =
+        if (movedForwardInAttempt) {
+            AdapterSignal.SoftGlitch(reason)
+        } else {
+            AdapterSignal.HardFail(reason, isConnectivityError = true)
+        }
 }
 
 internal class PartialRestart : Exception()
