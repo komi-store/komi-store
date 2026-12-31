@@ -542,6 +542,8 @@ class FeedViewModel(
     }
 
     private fun cancelPendingReads() {
+        // A platform change has already emptied the list, so without its reload Explore would stay empty.
+        if (loadJob?.isActive == true && feedRepos.isEmpty()) pendingPlatformDirty = true
         loadJob?.cancel()
         loadJob = null
         pageJob?.cancel()

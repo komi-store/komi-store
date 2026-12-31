@@ -284,6 +284,58 @@ class BackgroundTabDirtyDeferralTest {
         }
 
     @Test
+    fun leavingWhileThePlatformChangeLoadsReloadsOnReturn() =
+        runBlocking {
+            val requestedPlatforms = CopyOnWriteArrayList<DiscoveryPlatform>()
+            val feedRepo =
+                object : FeedRepository {
+                    override suspend fun getFeed(
+                        platform: DiscoveryPlatform,
+                        page: Int,
+                        forceRefresh: Boolean,
+                    ): Result<FeedPage> {
+                        requestedPlatforms += platform
+                        if (requestedPlatforms.size == 2) delay(60_000L)
+                        return Result.success(FeedPage(items = listOf(repo(1L)), page = page, hasMore = false, rotation = "r1"))
+                    }
+
+                    override suspend fun markShown(repoIds: List<Long>) = Unit
+                }
+            val filterStore = InMemoryFilterStore()
+            val vm = createFeedViewModel(feedRepo, filterStore, FakeSceneRegistry())
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoading || vm.state.value.repos.size != 1) delay(10L)
+                }
+
+                filterStore.setPlatform(DiscoveryPlatform.Linux)
+                withTimeout(5_000L) {
+                    while (requestedPlatforms.size < 2) delay(10L)
+                }
+                vm.onSceneInvisible()
+                assertTrue(
+                    vm.state.value.repos
+                        .isEmpty(),
+                )
+
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (vm.state.value.repos.size != 1) delay(10L)
+                }
+                assertEquals(
+                    listOf(DiscoveryPlatform.All, DiscoveryPlatform.Linux, DiscoveryPlatform.Linux),
+                    requestedPlatforms.toList(),
+                )
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
     fun aFailedNextPageKeepsTheCardsShowsAnErrorAndLoadsOnRetry() =
         runBlocking {
             val requestedPages = CopyOnWriteArrayList<Int>()
