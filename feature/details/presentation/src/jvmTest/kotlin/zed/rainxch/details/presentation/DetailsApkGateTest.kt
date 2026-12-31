@@ -46,6 +46,7 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
@@ -181,6 +182,36 @@ class DetailsApkGateTest {
             }
         }
 
+    @Test
+    fun aFailedDownloadNeverShowsTheInternalText() =
+        runBlocking {
+            val env =
+                buildEnv(
+                    installed = sampleInstalledApp(pkg = "com.acme.demo", version = "v1.0.0", code = 100L, isUpdate = true),
+                    apkInfo = ApkPackageInfo("com.acme.demo", "2.0.0", 200L, "Demo", null),
+                    packageMismatchOnUpdate = false,
+                    enqueuedAs = {
+                        it.copy(
+                            stage = DownloadStage.Failed,
+                            errorMessage = "offlineSuspended",
+                            failureCode = FailureCode.NetworkUnreachable,
+                        )
+                    },
+                )
+            val collectJob = launch { env.vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { env.vm.state.first { it.selectedRelease != null && it.installedApp != null } }
+                env.vm.onAction(DetailsAction.UpdateApp)
+
+                val failed =
+                    withTimeout(5_000L) { env.vm.state.first { st -> st.installLogs.any { it.result is LogResult.Error } } }
+                assertTrue(failed.installLogs.none { it.result == LogResult.Error("offlineSuspended") })
+            } finally {
+                collectJob.cancel()
+                env.store.clear()
+            }
+        }
+
     private class TestEnv(
         val vm: DetailsViewModel,
         val store: ViewModelStore,
@@ -197,6 +228,7 @@ class DetailsApkGateTest {
         packageMismatchOnUpdate: Boolean,
         releaseTag: String = "v2.0.0",
         installOutcome: InstallOutcome = InstallOutcome.COMPLETED,
+        enqueuedAs: (OrchestratedDownload) -> OrchestratedDownload = { it },
     ): TestEnv {
         val enqueuedSpec = CompletableDeferred<DownloadSpec>()
         val installInvoked = CompletableDeferred<Unit>()
@@ -228,7 +260,7 @@ class DetailsApkGateTest {
                 }
             }
         val dismissed = ConcurrentLinkedQueue<String>()
-        val orchestrator = stubOrchestrator(downloadFlow, enqueuedSpec, lastSpec, dismissed)
+        val orchestrator = stubOrchestrator(downloadFlow, enqueuedSpec, lastSpec, dismissed, enqueuedAs)
         val installer = stubInstaller(installCalls, installInvoked, installOutcome)
         val (vm, store) = createViewModel(installedRepo, installManager, orchestrator, installer, releaseTag)
         return TestEnv(vm, store, enqueuedSpec, installInvoked, installCalls, downloadFlow, dismissed)
@@ -374,6 +406,7 @@ class DetailsApkGateTest {
         enqueuedSpec: CompletableDeferred<DownloadSpec>,
         lastSpec: AtomicReference<DownloadSpec?>,
         dismissed: Queue<String>,
+        enqueuedAs: (OrchestratedDownload) -> OrchestratedDownload,
     ): DownloadOrchestrator =
         object : DownloadOrchestrator {
             override val downloads: StateFlow<Map<String, OrchestratedDownload>> = flow
@@ -401,7 +434,7 @@ class DetailsApkGateTest {
                         stage = DownloadStage.AwaitingInstall,
                         progressPercent = 100,
                     )
-                flow.value = mapOf(spec.packageName to ready)
+                flow.value = mapOf(spec.packageName to enqueuedAs(ready))
                 return spec.packageName
             }
 

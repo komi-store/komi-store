@@ -1734,7 +1734,10 @@ class AppsViewModel(
                                 if (target.fromStoredMatch) storedMatchFailures += app.packageName
                                 updateAppState(
                                     app.packageName,
-                                    UpdateState.Error(orchestratorResult.message ?: getString(Res.string.download_failed), orchestratorResult.reason),
+                                    UpdateState.Error(
+                                        orchestratorResult.message ?: getString(Res.string.download_failed),
+                                        orchestratorResult.reason,
+                                    ),
                                 )
                                 return@launch
                             }
@@ -2238,9 +2241,6 @@ class AppsViewModel(
 
     private suspend fun Throwable.toInstallErrorMessage(): String = getString(installFailureReason.messageResource)
 
-    private suspend fun OrchestratedDownload.explainFailure(): String? =
-        failureCode.downloadFailureResource()?.let { getString(it) } ?: errorMessage
-
     private suspend fun waitForOrchestratorReady(
         packageName: String,
         onProgress: (Int) -> Unit,
@@ -2266,7 +2266,7 @@ class AppsViewModel(
 
             terminal.stage == OrchestratorStage.AwaitingInstall -> {
                 terminal.filePath?.let { OrchestratorResult.Ready(it, terminal) }
-                    ?: OrchestratorResult.Failed("Downloaded file path missing")
+                    ?: OrchestratorResult.Failed(message = null)
             }
 
             terminal.stage == OrchestratorStage.Completed -> {
@@ -2274,7 +2274,7 @@ class AppsViewModel(
             }
 
             terminal.stage == OrchestratorStage.Failed -> {
-                OrchestratorResult.Failed(terminal.explainFailure(), terminal.installFailureReason)
+                OrchestratorResult.Failed(getString(terminal.failureCode.downloadFailureResource()), terminal.installFailureReason)
             }
 
             else -> {

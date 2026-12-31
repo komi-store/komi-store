@@ -450,6 +450,14 @@ class DefaultDownloadOrchestrator(
                 markFailed(spec.packageName, onlyId = id, failureCode = e.downloadFailureCode(spec))
                 return null
             }
+        return verifyFetched(spec, effectiveSpec, id)
+    }
+
+    private suspend fun verifyFetched(
+        spec: DownloadSpec,
+        effectiveSpec: DownloadSpec,
+        id: String,
+    ): VerifiedDownload? {
         val effectiveScopedName = AssetFileName.scoped(effectiveSpec.repoOwner, effectiveSpec.repoName, effectiveSpec.asset.name)
         val filePath =
             (

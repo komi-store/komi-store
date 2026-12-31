@@ -2483,7 +2483,7 @@ class DetailsViewModel(
             assetName = entry.assetName,
             size = entry.assetSize,
             tag = entry.releaseTag,
-            result = if (savedPath != null) LogResult.Downloaded else Error(null),
+            result = if (savedPath != null) LogResult.Downloaded else Error(getString(entry.failureCode.downloadFailureResource())),
         )
         val message =
             if (savedPath != null) {
@@ -2920,9 +2920,11 @@ class DetailsViewModel(
         }
     }
 
-    // Says why the file is gone and offers sign-in when only GitHub itself could name the current one.
+    // Says why the download failed and offers sign-in when only GitHub itself could name the current file.
     private suspend fun explainFailure(entry: OrchestratedDownload): String? {
-        val explanation = entry.failureCode.downloadFailureResource()?.let { getString(it) } ?: return entry.errorMessage
+        val installReason = entry.installFailureReason
+        if (installReason != null || entry.gateConflict != null) return installReason?.let { getString(it.messageResource) }
+        val explanation = getString(entry.failureCode.downloadFailureResource())
         if (entry.failureCode == FailureCode.AuthRequired) {
             _state.update { it.copy(accessNotice = GatewayAccessNotice.AuthRequired) }
         }

@@ -25,7 +25,6 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
-import zed.rainxch.githubstore.core.presentation.res.download_failed
 import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
 import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
@@ -113,36 +112,36 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
         }
 
         DownloadStage.Failed -> {
-            val message =
-                when (val conflict = gateConflict) {
-                    is ApkInstallDecision.PackageMismatch -> {
-                        stringResource(
-                            Res.string.update_package_mismatch,
-                            conflict.actualPackageName,
-                            conflict.expectedPackageName,
-                        )
-                    }
-
-                    is ApkInstallDecision.SignerConflict -> {
-                        stringResource(Res.string.update_signing_key_mismatch)
-                    }
-
-                    is ApkInstallDecision.VersionCodeDowngrade -> {
-                        stringResource(Res.string.update_downgrade_blocked)
-                    }
-
-                    ApkInstallDecision.Proceed, null -> {
-                        installFailureReason?.let { stringResource(it.messageResource) }
-                            ?: failureCode.downloadFailureResource()?.let { stringResource(it) }
-                            ?: errorMessage
-                            ?: stringResource(Res.string.download_failed)
-                    }
-                }
-            stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
+            stringResource(Res.string.error_with_message, failureText()) to LibraryStatusTone.Error
         }
 
         DownloadStage.Completed, DownloadStage.Cancelled -> {
             versionText(installedVersion) to LibraryStatusTone.Plain
+        }
+    }
+
+@Composable
+private fun OrchestratedDownload.failureText(): String =
+    when (val conflict = gateConflict) {
+        is ApkInstallDecision.PackageMismatch -> {
+            stringResource(
+                Res.string.update_package_mismatch,
+                conflict.actualPackageName,
+                conflict.expectedPackageName,
+            )
+        }
+
+        is ApkInstallDecision.SignerConflict -> {
+            stringResource(Res.string.update_signing_key_mismatch)
+        }
+
+        is ApkInstallDecision.VersionCodeDowngrade -> {
+            stringResource(Res.string.update_downgrade_blocked)
+        }
+
+        ApkInstallDecision.Proceed, null -> {
+            installFailureReason?.let { stringResource(it.messageResource) }
+                ?: stringResource(failureCode.downloadFailureResource())
         }
     }
 

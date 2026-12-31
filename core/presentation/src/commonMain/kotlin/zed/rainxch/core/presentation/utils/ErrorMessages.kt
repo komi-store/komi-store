@@ -10,6 +10,8 @@ import zed.rainxch.core.domain.scheduling.GatewayFailure
 import zed.rainxch.core.domain.system.InstallFailedException
 import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.download_failed
+import zed.rainxch.githubstore.core.presentation.res.download_file_damaged
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone
 import zed.rainxch.githubstore.core.presentation.res.download_file_gone_sign_in
 import zed.rainxch.githubstore.core.presentation.res.download_mirror_failed
@@ -18,6 +20,7 @@ import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_messa
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_host
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
+import zed.rainxch.githubstore.core.presentation.res.install_failed_storage
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
 import java.io.IOException
@@ -154,12 +157,16 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
     }
 }
 
-fun FailureCode?.downloadFailureResource(): StringResource? =
+fun FailureCode?.downloadFailureResource(): StringResource =
     when (this) {
         FailureCode.AuthRequired -> Res.string.download_file_gone_sign_in
         FailureCode.AssetExpired -> Res.string.download_file_gone
         FailureCode.MirrorFailed -> Res.string.download_mirror_failed
-        else -> null
+        FailureCode.ChecksumMismatch -> Res.string.download_file_damaged
+        FailureCode.NetworkUnreachable -> Res.string.reviews_error_network
+        FailureCode.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+        FailureCode.InsufficientStorage -> Res.string.install_failed_storage
+        else -> Res.string.download_failed
     }
 
 private suspend fun GatewayAccessNotice.CooldownActive.toCountdownMessage(): String? {
