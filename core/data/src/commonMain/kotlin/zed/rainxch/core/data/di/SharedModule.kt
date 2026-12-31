@@ -85,6 +85,7 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.system.AppVersionInfo
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.FileLocationsProvider
@@ -142,6 +143,7 @@ val coreModule =
                 fileKeyLock = get(),
                 customFolderDownloads = get(),
                 filesInUse = getOrNull(),
+                isLibraryTemporary = { get<DatabaseRecoverySource>().isTemporarySession },
             )
         }
 

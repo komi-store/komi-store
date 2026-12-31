@@ -58,11 +58,11 @@ class CacheRepositoryImpl(
     private suspend fun clearableSizeBytes(): Long = clearableFiles().sumOf { it.length() }
 
     private suspend fun clearableFiles(): List<File> {
-        // A stand-in library is empty and cannot say which files still wait to be installed.
-        if (isLibraryTemporary()) return emptyList()
         // Listed first, so that a download that finishes meanwhile is not in the list.
         val files = (fileLocationsProvider.clearableFiles() + customFolderDownloads.paths()).distinct().map(::File)
         val namesInUse = namesInUse()
+        // A stand-in library is empty and cannot say which files still wait. Only the read above tells which one is open.
+        if (isLibraryTemporary()) return emptyList()
         return files.filter { file ->
             val name = PartialNaming.assetNameOfMeta(file.name) ?: PartialNaming.assetNameOfPart(file.name) ?: file.name
             val folder = file.absoluteFile.parentFile
