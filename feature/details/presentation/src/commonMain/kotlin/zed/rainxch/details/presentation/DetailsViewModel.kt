@@ -1111,10 +1111,12 @@ class DetailsViewModel(
                         packageName = app.packageName,
                         enabled = newValue,
                     )
+                    val isAnswered = isChannelAnsweredByFreshList(app.packageName)
                     val releases = _state.value.allReleases
                     if (releases.isNotEmpty()) {
                         applyChannelToggleWithReleases(app = app, includePreReleases = newValue, releases = releases)
-                    } else {
+                    }
+                    if (!isAnswered) {
                         installedAppsRepository.checkForUpdates(
                             packageName = app.packageName,
                             demand = TaskDemand.ForegroundNeeded,
@@ -1129,6 +1131,17 @@ class DetailsViewModel(
             }
     }
 
+    // Without a connection the list on screen is an old copy, and that must not decide about a known update.
+    private suspend fun isChannelAnsweredByFreshList(packageName: String): Boolean {
+        val fresh =
+            _state.value.repository
+                ?.let { detailsRepository.getCachedReleases(it.owner.login, it.name, sourceHostParam) }
+                ?.takeIf { nowEpochMs() - it.cachedAtEpochMs < RELEASES_REVALIDATE_MIN_AGE_MS }
+                ?: return false
+        installedAppsRepository.checkForUpdatesWithReleases(packageName, fresh.releases)
+        return installedAppsRepository.getAppByPackage(packageName)?.lastCheckedAt != 0L
+    }
+
     private fun toggleDetectAssetRebuilds() {
         val app = _state.value.installedApp ?: return
         val newValue = !app.detectAssetRebuildsInRelease
@@ -1138,13 +1151,6 @@ class DetailsViewModel(
                     packageName = app.packageName,
                     enabled = newValue,
                 )
-                val releases = _state.value.allReleases
-                if (releases.isNotEmpty()) {
-                    installedAppsRepository.checkForUpdatesWithReleases(
-                        packageName = app.packageName,
-                        releases = releases,
-                    )
-                }
                 val refreshed =
                     installedAppsRepository.getAppByPackage(app.packageName)
                         ?: app.copy(detectAssetRebuildsInRelease = newValue)
@@ -1152,7 +1158,7 @@ class DetailsViewModel(
                 val result =
                     runCatching { installedAppsRepository.getUpdateCheckResult(app.packageName) }
                         .getOrNull()
-                if (result?.availability is UpdateAvailability.Unknown) {
+                if (refreshed.isRecheckPending || result?.availability is UpdateAvailability.Unknown) {
                     _events.send(DetailsEvent.OnMessage(getString(Res.string.apps_recheck_pending)))
                 }
             } catch (e: CancellationException) {
@@ -1169,10 +1175,6 @@ class DetailsViewModel(
         includePreReleases: Boolean,
         releases: List<GithubRelease>,
     ) {
-        installedAppsRepository.checkForUpdatesWithReleases(
-            packageName = app.packageName,
-            releases = releases,
-        )
         val refreshed = installedAppsRepository.getAppByPackage(app.packageName) ?: app
         val target =
             releases.updateTargetOf(refreshed)

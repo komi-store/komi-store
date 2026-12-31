@@ -163,7 +163,7 @@ class DetailsChannelToggleTest {
         runBlocking {
             val initial = sampleInstalledApp(version = "v1.0.0", includePreReleases = false)
             val env =
-                buildEnv(releases = emptyList(), initialApp = initial, autoLoadSections = false) { app, enabled ->
+                buildEnv(emptyList(), initialApp = initial, autoLoadSections = false, listReadAt = null) { app, enabled ->
                     app.copy(includePreReleases = enabled)
                 }
             val collectJob = launch { env.vm.state.collect {} }
@@ -173,6 +173,32 @@ class DetailsChannelToggleTest {
                 val demand = withTimeout(5_000L) { env.probes.fallbackCheckDemand.await() }
                 assertEquals(TaskDemand.ForegroundNeeded, demand)
                 assertEquals(true, env.probes.fallbackUserInitiated.get())
+                assertEquals(0, env.probes.withReleasesCalls.get())
+                assertEquals(1, env.probes.directCheckCalls.get())
+            } finally {
+                collectJob.cancel()
+                env.store.clear()
+            }
+        }
+
+    @Test
+    fun toggleIncludeBetasDoesNotJudgeTheUpdateWithAnOldList() =
+        runBlocking {
+            val stable = sampleRelease(id = 10L, tag = "v1.0.0", isPrerelease = false, publishedAt = "2026-01-01T00:00:00Z")
+            val beta = sampleRelease(id = 20L, tag = "v2.0.0-beta.1", isPrerelease = true, publishedAt = "2026-02-01T00:00:00Z")
+            val initial = sampleInstalledApp(version = "v1.0.0", includePreReleases = false)
+            val env =
+                buildEnv(listOf(beta, stable), initialApp = initial, autoLoadSections = true, listReadAt = 0L) { app, _ -> app }
+            val collectJob = launch { env.vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    env.vm.state.first { it.allReleases.size == 2 && it.installedApp != null }
+                }
+                env.vm.onAction(DetailsAction.ToggleIncludeBetas)
+
+                withTimeout(5_000L) { env.probes.fallbackCheckDemand.await() }
+                val shown = withTimeout(5_000L) { env.vm.state.first { it.selectedRelease?.id == beta.id } }
+                assertEquals(true, shown.installedApp?.includePreReleases)
                 assertEquals(0, env.probes.withReleasesCalls.get())
                 assertEquals(1, env.probes.directCheckCalls.get())
             } finally {
@@ -199,12 +225,13 @@ class DetailsChannelToggleTest {
         releases: List<GithubRelease>,
         initialApp: InstalledApp,
         autoLoadSections: Boolean,
+        listReadAt: Long? = System.currentTimeMillis(),
         onToggleCheck: (InstalledApp, Boolean) -> InstalledApp,
     ): TestEnv {
         val probes = ToggleProbes()
         val appFlow = MutableStateFlow(listOf(initialApp))
 
-        val detailsRepo = fakeDetailsRepo(releases, probes.detailsAllReleasesCalls)
+        val detailsRepo = fakeDetailsRepo(releases, listReadAt, probes.detailsAllReleasesCalls)
         val installedRepo =
             object : InstalledAppsRepository by proxyStub(InstalledAppsRepository::class.java) {
                 override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = appFlow
@@ -218,7 +245,10 @@ class DetailsChannelToggleTest {
                     packageName: String,
                     enabled: Boolean,
                 ) {
-                    appFlow.value = appFlow.value.map { if (it.packageName == packageName) it.copy(includePreReleases = enabled) else it }
+                    appFlow.value =
+                        appFlow.value.map {
+                            if (it.packageName == packageName) it.copy(includePreReleases = enabled, lastCheckedAt = 0L) else it
+                        }
                 }
 
                 override suspend fun checkForUpdatesWithReleases(
@@ -228,7 +258,11 @@ class DetailsChannelToggleTest {
                     probes.withReleasesCalls.incrementAndGet()
                     appFlow.value =
                         appFlow.value.map {
-                            if (it.packageName == packageName) onToggleCheck(it, it.includePreReleases) else it
+                            if (it.packageName == packageName) {
+                                onToggleCheck(it, it.includePreReleases).copy(lastCheckedAt = 2L)
+                            } else {
+                                it
+                            }
                         }
                     return true
                 }
@@ -250,6 +284,7 @@ class DetailsChannelToggleTest {
 
     private fun fakeDetailsRepo(
         releases: List<GithubRelease>,
+        listReadAt: Long?,
         allReleasesCalls: AtomicInteger,
     ): DetailsRepository =
         object : DetailsRepository by proxyStub(DetailsRepository::class.java) {
@@ -283,7 +318,7 @@ class DetailsChannelToggleTest {
                 owner: String,
                 repo: String,
                 sourceHost: String?,
-            ): CachedReleases? = null
+            ): CachedReleases? = listReadAt?.let { CachedReleases(releases, it) }
 
             override suspend fun getReadme(
                 owner: String,
