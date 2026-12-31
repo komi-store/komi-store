@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.download.CustomFolderDownloads
 import zed.rainxch.core.data.download.DownloadFileKeyLock
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -29,6 +30,7 @@ class CacheRepositoryImpl(
     private val downloadOrchestrator: DownloadOrchestrator,
     private val fileKeyLock: DownloadFileKeyLock,
     private val customFolderDownloads: CustomFolderDownloads,
+    private val filesInUse: FilesInUse? = null,
     private val deleteFile: (File) -> Boolean = { it.delete() },
 ) : CacheRepository {
     private val refresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -55,24 +57,26 @@ class CacheRepositoryImpl(
     private suspend fun clearableSizeBytes(): Long = clearableFiles().sumOf { it.length() }
 
     private suspend fun clearableFiles(): List<File> {
+        // Listed first, so that a download that finishes meanwhile is not in the list.
+        val files = (fileLocationsProvider.clearableFiles() + customFolderDownloads.paths()).distinct().map(::File)
         val namesInUse = namesInUse()
-        return (fileLocationsProvider.clearableFiles() + customFolderDownloads.paths())
-            .distinct()
-            .map(::File)
-            .filter { file ->
-                val name = PartialNaming.assetNameOfMeta(file.name) ?: PartialNaming.assetNameOfPart(file.name) ?: file.name
-                val folder = file.absoluteFile.parentFile
-                folder != null &&
-                    file.isFile &&
-                    name !in namesInUse &&
-                    !fileKeyLock.isLocked(DownloadFileKeyLock.fileKey(folder, name))
-            }
+        return files.filter { file ->
+            val name = PartialNaming.assetNameOfMeta(file.name) ?: PartialNaming.assetNameOfPart(file.name) ?: file.name
+            val folder = file.absoluteFile.parentFile
+            folder != null &&
+                file.isFile &&
+                name !in namesInUse &&
+                !fileKeyLock.isLocked(DownloadFileKeyLock.fileKey(folder, name))
+        }
     }
 
+    // The library is read last: a file leaves the other two only after its row names it.
     private suspend fun namesInUse(): Set<String> {
-        val waiting = installedAppsDao.getAllInstalledApps().first().mapNotNull { it.pendingInstallFilePath }
         val unfinished = downloadOrchestrator.downloads.value.values.filter { it.stage !in FINISHED_STAGES }
+        val withoutEntry = filesInUse?.names().orEmpty()
+        val waiting = installedAppsDao.getAllInstalledApps().first().mapNotNull { it.pendingInstallFilePath }
         return buildSet {
+            addAll(withoutEntry)
             waiting.forEach { add(File(it).name) }
             unfinished.forEach { download ->
                 add(AssetFileName.scoped(download.repoOwner, download.repoName, download.assetName))

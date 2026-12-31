@@ -27,6 +27,7 @@ import zed.rainxch.core.data.download.DownloadAttemptSnapshot
 import zed.rainxch.core.data.download.DownloadDiagnostics
 import zed.rainxch.core.data.download.DownloadFailureException
 import zed.rainxch.core.data.download.DownloadFailureKind
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.MirrorRewriter
 import zed.rainxch.core.data.network.ProxyManager
@@ -108,6 +109,7 @@ class DefaultDownloadOrchestrator(
     private val targetResolver: DownloadTargetResolver? = null,
     private val packageMonitor: PackageMonitor? = null,
     private val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
+    private val filesInUse: FilesInUse? = null,
 ) : DownloadOrchestrator,
     SystemInstallReconciler {
     private companion object {
@@ -420,6 +422,7 @@ class DefaultDownloadOrchestrator(
             }
 
             InstallPolicy.ExternalHandoff -> {
+                filesInUse?.keep(verified.filePath, FilesInUse.HANDED_TO_ANOTHER_INSTALLER)
                 updateEntry(spec.packageName, onlyId = id) {
                     it.copy(stage = DownloadStage.AwaitingInstall, filePath = verified.filePath)
                 }
@@ -1071,6 +1074,7 @@ class DefaultDownloadOrchestrator(
             markFailed(spec.packageName, e.message, onlyId = id)
             return
         }
+        if (existingRow == null) filesInUse?.keep(filePath, FilesInUse.READY_TO_INSTALL)
         deleteSupersededParkedFile(previousParkedPath, filePath)
         if (notify) {
             pendingInstallNotifier.notifyPending(
@@ -1295,6 +1299,7 @@ class DefaultDownloadOrchestrator(
             }
 
             if (entry.stage == DownloadStage.AwaitingInstall) {
+                entry.filePath?.let { filesInUse?.release(it) }
                 // Cancelling the park must drop the parked identity and its start time too:
                 // a leftover would be adopted by the next unrelated install.
                 try {

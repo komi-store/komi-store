@@ -10,6 +10,7 @@ import zed.rainxch.core.data.diagnostics.AndroidDiagnosticSink
 import zed.rainxch.core.data.download.AndroidDownloadStoragePreflight
 import zed.rainxch.core.data.download.DefaultDownloadTargetResolver
 import zed.rainxch.core.data.download.DownloadStoragePreflight
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.local.data_store.createAnnouncementsDataStore
 import zed.rainxch.core.data.local.data_store.createDataStore
 import zed.rainxch.core.data.local.db.AppDatabase
@@ -114,6 +115,18 @@ actual val corePlatformModule =
                 storagePreflight = get(),
                 atomicFileFinalizer = get(),
                 proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DOWNLOAD),
+            )
+        }
+
+        // Android only: a desktop download stops waiting when the app is closed.
+        single {
+            FilesInUse(
+                ksafe =
+                    get(
+                        qualifier =
+                            org.koin.core.qualifier
+                                .named("prefs"),
+                    ),
             )
         }
 

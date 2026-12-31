@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.services
 
+import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
@@ -163,6 +165,44 @@ class DownloadLifecycleTest {
         }
 
     @Test
+    fun the_waiting_file_of_a_new_app_is_kept_until_the_download_is_cancelled() =
+        withFilesInUse { filesInUse ->
+            val orchestrator = orchestrator(FileWritingSource(dir), filesInUse)
+
+            orchestrator.enqueue(spec())
+            awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+            orchestrator.dismiss(PACKAGE)
+            assertEquals(setOf(FILE_NAME), filesInUse.names())
+
+            orchestrator.enqueue(spec())
+            awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+            orchestrator.cancel(PACKAGE)
+            assertEquals(emptySet(), filesInUse.names())
+        }
+
+    @Test
+    fun a_file_handed_to_another_installer_is_kept_after_its_entry_is_gone() =
+        withFilesInUse { filesInUse ->
+            val orchestrator = orchestrator(FileWritingSource(dir), filesInUse)
+
+            orchestrator.enqueue(spec().copy(installPolicy = InstallPolicy.ExternalHandoff))
+            awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+            orchestrator.dismiss(PACKAGE)
+
+            assertEquals(setOf(FILE_NAME), filesInUse.names())
+        }
+
+    private fun withFilesInUse(block: suspend CoroutineScope.(FilesInUse) -> Unit) =
+        runBlocking {
+            val ksafe = KSafe(fileName = "files_in_use", baseDir = dir)
+            try {
+                block(FilesInUse(ksafe))
+            } finally {
+                ksafe.close()
+            }
+        }
+
+    @Test
     fun delete_task_removes_a_finished_file() =
         runBlocking {
             val orchestrator = orchestrator(FileWritingSource(dir))
@@ -194,19 +234,22 @@ class DownloadLifecycleTest {
             assertEquals(2, source.calls)
         }
 
-    private fun CoroutineScope.orchestrator(source: FileWritingSource) =
-        DefaultDownloadOrchestrator(
-            downloader = DirDownloader(dir),
-            multiSourceDownloader = source,
-            assetSourceRefetcher = StubAssetSourceRefetcher,
-            digestVerifier = UnusedVerifier,
-            installer = HandOffInstaller,
-            installedAppsRepository = FakeInstalledAppsRepository(),
-            pendingInstallNotifier = StubNotifier,
-            appScope = this,
-            systemInstallSerializer = StubInstallSerializer,
-            tokenStore = FakeTokenStore(),
-        )
+    private fun CoroutineScope.orchestrator(
+        source: FileWritingSource,
+        filesInUse: FilesInUse? = null,
+    ) = DefaultDownloadOrchestrator(
+        downloader = DirDownloader(dir),
+        multiSourceDownloader = source,
+        assetSourceRefetcher = StubAssetSourceRefetcher,
+        digestVerifier = UnusedVerifier,
+        installer = HandOffInstaller,
+        installedAppsRepository = FakeInstalledAppsRepository(),
+        pendingInstallNotifier = StubNotifier,
+        appScope = this,
+        systemInstallSerializer = StubInstallSerializer,
+        tokenStore = FakeTokenStore(),
+        filesInUse = filesInUse,
+    )
 
     private suspend fun awaitStage(
         orchestrator: DefaultDownloadOrchestrator,
@@ -365,6 +408,7 @@ class DownloadLifecycleTest {
 
     private companion object {
         const val PACKAGE = "org.schabi.newpipe"
+        const val FILE_NAME = "teamnewpipe_newpipe_newpipe_v0.29.1.apk"
         const val AWAIT_MS = 10_000L
         const val RELEASE_ID = 99L
     }

@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +28,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.services.root.RootServiceManager
 import zed.rainxch.core.domain.diagnostics.DiagnosticEvent
@@ -193,6 +195,42 @@ class AutoUpdateWorkerValidationTest {
             assertEquals(recordingRepository.lastUpdatedApp?.latestAssetUrl, "https://example.invalid/$ASSET_NAME")
             assertTrue(recordingRepository.lastUpdatedApp?.isPendingInstall == true)
             assertTrue(recordingRepository.lastUpdatedApp?.pendingInstallStartedAt != null)
+        }
+
+    @Test
+    fun theUpdateFileCountsAsInUseWhileTheWorkerChecksIt() =
+        runBlocking {
+            stopKoin()
+            val scopedName = AssetFileName.scoped("sample-owner", "sample", ASSET_NAME)
+            val filesInUse = FilesInUse(KSafe(context = context, fileName = "files_in_use_${System.nanoTime()}"))
+            var namesDuringCheck = emptySet<String>()
+            val verifier =
+                object : DigestVerifier by StreamDigestVerifier {
+                    override suspend fun verify(
+                        filePath: String,
+                        expectedDigest: String,
+                    ): String? {
+                        namesDuringCheck = filesInUse.names()
+                        return StreamDigestVerifier.verify(filePath, expectedDigest)
+                    }
+                }
+            startAutoUpdateKoin(
+                repo = RecordingInstalledAppsRepository(installedApp(declaredDigest)),
+                root = rootServiceManager,
+                downloaderOverride =
+                    CorruptedDownloader(
+                        payload = RELEASE_BYTES.toByteArray(),
+                        deliveredFile = File(context.cacheDir, scopedName),
+                    ),
+                digestVerifier = verifier,
+                filesInUse = filesInUse,
+            )
+
+            val _ = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertEquals(setOf(scopedName), namesDuringCheck)
+            assertEquals(1, installer.installs.size)
+            assertTrue(filesInUse.names().isEmpty(), "the name must be let go once the row holds the file")
         }
 
     @Test
@@ -479,6 +517,8 @@ class AutoUpdateWorkerValidationTest {
         installerType: InstallerType = InstallerType.ROOT,
         serializer: SystemInstallSerializer = NoOpSystemInstallSerializer,
         pendingNotifier: PendingInstallNotifier? = null,
+        digestVerifier: DigestVerifier = StreamDigestVerifier,
+        filesInUse: FilesInUse? = null,
     ) {
         stopKoin()
         startKoin {
@@ -487,13 +527,14 @@ class AutoUpdateWorkerValidationTest {
                     single<InstalledAppsRepository> { repo }
                     single<Installer> { installer }
                     single<Downloader> { downloaderOverride ?: downloader }
-                    single<DigestVerifier> { StreamDigestVerifier }
+                    single<DigestVerifier> { digestVerifier }
                     single<TweaksRepository> { StaticTweaksRepository(installerType) }
                     single<SystemInstallSerializer> { serializer }
                     single<RootServiceManager> { root }
                     if (refetcher != null) single<AssetSourceRefetcher> { refetcher }
                     if (reporter != null) single<DiagnosticReporter> { reporter }
                     if (pendingNotifier != null) single<PendingInstallNotifier> { pendingNotifier }
+                    if (filesInUse != null) single<FilesInUse> { filesInUse }
                 },
             )
         }
