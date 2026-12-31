@@ -48,51 +48,49 @@ fun DownloadDirectoryContent(
     val status = state.downloadDirectoryStatus
     val colors = LocalPersonality.current.colors
     val errorText = downloadDirectoryErrorText(state.downloadDirectoryError)
+    // Android has no folder to choose, so the row only appears when the app had to leave its usual folder.
+    val showDownloadFolder = !isAndroid() || status.isInternalFallbackActive
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SettingsGroup {
-            SettingsRow(
-                title = stringResource(Res.string.tweaks_download_directory_title),
-                subtitle = downloadDirectorySubtitle(status),
-                last = true,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KomiButton(
-                onClick = { picker(DownloadDirectoryPickTarget.DownloadDirectory) },
-                label = stringResource(Res.string.tweaks_download_directory_choose),
-                variant = KomiButtonVariant.Tonal,
-                size = KomiButtonSize.Sm,
-                enabled = !state.isSavingDownloadDirectory,
-            )
-            KomiButton(
-                onClick = { onAction(TweaksAction.OnResetDownloadDirectory) },
-                label = stringResource(Res.string.tweaks_download_directory_reset),
-                variant = KomiButtonVariant.Text,
-                size = KomiButtonSize.Sm,
-                enabled =
-                    !state.isSavingDownloadDirectory &&
-                        (status.configuredDirectory != null || status.isCustomDirectory),
-            )
-            if (status.isInternalFallbackActive) {
-                KomiButton(
-                    onClick = { onAction(TweaksAction.OnExitInternalDownloadFallback) },
-                    label = stringResource(Res.string.tweaks_download_directory_exit_fallback),
-                    variant = KomiButtonVariant.Text,
-                    size = KomiButtonSize.Sm,
-                    enabled = !state.isSavingDownloadDirectory,
+        if (showDownloadFolder) {
+            SettingsGroup {
+                SettingsRow(
+                    title = stringResource(Res.string.tweaks_download_directory_title),
+                    subtitle = downloadDirectorySubtitle(status),
+                    last = true,
                 )
             }
-        }
-        if (isAndroid()) {
-            KomiText(
-                text = stringResource(Res.string.tweaks_download_directory_android_note),
-                role = KomiTextRole.Caption,
-                color = colors.onSurfaceVariant,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (status.isInternalFallbackActive) {
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnExitInternalDownloadFallback) },
+                        label = stringResource(Res.string.tweaks_download_directory_exit_fallback),
+                        variant = KomiButtonVariant.Text,
+                        size = KomiButtonSize.Sm,
+                        enabled = !state.isSavingDownloadDirectory,
+                    )
+                } else {
+                    KomiButton(
+                        onClick = { picker(DownloadDirectoryPickTarget.DownloadDirectory) },
+                        label = stringResource(Res.string.tweaks_download_directory_choose),
+                        variant = KomiButtonVariant.Tonal,
+                        size = KomiButtonSize.Sm,
+                        enabled = !state.isSavingDownloadDirectory,
+                    )
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnResetDownloadDirectory) },
+                        label = stringResource(Res.string.tweaks_download_directory_reset),
+                        variant = KomiButtonVariant.Text,
+                        size = KomiButtonSize.Sm,
+                        enabled =
+                            !state.isSavingDownloadDirectory &&
+                                (status.configuredDirectory != null || status.isCustomDirectory),
+                    )
+                }
+            }
         }
         if (errorText != null) {
             KomiText(
