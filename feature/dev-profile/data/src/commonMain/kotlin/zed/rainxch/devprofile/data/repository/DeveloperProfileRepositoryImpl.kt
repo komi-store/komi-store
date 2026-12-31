@@ -47,6 +47,7 @@ import zed.rainxch.devprofile.data.mappers.toGitHubRepoResponse
 import zed.rainxch.devprofile.domain.model.ContributionCalendar
 import zed.rainxch.devprofile.domain.model.ContributionDay
 import zed.rainxch.devprofile.domain.model.DeveloperProfile
+import zed.rainxch.devprofile.domain.model.DeveloperRepositories
 import zed.rainxch.devprofile.domain.model.DeveloperRepository
 import zed.rainxch.devprofile.domain.repository.DeveloperProfileRepository
 
@@ -177,7 +178,7 @@ class DeveloperProfileRepositoryImpl(
             }
         }
 
-    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> {
+    override suspend fun getDeveloperRepositories(username: String): Result<DeveloperRepositories> {
         return withContext(Dispatchers.IO) {
             val signedIn = isSignedIn()
             try {
@@ -281,11 +282,12 @@ class DeveloperProfileRepositoryImpl(
                         deferredResults.awaitAll()
                     }
 
-                // One refused check leaves only its repo without release details. When all were refused the screen says why.
-                val refusal = processedRepos.firstOrNull()?.refusal
-                if (refusal != null && processedRepos.all { it.refusal != null }) throw refusal
-
-                Result.success(processedRepos.map { it.repository })
+                Result.success(
+                    DeveloperRepositories(
+                        repositories = processedRepos.map { it.repository },
+                        refusal = processedRepos.firstNotNullOfOrNull { it.refusal },
+                    ),
+                )
             } catch (e: RateLimitException) {
                 throw e
             } catch (e: CancellationException) {

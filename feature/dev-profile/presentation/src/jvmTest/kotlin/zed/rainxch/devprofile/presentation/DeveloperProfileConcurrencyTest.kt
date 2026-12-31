@@ -27,6 +27,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.devprofile.domain.model.ContributionCalendar
 import zed.rainxch.devprofile.domain.model.DeveloperProfile
+import zed.rainxch.devprofile.domain.model.DeveloperRepositories
 import zed.rainxch.devprofile.domain.model.DeveloperRepository
 import zed.rainxch.devprofile.domain.repository.DeveloperProfileRepository
 import java.lang.reflect.Proxy
@@ -77,8 +78,8 @@ class DeveloperProfileConcurrencyTest {
                         )
                     }
 
-                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> =
-                        Result.success(emptyList())
+                    override suspend fun getDeveloperRepositories(username: String): Result<DeveloperRepositories> =
+                        Result.success(DeveloperRepositories(emptyList()))
 
                     override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> =
                         Result.failure(UnsupportedOperationException())
@@ -154,7 +155,7 @@ class DeveloperProfileConcurrencyTest {
                             ),
                         )
 
-                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> {
+                    override suspend fun getDeveloperRepositories(username: String): Result<DeveloperRepositories> {
                         val call = repoScanCalls.incrementAndGet()
                         if (call == 1) {
                             firstScanEntered.complete(Unit)
@@ -166,7 +167,7 @@ class DeveloperProfileConcurrencyTest {
                             }
                         }
                         secondScanDone.complete(Unit)
-                        return Result.success(emptyList())
+                        return Result.success(DeveloperRepositories(emptyList()))
                     }
 
                     override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> =
@@ -270,8 +271,8 @@ class DeveloperProfileConcurrencyTest {
                         )
                     }
 
-                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> =
-                        Result.success(emptyList())
+                    override suspend fun getDeveloperRepositories(username: String): Result<DeveloperRepositories> =
+                        Result.success(DeveloperRepositories(emptyList()))
 
                     override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> {
                         if (calendarCalls.incrementAndGet() == 1) {
@@ -372,8 +373,8 @@ class DeveloperProfileConcurrencyTest {
                             )
                         }
 
-                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> =
-                        Result.success(emptyList())
+                    override suspend fun getDeveloperRepositories(username: String): Result<DeveloperRepositories> =
+                        Result.success(DeveloperRepositories(emptyList()))
 
                     override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> =
                         Result.failure(UnsupportedOperationException())
@@ -415,6 +416,114 @@ class DeveloperProfileConcurrencyTest {
                 store.clear()
             }
         }
+
+    @Test
+    fun refusedReleaseChecksKeepTheNoticeUntilTheyAreLoadedOnReturn() =
+        runBlocking {
+            withContext(Dispatchers.Main) {}
+            val statusFlow = MutableStateFlow(GatewayUiStatus(activeCooldowns = 1, networkGeneration = 1L))
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow = statusFlow
+                }
+            val repoCalls = AtomicInteger(0)
+            val repo =
+                object : DeveloperProfileRepository {
+                    override suspend fun getDeveloperProfile(username: String): Result<DeveloperProfile> = Result.success(profile(username))
+
+                    override suspend fun getDeveloperRepositories(username: String): Result<DeveloperRepositories> =
+                        if (repoCalls.incrementAndGet() == 1) {
+                            Result.success(
+                                DeveloperRepositories(
+                                    repositories = listOf(repository(1L, hasReleases = true), repository(2L, hasReleases = false)),
+                                    refusal = RateLimitException(RateLimitInfo(limit = 60, remaining = 0, resetTimestamp = 0L)),
+                                ),
+                            )
+                        } else {
+                            Result.success(DeveloperRepositories(listOf(repository(1L, true), repository(2L, true))))
+                        }
+
+                    override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> =
+                        Result.failure(UnsupportedOperationException())
+                }
+            val favRepo =
+                Proxy.newProxyInstance(
+                    FavouritesRepository::class.java.classLoader,
+                    arrayOf(FavouritesRepository::class.java),
+                ) { _, _, _ -> null } as FavouritesRepository
+
+            val vm = DeveloperProfileViewModel("acme", repo, favRepo, gatewayStatusObserver = observer)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+
+            suspend fun awaitRepos(vararg ids: Long) =
+                withTimeout(5_000L) {
+                    while (vm.state.value.filteredRepositories
+                            .map { it.id } != ids.toList()
+                    ) {
+                        delay(10L)
+                    }
+                }
+            try {
+                awaitRepos(1L)
+                withTimeout(5_000L) {
+                    while (vm.state.value.accessNotice == null) delay(10L)
+                }
+
+                statusFlow.value = GatewayUiStatus(activeCooldowns = 0, networkGeneration = 2L)
+                delay(80L)
+                assertTrue(vm.state.value.accessNotice is GatewayAccessNotice.CooldownActive)
+                assertEquals(1, repoCalls.get())
+
+                vm.onSceneParked()
+                vm.onSceneVisible()
+                awaitRepos(1L, 2L)
+                assertNull(vm.state.value.accessNotice)
+                assertEquals(2, repoCalls.get())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    private fun profile(username: String) =
+        DeveloperProfile(
+            login = username,
+            name = "Alice",
+            avatarUrl = "https://example.invalid/a.png",
+            bio = null,
+            company = null,
+            location = null,
+            email = null,
+            blog = null,
+            twitterUsername = null,
+            publicRepos = 2,
+            publicGists = 0,
+            followers = 10,
+            following = 1,
+            createdAt = "2020-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            htmlUrl = "https://github.com/$username",
+            userType = "Organization",
+        )
+
+    private fun repository(
+        id: Long,
+        hasReleases: Boolean,
+    ) = DeveloperRepository(
+        id = id,
+        name = "repo$id",
+        fullName = "acme/repo$id",
+        description = null,
+        htmlUrl = "https://github.com/acme/repo$id",
+        stargazersCount = 1,
+        forksCount = 0,
+        openIssuesCount = 0,
+        language = null,
+        hasReleases = hasReleases,
+        hasInstallableAssets = hasReleases,
+        updatedAt = "2026-01-01T00:00:00Z",
+    )
 
     private fun attachToStore(vm: ViewModel): ViewModelStore {
         val store = ViewModelStore()
