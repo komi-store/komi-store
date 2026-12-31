@@ -414,6 +414,41 @@ class KernelReviewRound2Test {
     }
 
     @Test
+    fun a_dated_nightly_installed_outside_komi_is_recognised_by_its_file() {
+        val installedDigest = "sha256:" + "a".repeat(64)
+        val otherDigest = "sha256:" + "b".repeat(64)
+        val batch =
+            admit(
+                listOf(
+                    release(
+                        id = 62L,
+                        tag = "nightly-20261201",
+                        publishedAt = "2026-12-01T00:00:00Z",
+                        assets = listOf(asset(id = 620L, name = "app.apk", size = 10_000L, digest = installedDigest)),
+                    ),
+                ),
+            )
+        val input =
+            UpdateEvaluationInput(
+                app = sampleApp(installedVersion = "nightly-20261130", installedVersionName = "1.5.0", includePreReleases = true),
+                binding = InstallBindingState.Unbound,
+                systemVersionCode = 100L,
+                systemVersionName = "1.5.0",
+                canReadInstalledFile = true,
+            )
+        val narrowed = ScopeNarrower.narrow(batch, input, apkMatcher)
+        assertIs<ArbiterDecision.NeedsLocalProbe>(UpdateArbiter.decide(narrowed, input))
+
+        val sameFile =
+            assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(narrowed, input, LocalProbeResult(localDigest = installedDigest)))
+        assertEquals(UpdateAvailability.UpToDate, sameFile.result.availability)
+
+        val olderFile =
+            assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(narrowed, input, LocalProbeResult(localDigest = otherDigest)))
+        assertEquals(UpdateAvailability.UpdateAvailable, olderFile.result.availability)
+    }
+
+    @Test
     fun prefixed_tags_order_within_prefix_and_ci_continuous_are_not_prerelease() {
         assertTrue(VersionMath.isVersionNewer("nightly-2.7.1", "nightly-2.7.0"))
         assertTrue(VersionMath.isVersionNewer("nightly-20261201", "nightly-20261130"))
