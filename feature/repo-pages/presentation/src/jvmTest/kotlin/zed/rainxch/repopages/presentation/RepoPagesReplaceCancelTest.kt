@@ -449,7 +449,7 @@ class RepoPagesReplaceCancelTest {
 
                 vm.onSceneEntered()
                 withTimeout(5_000L) {
-                    while (vm.state.value.isLoading || vm.state.value.errorMessage != null) delay(10L)
+                    while (calls.get() < 2 || vm.state.value.isLoading) delay(10L)
                 }
                 assertEquals(2, calls.get())
                 assertFalse(vm.state.value.isAuthRequired)

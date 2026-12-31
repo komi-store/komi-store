@@ -65,10 +65,11 @@ class ProvideSceneTicketTest {
         Proxy.newProxyInstance(
             SceneRegistry::class.java.classLoader,
             arrayOf(SceneRegistry::class.java),
-        ) { _, method, _ ->
+        ) { proxy, method, args ->
             when (method.name) {
                 "enterVisible" -> entered.set(true)
                 "registerCancellation" -> SceneCancelRegistration {}
+                "equals" -> proxy === args[0]
                 else -> null
             }
         } as SceneRegistry

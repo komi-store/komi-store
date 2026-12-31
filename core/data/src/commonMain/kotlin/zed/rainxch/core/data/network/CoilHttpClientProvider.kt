@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -336,8 +337,9 @@ private suspend fun finalizeMediaCall(
     val responseSignal = GatewayNetworkRunner.classifyHttpResponseSignal(call.response)
     val rawChannel = call.response.bodyAsChannel()
     val boundedChannel = ByteChannel(autoFlush = true)
+    // The reader gets a failure through the channel. Thrown from a launch it would end the whole app as well.
     val pumpJob =
-        releaseScope.launch(Dispatchers.IO) {
+        releaseScope.async(Dispatchers.IO) {
             copyBoundedMediaChannel(rawChannel, boundedChannel, call, binding, maxBytes)
         }
     attachStreamCompletionSettlement(call, pumpJob, responseSignal, binding, releaseScope)
@@ -379,7 +381,7 @@ private suspend fun copyBoundedMediaChannel(
         (destination as ByteWriteChannel).close(e)
         throw e
     } catch (t: Throwable) {
-        if (destination.isClosedForWrite && !source.isClosedForRead) {
+        if (destination.isClosedForWrite && source.closedCause == null) {
             binding.downstreamCancelled.set(true)
             cancelQuietly { source.cancel(t) }
             cancelQuietly { originCall.cancel() }
