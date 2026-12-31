@@ -126,12 +126,15 @@ internal object GatewayPoolLedger {
         effectiveHostCap: Int,
         hostUiActive: Int,
         hostNonUiActive: Int,
+        hostDownloadsActive: Int,
     ): PoolBlock? {
-        val total = hostUiActive + hostNonUiActive
+        // Downloads and API calls to one host each count against its cap on their own,
+        // so running downloads never keep the pages of that host waiting.
+        val total = if (pool == DataPoolKind.BulkTransfer) hostDownloadsActive else hostUiActive + hostNonUiActive
         if (total >= effectiveHostCap) {
             return PoolBlock("host:$host", total, effectiveHostCap)
         }
-        if (effectiveHostCap < SAME_HOST_UI_RESERVE_MIN_CAP) {
+        if (effectiveHostCap < SAME_HOST_UI_RESERVE_MIN_CAP || pool == DataPoolKind.BulkTransfer) {
             return null
         }
         val hostSharedCap = effectiveHostCap - HOST_UI_MIN_GUARANTEED

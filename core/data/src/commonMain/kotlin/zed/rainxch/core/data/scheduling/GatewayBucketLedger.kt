@@ -194,13 +194,15 @@ internal class GatewayBucketLedger(
         val apiUi = slots?.apiUi ?: 0
         val apiNonUi = slots?.apiNonUi ?: 0
         val media = slots?.media ?: 0
+        val downloads = slots?.downloads ?: 0
         GatewayPoolLedger
             .checkHostAdmission(
                 host = egress.host,
                 pool = pool,
                 effectiveHostCap = effectiveApiHostCap,
                 hostUiActive = apiUi,
-                hostNonUiActive = apiNonUi,
+                hostNonUiActive = apiNonUi - downloads,
+                hostDownloadsActive = downloads,
             )?.let { return BlockedBucket(it.bucketId, it.active, it.cap) }
 
         val totalHostCap = config.hostOverrides[egress.host] ?: maxOf(effectiveApiHostCap, config.mediaHostMaxConcurrent)
@@ -410,6 +412,7 @@ internal class GatewayBucketLedger(
 
             DataPoolKind.BulkTransfer, DataPoolKind.BatchScan -> {
                 slots.apiNonUi += 1
+                if (pool == DataPoolKind.BulkTransfer) slots.downloads += 1
             }
         }
         trafficClassCounts[egress.trafficClass.ordinal] += 1
@@ -492,6 +495,7 @@ internal class GatewayBucketLedger(
 
             DataPoolKind.BulkTransfer, DataPoolKind.BatchScan -> {
                 slots.apiNonUi = (slots.apiNonUi - 1).coerceAtLeast(0)
+                if (pool == DataPoolKind.BulkTransfer) slots.downloads = (slots.downloads - 1).coerceAtLeast(0)
             }
         }
         if (slots.isEmpty()) hostCounts.remove(host)
@@ -566,6 +570,7 @@ internal class GatewayBucketLedger(
         var apiUi: Int = 0,
         var apiNonUi: Int = 0,
         var media: Int = 0,
+        var downloads: Int = 0,
     ) {
         fun isEmpty(): Boolean = apiUi == 0 && apiNonUi == 0 && media == 0
     }

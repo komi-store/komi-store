@@ -475,9 +475,7 @@ internal class GatewayWaitQueue(
             capacity =
                 SourceConcurrencyPolicy.SourceCapacityLookup(
                     activeCountOf = gateway.ledger::activeCountForSource,
-                    effectiveCapOf = { node ->
-                        gateway.effectiveCapFor(node.egress.sourceKey.ifBlank { node.egress.host }, node.egress.host, nowMs)
-                    },
+                    effectiveCapOf = { node -> gateway.effectiveCapFor(node.egress, nowMs) },
                 ),
         )
     }

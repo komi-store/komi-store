@@ -581,6 +581,64 @@ class GatewayWaitQueueRobustnessTest {
         }
 
     @Test
+    fun three_downloads_from_a_new_host_run_at_once_and_a_page_of_that_host_still_gets_through() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway =
+                buildGateway(
+                    clock = FakeMonotonicClock(initialMonotonicMs = 1_000L),
+                    scope = scope,
+                    reporter = RecordingDiagnosticReporter(),
+                    config = NetworkGatewayConfig(),
+                )
+            try {
+                val running =
+                    (1..3).map { index ->
+                        assertIs<NetworkGateway.Admission.Grant>(gateway.admit(downloadEgress("forge.test"), ctx("download-$index"))).lease
+                    }
+                assertEquals(ChannelGate.HealthState.Cautious, gateway.channelSnapshot("forge.test").state)
+                val page = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(uiEgress("forge.test"), ctx("page"))).lease
+
+                val queued = CompletableDeferred<Unit>()
+                val fourth =
+                    async {
+                        gateway.withLease(downloadEgress("forge.test"), ctx("fourth"), onWait = { queued.complete(Unit) }) { "done" }
+                    }
+                withTimeout(5_000L) { queued.await() }
+
+                gateway.release(running.first())
+                assertEquals("done", assertIs<NetworkGateway.LeaseOutcome.Executed<String>>(withTimeout(5_000L) { fourth.await() }).value)
+
+                (running.drop(1) + page).forEach { gateway.release(it) }
+                assertEquals(0, gateway.ledger.activeDataTotal)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun a_download_from_a_suspended_host_is_still_refused() =
+        runBlocking {
+            val gateway =
+                buildGateway(
+                    clock = FakeMonotonicClock(initialMonotonicMs = 1_000L),
+                    scope = null,
+                    reporter = RecordingDiagnosticReporter(),
+                    config = NetworkGatewayConfig(),
+                )
+            repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) { index ->
+                gateway.reportSignal(
+                    egress = downloadEgress("cdn.test"),
+                    signal = AdapterSignal.HardFail("http502", isConnectivityError = false),
+                    context = ctx("trip-$index"),
+                )
+            }
+
+            val refused = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(downloadEgress("cdn.test"), ctx("download")))
+            assertEquals("channelSuspended", refused.reason)
+        }
+
+    @Test
     fun a_waiting_download_outlasts_the_limit_that_ends_other_requests() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
