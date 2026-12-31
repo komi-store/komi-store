@@ -295,6 +295,9 @@ class DetailsViewModel(
 
     private val localDownloadJob = MutableStateFlow<Job?>(null)
 
+    // The page's own key changes once the installed app is known; a running download keeps the key it started with.
+    private val startedDownloadKey = MutableStateFlow<String?>(null)
+
     private var starCheckJob: Job? = null
 
     private var currentDownloadJob: Job?
@@ -571,7 +574,7 @@ class DetailsViewModel(
                     )
                 }
                 currentAssetName = null
-                downloadOrchestrator.dismiss(orchestratorKey())
+                downloadOrchestrator.dismiss(currentDownloadKey())
                 if (warning != null) {
                     downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
                 }
@@ -1693,6 +1696,7 @@ class DetailsViewModel(
             )
         }
 
+        startedDownloadKey.value = spec.packageName
         // Downloads run in appScope via DownloadOrchestrator so leaving Details never cuts them;
         // only this UI observer cancels when the ViewModel is cleared.
         currentDownloadJob =
@@ -2250,7 +2254,7 @@ class DetailsViewModel(
     }
 
     private fun pauseCurrentDownload() {
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         sceneScope.launch {
             try {
                 downloadOrchestrator.cancel(packageKey)
@@ -2263,7 +2267,7 @@ class DetailsViewModel(
     }
 
     private fun resumeCurrentDownload() {
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         sceneScope.launch {
             try {
                 downloadOrchestrator.resume(packageKey)
@@ -2279,7 +2283,7 @@ class DetailsViewModel(
         currentDownloadJob?.cancel()
         currentDownloadJob = null
 
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         sceneScope.launch {
             try {
                 downloadOrchestrator.discard(packageKey)
@@ -2402,6 +2406,7 @@ class DetailsViewModel(
         val repository = _state.value.repository ?: return
         val packageKey = orchestratorKey()
         currentDownloadJob?.cancel()
+        startedDownloadKey.value = packageKey
         currentAssetName = archive.name
         appendLog(
             assetName = archive.name,
@@ -2473,7 +2478,7 @@ class DetailsViewModel(
                         )
                     } else {
                         installer.install(warning.pendingFilePath, ext)
-                        downloadOrchestrator.dismiss(orchestratorKey())
+                        downloadOrchestrator.dismiss(currentDownloadKey())
                         downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
                     }
                     _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
@@ -2629,6 +2634,7 @@ class DetailsViewModel(
         asset: GithubAsset,
         payload: DetailsInstallPayload,
     ) {
+        startedDownloadKey.value = packageKey
         currentDownloadJob =
             sceneScope.launch {
                 try {
@@ -2720,19 +2726,27 @@ class DetailsViewModel(
         return "$owner/$name"
     }
 
+    private fun currentDownloadKey(): String {
+        val startedKey = startedDownloadKey.value ?: return orchestratorKey()
+        return if (startedKey in downloadOrchestrator.downloads.value) startedKey else orchestratorKey()
+    }
+
     private fun observeOrchestratorForDisplay() {
         sceneScope.launch {
             combine(
                 downloadOrchestrator.downloads,
                 _state.map { orchestratorKey(it) }.distinctUntilChanged(),
+                startedDownloadKey,
                 localDownloadJob,
-            ) { downloads, packageKey, job -> Triple(downloads[packageKey], packageKey, job) }
-                .collect { (entry, packageKey, job) ->
-                    if (packageKey == NO_ORCHESTRATOR_KEY) return@collect
-                    if (job?.isActive == true) return@collect
-                    mirrorOrchestratorStage(entry)
-                    if (entry != null && entry.installPolicy == InstallPolicy.SaveOnly) reportSavedArchive(entry)
-                }
+            ) { downloads, pageKey, startedKey, job ->
+                val packageKey = startedKey?.takeIf { it in downloads } ?: pageKey
+                Triple(downloads[packageKey], packageKey, job)
+            }.collect { (entry, packageKey, job) ->
+                if (packageKey == NO_ORCHESTRATOR_KEY) return@collect
+                if (job?.isActive == true) return@collect
+                mirrorOrchestratorStage(entry)
+                if (entry != null && entry.installPolicy == InstallPolicy.SaveOnly) reportSavedArchive(entry)
+            }
         }
     }
 
@@ -3453,7 +3467,7 @@ class DetailsViewModel(
         } catch (t: Throwable) {
             logger.warn("Failed to discard parked install file after completion: ${t.message}")
         }
-        downloadOrchestrator.dismiss(orchestratorKey())
+        downloadOrchestrator.dismiss(currentDownloadKey())
         downloadOrchestrator.dismiss(apkInfo.packageName)
         refreshInstalledAppSnapshot(apkInfo.packageName)
     }
@@ -3612,6 +3626,7 @@ class DetailsViewModel(
                 downloadProgressPercent = null,
             )
 
+        startedDownloadKey.value = packageKey
         currentDownloadJob =
             sceneScope.launch {
                 try {
@@ -3711,7 +3726,7 @@ class DetailsViewModel(
         observeInstalledAppJob = null
         currentDownloadJob?.cancel()
 
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         appScope.launch {
             try {
                 downloadOrchestrator.downgradeToDeferred(packageKey)

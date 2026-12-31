@@ -316,6 +316,40 @@ class DetailsExternalDownloadHostTest {
             }
         }
 
+    @Test
+    fun pauseFindsTheDownloadAfterTheInstalledAppBecameKnown() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val installedApps = MutableStateFlow(emptyList<InstalledApp>())
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    installedApps = installedApps,
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    vm.state.first { it.primaryAsset != null && !it.areSectionsPending }
+                }
+                vm.onAction(DetailsAction.InstallPrimary)
+                val enqueued = withTimeout(5_000L) { orchestrator.enqueuedSignal.await() }
+                assertEquals("acme/app", enqueued.packageName)
+
+                installedApps.value = listOf(sampleInstalledApp())
+                withTimeout(5_000L) { vm.state.first { it.installedApp != null } }
+                vm.onAction(DetailsAction.PauseDownload)
+
+                assertEquals("acme/app", withTimeout(5_000L) { orchestrator.cancelSignal.await() })
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
     private fun previewOnlyDetailsRepo(release: GithubRelease): DetailsRepository =
         object : DetailsRepository by stubDetailsRepo(sampleRepo(), release) {
             override suspend fun getLatestPublishedRelease(
@@ -342,10 +376,11 @@ class DetailsExternalDownloadHostTest {
         installer: Installer = stubInstaller(),
         installationManager: InstallationManager = proxyStub(InstallationManager::class.java),
         existingInstalledApp: InstalledApp? = null,
+        installedApps: Flow<List<InstalledApp>> = emptyFlow(),
         release: GithubRelease = sampleRelease(),
         detailsRepository: DetailsRepository = stubDetailsRepo(sampleRepo(), release),
     ): DetailsViewModel {
-        val installedRepo = stubInstalledAppsRepo(existingInstalledApp)
+        val installedRepo = stubInstalledAppsRepo(existingInstalledApp, installedApps)
         val packageMonitor = stubPackageMonitor()
         val logger = SilentDetailsLogger
         return DetailsViewModel(
@@ -446,8 +481,12 @@ class DetailsExternalDownloadHostTest {
                 )
         }
 
-    private fun stubInstalledAppsRepo(existing: InstalledApp? = null): InstalledAppsRepository =
+    private fun stubInstalledAppsRepo(
+        existing: InstalledApp?,
+        installedApps: Flow<List<InstalledApp>>,
+    ): InstalledAppsRepository =
         object : InstalledAppsRepository by proxyStub(InstalledAppsRepository::class.java) {
+            override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = installedApps
             override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(listOfNotNull(existing))
 
             override suspend fun getAppByPackage(packageName: String): InstalledApp? = existing?.takeIf { it.packageName == packageName }
