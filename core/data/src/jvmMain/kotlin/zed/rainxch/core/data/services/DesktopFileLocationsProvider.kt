@@ -3,6 +3,7 @@ package zed.rainxch.core.data.services
 import co.touchlab.kermit.Logger
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.system.FileLocationsProvider
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
@@ -145,10 +146,14 @@ class DesktopFileLocationsProvider(
             }
         }
 
-    override fun clearableFiles(): List<String> =
-        listOf(tempCacheDir(), File(appDownloadsDir()), File(userDownloadsDir()))
-            .flatMap { dir -> dir.walkTopDown().filter { it.isFile } }
-            .map { it.absolutePath }
+    // People keep their own files next to Komi's downloads, and a subfolder can be the download folder
+    // they picked or an app they unpacked. What Komi finished in a picked folder is listed on its own.
+    override fun clearableFiles(): List<String> {
+        val downloads = filesIn(File(userDownloadsDir())).filter { AssetFileName.looksScoped(it.name) }
+        return (filesIn(tempCacheDir()) + filesIn(File(appDownloadsDir())) + downloads).map { it.absolutePath }
+    }
+
+    private fun filesIn(dir: File): List<File> = dir.listFiles().orEmpty().filter { it.isFile }
 
     private fun getXdgDownloadsDir(): String? {
         return try {

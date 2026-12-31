@@ -84,10 +84,30 @@ class CacheRepositoryClearTest {
         }
 
     @Test
+    fun clear_keeps_the_users_files_inside_komis_own_folder() =
+        withFixture {
+            val pickedFolder = File(downloads, "Work").apply { mkdirs() }
+            val ownFiles =
+                listOf(
+                    file(pickedFolder, "holiday.mp4", size = 500),
+                    file(File(downloads, "Unpacked").apply { mkdirs() }, "app_data_file.db", size = 60),
+                    file(downloads, "notes.txt", size = 7),
+                )
+            val installer = file(pickedFolder, "owner_repo_app.exe", size = 40)
+            customFolderDownloads.add(installer)
+
+            assertEquals(40L, repository().observeCacheSize().first())
+            assertTrue(repository().clearCache())
+
+            ownFiles.forEach { assertTrue(it.exists(), it.name) }
+            assertFalse(installer.exists())
+        }
+
+    @Test
     fun one_locked_file_does_not_stop_clear() =
         withFixture {
-            val files = listOf("a.exe", "b.exe", "c.exe").map { file(downloads, it, size = 10) }
-            val repository = repository(deleteFile = { it.name != "b.exe" && it.delete() })
+            val files = listOf("owner_repo_a.exe", "owner_repo_b.exe", "owner_repo_c.exe").map { file(downloads, it, size = 10) }
+            val repository = repository(deleteFile = { it.name != "owner_repo_b.exe" && it.delete() })
 
             assertFalse(repository.clearCache())
 
