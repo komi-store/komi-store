@@ -25,36 +25,48 @@ class ForgejoClientRegistry(
 
     init {
         proxyConfigFlow
-            .onEach { config ->
+            .onEach {
                 val previous =
                     mutex.withLock {
-                        if (closed || config == appliedConfig) {
-                            emptyList()
-                        } else {
-                            appliedConfig = config
-                            val replacements =
-                                clients.keys.associateWith { host ->
-                                    buildClient(host, config)
-                                }
-                            val old = clients.values.toList()
-                            clients.clear()
-                            clients.putAll(replacements)
-                            old
-                        }
+                        if (closed) emptyList() else applyCurrentConfigLocked()
                     }
-                previous.forEach { client ->
-                    val _ = runCatching { client.close() }
-                }
+                closeAll(previous)
             }.launchIn(scope)
     }
 
     suspend fun clientFor(host: String): ForgejoApiClient {
         val key = host.lowercase().trim()
-        return mutex.withLock {
-            check(!closed) { "ForgejoClientRegistry is already closed" }
-            clients.getOrPut(key) {
-                buildClient(key, appliedConfig)
+        val previous: List<ForgejoApiClient>
+        val client =
+            mutex.withLock {
+                check(!closed) { "ForgejoClientRegistry is already closed" }
+                // The collector above may not have run yet for a proxy that was just changed.
+                previous = applyCurrentConfigLocked()
+                clients.getOrPut(key) {
+                    buildClient(key, appliedConfig)
+                }
             }
+        closeAll(previous)
+        return client
+    }
+
+    private fun applyCurrentConfigLocked(): List<ForgejoApiClient> {
+        val config = proxyConfigFlow.value
+        if (config == appliedConfig) return emptyList()
+        appliedConfig = config
+        val replacements =
+            clients.keys.associateWith { host ->
+                buildClient(host, config)
+            }
+        val old = clients.values.toList()
+        clients.clear()
+        clients.putAll(replacements)
+        return old
+    }
+
+    private fun closeAll(toClose: List<ForgejoApiClient>) {
+        toClose.forEach { client ->
+            val _ = runCatching { client.close() }
         }
     }
 
@@ -93,9 +105,7 @@ class ForgejoClientRegistry(
                 clients.clear()
                 existing
             }
-        toClose.forEach { client ->
-            val _ = runCatching { client.close() }
-        }
+        closeAll(toClose)
         scope.cancel()
     }
 }
