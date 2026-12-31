@@ -51,7 +51,17 @@ class DownloadGatewayExecutor(
         evictConnections: () -> Unit = {},
     ) {
         val fileKey = "${request.targetDir.absolutePath}|${request.safeName}"
-        fileKeyLock.withFileKeyLock(fileKey = fileKey, operationId = request.downloadId) {
+        val queued = queuedProgress(request, bytesOnDisk = 0L)
+        var waited = false
+        fileKeyLock.withFileKeyLock(
+            fileKey = fileKey,
+            operationId = request.downloadId,
+            onWait = {
+                waited = true
+                request.onQueued(queued)
+            },
+        ) {
+            if (waited) emit(queued.copy(isQueued = false))
             runRetryLoop(
                 request = request,
                 isCancelled = isCancelled,
@@ -358,7 +368,7 @@ class DownloadGatewayExecutor(
         val egress = DownloadHopPolicy.buildEgress(gateway, hop)
         val context = DownloadHopPolicy.buildAttemptContext(request, hop)
         val activeGateway = gateway
-        val queued = DownloadProgress(hop.resumeFrom, request.identity?.size?.takeIf { it > 0L }, percent = null, isQueued = true)
+        val queued = queuedProgress(request, hop.resumeFrom)
         var waited = false
         var granted = false
         var activeCall: DownloadHttpCall? = null
@@ -705,6 +715,11 @@ class DownloadGatewayExecutor(
                 IOException("Download stalled", error)
             }
         }
+
+    private fun queuedProgress(
+        request: DownloadTransferRequest,
+        bytesOnDisk: Long,
+    ): DownloadProgress = DownloadProgress(bytesOnDisk, request.identity?.size?.takeIf { it > 0L }, percent = null, isQueued = true)
 
     private fun ensureNotCancelled(isCancelled: () -> Boolean) {
         if (isCancelled()) throw PartialAborted(IOException("Download cancelled"))

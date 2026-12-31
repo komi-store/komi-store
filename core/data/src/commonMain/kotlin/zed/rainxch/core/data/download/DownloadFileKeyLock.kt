@@ -12,7 +12,8 @@ import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import java.util.concurrent.ConcurrentHashMap
 
 // Serializes concurrent writes to the same destination/partial key before requesting a network
-// lease, using an L1 -> L2 recheck window so a stuck zombie fails fast as ResourceStuck.
+// lease. A caller that passes onWait waits for its turn however long that takes; any other caller
+// gets an L1 -> L2 recheck window, so a stuck zombie fails fast as ResourceStuck.
 class DownloadFileKeyLock(
     private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
     private val l1TimeoutMs: Long = DEFAULT_L1_TIMEOUT_MS,
@@ -24,11 +25,17 @@ class DownloadFileKeyLock(
     suspend fun <T> withFileKeyLock(
         fileKey: String,
         operationId: String? = null,
+        onWait: (() -> Unit)? = null,
         block: suspend () -> T,
     ): T {
         val mutex = locks.computeIfAbsent(fileKey) { Mutex() }
         var acquired = mutex.tryLock()
         try {
+            if (!acquired && onWait != null) {
+                onWait()
+                mutex.lock()
+                acquired = true
+            }
             if (!acquired) {
                 onStageRecheck?.invoke(STAGE_L1)
                 acquired = tryAcquire(mutex, l1TimeoutMs)
