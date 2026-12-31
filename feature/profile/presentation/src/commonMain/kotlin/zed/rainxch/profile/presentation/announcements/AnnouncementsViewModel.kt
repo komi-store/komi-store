@@ -122,7 +122,6 @@ class AnnouncementsViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         refreshJob?.cancel()
     }
 

@@ -1150,7 +1150,6 @@ class ExternalImportViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         scanJob?.cancel()
         searchJob?.cancel()
         val scope = appScope ?: return

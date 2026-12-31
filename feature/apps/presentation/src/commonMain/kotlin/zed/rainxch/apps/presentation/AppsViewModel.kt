@@ -3036,8 +3036,6 @@ class AppsViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
-
         progressDispatcher.clear()
         updateAllJob?.cancel()
         smartMatchJob?.cancel()

@@ -193,7 +193,7 @@ private fun MarkdownWallTile(
             buildWallImageRequest(context, item.imageUrl, widthPx, heightPx, sceneTicket)
         }
     val painter = rememberAsyncImagePainter(model = request)
-    val tileModifier = buildWallTileModifier(item, resolvedW, resolvedH, uriHandler)
+    val tileModifier = Modifier.buildWallTileModifier(item, resolvedW, resolvedH, uriHandler)
     Image(
         painter = painter,
         contentDescription = item.alt.ifBlank { null },
@@ -237,7 +237,7 @@ private fun buildWallImageRequest(
         .diskCachePolicy(CachePolicy.ENABLED)
         .build()
 
-private fun buildWallTileModifier(
+private fun Modifier.buildWallTileModifier(
     item: MarkdownWallItem,
     resolvedW: Int?,
     resolvedH: Int?,
@@ -246,21 +246,21 @@ private fun buildWallTileModifier(
     val baseModifier =
         when {
             resolvedW != null && resolvedH != null -> {
-                Modifier.size(resolvedW.dp, resolvedH.dp).let { mod ->
+                size(resolvedW.dp, resolvedH.dp).let { mod ->
                     if (item.isAvatarHost) mod.clip(RoundedCornerShape(AVATAR_CORNER_DP.dp)) else mod
                 }
             }
 
             resolvedW != null -> {
-                Modifier.width(resolvedW.dp).heightIn(max = IMAGE_WALL_MAX_WIDTH_DP.dp)
+                width(resolvedW.dp).heightIn(max = IMAGE_WALL_MAX_WIDTH_DP.dp)
             }
 
             resolvedH != null -> {
-                Modifier.height(resolvedH.dp).widthIn(max = BADGE_WALL_MAX_WIDTH_DP.dp)
+                height(resolvedH.dp).widthIn(max = BADGE_WALL_MAX_WIDTH_DP.dp)
             }
 
             else -> {
-                Modifier.heightIn(max = DEFAULT_BADGE_HEIGHT_DP.dp).widthIn(max = BADGE_WALL_MAX_WIDTH_DP.dp)
+                heightIn(max = DEFAULT_BADGE_HEIGHT_DP.dp).widthIn(max = BADGE_WALL_MAX_WIDTH_DP.dp)
             }
         }
     return if (item.href != null) {

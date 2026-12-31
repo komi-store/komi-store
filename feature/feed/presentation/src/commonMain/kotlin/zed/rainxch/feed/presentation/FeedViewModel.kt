@@ -564,7 +564,6 @@ class FeedViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         sceneRegistration?.unregister()
         sceneRegistration = null
         sceneRegistry?.close(sceneTicket)

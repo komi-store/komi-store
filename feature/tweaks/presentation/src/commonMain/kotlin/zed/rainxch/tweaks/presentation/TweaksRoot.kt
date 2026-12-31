@@ -52,12 +52,12 @@ import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.tweaks.presentation.components.ClearDownloadsDialog
 import zed.rainxch.tweaks.presentation.components.LanguagePickerSheet
 import zed.rainxch.tweaks.presentation.components.desktop.TweaksDesktopContent
-import zed.rainxch.tweaks.presentation.components.sections.appSection
-import zed.rainxch.tweaks.presentation.components.sections.connectivitySection
-import zed.rainxch.tweaks.presentation.components.sections.diagnosticsSection
-import zed.rainxch.tweaks.presentation.components.sections.installsSection
-import zed.rainxch.tweaks.presentation.components.sections.lookAndFeelSection
-import zed.rainxch.tweaks.presentation.components.sections.privacySection
+import zed.rainxch.tweaks.presentation.components.sections.AppSection
+import zed.rainxch.tweaks.presentation.components.sections.ConnectivitySection
+import zed.rainxch.tweaks.presentation.components.sections.DiagnosticsSection
+import zed.rainxch.tweaks.presentation.components.sections.InstallsSection
+import zed.rainxch.tweaks.presentation.components.sections.LookAndFeelSection
+import zed.rainxch.tweaks.presentation.components.sections.PrivacySection
 import zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot
 import zed.rainxch.tweaks.presentation.components.shell.tweaksKicker
 import zed.rainxch.tweaks.presentation.feedback.components.FeedbackBottomSheet
@@ -277,7 +277,7 @@ fun TweaksRoot(
                         .padding(top = 4.dp, bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    lookAndFeelSection(
+                    LookAndFeelSection(
                         state = state,
                         onAction = viewModel::onAction,
                         personality = state.selectedPersonality,
@@ -302,7 +302,7 @@ fun TweaksRoot(
                                 },
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            connectivitySection(
+                            ConnectivitySection(
                                 state = state,
                                 onAction = viewModel::onAction,
                                 onNavigateToMirrorPicker = onNavigateToMirrorPicker,
@@ -310,7 +310,7 @@ fun TweaksRoot(
                         }
                     }
                     if (isAndroid()) {
-                        installsSection(
+                        InstallsSection(
                             state = state,
                             onAction = { action ->
                                 if (action.enablesBackgroundUpdates()) {
@@ -321,15 +321,15 @@ fun TweaksRoot(
                             onNavigateToSkippedUpdates = onNavigateToSkippedUpdates,
                         )
                     }
-                    privacySection(
+                    PrivacySection(
                         state = state,
                         onAction = viewModel::onAction,
                         onNavigateToHiddenRepositories = onNavigateToHiddenRepositories,
                         onNavigateToHostTokens = onNavigateToHostTokens,
                     )
-                    appSection(onOpenFeedback = { viewModel.onAction(TweaksAction.OnFeedbackClick) })
+                    AppSection(onOpenFeedback = { viewModel.onAction(TweaksAction.OnFeedbackClick) })
                     if (isAndroid()) {
-                        diagnosticsSection()
+                        DiagnosticsSection()
                     }
 
                     tweaksKicker(TweaksDecorSlot.Footer)?.let { footer ->

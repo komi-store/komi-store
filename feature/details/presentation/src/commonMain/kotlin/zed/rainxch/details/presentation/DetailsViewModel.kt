@@ -3835,8 +3835,6 @@ class DetailsViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
-
         releaseWindowGate.advancePageGeneration()
         cancelAllReadJobs()
         observeInstalledAppJob?.cancel()

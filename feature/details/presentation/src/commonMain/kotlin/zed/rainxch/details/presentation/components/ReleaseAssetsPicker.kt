@@ -165,9 +165,9 @@ private fun ReleaseAssetsItemsPicker(
     onUnpin: () -> Unit,
     onToggleShowAllPlatforms: (Boolean) -> Unit,
     onDownloadForTransfer: (GithubAsset) -> Unit,
+    modifier: Modifier = Modifier,
     installedApps: ImmutableList<InstalledApp> = persistentListOf(),
     selectedReleaseTag: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     if (!showPicker) return
 

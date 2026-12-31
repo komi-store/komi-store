@@ -44,6 +44,7 @@ class IssueDetailViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    @Suppress("VisibleForTests")
     internal constructor(
         owner: String,
         repo: String,
@@ -52,9 +53,11 @@ class IssueDetailViewModel(
         userSessionRepository: UserSessionRepository,
     ) : this(
         savedStateHandle =
-            SavedStateHandle(
-                mapOf("owner" to owner, "repo" to repo, "issueNumber" to issueNumber),
-            ),
+            SavedStateHandle().apply {
+                set("owner", owner)
+                set("repo", repo)
+                set("issueNumber", issueNumber)
+            },
         repository = repository,
         userSessionRepository = userSessionRepository,
     )

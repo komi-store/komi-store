@@ -46,12 +46,12 @@ import zed.rainxch.githubstore.core.presentation.res.navigate_back
 import zed.rainxch.tweaks.presentation.TweaksAction
 import zed.rainxch.tweaks.presentation.TweaksState
 import zed.rainxch.core.domain.model.appearance.AppPersonality
-import zed.rainxch.tweaks.presentation.components.sections.appSection
+import zed.rainxch.tweaks.presentation.components.sections.AppSection
 import zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot
 import zed.rainxch.tweaks.presentation.components.shell.tweaksKicker
-import zed.rainxch.tweaks.presentation.components.sections.connectivitySection
-import zed.rainxch.tweaks.presentation.components.sections.lookAndFeelSection
-import zed.rainxch.tweaks.presentation.components.sections.privacySection
+import zed.rainxch.tweaks.presentation.components.sections.ConnectivitySection
+import zed.rainxch.tweaks.presentation.components.sections.LookAndFeelSection
+import zed.rainxch.tweaks.presentation.components.sections.PrivacySection
 
 enum class DesktopSection(val slot: TweaksDecorSlot) {
     LOOK(TweaksDecorSlot.LookAndFeel),
@@ -160,7 +160,7 @@ fun TweaksDesktopContent(
             ) {
                 when (state.desktopSection) {
                     DesktopSection.LOOK ->
-                        lookAndFeelSection(
+                        LookAndFeelSection(
                             state = state,
                             onAction = onAction,
                             personality = personality,
@@ -172,21 +172,21 @@ fun TweaksDesktopContent(
                         )
 
                     DesktopSection.CONNECTIVITY ->
-                        connectivitySection(
+                        ConnectivitySection(
                             state = state,
                             onAction = onAction,
                             onNavigateToMirrorPicker = onNavigateToMirrorPicker,
                         )
 
                     DesktopSection.PRIVACY ->
-                        privacySection(
+                        PrivacySection(
                             state = state,
                             onAction = onAction,
                             onNavigateToHiddenRepositories = onNavigateToHiddenRepositories,
                             onNavigateToHostTokens = onNavigateToHostTokens,
                         )
 
-                    DesktopSection.APP -> appSection(onOpenFeedback = onOpenFeedback)
+                    DesktopSection.APP -> AppSection(onOpenFeedback = onOpenFeedback)
                 }
             }
         }

@@ -454,7 +454,6 @@ class MirrorPickerViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         measureJob?.cancel()
         pickFastestJob?.cancel()
         testConnectionJob?.cancel()
