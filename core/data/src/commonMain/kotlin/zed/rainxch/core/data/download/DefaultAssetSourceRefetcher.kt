@@ -425,5 +425,6 @@ internal fun assetReplacementFor(
         asset = replacement,
         releaseTag = replacementRelease.tagName,
         releaseId = replacementRelease.id,
+        releasePublishedAt = replacementRelease.publishedAt,
     )
 }

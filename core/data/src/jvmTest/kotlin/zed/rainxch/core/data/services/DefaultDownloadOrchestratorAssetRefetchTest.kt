@@ -418,6 +418,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
         assertEquals(newAsset(), refetched?.asset)
         assertEquals(NEW_TAG, refetched?.releaseTag)
+        assertEquals("2026-10-09T08:02:05Z", refetched?.releasePublishedAt)
     }
 
     @Test

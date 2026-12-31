@@ -472,6 +472,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = finalSpec.asset.digest,
                 releaseTag = finalSpec.releaseTag,
                 releaseId = finalSpec.releaseId,
+                releasePublishedAt = finalSpec.releasePublishedAt,
                 isFileReplaced = finalSpec.replacesFileOf(spec),
             )
         }
@@ -596,6 +597,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = refetched.asset.digest,
                 releaseTag = refetched.releaseTag,
                 releaseId = refetched.releaseId,
+                releasePublishedAt = refetched.releasePublishedAt,
                 isFileReplaced = refetched.replacesFileOf(spec),
             )
         }
@@ -751,6 +753,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = targetSpec.asset.digest,
                 releaseTag = targetSpec.releaseTag,
                 releaseId = targetSpec.releaseId,
+                releasePublishedAt = targetSpec.releasePublishedAt,
             )
         }
         val sourceUrl = authenticatedGithubAssetUrl(targetSpec) ?: targetSpec.asset.downloadUrl
