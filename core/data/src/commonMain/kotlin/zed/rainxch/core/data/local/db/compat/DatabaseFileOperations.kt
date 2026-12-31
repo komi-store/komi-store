@@ -20,6 +20,13 @@ internal interface DatabaseFileOperations {
     )
 
     fun restorePreviousIfOrphaned(path: String): Boolean = false
+
+    fun readText(path: String): String? = null
+
+    fun writeText(
+        path: String,
+        text: String,
+    ) = Unit
 }
 
 internal fun DatabaseFileOperations.isNonEmptyFile(path: String): Boolean = fileLength(path) > 0L

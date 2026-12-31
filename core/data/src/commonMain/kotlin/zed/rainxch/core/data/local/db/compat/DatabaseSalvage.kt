@@ -5,6 +5,8 @@ internal sealed interface DatabaseSalvageOutcome {
         val copied: TableCopyResult,
     ) : DatabaseSalvageOutcome
 
+    data object NothingCopied : DatabaseSalvageOutcome
+
     data class Failed(
         val cause: Throwable,
     ) : DatabaseSalvageOutcome
@@ -20,13 +22,19 @@ internal class DatabaseSalvage(
         sourcePath: String,
         tables: Set<String>,
     ): DatabaseSalvageOutcome {
+        if (tables.isEmpty()) return DatabaseSalvageOutcome.NothingCopied
         val targetPath = "$sourcePath.import"
         return try {
             files.delete(targetPath)
             targetFactory.create(targetPath)
             val copied = copier.copy(sourcePath, targetPath, tables)
-            files.replace(targetPath, sourcePath)
-            DatabaseSalvageOutcome.Salvaged(copied)
+            if (copied.copiedTables.isEmpty()) {
+                files.delete(targetPath)
+                DatabaseSalvageOutcome.NothingCopied
+            } else {
+                files.replace(targetPath, sourcePath)
+                DatabaseSalvageOutcome.Salvaged(copied)
+            }
         } catch (e: Exception) {
             files.delete(targetPath)
             DatabaseSalvageOutcome.Failed(e)

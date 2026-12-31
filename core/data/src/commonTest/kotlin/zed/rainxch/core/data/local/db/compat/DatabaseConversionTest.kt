@@ -3,6 +3,7 @@ package zed.rainxch.core.data.local.db.compat
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -174,22 +175,54 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun a_failed_salvage_starts_fresh_and_keeps_the_backup() {
+    fun a_failed_salvage_keeps_the_live_database_and_the_backup() {
         val files = RecordingFiles()
 
-        val result =
+        val failure =
+            assertFailsWith<DatabaseConversionBlockedException> {
+                conversion(
+                    files = files,
+                    inventory = SchemaInventory(CURRENT + 1, validTables()),
+                    copier = { _, _, _ -> error("copy failed") },
+                ).convert(TEST_DATABASE)
+            }
+
+        assertEquals(DatabaseConversionBlockedException.Reason.OPEN_FAILED_AFTER_BACKUP, failure.reason)
+        assertEquals(CURRENT + 1, failure.sourceVersion)
+        assertEquals(TEST_BACKUP, failure.backupPath)
+        assertEquals("copy failed", failure.cause?.message)
+        assertFalse("delete:$TEST_DATABASE" in files.events)
+        assertTrue(files.events.none { event -> event.startsWith("replace:") })
+    }
+
+    @Test
+    fun a_healthy_database_is_never_emptied_when_no_table_could_be_copied() {
+        val files = RecordingFiles()
+
+        assertFailsWith<DatabaseConversionBlockedException> {
             conversion(
                 files = files,
-                inventory = SchemaInventory(CURRENT + 1, validTables()),
-                copier = { _, _, _ -> error("copy failed") },
-            ).convert(TEST_DATABASE)
+                inventory = currentInventory(),
+                copier = { _, _, tables -> TableCopyResult(copiedTables = emptySet(), skippedTables = tables) },
+            ).recoverAfterOpenFailure(TEST_DATABASE)
+        }
 
-        val failed = assertIs<DatabaseConversionResult.ResetAfterFailedSalvage>(result)
-        assertEquals(CURRENT + 1, failed.sourceVersion)
-        assertEquals(TEST_BACKUP, failed.backupPath)
-        assertEquals("copy failed", failed.cause.message)
-        assertTrue("delete:$TEST_DATABASE" in files.events)
-        assertTrue(files.events.none { event -> event.startsWith("replace:") })
+        assertFalse("delete:$TEST_DATABASE" in files.events)
+    }
+
+    @Test
+    fun a_full_disk_during_the_salvage_never_empties_a_damaged_database() {
+        val files = RecordingFiles()
+
+        assertFailsWith<DatabaseConversionBlockedException> {
+            conversion(
+                files = files,
+                inventory = SchemaInventory(CURRENT, validTables(), integrityOk = false),
+                copier = { _, _, _ -> error("Error code: 13, message: database or disk is full") },
+            ).recoverAfterOpenFailure(TEST_DATABASE)
+        }
+
+        assertFalse("delete:$TEST_DATABASE" in files.events)
     }
 
     @Test
@@ -200,6 +233,7 @@ class DatabaseConversionTest {
             conversion(
                 files = files,
                 inventory = SchemaInventory(CURRENT + 1, mapOf("installed_apps" to setOf("otherColumn"))),
+                copier = { _, _, tables -> TableCopyResult(copiedTables = emptySet(), skippedTables = tables) },
             ).convert(TEST_DATABASE)
 
         assertEquals(
@@ -213,7 +247,13 @@ class DatabaseConversionTest {
             result,
         )
         assertEquals(
-            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "delete:$TEST_DATABASE.import",
+                "delete:$TEST_DATABASE",
+            ),
             files.events,
         )
     }
@@ -302,22 +342,30 @@ class DatabaseConversionTest {
     }
 
     @Test
-    fun a_current_database_rejected_by_room_is_backed_up_and_recreated_with_open_failed() {
+    fun a_current_database_rejected_by_room_is_backed_up_and_salvaged() {
         val files = RecordingFiles()
         val conversion = conversion(files = files, inventory = currentInventory())
 
         val result = conversion.recoverAfterOpenFailure(TEST_DATABASE)
 
         assertEquals(
-            DatabaseConversionResult.Recreated(
+            DatabaseConversionResult.SalvagedFromNewer(
                 sourceVersion = CURRENT,
                 backupPath = TEST_BACKUP,
-                reason = CompatibilityPlan.Reason.OPEN_FAILED,
+                droppedTables = emptySet(),
+                copiedTables = setOf("installed_apps"),
+                skippedTables = emptySet(),
             ),
             result,
         )
         assertEquals(
-            listOf("backup:$TEST_DATABASE->$TEST_BACKUP_ROOT", "delete:$TEST_DATABASE"),
+            listOf(
+                "backup:$TEST_DATABASE->$TEST_BACKUP_ROOT",
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "copy:$TEST_DATABASE->$TEST_DATABASE.import",
+                "replace:$TEST_DATABASE.import->$TEST_DATABASE",
+            ),
             files.events,
         )
     }

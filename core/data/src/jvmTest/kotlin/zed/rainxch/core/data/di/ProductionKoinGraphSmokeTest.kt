@@ -23,12 +23,14 @@ import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.diagnostics.JvmDiagnosticSink
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.buildDatabase
+import zed.rainxch.core.data.local.db.buildTemporaryDatabase
 import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.compat.DatabaseConversion
 import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
 import zed.rainxch.core.data.local.db.compat.JvmDatabaseTargetFactory
 import zed.rainxch.core.data.local.db.compat.LocalDatabaseFileOperations
+import zed.rainxch.core.data.local.db.compat.RecoveryNoticeStore
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
 import zed.rainxch.core.data.local.db.compat.openBundledConnection
@@ -184,6 +186,8 @@ private class TestResources(
                             ),
                     ),
                 openDatabase = { path -> buildDatabase(File(path)) },
+                openTemporary = ::buildTemporaryDatabase,
+                notices = RecoveryNoticeStore(files),
             )
         }
 

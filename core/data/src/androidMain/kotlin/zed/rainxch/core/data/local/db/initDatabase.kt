@@ -13,6 +13,7 @@ import zed.rainxch.core.data.local.db.compat.DatabaseConversion
 import zed.rainxch.core.data.local.db.compat.DatabaseSalvage
 import zed.rainxch.core.data.local.db.compat.DatabaseSchema
 import zed.rainxch.core.data.local.db.compat.LocalDatabaseFileOperations
+import zed.rainxch.core.data.local.db.compat.RecoveryNoticeStore
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
 import zed.rainxch.core.data.local.db.compat.openBundledConnection
@@ -48,6 +49,8 @@ internal fun createDatabaseBootstrap(
         databasePath = { appContext.getDatabasePath("github_store.db").absolutePath },
         conversion = conversion,
         openDatabase = { path -> buildDatabase(appContext, File(path)) },
+        openTemporary = { buildTemporaryDatabase(appContext) },
+        notices = RecoveryNoticeStore(files),
         reporter = reporter,
     )
 }
@@ -69,4 +72,11 @@ private fun buildDatabase(
         .setQueryCoroutineContext(Dispatchers.IO)
         .addMigrations(*MIGRATIONS)
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+        .build()
+
+private fun buildTemporaryDatabase(context: Context): AppDatabase =
+    Room
+        .inMemoryDatabaseBuilder<AppDatabase>(context)
+        .setDriver(BundledSQLiteDriver())
+        .setQueryCoroutineContext(Dispatchers.IO)
         .build()

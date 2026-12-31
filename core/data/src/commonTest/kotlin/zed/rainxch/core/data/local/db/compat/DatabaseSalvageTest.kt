@@ -56,4 +56,27 @@ class DatabaseSalvageTest {
             files.events,
         )
     }
+
+    @Test
+    fun a_salvage_without_a_single_copied_table_keeps_the_source() {
+        val files = RecordingFiles()
+        val salvage =
+            DatabaseSalvage(
+                targetFactory = { path -> files.events += "create:$path" },
+                copier = { _, _, tables -> TableCopyResult(copiedTables = emptySet(), skippedTables = tables) },
+                files = files,
+            )
+
+        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps"))
+
+        assertEquals(DatabaseSalvageOutcome.NothingCopied, outcome)
+        assertEquals(
+            listOf(
+                "delete:$TEST_DATABASE.import",
+                "create:$TEST_DATABASE.import",
+                "delete:$TEST_DATABASE.import",
+            ),
+            files.events,
+        )
+    }
 }

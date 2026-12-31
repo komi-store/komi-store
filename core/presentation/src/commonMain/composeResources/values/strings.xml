@@ -523,6 +523,17 @@
     <string name="sign_in_again">Sign In Again</string>
     <string name="continue_as_guest">Continue as Guest</string>
 
+    <!-- Database recovery notice -->
+    <string name="database_restored_title">Your library was repaired</string>
+    <string name="database_restored_message">Komi Store couldn't open its database, so it moved your apps, favourites and history into a new one. A copy of the old file was kept.</string>
+    <string name="database_partly_restored_title">Part of your library was restored</string>
+    <string name="database_partly_restored_message">Komi Store couldn't open its database and moved everything it could still read into a new one. Some entries are missing. A copy of the old file was kept.</string>
+    <string name="database_started_empty_title">Your library could not be read</string>
+    <string name="database_started_empty_message">Nothing in the old database could be restored, so Komi Store started with an empty library. The apps on your device are not affected. A copy of the old file was kept.</string>
+    <string name="database_unavailable_title">Your library can't be opened right now</string>
+    <string name="database_unavailable_message">Nothing was deleted. Make sure there is free storage, then close Komi Store completely and open it again. Until then your library looks empty and changes are not saved.</string>
+    <string name="database_backup_path">Copy: %1$s</string>
+
     <!-- Logout improvements -->
     <string name="logout_revocation_note">This will clear your local session and cached data. To fully revoke access, visit GitHub Settings > Applications.</string>
 

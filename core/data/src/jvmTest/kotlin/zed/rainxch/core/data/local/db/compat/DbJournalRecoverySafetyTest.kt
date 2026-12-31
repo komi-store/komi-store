@@ -188,5 +188,14 @@ class DbJournalRecoverySafetyTest {
             parent: String,
             child: String,
         ): String = "$parent/$child"
+
+        override fun readText(path: String): String = files.getValue(path).decodeToString()
+
+        override fun writeText(
+            path: String,
+            text: String,
+        ) {
+            files[path] = text.encodeToByteArray()
+        }
     }
 }

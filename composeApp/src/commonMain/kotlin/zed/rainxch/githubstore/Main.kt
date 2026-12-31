@@ -37,6 +37,7 @@ import zed.rainxch.core.presentation.personality.toMangaAccent
 import zed.rainxch.core.presentation.personality.toMangaPaper
 import zed.rainxch.core.presentation.personality.utils.PersonalityTheme
 import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
+import zed.rainxch.githubstore.app.components.DatabaseNoticeDialog
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
@@ -194,12 +195,20 @@ fun App(
             )
         }
 
+        mainState.databaseNotice?.let { notice ->
+            DatabaseNoticeDialog(
+                outcome = notice.outcome,
+                backupPath = notice.backupPath,
+                onDismiss = { mainViewModel.onAction(MainAction.DismissDatabaseNotice) },
+            )
+        }
+
         val pendingEntry by whatsNewViewModel.pendingEntry.collectAsStateWithLifecycle()
 
         pendingEntry?.let { entryToShow ->
             val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
 
-            if (onHomeScreen && !mainState.showRateLimitDialog) {
+            if (onHomeScreen && !mainState.showRateLimitDialog && mainState.databaseNotice == null) {
                 val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
 
                 WhatsNewSheet(

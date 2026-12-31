@@ -23,6 +23,7 @@ import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.githubstore.utils.STARTUP_PREFERENCE_TIMEOUT_MS
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -32,6 +33,7 @@ class MainViewModel(
     private val rateLimitRepository: RateLimitRepository,
     private val logger: KomiStoreLogger,
     private val localizationManager: LocalizationManager,
+    private val databaseRecoverySource: DatabaseRecoverySource,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
@@ -161,6 +163,12 @@ class MainViewModel(
                 }
             }
         }
+
+        viewModelScope.launch {
+            databaseRecoverySource.recoveryNotice.collect { notice ->
+                _state.update { it.copy(databaseNotice = notice) }
+            }
+        }
     }
 
     fun onAction(action: MainAction) {
@@ -171,6 +179,10 @@ class MainViewModel(
 
             MainAction.DismissSessionExpiredDialog -> {
                 _state.update { it.copy(showSessionExpiredDialog = false) }
+            }
+
+            MainAction.DismissDatabaseNotice -> {
+                val _ = databaseRecoverySource.consumeRecoveryNotice()
             }
         }
     }

@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.local.db.compat
 
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.time.Clock
 
 @Suppress("TooManyFunctions")
@@ -35,6 +36,13 @@ internal interface LocalFileSystem {
         parent: String,
         child: String,
     ): String
+
+    fun readText(path: String): String
+
+    fun writeText(
+        path: String,
+        text: String,
+    )
 }
 
 @Suppress("TooManyFunctions")
@@ -90,18 +98,9 @@ internal class LocalDatabaseFileOperations(
     @Suppress("TooGenericExceptionCaught")
     override fun restorePreviousIfOrphaned(path: String): Boolean {
         val previous = "$path.previous"
-        val canRestore =
-            !fs.exists(path) &&
-                !hasNonEmptyRecoverySidecar(path) &&
-                fs.exists(previous)
-        if (!canRestore) return false
+        if (fs.exists(path) || !fs.exists(previous)) return false
         return try {
-            move(previous, path)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                if (fs.exists("$previous$suffix")) {
-                    move("$previous$suffix", "$path$suffix")
-                }
-            }
+            movePreviousBack(previous, path)
             fs.exists(path)
         } catch (_: Exception) {
             false
@@ -142,6 +141,15 @@ internal class LocalDatabaseFileOperations(
         }
     }
 
+    override fun readText(path: String): String? = if (fs.exists(path)) runCatching { fs.readText(path) }.getOrNull() else null
+
+    override fun writeText(
+        path: String,
+        text: String,
+    ) {
+        val _ = runCatching { fs.writeText(path, text) }
+    }
+
     private fun syncSidecarsAfterMove(
         fromPath: String,
         toPath: String,
@@ -166,16 +174,26 @@ internal class LocalDatabaseFileOperations(
         val failedTarget = "$toPath.failed-replace"
         if (!clearFailedTargetForRollback(toPath, failedTarget)) return
         try {
-            move(previous, toPath)
-            DATABASE_SIDE_CAR_SUFFIXES.forEach { suffix ->
-                if (fs.exists("$previous$suffix")) {
-                    move("$previous$suffix", "$toPath$suffix")
-                }
-            }
+            movePreviousBack(previous, toPath)
             delete(failedTarget)
         } catch (_: Exception) {
             // Keep .previous intact so the next startup can restore it via restorePreviousIfOrphaned.
         }
+    }
+
+    // The -wal and -journal go first: a main file in place without them would open and lose the newest
+    // writes. A sidecar that still has its live name was never moved aside and belongs to this file.
+    private fun movePreviousBack(
+        previous: String,
+        path: String,
+    ) {
+        val (recoverySidecars, otherSidecars) =
+            DATABASE_SIDE_CAR_SUFFIXES
+                .filter { suffix -> fs.exists("$previous$suffix") }
+                .partition { suffix -> suffix in DATABASE_RECOVERY_SIDECAR_SUFFIXES }
+        recoverySidecars.forEach { suffix -> move("$previous$suffix", "$path$suffix") }
+        move(previous, path)
+        otherSidecars.forEach { suffix -> move("$previous$suffix", "$path$suffix") }
     }
 
     private fun clearFailedTargetForRollback(
@@ -285,7 +303,11 @@ private class JvmFileSystem : LocalFileSystem {
         fromPath: String,
         toPath: String,
     ) {
-        File(fromPath).copyTo(File(toPath), overwrite = true)
+        // Synced, because the live database may be removed right after its copy was written.
+        FileOutputStream(toPath).use { output ->
+            File(fromPath).inputStream().use { input -> input.copyTo(output) }
+            output.fd.sync()
+        }
     }
 
     override fun rename(
@@ -303,4 +325,13 @@ private class JvmFileSystem : LocalFileSystem {
         parent: String,
         child: String,
     ): String = File(parent, child).path
+
+    override fun readText(path: String): String = File(path).readText()
+
+    override fun writeText(
+        path: String,
+        text: String,
+    ) {
+        File(path).writeText(text)
+    }
 }

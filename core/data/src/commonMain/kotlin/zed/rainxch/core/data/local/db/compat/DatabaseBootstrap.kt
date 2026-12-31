@@ -1,6 +1,7 @@
 package zed.rainxch.core.data.local.db.compat
 
 import androidx.room.useWriterConnection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -8,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.logging.KermitLogger
@@ -24,6 +26,8 @@ internal class DatabaseBootstrap(
     private val databasePath: () -> String,
     private val conversion: DatabaseConversion,
     private val openDatabase: (String) -> AppDatabase,
+    private val openTemporary: () -> AppDatabase,
+    private val notices: RecoveryNoticeStore,
     private val beforePrepare: () -> Unit = {},
     private val reporter: DiagnosticReporter = NoOpDiagnosticReporter,
 ) : DatabaseRecoverySource {
@@ -46,11 +50,14 @@ internal class DatabaseBootstrap(
                 val converted = conversion.convert(path)
                 conversionResult = converted
                 log(converted)
-                if (converted.isRecovery()) recordRecovery(converted)
+                if (converted.isRecovery()) recordRecovery(path, converted)
                 val database =
                     try {
-                        openAndVerify(path)
+                        openWithRetry(path)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (failure: Exception) {
+                        if (failure.isStorageFailure()) throw failure
                         val recovery = conversion.recoverAfterOpenFailure(path)
                         if (recovery is DatabaseConversionResult.NoConversion) {
                             reportMigration(converted, operationId, opened = false)
@@ -59,7 +66,7 @@ internal class DatabaseBootstrap(
                         }
                         conversionResult = recovery
                         log(recovery)
-                        if (recovery.isRecovery()) recordRecovery(recovery)
+                        if (recovery.isRecovery()) recordRecovery(path, recovery)
                         openAndVerify(path)
                     }
                 if (!reported) {
@@ -67,6 +74,7 @@ internal class DatabaseBootstrap(
                     reported = true
                 }
                 _state.value = DatabaseGateState.Ready(database)
+                if (_recoveryNotice.value == null) _recoveryNotice.value = notices.load(path)
                 database
             } catch (failure: DatabaseConversionBlockedException) {
                 if (!reported) {
@@ -74,14 +82,16 @@ internal class DatabaseBootstrap(
                     reported = true
                 }
                 _state.value = DatabaseGateState.Recoverable(failure)
-                throw failure
+                startTemporarySession(failure, failure.backupPath)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 if (!reported) {
                     reportFailedMigration(failure, operationId)
                     reported = true
                 }
                 _state.value = DatabaseGateState.Blocked(failure)
-                throw failure
+                startTemporarySession(failure, backupPath = null)
             }
         }
 
@@ -103,7 +113,31 @@ internal class DatabaseBootstrap(
     override fun consumeRecoveryNotice(): DatabaseRecoverySource.Notice? {
         val notice = _recoveryNotice.value ?: return null
         _recoveryNotice.value = null
+        if (notice.outcome != DatabaseRecoverySource.Outcome.UNAVAILABLE) {
+            scope.launch { notices.clear(databasePath()) }
+        }
         return notice
+    }
+
+    // One failed open can be a passing problem, so a healthy database gets a second try before any recovery.
+    private suspend fun openWithRetry(path: String): AppDatabase =
+        try {
+            openAndVerify(path)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            logger.warn("Opening the database failed; trying once more", failure)
+            openAndVerify(path)
+        }
+
+    // Every repository needs a database, and the stored one must stay as it is until it can be read again.
+    private fun startTemporarySession(
+        failure: Exception,
+        backupPath: String?,
+    ): AppDatabase {
+        logger.error("The stored database cannot be used; this session runs on a temporary one", failure)
+        _recoveryNotice.value = DatabaseRecoverySource.Notice(DatabaseRecoverySource.Outcome.UNAVAILABLE, backupPath)
+        return openTemporary()
     }
 
     private suspend fun openAndVerify(path: String): AppDatabase {
@@ -117,41 +151,34 @@ internal class DatabaseBootstrap(
         }
     }
 
-    private fun recordRecovery(result: DatabaseConversionResult) {
+    private fun recordRecovery(
+        path: String,
+        result: DatabaseConversionResult,
+    ) {
+        val notice = result.toNotice()
         _recovery.value = result
-        _recoveryNotice.value = result.toNotice()
+        _recoveryNotice.value = notice
+        notices.save(path, notice)
     }
 
     private fun DatabaseConversionResult.isRecovery(): Boolean =
-        this is DatabaseConversionResult.SalvagedFromNewer ||
-            this is DatabaseConversionResult.Recreated ||
-            this is DatabaseConversionResult.ResetAfterFailedSalvage
+        this is DatabaseConversionResult.SalvagedFromNewer || this is DatabaseConversionResult.Recreated
 
     private fun DatabaseConversionResult.toNotice(): DatabaseRecoverySource.Notice =
         when (this) {
             is DatabaseConversionResult.SalvagedFromNewer -> {
-                DatabaseRecoverySource.Notice(
-                    fromVersion = sourceVersion,
-                    backupPath = backupPath,
-                    droppedTables = droppedTables,
-                    wasRecreated = false,
-                )
+                val libraryTables = DatabaseSchema.CURRENT.contract.required.keys
+                val outcome =
+                    when {
+                        copiedTables.none { it in libraryTables } -> DatabaseRecoverySource.Outcome.STARTED_EMPTY
+                        skippedTables.any { it in libraryTables } -> DatabaseRecoverySource.Outcome.PARTLY_RESTORED
+                        else -> DatabaseRecoverySource.Outcome.RESTORED
+                    }
+                DatabaseRecoverySource.Notice(outcome, backupPath)
             }
 
             is DatabaseConversionResult.Recreated -> {
-                DatabaseRecoverySource.Notice(
-                    fromVersion = sourceVersion,
-                    backupPath = backupPath,
-                    wasRecreated = true,
-                )
-            }
-
-            is DatabaseConversionResult.ResetAfterFailedSalvage -> {
-                DatabaseRecoverySource.Notice(
-                    fromVersion = sourceVersion,
-                    backupPath = backupPath,
-                    wasRecreated = true,
-                )
+                DatabaseRecoverySource.Notice(DatabaseRecoverySource.Outcome.STARTED_EMPTY, backupPath)
             }
 
             is DatabaseConversionResult.BackedUpForUpgrade,
@@ -213,21 +240,6 @@ internal class DatabaseBootstrap(
                         backupAvailable = true,
                         operationId = operationId,
                         reasonCode = if (opened) result.reason.name else "openFailed",
-                    ),
-                )
-            }
-
-            is DatabaseConversionResult.ResetAfterFailedSalvage -> {
-                reporter.report(
-                    DbMigrationOutcome(
-                        outcome = "failed",
-                        severity = DiagnosticSeverity.ERROR,
-                        migrationKind = "salvageReset",
-                        targetVersion = DatabaseSchema.CURRENT.version,
-                        sourceVersion = result.sourceVersion,
-                        backupAvailable = true,
-                        operationId = operationId,
-                        reasonCode = "salvageFailed",
                     ),
                 )
             }
@@ -298,14 +310,6 @@ internal class DatabaseBootstrap(
                     "Recreated the database from source version ${result.sourceVersion} -> " +
                         "current schema (${result.reason})" +
                         "$missingTable$missingColumn; backup at ${result.backupPath}",
-                )
-            }
-
-            is DatabaseConversionResult.ResetAfterFailedSalvage -> {
-                logger.error(
-                    "Database salvage failed; starting from a fresh database. " +
-                        "The backup is kept at ${result.backupPath}",
-                    result.cause,
                 )
             }
         }

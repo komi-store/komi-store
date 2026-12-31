@@ -141,6 +141,19 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun an_interrupted_swap_gets_its_database_back_with_the_wal_that_was_not_moved_yet() {
+        val live = File(tmp.root, "github_store.db")
+        File("${live.path}.previous").writeText("old")
+        File("${live.path}-wal").writeText("old wal")
+
+        assertTrue(operations.restorePreviousIfOrphaned(live.path))
+
+        assertEquals("old", live.readText())
+        assertEquals("old wal", File("${live.path}-wal").readText())
+        assertFalse(File("${live.path}.previous").exists())
+    }
+
+    @Test
     fun a_missing_file_has_no_backup() {
         val missing = File(tmp.root, "missing.db")
 
@@ -184,4 +197,13 @@ private class StuckSidecarFileSystem(
         parent: String,
         child: String,
     ): String = File(parent, child).path
+
+    override fun readText(path: String): String = File(path).readText()
+
+    override fun writeText(
+        path: String,
+        text: String,
+    ) {
+        File(path).writeText(text)
+    }
 }
