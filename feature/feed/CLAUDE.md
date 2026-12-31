@@ -25,7 +25,7 @@ feature/feed/
 
 ## How the feed is picked
 
-The feed sends nothing about what a person has, stars, opens or hides. Two backend files, the same for everyone, bring the raw material: `/v1/feed/candidates` (up to 1,500 good apps a day, each with `quality`, `rising` and `fresh`) and `/v1/feed/topics` (repo id to topics for every good app, because own apps are stored without topics). Never add a parameter that says something about the person, a list of repo ids included.
+The feed sends nothing about what a person has, stars, opens or hides. Two backend files, the same for everyone, bring the raw material: `/v1/feed/candidates` (up to 1,500 good apps a day, each with `quality`, `rising` and `fresh`) and `/v1/feed/topics` (repo id to topics for every good app, because own apps are stored without topics). On Windows both are asked with `windows_packages=true`, which adds apps that ship only as a ZIP or MSIX. Never add a parameter that says something about the person, a list of repo ids included.
 
 1. `FeedTasteReader`: installed, favourite and starred apps are interests, opened ones at half weight. These, hidden repos and Komi Store are never offered; opened ones not even when hide-seen is off, because a feed of new finds has no use for them.
 2. `FeedMatcher`: how well a candidate fits, by shared topics and words. A word counts more the fewer candidates use it, so the word lists come from the day's file. Only Latin words count: an app described in Chinese or Cyrillic matches by its topics alone.

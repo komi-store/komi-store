@@ -8,25 +8,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
 import androidx.core.net.toUri
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 
 class AndroidPendingInstallNotifier(
     private val context: Context,
 ) : PendingInstallNotifier {
     @SuppressLint("MissingPermission")
-    override fun notifyPending(
-        packageName: String,
-        repoOwner: String,
-        repoName: String,
-        appName: String,
-        versionTag: String,
-    ) {
+    override fun notifyPending(notice: PendingInstallNotice) {
         if (!hasNotificationPermission()) return
 
-        val safeOwner = sanitizeForUri(repoOwner)
-        val safeRepo = sanitizeForUri(repoName)
+        val safeOwner = sanitizeForUri(notice.repoOwner)
+        val safeRepo = sanitizeForUri(notice.repoName)
+        // Links to a repo only reach GitHub, so an app from another forge opens in the Library.
         val uri =
-            if (safeOwner.isNotEmpty() && safeRepo.isNotEmpty()) {
+            if (notice.sourceHost == null && safeOwner.isNotEmpty() && safeRepo.isNotEmpty()) {
                 "githubstore://repo/$safeOwner/$safeRepo"
             } else {
                 FALLBACK_URI
@@ -42,7 +38,7 @@ class AndroidPendingInstallNotifier(
         val pendingIntent =
             PendingIntentCompat.getActivity(
                 context,
-                packageName.hashCode(),
+                notice.packageName.hashCode(),
                 deepLinkIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT,
                 false,
@@ -52,8 +48,8 @@ class AndroidPendingInstallNotifier(
             NotificationCompat
                 .Builder(context, UPDATES_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle(appName)
-                .setContentText(versionTag)
+                .setContentTitle(notice.appName)
+                .setContentText(notice.versionTag)
                 .setSubText(SUBTEXT)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(pendingIntent)
@@ -62,7 +58,7 @@ class AndroidPendingInstallNotifier(
 
         NotificationManagerCompat
             .from(context)
-            .notify(notificationIdFor(packageName), notification)
+            .notify(notificationIdFor(notice.packageName), notification)
     }
 
     override fun clearPending(packageName: String) {

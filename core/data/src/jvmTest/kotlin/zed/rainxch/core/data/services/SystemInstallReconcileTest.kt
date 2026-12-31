@@ -35,6 +35,7 @@ import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
 import zed.rainxch.core.domain.system.SystemInstallSerializer
@@ -914,8 +915,7 @@ private open class BaseTestInstaller : Installer {
     override fun isObtainiumInstalled(): Boolean = false
 
     override fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
     ) = Unit
 
@@ -994,14 +994,8 @@ private class RecordingPendingInstallNotifier : PendingInstallNotifier {
     val notified = mutableListOf<String>()
     val cleared = mutableListOf<String>()
 
-    override fun notifyPending(
-        packageName: String,
-        repoOwner: String,
-        repoName: String,
-        appName: String,
-        versionTag: String,
-    ) {
-        notified += packageName
+    override fun notifyPending(notice: PendingInstallNotice) {
+        notified += notice.packageName
     }
 
     override fun clearPending(packageName: String) {

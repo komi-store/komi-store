@@ -50,6 +50,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,7 @@ import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
 import zed.rainxch.core.presentation.components.markdown.MarkdownRenderBlock
 import zed.rainxch.core.presentation.components.markdown.splitMarkdownIntoRenderBlocks
 import zed.rainxch.core.presentation.model.toUi
+import zed.rainxch.core.domain.utils.RepoIdCodec
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -148,6 +150,7 @@ fun DetailsRoot(
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
     val requestNotificationPermission = rememberNotificationPermissionRequester()
+    val uriHandler = LocalUriHandler.current
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -210,7 +213,12 @@ fun DetailsRoot(
                     }
 
                     is DetailsAction.OpenDeveloperProfile -> {
-                        onNavigateToDeveloperProfile(action.username)
+                        val forgeOwnerUrl = state.repository?.let { RepoIdCodec.forgeOwnerUrlOf(it.id, it.htmlUrl) }
+                        if (forgeOwnerUrl != null) {
+                            runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                        } else {
+                            onNavigateToDeveloperProfile(action.username)
+                        }
                     }
 
                     is DetailsAction.OnMessage -> {

@@ -25,8 +25,7 @@ interface Installer {
     fun isObtainiumInstalled(): Boolean
 
     fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
     )
 

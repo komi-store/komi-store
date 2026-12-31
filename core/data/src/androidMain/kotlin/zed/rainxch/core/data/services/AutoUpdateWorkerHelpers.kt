@@ -10,6 +10,7 @@ import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallPolicy
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.utils.AssetFileName
@@ -131,11 +132,14 @@ internal fun notifyPendingUserAction(
         val _ =
             runCatching {
                 pendingNotifier.notifyPending(
-                    packageName = app.packageName,
-                    repoOwner = app.repoOwner,
-                    repoName = app.repoName,
-                    appName = app.appName,
-                    versionTag = versionTag,
+                    PendingInstallNotice(
+                        packageName = app.packageName,
+                        repoOwner = app.repoOwner,
+                        repoName = app.repoName,
+                        sourceHost = app.sourceHost,
+                        appName = app.appName,
+                        versionTag = versionTag,
+                    ),
                 )
             }
     } else {

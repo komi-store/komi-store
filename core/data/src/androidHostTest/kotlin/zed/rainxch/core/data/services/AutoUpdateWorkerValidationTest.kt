@@ -49,6 +49,7 @@ import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.update.UpdateAdvisory
@@ -710,14 +711,8 @@ private class RecordingSystemInstallSerializer : SystemInstallSerializer by unsu
 private class RecordingPendingInstallNotifier : PendingInstallNotifier {
     val notifiedPackages = mutableListOf<String>()
 
-    override fun notifyPending(
-        packageName: String,
-        repoOwner: String,
-        repoName: String,
-        appName: String,
-        versionTag: String,
-    ) {
-        notifiedPackages += packageName
+    override fun notifyPending(notice: PendingInstallNotice) {
+        notifiedPackages += notice.packageName
     }
 
     override fun clearPending(packageName: String) = Unit

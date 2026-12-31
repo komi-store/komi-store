@@ -22,7 +22,7 @@ object AssetSelector {
     // Brave ships this next to Bravearm64Universal.apk and recommends it only for old devices.
     private const val BRAVE_OLD_DEVICE_APK = "bravemonoarm64.apk"
 
-    private val debugRegex = boundary("debug")
+    private val debugRegex = boundary("debug", "dbg", "profile")
     private val unstableRegex = boundary("nightly", "canary", "snapshot")
     private val preReleaseRegex =
         Regex("""(^|[^a-z0-9])(alpha|beta|rc|preview|pre)[-_.]?\d*([^a-z0-9]|$)""")

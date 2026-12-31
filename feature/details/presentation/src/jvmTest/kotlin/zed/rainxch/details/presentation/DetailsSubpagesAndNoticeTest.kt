@@ -57,6 +57,7 @@ import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
 import zed.rainxch.details.domain.model.TranslationResult
+import zed.rainxch.details.domain.model.WindowsZip
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.LanguageCode
 import zed.rainxch.details.domain.repository.ReadmeContent
@@ -124,6 +125,11 @@ class DetailsSubpagesAndNoticeTest {
             allowStale: Boolean,
             preferDirectSource: Boolean,
         ): List<GithubRelease> = onGetAllReleases()
+
+        override suspend fun getWindowsZip(
+            owner: String,
+            repo: String,
+        ): Result<WindowsZip?> = Result.success(null)
 
         override suspend fun getCachedReleases(
             owner: String,

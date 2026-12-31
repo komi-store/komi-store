@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
@@ -247,13 +248,7 @@ class DownloadHostAndZombieLockTest {
 }
 
 private object NoOpPendingNotifier : PendingInstallNotifier {
-    override fun notifyPending(
-        packageName: String,
-        repoOwner: String,
-        repoName: String,
-        appName: String,
-        versionTag: String,
-    ) = Unit
+    override fun notifyPending(notice: PendingInstallNotice) = Unit
 
     override fun clearPending(packageName: String) = Unit
 }

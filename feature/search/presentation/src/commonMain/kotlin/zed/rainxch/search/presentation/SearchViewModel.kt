@@ -707,7 +707,10 @@ class SearchViewModel(
             is SearchAction.OnShareClick -> {
                 sceneScope.launch {
                     runCatching {
-                        shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
+                        // The website only opens GitHub repos.
+                        val repo = action.repo
+                        val link = if (repo.sourceHost == null) "https://github-store.org/app?repo=${repo.fullName}" else repo.htmlUrl
+                        shareManager.shareText(link)
                     }.onFailure { t ->
                         if (t is CancellationException) throw t
                         logger.error("Failed to share link: ${t.message}")
