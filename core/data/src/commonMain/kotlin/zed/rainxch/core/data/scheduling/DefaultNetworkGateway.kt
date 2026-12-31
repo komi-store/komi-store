@@ -170,11 +170,12 @@ internal class DefaultNetworkGateway(
         egress: NetworkEgress,
         context: NetworkAttemptContext,
     ): Admission =
-        mutex.withLock {
-            val nowMs = syncBeforeEntryLocked()
-            val holder = currentCoroutineContext()[Job]
-            tryAdmitLocked(egress, context, holder, nowMs, true).also { refreshStatusLocked(nowMs) }
-        }.also { announceRateLimit(egress, context, it) }
+        mutex
+            .withLock {
+                val nowMs = syncBeforeEntryLocked()
+                val holder = currentCoroutineContext()[Job]
+                tryAdmitLocked(egress, context, holder, nowMs, true).also { refreshStatusLocked(nowMs) }
+            }.also { announceRateLimit(egress, context, it) }
 
     override suspend fun <T> withLease(
         egress: NetworkEgress,

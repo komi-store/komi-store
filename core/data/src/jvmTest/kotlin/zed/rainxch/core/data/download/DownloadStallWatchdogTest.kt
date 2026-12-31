@@ -227,7 +227,11 @@ class DownloadStallWatchdogTest {
                     registerCall = {},
                     callFactory = { req ->
                         attempts.incrementAndGet()
-                        val from = req.rangeHeader?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+                        val from =
+                            req.rangeHeader
+                                ?.removePrefix("bytes=")
+                                ?.removeSuffix("-")
+                                ?.toInt() ?: 0
                         val status = if (from == 0) 200 else 206
                         val headers = if (from == 0) emptyMap() else mapOf("Content-Range" to "bytes $from-${size - 1}/$size")
                         if (from == size - 1) {

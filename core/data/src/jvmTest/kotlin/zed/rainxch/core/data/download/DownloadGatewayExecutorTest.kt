@@ -402,7 +402,11 @@ class DownloadGatewayExecutorTest {
                     registerCall = {},
                     callFactory = { req ->
                         calls.incrementAndGet()
-                        val from = req.rangeHeader?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+                        val from =
+                            req.rangeHeader
+                                ?.removePrefix("bytes=")
+                                ?.removeSuffix("-")
+                                ?.toInt() ?: 0
                         val until = minOf(from + 4, payload.size)
                         FakeHttpCall(
                             FakeHttpResponse(

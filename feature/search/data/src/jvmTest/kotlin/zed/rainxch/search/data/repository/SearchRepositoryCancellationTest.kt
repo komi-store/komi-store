@@ -253,11 +253,19 @@ class SearchRepositoryCancellationTest {
                     },
                 )
             try {
-                val names = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                val names =
+                    fixture.repo
+                        .search(1)
+                        .toList()
+                        .flatMap { page -> page.repos.map { it.name } }
                 assertEquals(listOf("app-1", "app-2"), names)
 
                 gateway.refused = null
-                val retried = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                val retried =
+                    fixture.repo
+                        .search(1)
+                        .toList()
+                        .flatMap { page -> page.repos.map { it.name } }
                 assertEquals(listOf("app-0", "app-1", "app-2"), retried)
                 assertEquals(1, gateway.admissions.count { it.first == "search-verify:acme/app-1" })
             } finally {
@@ -363,7 +371,11 @@ class SearchRepositoryCancellationTest {
                     },
                 )
             try {
-                val page = fixture.repo.search(1).toList().single()
+                val page =
+                    fixture.repo
+                        .search(1)
+                        .toList()
+                        .single()
                 assertTrue(page.repos.isEmpty())
                 assertFalse(page.hasMore)
             } finally {
@@ -391,7 +403,11 @@ class SearchRepositoryCancellationTest {
                     },
                 )
             try {
-                val names = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                val names =
+                    fixture.repo
+                        .search(1)
+                        .toList()
+                        .flatMap { page -> page.repos.map { it.name } }
                 assertEquals(listOf("app-0"), names)
 
                 gateway.refused = null
@@ -431,7 +447,11 @@ class SearchRepositoryCancellationTest {
                     },
                 )
             try {
-                val names = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
+                val names =
+                    fixture.repo
+                        .search(1)
+                        .toList()
+                        .flatMap { page -> page.repos.map { it.name } }
                 assertEquals(listOf("app-1", "app-2"), names)
             } finally {
                 fixture.close()

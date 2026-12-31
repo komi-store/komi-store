@@ -15,8 +15,10 @@ data class SectionsLoad(
         get() =
             when (phase) {
                 SectionsLoadPhase.Deferred, SectionsLoadPhase.Failed -> true
+
                 // A load that starts by itself has no card; one that was asked for shows its progress there.
                 SectionsLoadPhase.Loading -> isRequested
+
                 SectionsLoadPhase.Loaded -> readmeFailed
             }
 

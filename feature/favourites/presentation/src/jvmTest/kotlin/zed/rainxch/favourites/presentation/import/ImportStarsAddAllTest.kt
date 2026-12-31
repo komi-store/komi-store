@@ -59,7 +59,11 @@ class ImportStarsAddAllTest {
                 }
             }
             importStarsOf("alice")
-            assertEquals(listOf(true, false), viewModel.state.value.candidates.map { it.hasApp })
+            assertEquals(
+                listOf(true, false),
+                viewModel.state.value.candidates
+                    .map { it.hasApp },
+            )
 
             viewModel.onAction(ImportStarsAction.OnAddAll)
             val paused = awaitState { it.isAddAllPaused }
@@ -109,7 +113,11 @@ class ImportStarsAddAllTest {
             latePage.complete(Unit)
             importStarsOf("bob")
 
-            assertEquals(listOf(9L), viewModel.state.value.candidates.map { it.repoId })
+            assertEquals(
+                listOf(9L),
+                viewModel.state.value.candidates
+                    .map { it.repoId },
+            )
             assertFalse(viewModel.state.value.isBulkAdding)
             assertEquals(setOf(1L), favourites.ids())
         }

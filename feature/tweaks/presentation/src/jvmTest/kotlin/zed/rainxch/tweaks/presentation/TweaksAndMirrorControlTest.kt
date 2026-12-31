@@ -236,7 +236,11 @@ class TweaksAndMirrorControlTest {
         withMirrorPicker(repository) { vm ->
             vm.onAction(MirrorPickerAction.OnMeasureLatencies)
             withTimeout(5_000L) {
-                while (vm.state.value.measuredLatencies.isEmpty() || vm.state.value.isMeasuringLatencies) delay(10L)
+                while (vm.state.value.measuredLatencies
+                        .isEmpty() || vm.state.value.isMeasuringLatencies
+                ) {
+                    delay(10L)
+                }
             }
             vm.onAction(MirrorPickerAction.OnPickFastest)
 
@@ -259,7 +263,13 @@ class TweaksAndMirrorControlTest {
                 )
             val store = attachToStore(vm)
             try {
-                withTimeout(5_000L) { while (vm.state.value.mirrors.isEmpty()) delay(10L) }
+                withTimeout(5_000L) {
+                    while (vm.state.value.mirrors
+                            .isEmpty()
+                    ) {
+                        delay(10L)
+                    }
+                }
                 block(vm)
             } finally {
                 store.clear()

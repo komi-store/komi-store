@@ -460,14 +460,13 @@ class ResumeAgainstServerTest {
     private fun newDownloader(
         dir: File,
         fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(),
-    ) =
-        DesktopDownloader(
-            files = FakeFileLocations(dir),
-            tokenStore = FakeTokenStore(),
-            digestVerifier = StreamDigestVerifier,
-            fileKeyLock = fileKeyLock,
-            proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
-        )
+    ) = DesktopDownloader(
+        files = FakeFileLocations(dir),
+        tokenStore = FakeTokenStore(),
+        digestVerifier = StreamDigestVerifier,
+        fileKeyLock = fileKeyLock,
+        proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
+    )
 
     private suspend fun withTempDownloadsDir(block: suspend (File) -> Unit) {
         val dir = Files.createTempDirectory("komi-resume-server").toFile()

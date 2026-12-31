@@ -523,6 +523,7 @@ class DetailsExternalDownloadHostTest {
     ): InstalledAppsRepository =
         object : InstalledAppsRepository by proxyStub(InstalledAppsRepository::class.java) {
             override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = installedApps
+
             override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(listOfNotNull(existing))
 
             override suspend fun getAppByPackage(packageName: String): InstalledApp? = existing?.takeIf { it.packageName == packageName }

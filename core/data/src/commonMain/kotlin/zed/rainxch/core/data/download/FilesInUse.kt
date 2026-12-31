@@ -52,8 +52,7 @@ class FilesInUse(
         }
     }
 
-    private suspend fun waiting(): Map<String, Long> =
-        ksafe.safeGet<Map<String, Long>>(K_WAITING, emptyMap()).filterValues { it > nowMs() }
+    private suspend fun waiting(): Map<String, Long> = ksafe.safeGet<Map<String, Long>>(K_WAITING, emptyMap()).filterValues { it > nowMs() }
 
     companion object {
         val READY_TO_INSTALL: Duration = 7.days

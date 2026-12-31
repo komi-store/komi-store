@@ -127,9 +127,12 @@ val InstalledApp.isParkedBuildRepublished: Boolean
         val offeredId = latestAssetId?.takeIf { it > 0L }
         return when {
             ArtifactDigest.matches(pendingInstallAssetDigest, latestAssetDigest) -> false
+
             // Downloaded after the last update check: the waiting file is the replacement.
             parkedId != null && offeredId != null && parkedId > offeredId -> false
+
             ArtifactDigest.contradicts(pendingInstallAssetDigest, latestAssetDigest) -> true
+
             else -> parkedId != null && offeredId != null && parkedId != offeredId
         }
     }

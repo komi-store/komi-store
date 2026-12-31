@@ -103,13 +103,29 @@ internal fun resolveRowUpdateState(
     failedFallback: String,
 ): UpdateState =
     when {
-        hasActiveLocalJob -> existingState
-        entry != null && !entry.isOutlivedInstallFailure(app) ->
+        hasActiveLocalJob -> {
+            existingState
+        }
+
+        entry != null && !entry.isOutlivedInstallFailure(app) -> {
             mirroredUpdateState(entry.stage, failedFallback, entry.installFailureReason, entry.failureCode)
-        existingState is UpdateState.CheckingUpdate -> existingState
-        existingState is UpdateState.Error && existingState.installFailureReason != null -> UpdateState.Idle
-        existingState is UpdateState.Error && (app.hasActualUpdate || app.isPendingInstall) -> existingState
-        else -> UpdateState.Idle
+        }
+
+        existingState is UpdateState.CheckingUpdate -> {
+            existingState
+        }
+
+        existingState is UpdateState.Error && existingState.installFailureReason != null -> {
+            UpdateState.Idle
+        }
+
+        existingState is UpdateState.Error && (app.hasActualUpdate || app.isPendingInstall) -> {
+            existingState
+        }
+
+        else -> {
+            UpdateState.Idle
+        }
     }
 
 @Suppress("LongParameterList")

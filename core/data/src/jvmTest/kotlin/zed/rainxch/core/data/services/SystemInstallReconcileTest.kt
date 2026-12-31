@@ -295,7 +295,12 @@ class SystemInstallReconcileTest {
                 val outcome = orchestrator.installPending(PKG)
 
                 assertEquals(InstallOutcome.DELEGATED_TO_SYSTEM, outcome)
-                assertNull(orchestrator.downloads.value.getValue(PKG).installFailureReason, "a new try starts clean")
+                assertNull(
+                    orchestrator.downloads.value
+                        .getValue(PKG)
+                        .installFailureReason,
+                    "a new try starts clean",
+                )
             }
         }
 

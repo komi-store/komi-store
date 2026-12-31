@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -26,11 +27,13 @@ fun DatabaseNoticeDialog(
     outcome: Outcome,
     backupPath: String?,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalPersonality.current.colors
     val isRestored = outcome == Outcome.RESTORED
     KomiDialog(
         onDismissRequest = onDismiss,
+        modifier = modifier,
         icon = {
             KomiIcon(
                 imageVector = if (isRestored) Icons.Default.Restore else Icons.Default.WarningAmber,

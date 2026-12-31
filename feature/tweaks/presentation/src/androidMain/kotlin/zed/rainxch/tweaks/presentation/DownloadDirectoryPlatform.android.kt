@@ -31,6 +31,7 @@ actual fun rememberDownloadDirectoryPicker(onResult: (DownloadDirectoryPickResul
             when (target) {
                 // Android downloads stay in the app's own folder.
                 DownloadDirectoryPickTarget.DownloadDirectory -> Unit
+
                 DownloadDirectoryPickTarget.ArchiveDestination -> archiveLauncher.launch(null)
             }
         }

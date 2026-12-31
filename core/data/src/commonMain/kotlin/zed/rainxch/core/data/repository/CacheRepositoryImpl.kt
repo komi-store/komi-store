@@ -75,7 +75,9 @@ class CacheRepositoryImpl(
 
     // The library is read last: a file leaves the other two only after its row names it.
     private suspend fun namesInUse(): Set<String> {
-        val unfinished = downloadOrchestrator.downloads.value.values.filter { it.stage !in FINISHED_STAGES }
+        val unfinished =
+            downloadOrchestrator.downloads.value.values
+                .filter { it.stage !in FINISHED_STAGES }
         val withoutEntry = filesInUse?.names().orEmpty()
         val waiting = installedAppsDao.getAllInstalledApps().first().mapNotNull { it.pendingInstallFilePath }
         return buildSet {
