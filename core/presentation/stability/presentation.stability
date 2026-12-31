@@ -1397,6 +1397,14 @@ public fun zed.rainxch.core.presentation.components.markdown.ExpandableDetails(m
     - imageTransformer: UNKNOWN (interface or non-final class; concrete implementation unknown)
 
 @Composable
+private fun zed.rainxch.core.presentation.components.markdown.InlineMarkdownImage(link: kotlin.String, node: org.intellij.markdown.ast.ASTNode): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - link: STABLE (String is immutable)
+    - node: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
 private fun zed.rainxch.core.presentation.components.markdown.LinkAwareMarkdownImage(content: kotlin.String, node: org.intellij.markdown.ast.ASTNode, imageTransformer: com.mikepenz.markdown.model.ImageTransformer): kotlin.Unit
   skippable: true
   restartable: true
