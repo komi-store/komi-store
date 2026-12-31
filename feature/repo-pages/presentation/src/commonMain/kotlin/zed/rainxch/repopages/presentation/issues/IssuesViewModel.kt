@@ -29,7 +29,6 @@ import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
-import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.repo_pages_new_issue_created
@@ -117,7 +116,7 @@ class IssuesViewModel(
             }
 
             IssuesAction.OnDismissNewIssue -> {
-                dismissNewIssue()
+                _state.update { it.copy(showNewIssueSheet = false) }
             }
 
             is IssuesAction.OnFilterChange -> {
@@ -131,11 +130,11 @@ class IssuesViewModel(
             }
 
             is IssuesAction.OnNewIssueBodyChange -> {
-                onNewIssueBodyChange(action.body)
+                _state.update { it.copy(newIssueBody = action.body) }
             }
 
             is IssuesAction.OnNewIssueTitleChange -> {
-                onNewIssueTitleChange(action.title)
+                _state.update { it.copy(newIssueTitle = action.title) }
             }
 
             IssuesAction.OnOpenNewIssue -> {
@@ -167,18 +166,6 @@ class IssuesViewModel(
             }
             _state.update { it.copy(showNewIssueSheet = true) }
         }
-    }
-
-    private fun dismissNewIssue() {
-        _state.update { it.copy(showNewIssueSheet = false) }
-    }
-
-    private fun onNewIssueTitleChange(text: String) {
-        _state.update { it.copy(newIssueTitle = text) }
-    }
-
-    private fun onNewIssueBodyChange(text: String) {
-        _state.update { it.copy(newIssueBody = text) }
     }
 
     private fun submitNewIssue() {
@@ -218,7 +205,7 @@ class IssuesViewModel(
                     is WriteOutcome.Failed -> {
                         _state.update { it.copy(isCreatingIssue = false) }
                         _events.trySend(
-                            IssuesEvent.OnMessage(outcome.error.toUserMessage(Res.string.repo_pages_new_issue_failed)),
+                            IssuesEvent.OnMessage(outcome.error.toLoadErrorMessage(Res.string.repo_pages_new_issue_failed)),
                         )
                     }
                 }

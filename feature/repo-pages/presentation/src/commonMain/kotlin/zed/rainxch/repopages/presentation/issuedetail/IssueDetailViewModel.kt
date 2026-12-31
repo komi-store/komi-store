@@ -28,7 +28,6 @@ import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toLoadErrorMessage
-import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.repo_pages_comment_failed
@@ -183,7 +182,7 @@ class IssueDetailViewModel(
                             _state.update { it.copy(isPostingComment = false) }
                             _events.trySend(
                                 IssueDetailEvent.OnMessage(
-                                    outcome.error.toUserMessage(Res.string.repo_pages_comment_failed),
+                                    outcome.error.toLoadErrorMessage(Res.string.repo_pages_comment_failed),
                                 ),
                             )
                         }
@@ -242,7 +241,7 @@ class IssueDetailViewModel(
                             rollbackIssueReaction()
                             _events.trySend(
                                 IssueDetailEvent.OnMessage(
-                                    outcome.error.toUserMessage(Res.string.repo_pages_react_failed),
+                                    outcome.error.toLoadErrorMessage(Res.string.repo_pages_react_failed),
                                 ),
                             )
                         }
@@ -306,7 +305,7 @@ class IssueDetailViewModel(
                             rollbackCommentReaction(commentId)
                             _events.trySend(
                                 IssueDetailEvent.OnMessage(
-                                    outcome.error.toUserMessage(Res.string.repo_pages_react_failed),
+                                    outcome.error.toLoadErrorMessage(Res.string.repo_pages_react_failed),
                                 ),
                             )
                         }

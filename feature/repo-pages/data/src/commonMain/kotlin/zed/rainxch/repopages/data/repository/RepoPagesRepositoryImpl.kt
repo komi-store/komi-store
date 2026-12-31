@@ -23,6 +23,7 @@ import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.error.ActionNotAllowedException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.scheduling.TaskDemand
@@ -333,7 +334,7 @@ class RepoPagesRepositoryImpl(
                     },
                     decode = { response ->
                         if (!response.status.isSuccess()) {
-                            Result.failure(authAwareError(response.status.value, "Failed to post comment"))
+                            Result.failure(writeError(response.status.value, "Failed to post comment"))
                         } else {
                             Result.success(response.body<IssueCommentDto>().toIssueComment())
                         }
@@ -368,7 +369,7 @@ class RepoPagesRepositoryImpl(
                     },
                     decode = { response ->
                         if (!response.status.isSuccess()) {
-                            Result.failure(authAwareError(response.status.value, "Failed to create issue"))
+                            Result.failure(writeError(response.status.value, "Failed to create issue"))
                         } else {
                             Result.success(response.body<IssueDto>().number)
                         }
@@ -412,7 +413,7 @@ class RepoPagesRepositoryImpl(
                         if (response.status.isSuccess()) {
                             Result.success(response.status == HttpStatusCode.Created)
                         } else {
-                            Result.failure(authAwareError(response.status.value, "Failed to add reaction"))
+                            Result.failure(writeError(response.status.value, "Failed to add reaction"))
                         }
                     },
                 )
@@ -421,6 +422,7 @@ class RepoPagesRepositoryImpl(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                logger.error("Failed to add reaction to $path: ${e.message}")
                 Result.failure(e)
             }
         }
@@ -469,15 +471,13 @@ class RepoPagesRepositoryImpl(
             }
         }
 
-    private fun authAwareError(
+    private fun writeError(
         statusCode: Int,
-        fallback: String,
-    ): Exception =
-        when (statusCode) {
-            401 -> Exception("Authentication required. Please sign in with GitHub.")
-            403 -> Exception("$fallback (forbidden — you may lack permission or be rate-limited).")
-            else -> Exception(fallback)
-        }
+        what: String,
+    ): Exception {
+        logger.warn("$what: HTTP $statusCode")
+        return if (statusCode == HttpStatusCode.Forbidden.value) ActionNotAllowedException() else Exception("$what: HTTP $statusCode")
+    }
 
     companion object {
         private const val OWNER = "RepoPagesRepository"

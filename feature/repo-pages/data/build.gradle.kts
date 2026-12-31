@@ -17,5 +17,12 @@ kotlin {
                 implementation(libs.kotlinx.serialization.json)
             }
         }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.ktor.client.mock)
+            }
+        }
     }
 }
