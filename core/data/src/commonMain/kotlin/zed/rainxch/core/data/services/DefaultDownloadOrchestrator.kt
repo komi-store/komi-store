@@ -335,7 +335,7 @@ class DefaultDownloadOrchestrator(
                 throw e
             } catch (t: Throwable) {
                 Logger.e(t) { "Orchestrator: download/install failed for ${spec.packageName}" }
-                markFailed(spec.packageName, t.message, onlyId = id)
+                markFailed(spec.packageName, t.message, onlyId = id, failureCode = (t as? AssetSourceGoneException)?.failureCode)
             } finally {
                 clearActiveJob(spec.packageName, selfJob)
             }
@@ -470,6 +470,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = finalSpec.asset.digest,
                 releaseTag = finalSpec.releaseTag,
                 releaseId = finalSpec.releaseId,
+                isFileReplaced = finalSpec.replacesFileOf(spec),
             )
         }
         return VerifiedDownload(spec = finalSpec, filePath = verified.filePath)
@@ -562,9 +563,17 @@ class DefaultDownloadOrchestrator(
     ): DownloadSpec {
         // The same-name replacement covers a rebuilt asset. A renamed one only shows up when
         // the app's tracked release is resolved again, so fall back to that before giving up.
-        val refetchedRaw = assetSourceRefetcher.refetch(spec) ?: resolveTrackedReplacement(spec)
+        val outcome = assetSourceRefetcher.refetchOutcome(spec)
+        val refetchedRaw = (outcome as? AssetRefetchOutcome.Moved)?.spec ?: resolveTrackedReplacement(spec)
         if (refetchedRaw == null) {
-            retryViaAuthenticatedAssetApi(failure, spec, scopedName, identity, id)
+            val needsSignIn = (outcome as? AssetRefetchOutcome.Unverifiable)?.failureCode == FailureCode.AuthRequired
+            val reported =
+                if (needsSignIn) {
+                    AssetSourceGoneException(failure.statusCode, failure.message.orEmpty(), FailureCode.AuthRequired)
+                } else {
+                    failure
+                }
+            retryViaAuthenticatedAssetApi(reported, spec, scopedName, identity, id)
             return spec
         }
         val refetched = refetchedRaw.copy(targetDirSnapshot = spec.targetDirSnapshot)
@@ -585,6 +594,7 @@ class DefaultDownloadOrchestrator(
                 assetDigest = refetched.asset.digest,
                 releaseTag = refetched.releaseTag,
                 releaseId = refetched.releaseId,
+                isFileReplaced = refetched.replacesFileOf(spec),
             )
         }
         val refetchedIdentity =
@@ -722,6 +732,7 @@ class DefaultDownloadOrchestrator(
                     spec.packageName,
                     "Unable to verify latest release checksum (${unverifiableCode.wireName})",
                     onlyId = id,
+                    failureCode = unverifiableCode,
                 )
                 return null
             }
@@ -762,7 +773,7 @@ class DefaultDownloadOrchestrator(
                 } else {
                     t.message
                 }
-            markFailed(spec.packageName, failureMessage, onlyId = id)
+            markFailed(spec.packageName, failureMessage, onlyId = id, failureCode = unverifiableCode)
             return null
         }
         val refetchedPath =
@@ -787,6 +798,7 @@ class DefaultDownloadOrchestrator(
                     spec.packageName,
                     "Unable to verify latest release checksum (${unverifiableCode.wireName})",
                     onlyId = id,
+                    failureCode = unverifiableCode,
                 )
                 return null
             }
@@ -2188,6 +2200,7 @@ class DefaultDownloadOrchestrator(
         onlyId: String? = null,
         reason: InstallFailureReason? = null,
         gateConflict: ApkInstallDecision? = null,
+        failureCode: FailureCode? = null,
     ) {
         stateMutex.withLock {
             _downloads.update { state ->
@@ -2200,6 +2213,7 @@ class DefaultDownloadOrchestrator(
                             errorMessage = message,
                             installFailureReason = reason,
                             gateConflict = gateConflict,
+                            failureCode = failureCode,
                         )
                 )
             }
@@ -2219,8 +2233,16 @@ private fun OrchestratedDownload.withProgress(progress: DownloadProgress): Orche
         progress.percent ?: total?.let {
             (bytes.toDouble() * COMPLETE_PERCENT / it).toInt().coerceAtMost(COMPLETE_PERCENT - 1)
         }
-    return copy(bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
+    val liveStage =
+        when (stage) {
+            DownloadStage.Queued, DownloadStage.Downloading -> if (progress.isQueued) DownloadStage.Queued else DownloadStage.Downloading
+            else -> stage
+        }
+    return copy(stage = liveStage, bytesDownloaded = bytes, totalBytes = total, progressPercent = percent)
 }
+
+private fun DownloadSpec.replacesFileOf(requested: DownloadSpec): Boolean =
+    releaseTag == requested.releaseTag && requested.asset.id > 0L && asset.id > requested.asset.id
 
 private fun OrchestratedDownload.isActiveStage(): Boolean =
     stage != DownloadStage.Failed &&

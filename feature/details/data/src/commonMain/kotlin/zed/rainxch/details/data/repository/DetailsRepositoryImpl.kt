@@ -2,10 +2,12 @@ package zed.rainxch.details.data.repository
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
@@ -894,12 +896,12 @@ class DetailsRepositoryImpl internal constructor(
                     url = "$baseUrl$path",
                     operationId = "details-readme-raw:$owner/$repo",
                     request = { targetUrl, ttfbTimeoutMs ->
-                        httpClient.get(targetUrl) {
+                        httpClient.prepareGet(targetUrl) {
                             attributes.put(NO_MIRROR_REWRITE, true)
                             timeout {
                                 connectTimeoutMillis = ttfbTimeoutMs
                                 socketTimeoutMillis = ttfbTimeoutMs
-                                requestTimeoutMillis = ttfbTimeoutMs * 2L
+                                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                             }
                         }
                     },
@@ -1382,12 +1384,12 @@ class DetailsRepositoryImpl internal constructor(
                     url = fetchUrl,
                     operationId = "details-raw-md:$fetchUrl",
                     request = { targetUrl, ttfbTimeoutMs ->
-                        httpClient.get(targetUrl) {
+                        httpClient.prepareGet(targetUrl) {
                             attributes.put(NO_MIRROR_REWRITE, true)
                             timeout {
                                 connectTimeoutMillis = ttfbTimeoutMs
                                 socketTimeoutMillis = ttfbTimeoutMs
-                                requestTimeoutMillis = ttfbTimeoutMs * 2L
+                                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                             }
                         }
                     },

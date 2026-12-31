@@ -242,6 +242,55 @@ class ResumeAgainstServerTest {
             }
         }
 
+    @Test
+    fun a_complete_partial_is_finished_without_a_request() =
+        runBlocking {
+            withServer(Mode.HONOUR_RANGE) { server ->
+                withTempDownloadsDir { dir ->
+                    writeResumablePartial(dir, bytes = body)
+
+                    newDownloader(dir).download(server.url, scopedName, bypassMirror = true, identity = identity).toList()
+
+                    assertContentEquals(body, File(dir, scopedName).readBytes())
+                    assertEquals(0, server.requestCount)
+                    assertTrue(!File(dir, PartialNaming.part(scopedName)).exists())
+                }
+            }
+        }
+
+    @Test
+    fun a_complete_partial_of_unknown_size_is_finished_when_the_server_has_nothing_more() =
+        runBlocking {
+            withServer(Mode.HONOUR_RANGE) { server ->
+                withTempDownloadsDir { dir ->
+                    val unknownSize = identity.copy(digest = null, size = -1L)
+                    writeResumablePartial(dir, unknownSize, bytes = body)
+
+                    newDownloader(dir).download(server.url, scopedName, bypassMirror = true, identity = unknownSize).toList()
+
+                    assertContentEquals(body, File(dir, scopedName).readBytes())
+                    assertEquals(listOf<String?>("bytes=${body.size}-"), server.ranges)
+                }
+            }
+        }
+
+    @Test
+    fun a_file_of_another_size_than_the_release_lists_is_not_accepted() =
+        runBlocking {
+            withServer(Mode.HONOUR_RANGE) { server ->
+                withTempDownloadsDir { dir ->
+                    val replaced = identity.copy(digest = null, size = body.size + 1L)
+
+                    assertFailsWith<AssetSourceGoneException> {
+                        newDownloader(dir).download(server.url, scopedName, bypassMirror = true, identity = replaced).toList()
+                    }
+
+                    assertEquals(1, server.requestCount)
+                    assertTrue(!File(dir, scopedName).exists())
+                }
+            }
+        }
+
     private enum class Mode {
         HONOUR_RANGE,
 
@@ -319,6 +368,12 @@ class ResumeAgainstServerTest {
                 send(exchange, 200, body, contentRange = null)
                 return
             }
+            if (requested >= body.size) {
+                exchange.responseHeaders.add("Content-Range", "bytes */${body.size}")
+                exchange.sendResponseHeaders(416, -1)
+                exchange.close()
+                return
+            }
             when (mode) {
                 Mode.UNKNOWN_TOTAL, Mode.WILDCARD_TAIL -> {
                     val end = if (mode == Mode.UNKNOWN_TOTAL) body.size / 2 else body.size
@@ -373,8 +428,9 @@ class ResumeAgainstServerTest {
     private fun writeResumablePartial(
         dir: File,
         asset: AssetIdentity = identity,
+        bytes: ByteArray = body.copyOfRange(0, resumeFrom.toInt()),
     ) {
-        File(dir, PartialNaming.part(scopedName)).writeBytes(body.copyOfRange(0, resumeFrom.toInt()))
+        File(dir, PartialNaming.part(scopedName)).writeBytes(bytes)
         File(dir, PartialNaming.meta(scopedName)).writeText(
             PartialIdentity(assetId = asset.assetId, digest = asset.digest, size = asset.size)
                 .serialize(),

@@ -109,7 +109,8 @@ class DefaultAssetSourceRefetcher internal constructor(
         }
         val primaryFailure = githubAttempt.failure!!
         if (backendApiClient != null) {
-            tryBackendMonotonicFallback(spec, routeParams)?.let { return AssetRefetchOutcome.Moved(it) }
+            val signedOut = primaryFailure.failureCode == FailureCode.AuthRequired
+            askBackend(spec, routeParams, signedOut)?.let { return it }
         }
         return primaryFailure
     }
@@ -189,13 +190,12 @@ class DefaultAssetSourceRefetcher internal constructor(
             mapErrorToUnverifiable(e)
         }
 
-    // Backend caches can lag behind GitHub; only accept a replacement when the same release's
-    // matching asset strictly moved forward (monotonic assetId or digest progression).
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun tryBackendMonotonicFallback(
+    private suspend fun askBackend(
         spec: DownloadSpec,
         route: RefetchRouteParams,
-    ): DownloadSpec? =
+        signedOut: Boolean,
+    ): AssetRefetchOutcome? =
         try {
             val releases =
                 gatewayRunner
@@ -216,7 +216,11 @@ class DefaultAssetSourceRefetcher internal constructor(
                     }.getOrNull()
                     ?: return null
             val window = releases.filter { it.draft != true }.map { it.toDomain() }
-            monotonicBackendReplacementFor(spec, window)
+            if (signedOut) {
+                signedOutBackendOutcomeFor(spec, window)
+            } else {
+                monotonicBackendReplacementFor(spec, window)?.let(AssetRefetchOutcome::Moved)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -253,7 +257,7 @@ class DefaultAssetSourceRefetcher internal constructor(
 
     private fun mapErrorToUnverifiable(error: Throwable?): AssetRefetchOutcome.Unverifiable =
         when (error) {
-            is GatewayAccessDeniedException -> AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired, error.reason)
+            is GatewayAccessDeniedException -> AssetRefetchOutcome.Unverifiable(error.failureCode, error.reason)
             is GatewaySwitchHopException -> AssetRefetchOutcome.Unverifiable(error.failureCode, error.reason)
             is GatewayRefusedException -> AssetRefetchOutcome.Unverifiable(error.failureCode, error.reason)
             else -> AssetRefetchOutcome.Unverifiable(FailureCode.NetworkUnreachable, error?.message)
@@ -308,16 +312,57 @@ private fun digestMoved(
     return candidate != null && candidate != current
 }
 
+private fun sameReleaseIn(
+    spec: DownloadSpec,
+    window: List<GithubRelease>,
+): GithubRelease? {
+    val specReleaseId = spec.releaseId
+    return window.firstOrNull { release ->
+        (specReleaseId != null && release.id == specReleaseId) ||
+            release.tagName == spec.releaseTag
+    }
+}
+
+// Signed out, GitHub can't be asked, so our server has the last word on this release. Its list can lag
+// behind, though: the file we already know, or an older one, says nothing and leaves the failure standing.
+internal fun signedOutBackendOutcomeFor(
+    spec: DownloadSpec,
+    window: List<GithubRelease>,
+): AssetRefetchOutcome? {
+    val sameRelease = sameReleaseIn(spec, window)
+    val candidate = sameRelease?.assets?.firstOrNull { it.name == spec.asset.name }
+    return when {
+        sameRelease == null -> {
+            null
+        }
+
+        candidate == null -> {
+            AssetRefetchOutcome.Unchanged
+        }
+
+        candidate.id in 1L until spec.asset.id -> {
+            null
+        }
+
+        hasAssetMoved(spec.asset, candidate, spec.releaseId, sameRelease.id) -> {
+            AssetRefetchOutcome.Moved(
+                spec.copy(asset = candidate, releaseTag = sameRelease.tagName, releaseId = sameRelease.id),
+            )
+        }
+
+        else -> {
+            null
+        }
+    }
+}
+
+// Backend caches can lag behind GitHub; only accept a replacement when the same release's
+// matching asset strictly moved forward (monotonic assetId or digest progression).
 internal fun monotonicBackendReplacementFor(
     spec: DownloadSpec,
     window: List<GithubRelease>,
 ): DownloadSpec? {
-    val specReleaseId = spec.releaseId
-    val sameRelease =
-        window.firstOrNull { release ->
-            (specReleaseId != null && release.id == specReleaseId) ||
-                release.tagName == spec.releaseTag
-        }
+    val sameRelease = sameReleaseIn(spec, window)
     val candidate = sameRelease?.assets?.firstOrNull { it.name == spec.asset.name }
     val movedForward =
         sameRelease != null &&

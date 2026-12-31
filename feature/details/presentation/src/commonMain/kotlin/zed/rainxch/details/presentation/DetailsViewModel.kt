@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -69,6 +71,7 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
@@ -102,6 +105,7 @@ import zed.rainxch.core.domain.utils.platforms
 import zed.rainxch.core.domain.utils.toDiscoveryPlatform
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.daysSinceIso
+import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.details.domain.model.ApkValidationResult
@@ -141,6 +145,7 @@ import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
 import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
 import zed.rainxch.githubstore.core.presentation.res.archive_save_failed
 import zed.rainxch.githubstore.core.presentation.res.archive_saved
+import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load_details
 import zed.rainxch.githubstore.core.presentation.res.failed_to_open_app
@@ -1755,6 +1760,7 @@ class DetailsViewModel(
         var handoffFired = false
         downloadOrchestrator
             .observe(packageKey)
+            .announcingReplacedFile()
             .transformWhile { entry ->
                 emit(entry)
                 entry == null ||
@@ -1775,7 +1781,8 @@ class DetailsViewModel(
                 }
                 when (entry.stage) {
                     OrchestratorStage.Queued, OrchestratorStage.Downloading -> {
-                        _state.update { it.copy(downloadStage = DownloadStage.DOWNLOADING) }
+                        val isQueued = entry.stage == OrchestratorStage.Queued
+                        _state.update { it.copy(downloadStage = DownloadStage.DOWNLOADING, isDownloadQueued = isQueued) }
                     }
 
                     OrchestratorStage.Paused -> {
@@ -1800,7 +1807,7 @@ class DetailsViewModel(
                     }
 
                     OrchestratorStage.Failed -> {
-                        handleExternalHandoffFailure(target, assetName, sizeBytes, releaseTag, entry.errorMessage)
+                        handleExternalHandoffFailure(target, assetName, sizeBytes, releaseTag, explainFailure(entry))
                     }
 
                     OrchestratorStage.Cancelled, OrchestratorStage.Completed, OrchestratorStage.Installing -> {
@@ -2770,6 +2777,7 @@ class DetailsViewModel(
                 -> {
                     current.copy(
                         downloadStage = DownloadStage.DOWNLOADING,
+                        isDownloadQueued = entry.stage == OrchestratorStage.Queued,
                         downloadProgressPercent = entry.progressPercent,
                         downloadedBytes = entry.bytesDownloaded,
                         totalBytes = entry.totalBytes ?: current.totalBytes,
@@ -2822,6 +2830,7 @@ class DetailsViewModel(
         var installFired = false
         downloadOrchestrator
             .observe(packageKey)
+            .announcingReplacedFile()
             .transformWhile { entry ->
                 emit(entry)
                 entry == null ||
@@ -2851,6 +2860,26 @@ class DetailsViewModel(
             }
     }
 
+    private fun Flow<OrchestratedDownload?>.announcingReplacedFile(): Flow<OrchestratedDownload?> {
+        var announced = false
+        return onEach { entry ->
+            if (!announced && entry?.isFileReplaced == true) {
+                announced = true
+                _events.send(DetailsEvent.OnMessage(getString(Res.string.download_file_replaced)))
+            }
+        }
+    }
+
+    // Says why the file is gone and offers sign-in when only GitHub itself could name the current one.
+    private suspend fun explainFailure(entry: OrchestratedDownload): String? {
+        val explanation = entry.failureCode.downloadFailureResource()?.let { getString(it) } ?: return entry.errorMessage
+        if (entry.failureCode == FailureCode.AuthRequired) {
+            _state.update { it.copy(accessNotice = GatewayAccessNotice.AuthRequired) }
+        }
+        _events.send(DetailsEvent.OnMessage(explanation))
+        return explanation
+    }
+
     private fun resetOnNullOrchestratorEntry() {
         if (_state.value.downloadStage != DownloadStage.IDLE) {
             _state.value =
@@ -2873,7 +2902,11 @@ class DetailsViewModel(
             OrchestratorStage.Queued,
             OrchestratorStage.Downloading,
             -> {
-                _state.value = _state.value.copy(downloadStage = DownloadStage.DOWNLOADING)
+                _state.value =
+                    _state.value.copy(
+                        downloadStage = DownloadStage.DOWNLOADING,
+                        isDownloadQueued = entry.stage == OrchestratorStage.Queued,
+                    )
                 true
             }
 
@@ -3010,17 +3043,18 @@ class DetailsViewModel(
         entry: OrchestratedDownload,
         payload: DetailsInstallPayload,
     ) {
+        val message = explainFailure(entry)
         _state.value =
             _state.value.copy(
                 downloadStage = DownloadStage.IDLE,
-                downloadError = entry.errorMessage,
+                downloadError = message,
             )
         currentAssetName = null
         appendLog(
             assetName = payload.assetName,
             size = payload.sizeBytes,
             tag = payload.releaseTag,
-            result = Error(entry.errorMessage),
+            result = Error(message),
         )
         downloadOrchestrator.dismiss(packageKey)
         entry.installFailureReason?.let { showInstallFailure(it) }

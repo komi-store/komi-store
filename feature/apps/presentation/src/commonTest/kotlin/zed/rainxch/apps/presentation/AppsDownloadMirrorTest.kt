@@ -4,6 +4,7 @@ import zed.rainxch.apps.presentation.mappers.toUi
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallPolicy
@@ -312,6 +313,23 @@ class AppsDownloadMirrorTest {
                 failedFallback = "failed",
             ),
         )
+    }
+
+    @Test
+    fun aFileThatIsGoneKeepsTheTechnicalErrorOffTheRow() {
+        val failed = entry("com.app", DownloadStage.Failed, error = "Unexpected code 404")
+
+        fun rowStateFor(entry: OrchestratedDownload) =
+            resolveRowUpdateState(
+                app = installedApp().toUi(),
+                existingState = UpdateState.Idle,
+                entry = entry,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            )
+
+        assertEquals(UpdateState.Error("Unexpected code 404"), rowStateFor(failed))
+        assertEquals(UpdateState.Error("failed"), rowStateFor(failed.copy(failureCode = FailureCode.AssetExpired)))
     }
 
     @Test

@@ -2,6 +2,7 @@ package zed.rainxch.core.data.network
 
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.HttpStatement
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
 import io.ktor.util.network.UnresolvedAddressException
@@ -373,8 +374,8 @@ class GatewayNetworkRunner(
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
         finalHopTimeoutMs: Long = RouteSelector.FINAL_README_HOP_TTFB_MS,
-        requestWithTimeout: (suspend (String, Long) -> HttpResponse)? = null,
-        request: suspend (String) -> HttpResponse = { url ->
+        requestWithTimeout: (suspend (String, Long) -> HttpStatement)? = null,
+        request: suspend (String) -> HttpStatement = { url ->
             requireNotNull(requestWithTimeout)(url, finalHopTimeoutMs)
         },
         decode: suspend (HttpResponse) -> T,

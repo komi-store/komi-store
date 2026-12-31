@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -48,13 +49,41 @@ import kotlin.test.assertTrue
 
 class DownloadHostAndZombieLockTest {
     @Test
-    fun zombieFileKeyLockRechecksL1AndL2ThenReportsWarnAndFailsWithoutTouchingGateway() =
+    fun zombieFileKeyLockRechecksL1AndL2ThenReportsWarnAndFails() =
         runBlocking {
-            val dir = Files.createTempDirectory("komi-dl-zombielock").toFile()
+            val reporter = RecordingDiagnosticReporter()
+            val rechecks = CopyOnWriteArrayList<Int>()
+            val lock = DownloadFileKeyLock(reporter, l1TimeoutMs = 20L, l2TimeoutMs = 40L, onStageRecheck = { rechecks.add(it) })
+            val holderEntered = CompletableDeferred<Unit>()
+            val releaseHolder = CompletableDeferred<Unit>()
+            val holderJob =
+                launch {
+                    lock.withFileKeyLock("same.apk", operationId = "holder") {
+                        holderEntered.complete(Unit)
+                        releaseHolder.await()
+                    }
+                }
+
+            holderEntered.await()
+            val error = assertFailsWith<DownloadFailureException> { lock.withFileKeyLock<Unit>("same.apk") { error("file key is stuck") } }
+            releaseHolder.complete(Unit)
+            holderJob.join()
+
+            assertEquals(FailureCode.ResourceStuck, error.failureCode)
+            assertEquals(listOf(DownloadFileKeyLock.STAGE_L1, DownloadFileKeyLock.STAGE_L2), rechecks)
+            val warn =
+                reporter.events
+                    .filterIsInstance<SchedulingFallbackEvent>()
+                    .single { it.fallbackKind == DownloadFileKeyLock.FALLBACK_FILE_KEY_STUCK }
+            assertEquals(DiagnosticSeverity.WARN, warn.severity)
+        }
+
+    @Test
+    fun aDownloadWaitsForAnotherOneThatWritesTheSameFile() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-same-name").toFile()
             try {
-                val reporter = RecordingDiagnosticReporter()
-                val rechecks = CopyOnWriteArrayList<Int>()
-                val lock = DownloadFileKeyLock(reporter, l1TimeoutMs = 20L, l2TimeoutMs = 40L, onStageRecheck = { rechecks.add(it) })
+                val lock = DownloadFileKeyLock(l1TimeoutMs = 20L, l2TimeoutMs = 40L)
                 val gateway = RecordingGateway()
                 val executor = DownloadGatewayExecutor(gateway = gateway, fileKeyLock = lock, digestVerifier = PassDigestVerifier)
                 val holderEntered = CompletableDeferred<Unit>()
@@ -66,37 +95,45 @@ class DownloadHostAndZombieLockTest {
                             releaseHolder.await()
                         }
                     }
-
                 holderEntered.await()
-                val error =
-                    assertFailsWith<DownloadFailureException> {
+
+                val queued = Channel<DownloadProgress>(Channel.UNLIMITED)
+
+                fun CoroutineScope.launchDownload(id: String) =
+                    launch {
                         executor.executeDownload(
                             request =
                                 DownloadTransferRequest(
-                                    downloadId = "dl-zombie",
+                                    downloadId = id,
                                     initialUrl = "https://objects.githubusercontent.com/same.apk",
                                     safeName = "same.apk",
                                     targetDir = dir,
                                     bypassMirror = true,
                                     identity = null,
+                                    onQueued = { queued.trySend(it) },
                                 ),
                             isCancelled = { false },
                             registerCall = {},
-                            callFactory = { error("Must not issue HTTP call while file key is stuck") },
+                            callFactory = { FakeHttpCall(FakeHttpResponse(200, 4L, bodyBytes = "data".toByteArray())) },
                             emit = {},
                         )
                     }
+
+                val cancelled = launchDownload("dl-cancelled")
+                assertTrue(withTimeout(5_000L) { queued.receive() }.isQueued)
+                cancelled.cancel()
+                withTimeout(5_000L) { cancelled.join() }
+
+                val waiting = launchDownload("dl-waiting")
+                assertTrue(withTimeout(5_000L) { queued.receive() }.isQueued)
+                delay(150L)
+                assertTrue(waiting.isActive, "waiting for the file must outlast the zombie limit")
+                assertTrue(gateway.admitted.isEmpty(), "File-key lock must run before requesting any gateway lease")
+
                 releaseHolder.complete(Unit)
                 holderJob.join()
-
-                assertEquals(FailureCode.ResourceStuck, error.failureCode)
-                assertEquals(listOf(DownloadFileKeyLock.STAGE_L1, DownloadFileKeyLock.STAGE_L2), rechecks)
-                assertTrue(gateway.admitted.isEmpty(), "File-key lock must run before requesting any gateway lease")
-                val warn =
-                    reporter.events
-                        .filterIsInstance<SchedulingFallbackEvent>()
-                        .single { it.fallbackKind == DownloadFileKeyLock.FALLBACK_FILE_KEY_STUCK }
-                assertEquals(DiagnosticSeverity.WARN, warn.severity)
+                withTimeout(5_000L) { waiting.join() }
+                assertTrue(File(dir, "same.apk").exists())
             } finally {
                 dir.deleteRecursively()
             }

@@ -17,6 +17,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.icons.rounded.Pause
+import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
@@ -25,6 +26,8 @@ import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
 import zed.rainxch.githubstore.core.presentation.res.download_failed
+import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
+import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
 import zed.rainxch.githubstore.core.presentation.res.install
@@ -85,8 +88,14 @@ fun LibraryDownloadRow(
 @Composable
 private fun OrchestratedDownload.status(installedVersion: String?): Pair<String, LibraryStatusTone> =
     when (stage) {
-        DownloadStage.Queued, DownloadStage.Downloading -> {
-            "${stringResource(Res.string.downloading)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+        DownloadStage.Queued -> {
+            "${stringResource(Res.string.download_queued)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+        }
+
+        DownloadStage.Downloading -> {
+            val status = "${stringResource(Res.string.downloading)} · ${sizeLabel()}"
+            val replaced = if (isFileReplaced) "\n${stringResource(Res.string.download_file_replaced)}" else ""
+            status + replaced to LibraryStatusTone.Plain
         }
 
         DownloadStage.Paused -> {
@@ -124,6 +133,7 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
 
                     ApkInstallDecision.Proceed, null -> {
                         installFailureReason?.let { stringResource(it.messageResource) }
+                            ?: failureCode.downloadFailureResource()?.let { stringResource(it) }
                             ?: errorMessage
                             ?: stringResource(Res.string.download_failed)
                     }

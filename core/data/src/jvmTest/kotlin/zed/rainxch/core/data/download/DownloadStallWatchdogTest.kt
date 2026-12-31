@@ -76,6 +76,36 @@ class DownloadStallWatchdogTest {
         }
 
     @Test
+    fun waitingForTheFirstByteHasItsOwnLongerLimit() =
+        runBlocking {
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val watchdog = DownloadStallWatchdog(clock = clock, networkGenerationProvider = { 0L }, pollIntervalMs = 5L)
+            val lastRouteCanceled = CompletableDeferred<Unit>()
+            val lastRoute = watchdog.startSession(watchMirror = true) { lastRouteCanceled.complete(Unit) }
+            val otherRouteCanceled = CompletableDeferred<Unit>()
+            val otherRoute =
+                watchdog.startSession(
+                    watchMirror = true,
+                    ttfbTimeoutMs = DownloadStallWatchdog.DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS,
+                ) { otherRouteCanceled.complete(Unit) }
+            try {
+                clock.advanceMs(DownloadStallWatchdog.DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS)
+                withTimeout(2_000L) { otherRouteCanceled.await() }
+
+                clock.advanceMs(15_000L)
+                delay(25L)
+                assertNull(lastRoute.interruptReason(), "Connecting must not be measured with the 10s stall limit")
+
+                clock.advanceMs(5_000L)
+                withTimeout(2_000L) { lastRouteCanceled.await() }
+                assertEquals(StallInterruptReason.StallTimeout, lastRoute.interruptReason())
+            } finally {
+                lastRoute.stop()
+                otherRoute.stop()
+            }
+        }
+
+    @Test
     fun networkGenerationChangeTriggers1500msExemptReconnectUpToTwice() =
         runBlocking {
             val dir = Files.createTempDirectory("komi-dl-netgen-ok").toFile()
@@ -102,7 +132,7 @@ class DownloadStallWatchdogTest {
                     registerCall = {},
                     callFactory = {
                         if (attempts.incrementAndGet() <= 2) {
-                            StallingCancelableCall {
+                            StallingCancelableCall(length = finalBytes.size.toLong()) {
                                 netGen.incrementAndGet()
                                 clock.advanceMs(1_600L)
                             }
@@ -167,6 +197,53 @@ class DownloadStallWatchdogTest {
                 assertEquals(FailureCode.NetworkUnreachable, failure.failureCode)
                 assertEquals(3, failAttempts.get(), "Must allow 2 exempt reconnects and fail on the 3rd")
                 assertTrue(gateway.signals.last().second is AdapterSignal.HardFail)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun networkChangesDoNotAddUpWhileTheDownloadMovesForward() =
+        runBlocking {
+            val dir = Files.createTempDirectory("komi-dl-netgen-moving").toFile()
+            try {
+                val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+                val netGen = AtomicLong(0L)
+                val executor = buildWatchdogExecutor(RecordingGateway(clock = clock), buildNetGenWatchdog(clock, netGen))
+                val attempts = AtomicInteger(0)
+                val size = 5
+
+                executor.executeDownload(
+                    request =
+                        DownloadTransferRequest(
+                            downloadId = "dl-netgen-moving",
+                            initialUrl = "https://objects.githubusercontent.com/netgen-moving.apk",
+                            safeName = "netgen-moving.apk",
+                            targetDir = dir,
+                            bypassMirror = true,
+                            identity = AssetIdentity(assetId = 32L, size = size.toLong()),
+                        ),
+                    isCancelled = { false },
+                    registerCall = {},
+                    callFactory = { req ->
+                        attempts.incrementAndGet()
+                        val from = req.rangeHeader?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+                        val status = if (from == 0) 200 else 206
+                        val headers = if (from == 0) emptyMap() else mapOf("Content-Range" to "bytes $from-${size - 1}/$size")
+                        if (from == size - 1) {
+                            FakeHttpCall(FakeHttpResponse(status, 1L, headers, bodyBytes = ByteArray(1)))
+                        } else {
+                            StallingCancelableCall(status, (size - from).toLong(), headers, bytesBeforeStall = 1) {
+                                netGen.incrementAndGet()
+                                clock.advanceMs(1_600L)
+                            }
+                        }
+                    },
+                    emit = {},
+                )
+
+                assertEquals(size, attempts.get(), "every network change came after new bytes")
+                assertEquals(size.toLong(), File(dir, "netgen-moving.apk").length())
             } finally {
                 dir.deleteRecursively()
             }
@@ -241,7 +318,11 @@ class DownloadStallWatchdogTest {
 }
 
 private class StallingCancelableCall(
-    private val onStreamOpened: () -> Unit,
+    private val status: Int = 200,
+    private val length: Long = 100L,
+    private val headers: Map<String, String> = emptyMap(),
+    private var bytesBeforeStall: Int = 0,
+    private val onStall: () -> Unit,
 ) : DownloadHttpCall {
     private val cancelLatch = CountDownLatch(1)
 
@@ -250,14 +331,13 @@ private class StallingCancelableCall(
 
     override fun execute(): DownloadHttpResponse =
         object : DownloadHttpResponse {
-            override val statusCode: Int = 200
-            override val contentLength: Long = 100L
+            override val statusCode: Int = status
+            override val contentLength: Long = length
 
-            override fun header(name: String): String? = null
+            override fun header(name: String): String? = headers[name]
 
-            override fun openBodyStream(): InputStream {
-                onStreamOpened()
-                return object : InputStream() {
+            override fun openBodyStream(): InputStream =
+                object : InputStream() {
                     override fun read(): Int = read(ByteArray(1), 0, 1)
 
                     override fun read(
@@ -265,11 +345,14 @@ private class StallingCancelableCall(
                         off: Int,
                         len: Int,
                     ): Int {
+                        if (bytesBeforeStall > 0) {
+                            return bytesBeforeStall.also { bytesBeforeStall = 0 }
+                        }
+                        onStall()
                         cancelLatch.await(3, TimeUnit.SECONDS)
                         throw IOException("Call canceled by watchdog")
                     }
                 }
-            }
 
             override fun close() = Unit
         }

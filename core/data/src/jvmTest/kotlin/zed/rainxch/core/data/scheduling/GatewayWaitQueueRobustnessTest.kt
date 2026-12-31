@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -579,11 +580,137 @@ class GatewayWaitQueueRobustnessTest {
             }
         }
 
+    @Test
+    fun a_waiting_download_outlasts_the_limit_that_ends_other_requests() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val gateway =
+                buildGateway(
+                    clock = clock,
+                    scope = scope,
+                    reporter = RecordingDiagnosticReporter(),
+                    config = NetworkGatewayConfig(globalMaxConcurrent = 1, hostMaxConcurrent = 1),
+                )
+            try {
+                val held = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(downloadEgress("cdn.test"), ctx("first"))).lease
+                val downloadQueued = CompletableDeferred<Unit>()
+                val download =
+                    async {
+                        gateway.withLease(
+                            downloadEgress("cdn.test"),
+                            ctx("second"),
+                            onWait = { downloadQueued.complete(Unit) },
+                        ) { "done" }
+                    }
+                val scanQueued = CompletableDeferred<Unit>()
+                val scan =
+                    async {
+                        gateway.withLease(businessEgress("cdn.test"), ctx("scan"), onWait = { scanQueued.complete(Unit) }) { "scan" }
+                    }
+                withTimeout(5_000L) {
+                    downloadQueued.await()
+                    scanQueued.await()
+                }
+
+                clock.advanceMs(600_000L)
+                gateway.reevaluateWaiters()
+
+                val refused = assertIs<NetworkGateway.LeaseOutcome.Refused>(withTimeout(5_000L) { scan.await() })
+                assertEquals("queueWaitTimeout", assertIs<NetworkGateway.Admission.FailFast>(refused.admission).reason)
+                assertEquals(1, gateway.pendingWaiterCountForTest())
+
+                gateway.release(held)
+                assertEquals("done", assertIs<NetworkGateway.LeaseOutcome.Executed<String>>(withTimeout(5_000L) { download.await() }).value)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun cancelling_a_waiting_download_ends_its_wait() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val gateway =
+                buildGateway(
+                    clock = FakeMonotonicClock(initialMonotonicMs = 1_000L),
+                    scope = scope,
+                    reporter = RecordingDiagnosticReporter(),
+                    config = NetworkGatewayConfig(globalMaxConcurrent = 1, hostMaxConcurrent = 1),
+                )
+            try {
+                val held = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(downloadEgress("cdn.test"), ctx("first"))).lease
+                val queued = CompletableDeferred<Unit>()
+                val waiting =
+                    launch {
+                        gateway.withLease<Unit>(downloadEgress("cdn.test"), ctx("second"), onWait = { queued.complete(Unit) }) {
+                            error("must not run after the cancel")
+                        }
+                    }
+                withTimeout(5_000L) { queued.await() }
+
+                waiting.cancel()
+                withTimeout(5_000L) { waiting.join() }
+
+                assertEquals(0, gateway.pendingWaiterCountForTest())
+                gateway.release(held)
+                assertEquals(0, gateway.ledger.activeDataTotal)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun a_deferred_waiter_that_is_due_but_still_blocked_does_not_arm_the_timer_every_millisecond() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
+            val delays = CopyOnWriteArrayList<Long>()
+            val gateway =
+                buildGateway(
+                    clock = clock,
+                    scope = scope,
+                    reporter = RecordingDiagnosticReporter(),
+                    config =
+                        NetworkGatewayConfig(
+                            globalMaxConcurrent = 1,
+                            hostMaxConcurrent = 1,
+                            requestsPerWindow = 1,
+                            requestWindowMs = 60_000L,
+                        ),
+                    delayFn = { durationMs ->
+                        delays += durationMs
+                        awaitCancellation()
+                    },
+                )
+            try {
+                val held = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(businessEgress("h1"), ctx("held"))).lease
+                val queued = CompletableDeferred<Unit>()
+                val waiter =
+                    async {
+                        gateway.withLease(businessEgress("h1"), ctx("deferred"), onWait = { queued.complete(Unit) }) { "done" }
+                    }
+                withTimeout(5_000L) { queued.await() }
+                assertEquals(listOf(60_000L), delays)
+
+                delays.clear()
+                clock.advanceMs(60_000L)
+                gateway.mutex.withLock { gateway.wakeNextWaitersLocked() }
+
+                assertEquals(listOf(DefaultNetworkGateway.BUSINESS_QUEUE_WAIT_TIMEOUT_MS), delays)
+                gateway.release(held)
+                assertEquals("done", assertIs<NetworkGateway.LeaseOutcome.Executed<String>>(withTimeout(5_000L) { waiter.await() }).value)
+            } finally {
+                scope.cancel()
+            }
+        }
+
     private fun buildGateway(
         clock: FakeMonotonicClock,
         scope: CoroutineScope?,
         reporter: RecordingDiagnosticReporter,
         config: NetworkGatewayConfig,
+        delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
     ): DefaultNetworkGateway {
         val credentials = CredentialGenerationTracker(FakeTokenStore("gho_tok"), FakeHostTokenRepository())
         return DefaultNetworkGateway(
@@ -592,6 +719,7 @@ class GatewayWaitQueueRobustnessTest {
             reporter = reporter,
             scope = scope,
             initialConfig = config,
+            delayFn = delayFn,
         )
     }
 
@@ -602,6 +730,15 @@ class GatewayWaitQueueRobustnessTest {
             trafficClass = NetworkTrafficClass.BatchScan,
             source = NetworkSource.Browse,
             sourceKey = "src:$host",
+        )
+
+    private fun downloadEgress(host: String): NetworkEgress =
+        NetworkEgress(
+            host = host,
+            credentialGroup = "download:$host",
+            trafficClass = NetworkTrafficClass.BulkTransfer,
+            source = NetworkSource.Details,
+            sourceKey = host,
         )
 
     private fun uiEgress(host: String): NetworkEgress =

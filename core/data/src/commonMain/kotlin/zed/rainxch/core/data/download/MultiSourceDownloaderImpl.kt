@@ -165,13 +165,15 @@ class MultiSourceDownloaderImpl(
 
     // Only append a final direct GitHub attempt when AutoPool explicitly includes Direct;
     // "Only this mirror" (PinnedSingle with onlyThisMirror=true) or mirror-only AutoPool never hits GitHub.
+    // Direct can already stand before the mirrors: there it gets the short limits of a route with a
+    // successor, so it is tried once more when all of them failed.
     private fun appendAutoPoolDirectFallbackIfChecked(
         snapshot: RoutePlanSnapshot,
         baseRoutes: List<ResolvedRoute>,
     ): List<ResolvedRoute> {
         val pref = snapshot.preference as? MirrorPreference.AutoPool ?: return baseRoutes
         val directChecked = zed.rainxch.core.domain.model.mirror.MirrorConfig.DIRECT_ID in pref.enabledIds
-        return if (directChecked && baseRoutes.none { it.isDirect }) {
+        return if (directChecked && baseRoutes.lastOrNull()?.isDirect != true) {
             baseRoutes + RouteSelector.directRoute(TrafficKind.RELEASE_ASSET)
         } else {
             baseRoutes

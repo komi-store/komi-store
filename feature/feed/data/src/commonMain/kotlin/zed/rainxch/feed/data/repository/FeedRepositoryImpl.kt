@@ -1,7 +1,8 @@
 package zed.rainxch.feed.data.repository
 
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
@@ -203,10 +204,10 @@ class FeedRepositoryImpl(
             userInitiated = forceRefresh,
             finalHopTimeoutMs = OFFLINE_REQUEST_TIMEOUT_MS,
             requestWithTimeout = { targetUrl, ttfbTimeoutMs ->
-                auxClientProvider.client.get(targetUrl) {
+                auxClientProvider.client.prepareGet(targetUrl) {
                     attributes.put(NO_MIRROR_REWRITE, true)
                     timeout {
-                        requestTimeoutMillis = ttfbTimeoutMs.coerceAtLeast(OFFLINE_CONNECT_TIMEOUT_MS)
+                        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                         connectTimeoutMillis = ttfbTimeoutMs.coerceAtMost(OFFLINE_CONNECT_TIMEOUT_MS)
                         socketTimeoutMillis = ttfbTimeoutMs
                     }

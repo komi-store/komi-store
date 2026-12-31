@@ -337,6 +337,13 @@ class PartialDownloadLogicTest {
     }
 
     @Test
+    fun a_416_finishes_a_partial_that_ends_where_the_file_ends() {
+        val fileEnd = ContentRange.parse("bytes */500")
+        assertEquals(RangeDecision.COMPLETE, RangeRequest.decide(statusCode = 416, partLength = 500L, contentRange = fileEnd))
+        assertEquals(RangeDecision.RESTART, RangeRequest.decide(statusCode = 416, partLength = 501L, contentRange = fileEnd))
+    }
+
+    @Test
     fun a_206_is_only_appended_when_its_offset_is_the_one_we_asked_for() {
         assertEquals(
             RangeDecision.RESTART,

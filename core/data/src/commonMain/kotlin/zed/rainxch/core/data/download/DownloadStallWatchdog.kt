@@ -22,7 +22,8 @@ enum class StallInterruptReason {
     ProxyOrMirrorChanged,
 }
 
-// Single byte-stall watchdog covering three tolerance tiers: normal (10s -> HardFail),
+// Single byte-stall watchdog covering four tolerance tiers: connecting and waiting for the first byte
+// (30s, 10s when another route follows), normal (10s between bytes -> HardFail),
 // post-network-change (1.5s -> exempt reconnect up to 2x), and proxy/mirror change (0ms).
 class DownloadStallWatchdog(
     private val clock: MonotonicClock,
@@ -31,6 +32,7 @@ class DownloadStallWatchdog(
     private val routePlanFlow: StateFlow<RoutePlanSnapshot> = ProxyManager.routePlanFlow,
     val normalStallTimeoutMs: Long = DEFAULT_NORMAL_STALL_TIMEOUT_MS,
     val networkChangeStallTimeoutMs: Long = DEFAULT_NETWORK_CHANGE_STALL_TIMEOUT_MS,
+    private val firstByteTimeoutMs: Long = DEFAULT_FIRST_BYTE_TIMEOUT_MS,
     private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
     private val delayFn: suspend (Long) -> Unit = { durationMs -> delay(durationMs) },
 ) {
@@ -47,7 +49,7 @@ class DownloadStallWatchdog(
             watchMirror = watchMirror,
             normalStallTimeoutMs = normalStallTimeoutMs,
             networkChangeStallTimeoutMs = networkChangeStallTimeoutMs,
-            ttfbTimeoutMs = ttfbTimeoutMs,
+            firstByteTimeoutMs = ttfbTimeoutMs ?: firstByteTimeoutMs,
             pollIntervalMs = pollIntervalMs,
             delayFn = delayFn,
             onCancelCall = onCancelCall,
@@ -62,7 +64,7 @@ class DownloadStallWatchdog(
         private val watchMirror: Boolean,
         private val normalStallTimeoutMs: Long,
         private val networkChangeStallTimeoutMs: Long,
-        private val ttfbTimeoutMs: Long?,
+        private val firstByteTimeoutMs: Long,
         private val pollIntervalMs: Long,
         private val delayFn: suspend (Long) -> Unit,
         private val onCancelCall: () -> Unit,
@@ -99,8 +101,8 @@ class DownloadStallWatchdog(
 
         fun onBytesReceived(byteCount: Int) {
             if (byteCount > 0) {
-                hasReceivedBytes.set(true)
                 lastProgressMs.set(clock.nowMs())
+                hasReceivedBytes.set(true)
             }
         }
 
@@ -123,13 +125,13 @@ class DownloadStallWatchdog(
 
         private fun evaluateStallReason(): StallInterruptReason? {
             if (hasConfigChanged()) return StallInterruptReason.ProxyOrMirrorChanged
+            // Read before the clock: a first byte in between must not measure the long wait for it with the short limit.
+            val stallTimeoutMs = if (hasReceivedBytes.get()) normalStallTimeoutMs else firstByteTimeoutMs
             val idleMs = (clock.nowMs() - lastProgressMs.get()).coerceAtLeast(0L)
             val networkChanged = networkGenerationProvider() != initialNetworkGen
-            val activeTtfbTimeout = ttfbTimeoutMs?.takeIf { it > 0L && !hasReceivedBytes.get() }
             return when {
                 networkChanged && idleMs >= networkChangeStallTimeoutMs -> StallInterruptReason.NetworkGenerationReconnect
-                activeTtfbTimeout != null && idleMs >= activeTtfbTimeout -> StallInterruptReason.StallTimeout
-                !networkChanged && idleMs >= normalStallTimeoutMs -> StallInterruptReason.StallTimeout
+                !networkChanged && idleMs >= stallTimeoutMs -> StallInterruptReason.StallTimeout
                 else -> null
             }
         }
@@ -147,7 +149,8 @@ class DownloadStallWatchdog(
 
     companion object {
         const val DEFAULT_NORMAL_STALL_TIMEOUT_MS = 10_000L
-        const val DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS = 5_000L
+        const val DEFAULT_FIRST_BYTE_TIMEOUT_MS = 30_000L
+        const val DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS = 10_000L
         const val DEFAULT_NETWORK_CHANGE_STALL_TIMEOUT_MS = 1_500L
         const val DEFAULT_POLL_INTERVAL_MS = 100L
         const val MAX_EXEMPT_NETWORK_RECONNECTS = 2

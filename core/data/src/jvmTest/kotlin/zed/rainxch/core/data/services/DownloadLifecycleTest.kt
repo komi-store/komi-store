@@ -117,6 +117,12 @@ class DownloadLifecycleTest {
             }
         }
 
+    @Test
+    fun a_download_that_waits_for_its_turn_shows_as_queued() =
+        runBlocking {
+            assertEquals(DownloadStage.Queued, snapshot(4L, DownloadProgress(1L, 4L, null, isQueued = true)).stage)
+        }
+
     private suspend fun CoroutineScope.snapshot(
         assetSize: Long,
         progress: DownloadProgress,
