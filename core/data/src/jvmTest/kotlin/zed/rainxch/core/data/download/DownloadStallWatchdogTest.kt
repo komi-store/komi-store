@@ -132,7 +132,7 @@ class DownloadStallWatchdogTest {
                     registerCall = {},
                     callFactory = {
                         if (attempts.incrementAndGet() <= 2) {
-                            StallingCancelableCall {
+                            StallingCancelableCall(length = finalBytes.size.toLong()) {
                                 netGen.incrementAndGet()
                                 clock.advanceMs(1_600L)
                             }

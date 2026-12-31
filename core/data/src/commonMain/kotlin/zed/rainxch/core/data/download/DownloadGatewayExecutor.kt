@@ -235,6 +235,11 @@ class DownloadGatewayExecutor(
         if (DownloadTransferSupport.tryReuseCompletedFile(files, request.identity, digestVerifier, emit)) return
 
         val declaredSize = request.identity?.size ?: -1L
+        if (declaredSize > 0L && resumeFrom == declaredSize) {
+            atomicFileFinalizer.finalizePart(files.partFile, files.destination, files.metaFile, request.downloadId)
+            emit(DownloadProgress(declaredSize, declaredSize, FULL_PERCENT))
+            return
+        }
         if (declaredSize > 0L) {
             storagePreflight.ensureSpaceForDownload(
                 targetDir = files.partFile.parentFile ?: targetDir,
@@ -258,21 +263,8 @@ class DownloadGatewayExecutor(
             )
 
         // Gateway lease is already released before final verification and atomic rename.
-        val parentDir = files.partFile.parentFile ?: targetDir
-        if (!files.partFile.exists() || !DownloadDirectorySupport.ensureWritableDirectory(parentDir)) {
-            throw LocalIoFailure(
-                "Download target directory disappeared during transfer: ${parentDir.absolutePath}",
-                IOException("Part file missing or directory unwritable: ${files.partFile.absolutePath}"),
-            )
-        }
-        val finalLength = files.partFile.length()
-        if (finalLength <= 0L) {
-            error("Download produced empty file: ${files.partFile.absolutePath}")
-        }
         val total = bodyResult.totalBytes
-        if (total != null && total > 0L && finalLength != total) {
-            throw IOException("Incomplete download: got $finalLength of $total bytes")
-        }
+        val finalLength = DownloadTransferSupport.requireFinishedPart(files, targetDir, total, declaredSize)
 
         atomicFileFinalizer.finalizePart(files.partFile, files.destination, files.metaFile, request.downloadId)
         val finalPercent =
@@ -552,6 +544,7 @@ class DownloadGatewayExecutor(
                 expectedSize = request.identity?.size,
             )
         state.lastHttpStatus = null
+        if (header.decision == RangeDecision.COMPLETE) return AdapterSignal.Ok to HopOutcome.Completed(StreamOutcome(header.totalBytes))
         val append = header.decision == RangeDecision.APPEND
         val reusableBytes = if (append) hop.resumeFrom else 0L
         val total = header.totalBytes
@@ -585,10 +578,7 @@ class DownloadGatewayExecutor(
                 onLocalOpenFailure = { targetFiles, error ->
                     switchToInternalOnOpenFailure(request, targetFiles, error)
                 },
-                onChunkWritten = { bytesRead ->
-                    state.bytesReceivedInAttempt += bytesRead
-                    state.onPositionReached(base + state.bytesReceivedInAttempt)
-                },
+                onChunkWritten = { bytesRead -> state.onChunkWritten(base, bytesRead) },
             )
         if (DownloadTransferSupport.isIncompleteDownload(written, total)) {
             throw HopClassifiedFailure(

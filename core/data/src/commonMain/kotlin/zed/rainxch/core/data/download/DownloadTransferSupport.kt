@@ -166,7 +166,12 @@ internal class RetryBudgetState {
     private var furthestPosition: Long = 0L
 
     // Only bytes past the furthest point count: a server that starts over every time still runs out of attempts.
-    fun onPositionReached(position: Long) {
+    fun onChunkWritten(
+        base: Long,
+        bytes: Int,
+    ) {
+        bytesReceivedInAttempt += bytes
+        val position = base + bytesReceivedInAttempt
         if (position <= furthestPosition) return
         furthestPosition = position
         movedForwardInAttempt = true
@@ -330,6 +335,34 @@ internal object DownloadTransferSupport {
             emit(DownloadProgress(length, length, FULL_PERCENT))
         }
         return reused
+    }
+
+    @Suppress("ThrowsCount")
+    fun requireFinishedPart(
+        files: TransferFiles,
+        targetDir: File,
+        total: Long?,
+        releaseSize: Long?,
+    ): Long {
+        val parentDir = files.partFile.parentFile ?: targetDir
+        if (!files.partFile.exists() || !DownloadDirectorySupport.ensureWritableDirectory(parentDir)) {
+            throw LocalIoFailure(
+                "Download target directory disappeared during transfer: ${parentDir.absolutePath}",
+                IOException("Part file missing or directory unwritable: ${files.partFile.absolutePath}"),
+            )
+        }
+        val finalLength = files.partFile.length()
+        if (finalLength <= 0L) {
+            error("Download produced empty file: ${files.partFile.absolutePath}")
+        }
+        if (total != null && total > 0L && finalLength != total) {
+            throw IOException("Incomplete download: got $finalLength of $total bytes")
+        }
+        DownloadHopPolicy.otherFileError(finalLength, releaseSize)?.let { error ->
+            deletePartialFiles(files)
+            throw error
+        }
+        return finalLength
     }
 
     fun isAppendSizeMismatch(
@@ -581,6 +614,17 @@ internal object DownloadTransferSupport {
 }
 
 internal object DownloadHopPolicy {
+    private const val HTTP_OK = 200
+
+    // Another size means another file: the error page of a mirror, or a file the developer replaced.
+    fun otherFileError(
+        size: Long?,
+        releaseSize: Long?,
+    ): AssetSourceGoneException? {
+        val expected = releaseSize?.takeIf { it > 0L && it != size } ?: return null
+        return size?.let { AssetSourceGoneException(HTTP_OK, "Got a file of $it bytes, the release lists $expected") }
+    }
+
     fun requireRedirectLocation(
         response: DownloadHttpResponse,
         code: Int,
@@ -604,6 +648,11 @@ internal object DownloadHopPolicy {
         val contentRange = ContentRange.parse(response.header("Content-Range"), resolvedExpected)
         val decision = RangeRequest.decide(response.statusCode, hop.resumeFrom, contentRange)
         val total = DownloadTransferSupport.resolveTotalBytes(response, hop.resumeFrom, contentRange)
+        if (response.statusCode == HTTP_OK) {
+            otherFileError(total, expectedSize)?.let { error ->
+                throw HopClassifiedFailure(AdapterSignal.TargetTerminal(AdapterSignal.TerminalKind.AssetLinkExpired), error)
+            }
+        }
         return ValidatedHeaders(decision = decision, totalBytes = total)
     }
 

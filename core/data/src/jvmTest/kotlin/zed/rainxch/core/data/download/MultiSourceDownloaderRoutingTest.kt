@@ -231,6 +231,49 @@ class MultiSourceDownloaderRoutingTest {
         }
 
     @Test
+    fun a_mirror_that_serves_a_file_of_another_size_hands_over_to_the_next_route() =
+        runBlocking {
+            val dir = Files.createTempDirectory("multi-other-size").toFile()
+            val saved = ProxyManager.captureTestSnapshot()
+            try {
+                val payload = ByteArray(256) { idx -> (idx % 251).toByte() }
+                val errorPage = "mirror is out of quota".toByteArray()
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(
+                        preference = MirrorPreference.AutoPool(setOf("m1", "m2", "m3")),
+                        catalog = listOf(communityMirror("m1"), communityMirror("m2"), communityMirror("m3")),
+                    ),
+                )
+                val attemptedHosts = mutableListOf<String>()
+                val executor =
+                    DownloadGatewayExecutor(gateway = AllowAllGateway(), digestVerifier = AlwaysPassDigestVerifier, delayFn = {})
+                val downloader =
+                    ExecutorBackedRoutedDownloader(dir = dir, executor = executor) { req ->
+                        val host = req.url.substringAfter("://").substringBefore('/')
+                        attemptedHosts += host
+                        when (host) {
+                            "m1.example.test" -> RangeSuccessCall(errorPage, from = 0)
+                            "m2.example.test" -> RangeSuccessCall(errorPage, from = 0, declaresLength = false)
+                            else -> RangeSuccessCall(payload, from = 0)
+                        }
+                    }
+
+                MultiSourceDownloaderImpl(downloader = downloader)
+                    .download(
+                        githubUrl = "https://github.com/acme/app/releases/download/v1/app.apk",
+                        suggestedFileName = "app.apk",
+                        identity = AssetIdentity(assetId = 78L, size = payload.size.toLong()),
+                    ).collect()
+
+                assertEquals(listOf("m1.example.test", "m2.example.test", "m3.example.test"), attemptedHosts)
+                assertContentEquals(payload, File(dir, "app.apk").readBytes())
+            } finally {
+                ProxyManager.restoreTestSnapshot(saved)
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
     @Suppress("LongMethod")
     fun cold_start_download_waits_for_first_mirror_collector_frame_and_never_contacts_direct() =
         runBlocking {
@@ -320,6 +363,17 @@ class MultiSourceDownloaderRoutingTest {
             }
         }
 }
+
+private fun communityMirror(id: String): MirrorConfig =
+    MirrorConfig(
+        id = id,
+        name = id,
+        urlTemplate = "https://$id.example.test/{url}",
+        type = MirrorType.COMMUNITY,
+        status = MirrorStatus.OK,
+        latencyMs = null,
+        lastCheckedAt = null,
+    )
 
 private class DelayedMirrorRepository(
     private val catalogGate: CompletableDeferred<Unit>,
@@ -486,12 +540,13 @@ private class TruncatedStreamCall(
 private class RangeSuccessCall(
     private val fullPayload: ByteArray,
     private val from: Int,
+    private val declaresLength: Boolean = true,
 ) : DownloadHttpCall {
     override fun execute(): DownloadHttpResponse {
         val slice = fullPayload.copyOfRange(from, fullPayload.size)
         return object : DownloadHttpResponse {
             override val statusCode: Int = if (from > 0) 206 else 200
-            override val contentLength: Long = slice.size.toLong()
+            override val contentLength: Long = if (declaresLength) slice.size.toLong() else -1L
 
             override fun header(name: String): String? =
                 if (name.equals("Content-Range", ignoreCase = true) && from > 0) {

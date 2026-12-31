@@ -134,6 +134,8 @@ object PartialOwnership {
 enum class RangeDecision {
     APPEND,
 
+    COMPLETE,
+
     TRUNCATE_REWRITE,
 
     RESTART,
@@ -191,7 +193,8 @@ object RangeRequest {
             // A 206 Content-Length describes only this span, not the complete file.
             206 -> if (contentRange?.start == partLength && contentRange.total != null) RangeDecision.APPEND else RangeDecision.RESTART
 
-            416 -> RangeDecision.RESTART
+            // Nothing is left to send when the file ends exactly where the partial does.
+            416 -> if (partLength > 0L && contentRange?.total == partLength) RangeDecision.COMPLETE else RangeDecision.RESTART
 
             200 -> if (partLength > 0L) RangeDecision.TRUNCATE_REWRITE else RangeDecision.APPEND
 
