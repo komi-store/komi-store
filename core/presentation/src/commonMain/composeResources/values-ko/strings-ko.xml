@@ -142,6 +142,7 @@
     <string name="no_description">설명이 없습니다.</string>
     <string name="no_release_notes">릴리스 노트가 없습니다.</string>
     <string name="report_issue">문제 신고</string>
+    <string name="download_queued">다운로드 대기 중</string>
 
     <!-- Headers -->
     <string name="about_this_app">이 앱 정보</string>
@@ -259,6 +260,10 @@
     <plurals name="starred_including_not_installable">
         <item quantity="other">설치 가능한 릴리스가 없는 별표 저장소 %1$d개 포함</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="other">아직 확인하지 않은 별표 저장소가 %1$d개 있습니다</item>
+    </plurals>
+    <string name="starred_not_checked">아직 확인하지 않음</string>
     <string name="starred_show_all">모두 보기</string>
     <string name="starred_installable_only">설치 가능한 항목만</string>
     <string name="sign_in_with_github_for_stars">GitHub로 로그인하여 별표 저장소를 확인하세요</string>
@@ -379,6 +384,8 @@
     <string name="proxy_test_error_auth_required">프록시 인증이 필요합니다.</string>
     <string name="proxy_test_error_status">예기치 않은 응답: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">연결 테스트 실패</string>
+    <string name="local_network_access_denied">로컬 네트워크 액세스가 거부되었습니다. 이 호스트에 연결하려면 허용하세요.</string>
+    <string name="local_network_access_denied_permanently">로컬 네트워크 액세스가 차단되어 있습니다. 시스템의 앱 설정에서 허용하세요.</string>
     <string name="proxy_test_master_result">검색: %1$s, 다운로드: %2$s, 번역: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">실패</string>
@@ -399,6 +406,15 @@
     <string name="session_expired_hint">제한된 API 요청으로 게스트로 계속 탐색할 수 있습니다.</string>
     <string name="sign_in_again">다시 로그인</string>
     <string name="continue_as_guest">게스트로 계속</string>
+    <string name="database_restored_title">라이브러리를 복구했습니다</string>
+    <string name="database_restored_message">Komi Store의 데이터베이스를 열 수 없어 앱, 즐겨찾기, 기록을 새 데이터베이스로 옮겼습니다. 이전 파일의 사본은 남겨 두었습니다.</string>
+    <string name="database_partly_restored_title">라이브러리 일부를 복원했습니다</string>
+    <string name="database_partly_restored_message">Komi Store의 데이터베이스를 열 수 없어 읽을 수 있는 내용만 새 데이터베이스로 옮겼습니다. 일부 항목은 빠져 있습니다. 이전 파일의 사본은 남겨 두었습니다.</string>
+    <string name="database_started_empty_title">라이브러리를 읽을 수 없었습니다</string>
+    <string name="database_started_empty_message">이전 데이터베이스에서 아무것도 복원할 수 없어 Komi Store가 빈 라이브러리로 시작했습니다. 기기에 있는 앱은 영향을 받지 않습니다. 이전 파일의 사본은 남겨 두었습니다.</string>
+    <string name="database_unavailable_title">지금은 라이브러리를 열 수 없습니다</string>
+    <string name="database_unavailable_message">삭제된 것은 없습니다. 저장 공간에 여유가 있는지 확인한 다음 Komi Store를 완전히 종료하고 다시 여세요. 그때까지는 라이브러리가 비어 보이고 변경 사항이 저장되지 않습니다.</string>
+    <string name="database_backup_path">사본 위치: %1$s</string>
     <string name="logout_revocation_note">로컬 세션과 캐시 데이터가 삭제됩니다. 접근을 완전히 취소하려면 GitHub Settings > Applications를 방문하세요.</string>
     <string name="auth_error_code_expired">디바이스 코드가 만료되었습니다.</string>
     <string name="auth_hint_try_again">새 코드를 받으려면 다시 로그인해 주세요.</string>
@@ -469,7 +485,7 @@
     <string name="update_check_interval_title">업데이트 확인 주기</string>
     <string name="update_check_interval_description">백그라운드에서 앱 업데이트를 확인하는 빈도</string>
     <string name="update_check_enabled_title">백그라운드 업데이트 확인</string>
-    <string name="update_check_enabled_description">백그라운드에서 주기적으로 업데이트를 확인합니다. 배터리를 절약하려면 끄세요 — 앱 세부 정보 화면에서 언제든 수동으로 확인할 수 있습니다.</string>
+    <string name="update_check_enabled_description">주기적으로, 그리고 앱이나 라이브러리를 열 때 새 릴리스를 확인합니다. 끄면 직접 새로 고칠 때만 확인합니다.</string>
     <string name="battery_optimization_card_title">백그라운드 업데이트 허용</string>
     <string name="battery_optimization_card_description">이 기기는 백그라운드 작업을 적극적으로 종료해요. 배터리 최적화에서 Komi Store를 화이트리스트에 추가하면 예약된 업데이트 확인과 사일런트 설치가 안정적으로 동작해요.</string>
     <string name="battery_optimization_card_open">설정 열기</string>
@@ -498,7 +514,6 @@
     <string name="invalid_github_url">잘못된 GitHub URL입니다. 형식: github.com/owner/repo</string>
     <string name="repo_not_found">저장소를 찾을 수 없음: %1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub API 요청 한도를 초과했습니다. 나중에 다시 시도하세요.</string>
-    <string name="failed_to_link">연결 실패: %1$s</string>
     <string name="failed_to_load_apps">설치된 앱을 불러오지 못했습니다</string>
     <string name="app_linked_success">%1$s이(가) %2$s/%3$s에 연결됨</string>
     <string name="export_failed">내보내기 실패: %1$s</string>
@@ -518,6 +533,14 @@
     <string name="select_language">언어 선택</string>
     <string name="update_package_mismatch">패키지 불일치: APK는 %1$s이지만 설치된 앱은 %2$s입니다. 업데이트가 차단되었습니다.</string>
     <string name="update_signing_key_mismatch">서명 키 불일치: 업데이트가 다른 개발자에 의해 서명되었습니다. 업데이트가 차단되었습니다.</string>
+    <string name="update_downgrade_blocked">설치된 버전보다 이전 버전입니다. 그래도 앱 페이지에서 설치할 수 있습니다.</string>
+    <string name="install_failed_conflict">이 기기에 이미 있는 앱과 충돌하여 설치할 수 없습니다. 다른 출처에서 설치한 같은 앱인 경우가 많습니다.</string>
+    <string name="install_failed_storage">설치에 필요한 저장 공간이 부족합니다. 공간을 확보한 후 다시 시도하세요.</string>
+    <string name="install_failed_incompatible">이 앱은 이 기기 또는 기기의 Android 버전에서 작동하지 않습니다.</string>
+    <string name="install_failed_blocked">Android 또는 이 기기의 다른 앱이 설치를 차단했습니다.</string>
+    <string name="install_failed_invalid">Android가 파일을 받아들이지 않았습니다. 파일이 손상되었거나 설치된 버전보다 이전 버전일 수 있습니다.</string>
+    <string name="install_failed_permission">Android 설정에서 Komi Store가 출처를 알 수 없는 앱을 설치하도록 허용한 후 다시 시도하세요.</string>
+    <string name="install_failed_unknown">앱을 설치하지 못했습니다. 다시 시도하세요.</string>
 
     <string name="scrollbar_option_title">스크롤바</string>
     <string name="scrollbar_option_description">스크롤 가능한 목록에 스크롤바 표시 (데스크톱)</string>
@@ -537,8 +560,8 @@
     <string name="profile_recently_viewed_description">방문한 저장소</string>
     <string name="delete_all">모두 삭제</string>
     <string name="delete_downloads_confirmation_title">모든 다운로드를 삭제하시겠습니까?</string>
-    <string name="delete_downloads_confirmation_message">모든 APK 및 설치 파일이 영구적으로 삭제됩니다 (%1$s). 언제든 다시 다운로드할 수 있습니다.</string>
-    <string name="downloads_cleared">모든 다운로드된 패키지가 삭제되었습니다.</string>
+    <string name="delete_downloads_confirmation_message">다운로드한 APK 및 설치 파일이 영구적으로 삭제됩니다 (%1$s). 아직 다운로드 중이거나 설치 대기 중인 파일은 남습니다. 삭제된 파일은 언제든 다시 다운로드할 수 있습니다.</string>
+    <string name="downloads_cleared">다운로드를 삭제했습니다. 아직 다운로드 중이거나 설치 대기 중인 파일은 남겨 두었습니다.</string>
     <string name="unable_to_verify_attestation">확인할 수 없음</string>
     <string name="details_attestation_verified_explainer">이 파일의 SHA-256이 저장소가 GitHub에 게시한 빌드 증명과 일치하므로, 저장소 자체 빌드에서 나온 파일입니다.</string>
     <string name="details_attestation_unverified_explainer">Komi Store가 이 파일을 저장소의 빌드 증명과 대조하지 못했습니다. 그것만으로 안전하지 않다는 뜻은 아닙니다.</string>
@@ -762,12 +785,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">이 저장소에서 연결 해제</string>
-    <string name="details_unlink_external_app_dialog_title">이 앱의 연결을 해제하시겠습니까?</string>
-    <string name="details_unlink_external_app_dialog_body">이 저장소에서 설치된 앱으로 %1$s 추적을 중단합니다. 앱은 기기에 그대로 남습니다 — 연결만 제거됩니다.</string>
     <string name="details_unlink_external_app_dialog_confirm">연결 해제</string>
-    <string name="details_unlink_external_app_success">연결 해제되었습니다. 다음 스캔에서 매칭을 다시 제안합니다.</string>
-    <string name="details_unlink_external_app_failure">연결 해제에 실패했습니다 — 다시 시도하세요.</string>
     <string name="details_linked_repo_banner_title">%1$s/%2$s에 연결됨</string>
     <string name="details_linked_repo_banner_body">수동 연결 — 사용자가 확인함. 다시 스캔하려면 연결 해제.</string>
 
@@ -829,7 +847,6 @@
     <string name="done">완료</string>
 
     <string name="mirror_picker_title">다운로드 미러</string>
-    <string name="mirror_picker_description">릴리스 파일 다운로드에 사용됩니다. GitHub API 호출은 항상 직접 이루어집니다. 대부분의 사용자는 GitHub 직접으로 두는 것이 좋습니다.</string>
     <string name="mirror_section_official">공식</string>
     <string name="mirror_section_community">커뮤니티</string>
     <string name="mirror_pick_fastest">가장 빠른 미러 선택</string>
@@ -837,7 +854,6 @@
     <string name="mirror_measuring">이 기기에서 측정 중…</string>
     <string name="mirror_measure_latency">지연 시간 측정</string>
     <string name="mirror_latency_local">내 기기에서 %1$d ms</string>
-    <string name="mirror_fastest_badge">%1$s · 가장 빠름</string>
     <string name="mirror_fastest_chosen">%1$s(으)로 전환했습니다 (%2$d ms).</string>
     <string name="mirror_no_mirror_responded">응답한 미러가 없습니다. 연결을 확인하고 다시 시도하세요.</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -848,7 +864,6 @@
     <string name="mirror_custom_dialog_title">사용자 정의 미러</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">템플릿은 https://로 시작해야 합니다</string>
-    <string name="mirror_custom_validation_template">템플릿에는 {url}이 정확히 한 번 포함되어야 합니다</string>
     <string name="mirror_custom_save">저장</string>
     <string name="mirror_test_button">선택한 항목 테스트</string>
     <string name="mirror_test_success">%1$dms에 도달</string>
@@ -925,6 +940,10 @@
     <string name="apps_section_state_expanded">펼침</string>
     <string name="apps_section_up_to_date">최신</string>
     <string name="confirm_discard_pending_message">%1$s의 보관된 설치 프로그램을 삭제하고 앱 목록에서 행을 제거하시겠습니까? 다운로드된 APK가 삭제됩니다.</string>
+    <string name="confirm_discard_staged_update_title">다운로드한 업데이트를 삭제할까요?</string>
+    <string name="confirm_discard_staged_update_message">다운로드한 %1$s 업데이트를 삭제하시겠습니까? 다운로드된 APK는 삭제되고 앱은 라이브러리에 그대로 남습니다.</string>
+    <string name="remove_from_library_message">Komi Store가 %1$s 추적을 중단하고 다시 제안하지 않습니다. 앱은 기기에 그대로 남으며 언제든 직접 연결할 수 있습니다. 설치 대기 중인 업데이트를 포함해 이 앱의 다운로드는 삭제됩니다.</string>
+    <string name="remove_from_library_done">%1$s을(를) 라이브러리에서 제거했습니다</string>
     <string name="confirm_discard_pending_title">대기 중인 설치를 삭제할까요?</string>
     <string name="dhizuku_grant_permission">권한 부여</string>
     <string name="dhizuku_install_hint">자동 설치를 사용하려면 Dhizuku를 설치하고 Device Owner로 활성화하세요</string>
@@ -947,6 +966,7 @@
     <string name="dhizuku_status_permission_needed">권한 필요</string>
     <string name="dhizuku_status_ready">준비됨</string>
     <string name="discard_pending_install">삭제</string>
+    <string name="discard_staged_update">다운로드한 업데이트 삭제</string>
     <string name="delete_task">작업 삭제</string>
     <string name="error_state_go_back">뒤로</string>
     <string name="error_state_subtitle_generic">이 저장소를 불러올 수 없었습니다. 아래의 다시 시도 버튼을 사용하세요.</string>
@@ -1011,13 +1031,17 @@
     <string name="starred_picker_cd_already_tracked">이미 추적 중</string>
     <string name="starred_picker_cd_latest">최신 %1$s</string>
     <string name="import_stars_title">사용자 이름으로 별표한 저장소 가져오기</string>
-    <string name="import_stars_subtitle">GitHub에 로그인하고 사용자 이름을 입력하여 설치 가능한 앱이 있는 별표 저장소를 탐색하세요.</string>
+    <string name="import_stars_subtitle">GitHub로 로그인하고 사용자 이름을 입력하면 그 사용자가 별표한 저장소를 볼 수 있습니다. 설치할 수 있는 앱이 있는 저장소는 따로 표시됩니다.</string>
     <string name="import_stars_hint">GitHub 사용자 이름</string>
     <string name="import_stars_user_not_found">이 이름의 GitHub 사용자를 찾을 수 없습니다.</string>
     <string name="import_stars_button">별표한 저장소 보기</string>
     <string name="import_stars_header_count">@%1$s · 별표한 저장소 %2$d개</string>
     <string name="import_stars_search_hint">소유자 / 저장소 / 설명 검색</string>
     <string name="import_stars_add_all">%1$d개를 즐겨찾기에 추가</string>
+    <string name="import_stars_add_all_apps">앱이 있는 저장소를 모두 즐겨찾기에 추가</string>
+    <string name="import_stars_add_all_progress">즐겨찾기에 추가: %1$d개. 별표 확인: %3$d개 중 %2$d개.</string>
+    <string name="import_stars_has_app">설치할 수 있는 앱 있음</string>
+    <string name="import_stars_no_app">설치할 수 있는 앱 없음</string>
     <string name="import_stars_empty">@%1$s 님은 별표한 저장소가 없습니다.</string>
     <string name="import_stars_no_match">일치하는 항목이 없습니다.</string>
     <string name="import_stars_add">즐겨찾기에 추가</string>
@@ -1080,6 +1104,9 @@
     <string name="apps_section_pending_installs">설치 준비 완료</string>
     <string name="apps_section_in_progress">진행 중</string>
     <string name="download_failed">다운로드 실패</string>
+    <string name="download_file_gone">이 파일은 교체되었거나 삭제되었습니다. 새로 고친 후 다시 시도하세요.</string>
+    <string name="download_file_gone_sign_in">이 파일은 교체되었거나 삭제되었습니다. 새 파일을 찾으려면 GitHub로 로그인하세요.</string>
+    <string name="download_file_replaced">개발자가 이 파일을 교체했습니다. 새 파일을 다운로드합니다.</string>
     <string name="apps_updates_banner_hide">목록 숨기기</string>
     <string name="apps_updates_banner_show">목록 보기</string>
     <string name="apps_updates_banner_subtitle">한 번에 검토하거나 모두 업데이트하세요.</string>
@@ -1300,7 +1327,6 @@
     <string name="tweaks_sources_intro_body">앱은 기본적으로 GitHub를 검색합니다. 지역 미러를 통해 라우팅하거나 사용자 지정 Forgejo / Gitea 호스트를 추가하세요.</string>
     <string name="tweaks_sources_intro_title">앱이 저장소를 찾는 위치</string>
     <string name="tweaks_sources_mirror_default">기본 (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">업데이트를 빠르게 재개할 수 있도록 설치 파일을 보관합니다.</string>
     <string name="tweaks_storage_downloaded_apks_clear">지우기</string>
     <string name="tweaks_storage_download_dir_title">압축 파일 저장 폴더</string>
     <string name="tweaks_storage_download_dir_default">다운로드 폴더</string>
@@ -1310,6 +1336,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s에 저장할 수 없습니다. 압축 파일은 다운로드 폴더에 저장됩니다.</string>
     <string name="tweaks_storage_downloaded_apks_title">다운로드된 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">다운로드 %2$d개 중 %1$d개를 내보냈습니다. 나머지는 복사하지 못했습니다.</string>
     <string name="tweaks_storage_using_label">사용 중: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">이 화면은 진행 중인 디자인 개편의 일부입니다. 설정은 정상 동작하며 — 이전 레이아웃에서 이곳으로 옮겨지는 중일 뿐입니다.</string>
     <string name="tweaks_stub_coming_soon_title">후속 업데이트 예정</string>
@@ -1383,6 +1410,7 @@
     <string name="tweaks_licenses_load_failed">라이선스를 불러올 수 없습니다.</string>
     <string name="tweaks_app_info_website">웹사이트</string>
     <string name="tweaks_clear_downloads_failed">다운로드를 지우지 못했습니다</string>
+    <string name="tweaks_clear_downloads_some_left">일부 파일은 사용 중이어서 삭제하지 못했습니다. 나머지는 삭제했습니다.</string>
     <string name="tweaks_custom_forge_invalid_hostname">유효한 호스트명을 입력하세요 (예: forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">호스트를 저장할 수 없습니다. 다시 시도하세요.</string>
     <string name="tweaks_custom_forge_remove_failed">호스트를 제거할 수 없습니다. 다시 시도하세요.</string>
@@ -1523,10 +1551,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">개발자 및 진단</string>
-    <string name="tweaks_diagnostics_share_title">진단 로그 공유</string>
-    <string name="tweaks_diagnostics_share_body">세션 로그, 최근 비정상 종료 보고서, 기기 정보를 하나의 텍스트 파일로 묶습니다.</string>
+    <string name="tweaks_diagnostics_display_title">표시할 로그 수준</string>
+    <string name="tweaks_diagnostics_display_hint">숨긴 수준도 계속 기록됩니다.</string>
+    <string name="tweaks_diagnostics_capacity_title">최대 로그 크기 (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">4 MiB 이상의 정수를 입력하세요.</string>
+    <string name="tweaks_diagnostics_storage_title">로그 파일 (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">최근 기록</string>
+    <string name="tweaks_diagnostics_load_more">더 불러오기</string>
+    <string name="tweaks_diagnostics_empty_hidden">선택한 수준이 없습니다.</string>
+    <string name="tweaks_diagnostics_empty_filtered">일치하는 기록이 없습니다.</string>
+    <string name="tweaks_diagnostics_clear_action">지우기</string>
+    <string name="tweaks_diagnostics_clear_confirm">진단 로그를 지우시겠습니까? 이 작업은 취소할 수 없습니다.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">모두 지우기</string>
+    <string name="tweaks_diagnostics_cancel">취소</string>
+    <string name="tweaks_diagnostics_export_current">표시된 기록 내보내기</string>
+    <string name="tweaks_diagnostics_export_all">전체 기록 내보내기</string>
     <string name="tweaks_diagnostics_share_action">공유</string>
-    <string name="tweaks_diagnostics_warning">로그는 이 기기에 남으며 앱 데이터가 포함될 수 있습니다. 자동으로 업로드되지 않습니다.</string>
+    <string name="tweaks_diagnostics_warning">이 파일에는 저장소 이름, 검색 내용, 기타 앱 데이터가 포함될 수 있습니다. 직접 공유하기 전까지는 아무것도 이 기기 밖으로 나가지 않습니다.</string>
     <string name="tweaks_diagnostics_share_error">진단 로그를 준비하지 못했습니다</string>
 
     <!-- Reviews -->
@@ -1647,6 +1688,7 @@
     <string name="gateway_auth_required_action">로그인</string>
     <string name="gateway_cooldown_active_title">일시 대기 중</string>
     <string name="gateway_cooldown_active_message">요청 제한으로 인해 잠시 중단되었습니다. %1$d초 후 다시 시도하세요.</string>
+    <string name="gateway_cooldown_active_message_host">요청 제한으로 인해 %1$s에 대한 요청이 잠시 중단되었습니다. %2$d초 후 다시 시도하세요.</string>
     <string name="gateway_cooldown_active_message_short">요청 제한으로 인해 잠시 중단되었습니다. 잠시 후 다시 시도하세요.</string>
     <string name="gateway_notice_retry">다시 시도</string>
     <!-- Details content deferred until asked -->
@@ -1656,14 +1698,14 @@
     <string name="details_sections_deferred_body">아직 불러오지 않았습니다. 콘텐츠 불러오기를 누르면 이 저장소의 내용을 가져와 보여 줍니다.</string>
     <string name="details_sections_deferred_load">콘텐츠 불러오기</string>
     <string name="tweaks_connection_max_threads_title">최대 동시 요청 스레드</string>
-    <string name="tweaks_connection_max_threads_description">모든 소스에서 허용되는 전체 병렬 네트워크 요청 수입니다 (1-32). 사이트별 안전 상한은 계속 적용됩니다.</string>
+    <string name="tweaks_connection_max_threads_description">모든 소스에서 허용되는 전체 병렬 네트워크 요청 수입니다 (2-32). 사이트별 안전 상한은 계속 적용됩니다.</string>
 
     <string name="mirror_mode_direct_only">직접 연결</string>
     <string name="mirror_mode_auto_pool">자동 풀</string>
     <string name="mirror_mode_pinned_single">단일 고정</string>
     <string name="mirror_mode_direct_only_desc">항상 GitHub에 직접 연결합니다. 서드파티 미러로 요청을 보내지 않습니다.</string>
     <string name="mirror_mode_auto_pool_desc">허용할 경로를 선택하세요. 정상 작동 시 유지하며 실패할 때만 다음 후보로 전환합니다. 선택 해제한 경로에는 연결하지 않습니다.</string>
-    <string name="mirror_mode_pinned_single_desc">자동 폴백 없이 하나의 경로로 고정합니다.</string>
+    <string name="mirror_mode_pinned_single_desc">다운로드할 때 선택한 미러를 먼저 사용합니다. 실패하면 GitHub에 직접 연결합니다.</string>
     <string name="mirror_pool_min_release_hint">릴리스 다운로드 지원 경로를 최소 1개 이상 유지해야 합니다.</string>
     <string name="mirror_raw_only_badge">파일 전용 (릴리스 다운로드 미지원)</string>
     <string name="mirror_raw_only_pinned_hint">파일 전용 - 자동 풀에서 릴리스 경로와 함께 사용하세요</string>
@@ -1672,14 +1714,15 @@
     <string name="mirror_custom_validation_invalid">https://로 시작하고 {url} 1회 또는 {owner}/{repo}/{ref}/{path}를 포함해야 합니다</string>
     <string name="mirror_custom_clear">지우기</string>
     <string name="mirror_open_connectivity_settings">프록시 및 연결 설정</string>
-    <string name="mirror_measure_active">활성 경로 지연 측정</string>
-    <string name="mirror_measure_active_sub">현재 모드에서 허용된 경로만 측정합니다</string>
+    <string name="mirror_measure_active">모든 미러 테스트</string>
+    <string name="mirror_measure_active_sub">현재 모드와 관계없이 GitHub와 모든 미러의 응답 시간을 측정합니다</string>
 
     <string name="gateway_escape_connection_settings">경로 및 연결 설정</string>
     <string name="apps_local_ahead_neutral">최신 릴리스보다 새 버전</string>
     <string name="apps_detect_rebuilds_in_release">재빌드된 릴리스 감지</string>
     <string name="apps_rebuilt_same_version">재빌드됨, 동일 버전</string>
     <string name="apps_recheck_pending">재확인 대기 중</string>
+    <string name="mirror_pinned_choose_hint">사용할 미러를 아래에서 선택하세요. 선택하기 전까지는 아무것도 바뀌지 않습니다.</string>
     <string name="mirror_pinned_only_this_mirror">이 미러만 사용</string>
     <string name="mirror_pinned_only_this_mirror_desc">이 미러가 실패해도 GitHub 직접 연결로 전환하지 않습니다.</string>
     <string name="tweaks_auto_update_default_title">백그라운드 업데이트 (기본 설치 관리자)</string>

@@ -119,6 +119,7 @@
     <string name="paused">Wstrzymano</string>
     <string name="show_install_options">Pokaż opcje instalacji</string>
     <string name="report_issue">Zgłoś problem</string>
+    <string name="download_queued">Oczekuje na pobranie</string>
 
     <string name="retry">Ponów</string>
     <string name="no_description">Brak opisu.</string>
@@ -237,6 +238,13 @@
         <item quantity="many">W tym %1$d repozytoriów z gwiazdką bez instalowalnego wydania</item>
         <item quantity="other">W tym %1$d repozytoriów z gwiazdką bez instalowalnego wydania</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d repozytorium z gwiazdką nie zostało jeszcze sprawdzone</item>
+        <item quantity="few">%1$d repozytoria z gwiazdką nie zostały jeszcze sprawdzone</item>
+        <item quantity="many">%1$d repozytoriów z gwiazdką nie zostało jeszcze sprawdzonych</item>
+        <item quantity="other">%1$d repozytoriów z gwiazdką nie zostało jeszcze sprawdzonych</item>
+    </plurals>
+    <string name="starred_not_checked">Jeszcze niesprawdzone</string>
     <string name="starred_show_all">Pokaż wszystkie</string>
     <string name="starred_installable_only">Tylko instalowalne</string>
     <string name="sign_in_with_github_for_stars">Zaloguj się przez GitHub, aby zobaczyć oznaczone repozytoria</string>
@@ -356,6 +364,8 @@
     <string name="proxy_test_error_auth_required">Wymagane uwierzytelnienie proxy.</string>
     <string name="proxy_test_error_status">Nieoczekiwana odpowiedź: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">Test połączenia nie powiódł się</string>
+    <string name="local_network_access_denied">Odmówiono dostępu do sieci lokalnej. Zezwól na niego, aby połączyć się z tym hostem.</string>
+    <string name="local_network_access_denied_permanently">Dostęp do sieci lokalnej jest zablokowany. Włącz go w systemowych ustawieniach aplikacji.</string>
     <string name="proxy_test_master_result">Wyszukiwanie: %1$s, Pobieranie: %2$s, Tłumaczenie: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">błąd</string>
@@ -376,6 +386,15 @@
     <string name="session_expired_hint">Możesz nadal przeglądać jako gość z ograniczoną liczbą zapytań API.</string>
     <string name="sign_in_again">Zaloguj się ponownie</string>
     <string name="continue_as_guest">Kontynuuj jako gość</string>
+    <string name="database_restored_title">Twoja biblioteka została naprawiona</string>
+    <string name="database_restored_message">Komi Store nie mógł otworzyć swojej bazy danych, więc przeniósł Twoje aplikacje, ulubione i historię do nowej. Kopia starego pliku została zachowana.</string>
+    <string name="database_partly_restored_title">Część Twojej biblioteki została przywrócona</string>
+    <string name="database_partly_restored_message">Komi Store nie mógł otworzyć swojej bazy danych i przeniósł do nowej wszystko, co dało się jeszcze odczytać. Brakuje niektórych wpisów. Kopia starego pliku została zachowana.</string>
+    <string name="database_started_empty_title">Nie udało się odczytać biblioteki</string>
+    <string name="database_started_empty_message">Ze starej bazy danych nie udało się niczego przywrócić, więc Komi Store uruchomił się z pustą biblioteką. Aplikacje na Twoim urządzeniu pozostały bez zmian. Kopia starego pliku została zachowana.</string>
+    <string name="database_unavailable_title">Nie można teraz otworzyć biblioteki</string>
+    <string name="database_unavailable_message">Nic nie zostało usunięte. Upewnij się, że na urządzeniu jest wolne miejsce, a potem całkowicie zamknij Komi Store i otwórz go ponownie. Do tego czasu biblioteka będzie wyglądać na pustą, a zmiany nie będą zapisywane.</string>
+    <string name="database_backup_path">Kopia: %1$s</string>
     <string name="logout_revocation_note">Spowoduje to wyczyszczenie lokalnej sesji i danych z pamięci podręcznej. Aby całkowicie cofnąć dostęp, odwiedź GitHub Settings > Applications.</string>
     <string name="auth_error_code_expired">Kod urządzenia wygasł.</string>
     <string name="auth_hint_try_again">Spróbuj zalogować się ponownie, aby uzyskać nowy kod.</string>
@@ -447,7 +466,7 @@
     <string name="update_check_interval_title">Częstotliwość sprawdzania</string>
     <string name="update_check_interval_description">Jak często sprawdzać aktualizacje aplikacji w tle</string>
     <string name="update_check_enabled_title">Sprawdzanie aktualizacji w tle</string>
-    <string name="update_check_enabled_description">Okresowo sprawdza aktualizacje w tle. Wyłącz, aby oszczędzać baterię — zawsze możesz sprawdzić ręcznie z ekranu szczegółów dowolnej aplikacji.</string>
+    <string name="update_check_enabled_description">Sprawdza aktualizacje okresowo oraz po otwarciu aplikacji lub Biblioteki. Gdy ta opcja jest wyłączona, Komi Store sprawdza je tylko przy ręcznym odświeżeniu.</string>
     <string name="battery_optimization_card_title">Zezwól na aktualizacje w tle</string>
     <string name="battery_optimization_card_description">Twoje urządzenie agresywnie zamyka zadania w tle. Wyłącz optymalizację baterii dla Komi Store, aby zaplanowane sprawdzenia aktualizacji i ciche instalacje działały niezawodnie.</string>
     <string name="battery_optimization_card_open">Otwórz ustawienia</string>
@@ -476,7 +495,6 @@
     <string name="invalid_github_url">Nieprawidłowy URL GitHub. Użyj formatu: github.com/owner/repo</string>
     <string name="repo_not_found">Repozytorium nie znaleziono: %1$s/%2$s</string>
     <string name="rate_limit_try_again">Przekroczono limit zapytań GitHub API. Spróbuj później.</string>
-    <string name="failed_to_link">Nie udało się połączyć: %1$s</string>
     <string name="failed_to_load_apps">Nie udało się załadować zainstalowanych aplikacji</string>
     <string name="app_linked_success">%1$s połączono z %2$s/%3$s</string>
     <string name="export_failed">Eksport nie powiódł się: %1$s</string>
@@ -496,6 +514,14 @@
     <string name="select_language">Wybierz język</string>
     <string name="update_package_mismatch">Niezgodność pakietu: APK to %1$s, ale zainstalowana aplikacja to %2$s. Aktualizacja zablokowana.</string>
     <string name="update_signing_key_mismatch">Niezgodność klucza podpisu: aktualizacja została podpisana przez innego programistę. Aktualizacja zablokowana.</string>
+    <string name="update_downgrade_blocked">Ta wersja jest starsza niż zainstalowana. Nadal możesz ją zainstalować ze strony aplikacji.</string>
+    <string name="install_failed_conflict">Instalacja koliduje z aplikacją, która już jest na tym urządzeniu. Często to ta sama aplikacja z innego źródła.</string>
+    <string name="install_failed_storage">Za mało wolnego miejsca na instalację. Zwolnij trochę miejsca i spróbuj ponownie.</string>
+    <string name="install_failed_incompatible">Ta aplikacja nie działa na tym urządzeniu lub w jego wersji Androida.</string>
+    <string name="install_failed_blocked">Instalację zablokował Android lub inna aplikacja na tym urządzeniu.</string>
+    <string name="install_failed_invalid">Android nie przyjął pliku. Plik może być uszkodzony lub starszy niż zainstalowana wersja.</string>
+    <string name="install_failed_permission">Zezwól Komi Store na instalowanie nieznanych aplikacji w ustawieniach Androida, a potem spróbuj ponownie.</string>
+    <string name="install_failed_unknown">Nie udało się zainstalować aplikacji. Spróbuj ponownie.</string>
 
     <string name="scrollbar_option_title">Pasek przewijania</string>
     <string name="scrollbar_option_description">Pokaż pasek przewijania w przewijalnych listach (komputer)</string>
@@ -515,8 +541,8 @@
     <string name="profile_recently_viewed_description">Repozytoria, które odwiedziłeś</string>
     <string name="delete_all">Usuń wszystko</string>
     <string name="delete_downloads_confirmation_title">Usunąć wszystkie pobrania?</string>
-    <string name="delete_downloads_confirmation_message">Spowoduje to trwałe usunięcie wszystkich APK i instalatorów (%1$s). Możesz je pobrać ponownie w dowolnym momencie.</string>
-    <string name="downloads_cleared">Wszystkie pobrane pakiety zostały usunięte.</string>
+    <string name="delete_downloads_confirmation_message">Spowoduje to trwałe usunięcie pobranych APK i instalatorów (%1$s). Pliki, które są jeszcze pobierane lub czekają na instalację, zostaną zachowane. Resztę możesz pobrać ponownie w dowolnym momencie.</string>
+    <string name="downloads_cleared">Pobrane pliki zostały usunięte. Te, które są jeszcze pobierane lub czekają na instalację, zachowano.</string>
     <string name="unable_to_verify_attestation">Nie można zweryfikować</string>
     <string name="details_attestation_verified_explainer">SHA-256 tego pliku zgadza się z atestacją kompilacji, którą repozytorium opublikowało na GitHubie, więc plik pochodzi z kompilacji samego repozytorium.</string>
     <string name="details_attestation_unverified_explainer">Komi Store nie mógł sprawdzić tego pliku z atestacjami kompilacji repozytorium. Samo to nie oznacza, że plik jest niebezpieczny.</string>
@@ -765,12 +791,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">Odłącz od tego repozytorium</string>
-    <string name="details_unlink_external_app_dialog_title">Odłączyć tę aplikację?</string>
-    <string name="details_unlink_external_app_dialog_body">Przestaniemy śledzić %1$s jako zainstalowaną z tego repozytorium. Aplikacja pozostaje na urządzeniu — usuwane jest tylko połączenie.</string>
     <string name="details_unlink_external_app_dialog_confirm">Odłącz</string>
-    <string name="details_unlink_external_app_success">Odłączono. Zasugerujemy dopasowanie przy następnym skanowaniu.</string>
-    <string name="details_unlink_external_app_failure">Nie udało się odłączyć — spróbuj ponownie.</string>
     <string name="details_linked_repo_banner_title">Powiązano z %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">Powiązane ręcznie — zweryfikowane przez Ciebie. Rozłącz, by przeskanować ponownie.</string>
 
@@ -832,7 +853,6 @@
     <string name="done">Gotowe</string>
 
     <string name="mirror_picker_title">Serwer lustrzany pobierania</string>
-    <string name="mirror_picker_description">Używany do pobierania plików wydań. Wywołania API GitHub zawsze przechodzą bezpośrednio. Większość użytkowników powinna pozostawić to ustawienie na GitHub bezpośrednio.</string>
     <string name="mirror_section_official">Oficjalny</string>
     <string name="mirror_section_community">Społeczność</string>
     <string name="mirror_pick_fastest">Wybierz najszybszy</string>
@@ -840,7 +860,6 @@
     <string name="mirror_measuring">Pomiar z tego urządzenia…</string>
     <string name="mirror_measure_latency">Zmierz opóźnienie</string>
     <string name="mirror_latency_local">%1$d ms z tego urządzenia</string>
-    <string name="mirror_fastest_badge">%1$s · najszybszy</string>
     <string name="mirror_fastest_chosen">Przełączono na %1$s (%2$d ms).</string>
     <string name="mirror_no_mirror_responded">Żaden serwer lustrzany nie odpowiedział. Sprawdź połączenie i spróbuj ponownie.</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -851,7 +870,6 @@
     <string name="mirror_custom_dialog_title">Własny serwer lustrzany</string>
     <string name="mirror_custom_dialog_hint">https://twoje-lustro.przyklad/{url}</string>
     <string name="mirror_custom_validation_https">Szablon musi zaczynać się od https://</string>
-    <string name="mirror_custom_validation_template">Szablon musi zawierać {url} dokładnie jeden raz</string>
     <string name="mirror_custom_save">Zapisz</string>
     <string name="mirror_test_button">Testuj wybrany</string>
     <string name="mirror_test_success">Osiągnięto w %1$dms</string>
@@ -928,6 +946,10 @@
     <string name="apps_section_state_expanded">Rozwinięte</string>
     <string name="apps_section_up_to_date">Aktualne</string>
     <string name="confirm_discard_pending_message">Odrzucić zaparkowany instalator dla %1$s i usunąć wiersz z listy aplikacji? Pobrany APK zostanie usunięty.</string>
+    <string name="confirm_discard_staged_update_title">Odrzucić oczekującą aktualizację?</string>
+    <string name="confirm_discard_staged_update_message">Odrzucić pobraną już aktualizację dla %1$s? Pobrany APK zostanie usunięty, a aplikacja pozostanie w Twojej bibliotece.</string>
+    <string name="remove_from_library_message">Komi Store przestanie śledzić %1$s i nie będzie już proponować tej aplikacji. Pozostanie ona na urządzeniu i w każdej chwili możesz połączyć ją ręcznie. Jej pobrane pliki zostaną usunięte, także aktualizacja oczekująca na instalację.</string>
+    <string name="remove_from_library_done">Usunięto %1$s z biblioteki</string>
     <string name="confirm_discard_pending_title">Odrzucić oczekującą instalację?</string>
     <string name="dhizuku_grant_permission">Udziel uprawnienia</string>
     <string name="dhizuku_install_hint">Zainstaluj Dhizuku i aktywuj jako Device Owner, aby włączyć ciche instalacje</string>
@@ -950,6 +972,7 @@
     <string name="dhizuku_status_permission_needed">Wymagane uprawnienie</string>
     <string name="dhizuku_status_ready">Gotowy</string>
     <string name="discard_pending_install">Odrzuć</string>
+    <string name="discard_staged_update">Odrzuć aktualizację</string>
     <string name="delete_task">Usuń zadanie</string>
     <string name="error_state_go_back">Wróć</string>
     <string name="error_state_subtitle_generic">Nie udało się załadować tego repo. Użyj przycisku Spróbuj ponownie poniżej.</string>
@@ -1014,13 +1037,17 @@
     <string name="starred_picker_cd_already_tracked">już śledzony</string>
     <string name="starred_picker_cd_latest">najnowsze wydanie %1$s</string>
     <string name="import_stars_title">Importuj repozytoria z gwiazdką po nazwie użytkownika</string>
-    <string name="import_stars_subtitle">Zaloguj się do GitHub i wpisz nazwę użytkownika, aby przeglądać repozytoria z gwiazdką zawierające instalowalne aplikacje.</string>
+    <string name="import_stars_subtitle">Zaloguj się do GitHub i wpisz dowolną nazwę użytkownika, aby zobaczyć jego repozytoria z gwiazdką. Te, które zawierają aplikację do zainstalowania, są wyróżnione.</string>
     <string name="import_stars_hint">Nazwa użytkownika GitHub</string>
     <string name="import_stars_user_not_found">Nie ma użytkownika GitHub o tej nazwie.</string>
     <string name="import_stars_button">Pokaż repozytoria z gwiazdką</string>
     <string name="import_stars_header_count">@%1$s · %2$d repozytoriów z gwiazdką</string>
     <string name="import_stars_search_hint">Szukaj właściciela / repo / opisu</string>
     <string name="import_stars_add_all">Dodaj %1$d do ulubionych</string>
+    <string name="import_stars_add_all_apps">Dodaj wszystkie z aplikacją do ulubionych</string>
+    <string name="import_stars_add_all_progress">Dodano do ulubionych: %1$d. Sprawdzone repozytoria: %2$d z %3$d.</string>
+    <string name="import_stars_has_app">Zawiera aplikację do zainstalowania</string>
+    <string name="import_stars_no_app">Brak aplikacji do zainstalowania</string>
     <string name="import_stars_empty">@%1$s nie ma żadnych repozytoriów z gwiazdką.</string>
     <string name="import_stars_no_match">Brak wyników.</string>
     <string name="import_stars_add">Dodaj do ulubionych</string>
@@ -1083,6 +1110,9 @@
     <string name="apps_section_pending_installs">Gotowe do instalacji</string>
     <string name="apps_section_in_progress">W toku</string>
     <string name="download_failed">Pobieranie nie powiodło się</string>
+    <string name="download_file_gone">Ten plik został zastąpiony lub usunięty. Odśwież i spróbuj ponownie.</string>
+    <string name="download_file_gone_sign_in">Ten plik został zastąpiony lub usunięty. Zaloguj się przez GitHub, aby znaleźć nowy.</string>
+    <string name="download_file_replaced">Deweloper zastąpił ten plik. Otrzymasz nowy.</string>
     <string name="apps_updates_banner_hide">Ukryj listę</string>
     <string name="apps_updates_banner_show">Zobacz listę</string>
     <string name="apps_updates_banner_subtitle">Przejrzyj lub zaktualizuj wszystko naraz.</string>
@@ -1312,7 +1342,6 @@
     <string name="tweaks_sources_intro_body">Aplikacja domyślnie przeszukuje GitHub. Możesz kierować ruch przez regionalny serwer lustrzany lub dodać własne hosty Forgejo / Gitea.</string>
     <string name="tweaks_sources_intro_title">Gdzie aplikacja szuka repozytoriów</string>
     <string name="tweaks_sources_mirror_default">Domyślny (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">Trzymamy instalatory, aby aktualizacje były szybsze.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Wyczyść</string>
     <string name="tweaks_storage_download_dir_title">Folder na zapisane archiwa</string>
     <string name="tweaks_storage_download_dir_default">Folder Pobrane</string>
@@ -1322,6 +1351,7 @@
     <string name="tweaks_storage_download_dir_unavailable">Nie można zapisać w %1$s. Archiwa trafiają do folderu Pobrane.</string>
     <string name="tweaks_storage_downloaded_apks_title">Pobrane pliki APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">Wyeksportowane pobrania: %1$d z %2$d. Pozostałych nie udało się skopiować.</string>
     <string name="tweaks_storage_using_label">Zajmuje: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Ten ekran jest częścią trwającego przeprojektowania. Ustawienia nadal działają — są tylko przenoszone tutaj ze starego układu.</string>
     <string name="tweaks_stub_coming_soon_title">Wkrótce w kolejnej aktualizacji</string>
@@ -1398,6 +1428,7 @@
     <string name="tweaks_licenses_load_failed">Nie udało się załadować licencji.</string>
     <string name="tweaks_app_info_website">Strona internetowa</string>
     <string name="tweaks_clear_downloads_failed">Nie udało się wyczyścić pobrań</string>
+    <string name="tweaks_clear_downloads_some_left">Niektóre pliki są w użyciu i nie udało się ich usunąć. Pozostałe zostały usunięte.</string>
     <string name="tweaks_custom_forge_invalid_hostname">Wpisz prawidłową nazwę hosta (np. forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">Nie można zapisać hosta. Spróbuj ponownie.</string>
     <string name="tweaks_custom_forge_remove_failed">Nie można usunąć hosta. Spróbuj ponownie.</string>
@@ -1535,10 +1566,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">Deweloper i diagnostyka</string>
-    <string name="tweaks_diagnostics_share_title">Udostępnij logi diagnostyczne</string>
-    <string name="tweaks_diagnostics_share_body">Łączy log sesji, najnowszy raport awarii i informacje o urządzeniu w jeden plik tekstowy.</string>
+    <string name="tweaks_diagnostics_display_title">Pokazywane poziomy</string>
+    <string name="tweaks_diagnostics_display_hint">Ukryte poziomy nadal są zapisywane.</string>
+    <string name="tweaks_diagnostics_capacity_title">Łączny rozmiar pamięci podręcznej (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">Wpisz liczbę całkowitą, co najmniej 4 MiB.</string>
+    <string name="tweaks_diagnostics_storage_title">Plik logów (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">Ostatnie wpisy</string>
+    <string name="tweaks_diagnostics_load_more">Załaduj więcej</string>
+    <string name="tweaks_diagnostics_empty_hidden">Nie wybrano żadnego poziomu.</string>
+    <string name="tweaks_diagnostics_empty_filtered">Brak pasujących wpisów.</string>
+    <string name="tweaks_diagnostics_clear_action">Wyczyść</string>
+    <string name="tweaks_diagnostics_clear_confirm">Wyczyścić log diagnostyczny? Tej czynności nie można cofnąć.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">Wyczyść wszystko</string>
+    <string name="tweaks_diagnostics_cancel">Anuluj</string>
+    <string name="tweaks_diagnostics_export_current">Eksportuj widoczne</string>
+    <string name="tweaks_diagnostics_export_all">Eksportuj wszystkie</string>
     <string name="tweaks_diagnostics_share_action">Udostępnij</string>
-    <string name="tweaks_diagnostics_warning">Logi pozostają na tym urządzeniu i mogą zawierać dane aplikacji. Nic nie jest wysyłane automatycznie.</string>
+    <string name="tweaks_diagnostics_warning">Ten plik może zawierać nazwy repozytoriów, Twoje wyszukiwania i inne dane aplikacji. Nic nie opuści tego urządzenia, dopóki nie udostępnisz pliku.</string>
     <string name="tweaks_diagnostics_share_error">Nie udało się przygotować logów diagnostycznych</string>
 
     <!-- Reviews -->
@@ -1671,6 +1715,7 @@
     <string name="gateway_auth_required_action">Zaloguj się</string>
     <string name="gateway_cooldown_active_title">Chwilowe wstrzymanie</string>
     <string name="gateway_cooldown_active_message">Zapytania są chwilowo wstrzymane z powodu limitów. Spróbuj ponownie za %1$d s.</string>
+    <string name="gateway_cooldown_active_message_host">Zapytania do %1$s są wstrzymane z powodu limitu. Spróbuj ponownie za %2$d s.</string>
     <string name="gateway_cooldown_active_message_short">Zapytania są chwilowo wstrzymane z powodu limitów. Spróbuj ponownie za chwilę.</string>
     <string name="gateway_notice_retry">Ponów</string>
     <!-- Details content deferred until asked -->
@@ -1680,14 +1725,14 @@
     <string name="details_sections_deferred_body">Nie wczytano ich jeszcze. Wczytaj zawartość pobiera je i pokazuje dla tego repozytorium.</string>
     <string name="details_sections_deferred_load">Wczytaj zawartość</string>
     <string name="tweaks_connection_max_threads_title">Maksymalna liczba jednoczesnych wątków żądań</string>
-    <string name="tweaks_connection_max_threads_description">Łączna liczba równoległych żądań sieciowych ze wszystkich źródeł (1-32). Limity bezpieczeństwa dla pojedynczych witryn nadal obowiązują.</string>
+    <string name="tweaks_connection_max_threads_description">Łączna liczba równoległych żądań sieciowych ze wszystkich źródeł (2-32). Limity bezpieczeństwa dla pojedynczych witryn nadal obowiązują.</string>
 
     <string name="mirror_mode_direct_only">Tylko bezpośrednio</string>
     <string name="mirror_mode_auto_pool">Pula auto</string>
     <string name="mirror_mode_pinned_single">Przypięty</string>
     <string name="mirror_mode_direct_only_desc">Łączy się bezpośrednio z GitHub. Żadne żądania nie trafiają do zewnętrznych mirrorów.</string>
     <string name="mirror_mode_auto_pool_desc">Wybierz dozwolone trasy. Działająca trasa nie zmienia się i przełącza tylko po błędzie. Odznaczone trasy nigdy nie są używane.</string>
-    <string name="mirror_mode_pinned_single_desc">Blokuje pobieranie na jednej trasie bez automatycznego przełączania.</string>
+    <string name="mirror_mode_pinned_single_desc">Pliki są pobierane najpierw przez Twój serwer lustrzany, a gdy on zawiedzie, bezpośrednio z GitHub.</string>
     <string name="mirror_pool_min_release_hint">Pozostaw włączoną co najmniej jedną trasę pobierania wydań.</string>
     <string name="mirror_raw_only_badge">Tylko pliki (bez paczek wydań)</string>
     <string name="mirror_raw_only_pinned_hint">Tylko pliki - użyj w Puli auto razem z trasą wydań</string>
@@ -1696,14 +1741,15 @@
     <string name="mirror_custom_validation_invalid">Użyj https:// z jednym {url} lub {owner}/{repo}/{ref}/{path}</string>
     <string name="mirror_custom_clear">Wyczyść</string>
     <string name="mirror_open_connectivity_settings">Ustawienia proxy i połączenia</string>
-    <string name="mirror_measure_active">Zmierz aktywne trasy</string>
-    <string name="mirror_measure_active_sub">Sprawdza tylko trasy dozwolone w bieżącym trybie</string>
+    <string name="mirror_measure_active">Testuj wszystkie serwery lustrzane</string>
+    <string name="mirror_measure_active_sub">Mierzy czas odpowiedzi GitHub i każdego serwera lustrzanego, niezależnie od włączonego trybu</string>
 
     <string name="gateway_escape_connection_settings">Trasy i połączenie</string>
     <string name="apps_local_ahead_neutral">Nowsza niż najnowsze wydanie</string>
     <string name="apps_detect_rebuilds_in_release">Wykrywaj przebudowane wydania</string>
     <string name="apps_rebuilt_same_version">Przebudowano, ta sama wersja</string>
     <string name="apps_recheck_pending">Oczekuje na ponowne sprawdzenie</string>
+    <string name="mirror_pinned_choose_hint">Wybierz poniżej serwer lustrzany, którego chcesz używać. Do tego czasu nic się nie zmieni.</string>
     <string name="mirror_pinned_only_this_mirror">Tylko ten mirror</string>
     <string name="mirror_pinned_only_this_mirror_desc">Nigdy nie przełączaj się na bezpośredni GitHub, gdy ten mirror zawiedzie.</string>
     <string name="tweaks_auto_update_default_title">Aktualizacje w tle (domyślny instalator)</string>

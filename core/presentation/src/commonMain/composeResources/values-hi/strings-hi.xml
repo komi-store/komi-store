@@ -144,6 +144,7 @@
     <string name="no_description">कोई विवरण नहीं दिया गया है।</string>
     <string name="no_release_notes">कोई रिलीज़ नोट्स नहीं।</string>
     <string name="report_issue">समस्या की रिपोर्ट करें</string>
+    <string name="download_queued">डाउनलोड की प्रतीक्षा में</string>
 
     <!-- Headers -->
     <string name="about_this_app">इस ऐप के बारे में</string>
@@ -262,6 +263,11 @@
         <item quantity="one">इंस्टॉल करने योग्य रिलीज़ के बिना %1$d तारांकित रिपो सहित</item>
         <item quantity="other">इंस्टॉल करने योग्य रिलीज़ के बिना %1$d तारांकित रिपो सहित</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d तारांकित रिपो की अभी जाँच नहीं हुई है</item>
+        <item quantity="other">%1$d तारांकित रिपो की अभी जाँच नहीं हुई है</item>
+    </plurals>
+    <string name="starred_not_checked">अभी जाँचा नहीं गया</string>
     <string name="starred_show_all">सभी दिखाएँ</string>
     <string name="starred_installable_only">केवल इंस्टॉल करने योग्य</string>
     <string name="star_repos_hint">उन्हें यहां देखने के लिए इंस्टॉलेबल रिलीज़ वाले GitHub पर रिपॉजिटरी को स्टार करें।</string>
@@ -381,6 +387,8 @@
     <string name="proxy_test_error_auth_required">प्रॉक्सी प्रमाणीकरण आवश्यक है।</string>
     <string name="proxy_test_error_status">अप्रत्याशित प्रतिक्रिया: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">कनेक्शन परीक्षण विफल</string>
+    <string name="local_network_access_denied">लोकल नेटवर्क एक्सेस की अनुमति नहीं मिली। इस होस्ट तक पहुँचने के लिए अनुमति दें।</string>
+    <string name="local_network_access_denied_permanently">लोकल नेटवर्क एक्सेस ब्लॉक है। इसे सिस्टम की ऐप सेटिंग्स में चालू करें।</string>
     <string name="proxy_test_master_result">खोज: %1$s, डाउनलोड: %2$s, अनुवाद: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">विफल</string>
@@ -401,6 +409,15 @@
     <string name="session_expired_hint">आप सीमित API अनुरोधों के साथ अतिथि के रूप में ब्राउज़ कर सकते हैं।</string>
     <string name="sign_in_again">फिर से साइन इन करें</string>
     <string name="continue_as_guest">अतिथि के रूप में जारी रखें</string>
+    <string name="database_restored_title">आपकी लाइब्रेरी ठीक कर दी गई है</string>
+    <string name="database_restored_message">Komi Store अपना डेटाबेस नहीं खोल सका, इसलिए उसने आपके ऐप्स, पसंदीदा और इतिहास को एक नए डेटाबेस में डाल दिया। पुरानी फ़ाइल की एक कॉपी रखी गई है।</string>
+    <string name="database_partly_restored_title">आपकी लाइब्रेरी का एक हिस्सा वापस मिल गया</string>
+    <string name="database_partly_restored_message">Komi Store अपना डेटाबेस नहीं खोल सका, इसलिए जो कुछ भी पढ़ा जा सका उसे एक नए डेटाबेस में डाल दिया। कुछ आइटम गायब हैं। पुरानी फ़ाइल की एक कॉपी रखी गई है।</string>
+    <string name="database_started_empty_title">आपकी लाइब्रेरी पढ़ी नहीं जा सकी</string>
+    <string name="database_started_empty_message">पुराने डेटाबेस से कुछ भी वापस नहीं लाया जा सका, इसलिए Komi Store खाली लाइब्रेरी के साथ शुरू हुआ। आपके डिवाइस के ऐप्स पर कोई असर नहीं पड़ा है। पुरानी फ़ाइल की एक कॉपी रखी गई है।</string>
+    <string name="database_unavailable_title">आपकी लाइब्रेरी अभी नहीं खोली जा सकती</string>
+    <string name="database_unavailable_message">कुछ भी हटाया नहीं गया है। पक्का करें कि स्टोरेज में खाली जगह हो, फिर Komi Store को पूरी तरह बंद करके दोबारा खोलें। तब तक आपकी लाइब्रेरी खाली दिखेगी और बदलाव सहेजे नहीं जाएँगे।</string>
+    <string name="database_backup_path">कॉपी: %1$s</string>
     <string name="logout_revocation_note">यह आपका स्थानीय सत्र और कैश डेटा साफ़ कर देगा। पूर्ण रूप से पहुँच रद्द करने के लिए, GitHub Settings > Applications पर जाएँ।</string>
     <string name="auth_error_code_expired">डिवाइस कोड की अवधि समाप्त हो गई है।</string>
     <string name="auth_hint_try_again">नया कोड प्राप्त करने के लिए कृपया फिर से साइन इन करें।</string>
@@ -471,7 +488,7 @@
     <string name="update_check_interval_title">अपडेट जाँच अंतराल</string>
     <string name="update_check_interval_description">पृष्ठभूमि में ऐप अपडेट कितनी बार जाँचें</string>
     <string name="update_check_enabled_title">पृष्ठभूमि अपडेट जाँच</string>
-    <string name="update_check_enabled_description">पृष्ठभूमि में समय-समय पर अपडेट जाँचता है। बैटरी बचाने के लिए बंद करें — किसी भी ऐप के विवरण स्क्रीन से मैन्युअली जाँच की जा सकती है।</string>
+    <string name="update_check_enabled_description">समय-समय पर और ऐप या लाइब्रेरी खोलने पर नई रिलीज़ खोजता है। इसे बंद करने पर Komi Store केवल तभी जाँच करता है जब आप रीफ़्रेश करते हैं।</string>
     <string name="battery_optimization_card_title">बैकग्राउंड अपडेट की अनुमति दें</string>
     <string name="battery_optimization_card_description">आपका डिवाइस बैकग्राउंड कार्य आक्रामक रूप से बंद कर देता है। Komi Store को बैटरी ऑप्टिमाइज़ेशन से व्हाइटलिस्ट करें ताकि निर्धारित अपडेट चेक और साइलेंट इंस्टॉल विश्वसनीय रूप से चलें।</string>
     <string name="battery_optimization_card_open">सेटिंग्स खोलें</string>
@@ -500,7 +517,6 @@
     <string name="invalid_github_url">अमान्य GitHub URL। प्रारूप का उपयोग करें: github.com/owner/repo</string>
     <string name="repo_not_found">रिपॉजिटरी नहीं मिली: %1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub API दर सीमा पार हो गई। बाद में पुनः प्रयास करें।</string>
-    <string name="failed_to_link">लिंक करने में विफल: %1$s</string>
     <string name="failed_to_load_apps">इंस्टॉल किए गए ऐप्स लोड करने में विफल</string>
     <string name="app_linked_success">%1$s को %2$s/%3$s से लिंक किया गया</string>
     <string name="export_failed">निर्यात विफल: %1$s</string>
@@ -520,6 +536,14 @@
     <string name="select_language">भाषा चुनें</string>
     <string name="update_package_mismatch">पैकेज मेल नहीं खाता: APK %1$s है, लेकिन इंस्टॉल किया गया ऐप %2$s है। अपडेट ब्लॉक किया गया।</string>
     <string name="update_signing_key_mismatch">साइनिंग कुंजी मेल नहीं खाती: अपडेट किसी अन्य डेवलपर द्वारा साइन किया गया था। अपडेट ब्लॉक किया गया।</string>
+    <string name="update_downgrade_blocked">यह संस्करण इंस्टॉल किए गए संस्करण से पुराना है। आप इसे फिर भी ऐप के पेज से इंस्टॉल कर सकते हैं।</string>
+    <string name="install_failed_conflict">यह इंस्टॉल इस डिवाइस पर पहले से मौजूद किसी ऐप से टकराता है। अक्सर वह किसी दूसरे स्रोत से इंस्टॉल किया गया यही ऐप होता है।</string>
+    <string name="install_failed_storage">इंस्टॉल के लिए स्टोरेज में पर्याप्त जगह नहीं है। कुछ जगह खाली करें और पुनः प्रयास करें।</string>
+    <string name="install_failed_incompatible">यह ऐप इस डिवाइस या इसके Android संस्करण पर काम नहीं करता।</string>
+    <string name="install_failed_blocked">Android या इस डिवाइस के किसी दूसरे ऐप ने इंस्टॉल रोक दिया।</string>
+    <string name="install_failed_invalid">Android ने फ़ाइल स्वीकार नहीं की। हो सकता है कि वह खराब हो या इंस्टॉल किए गए संस्करण से पुरानी हो।</string>
+    <string name="install_failed_permission">Android सेटिंग्स में Komi Store को अज्ञात ऐप्स इंस्टॉल करने की अनुमति दें, फिर पुनः प्रयास करें।</string>
+    <string name="install_failed_unknown">ऐप इंस्टॉल नहीं हो सका। पुनः प्रयास करें।</string>
 
     <string name="scrollbar_option_title">स्क्रॉलबार</string>
     <string name="scrollbar_option_description">स्क्रॉल करने योग्य सूचियों में स्क्रॉलबार दिखाएँ (डेस्कटॉप)</string>
@@ -539,8 +563,8 @@
     <string name="profile_recently_viewed_description">वे रिपॉजिटरी जिन्हें आपने देखा है</string>
     <string name="delete_all">सभी हटाएँ</string>
     <string name="delete_downloads_confirmation_title">सभी डाउनलोड हटाएँ?</string>
-    <string name="delete_downloads_confirmation_message">यह सभी APK और इंस्टॉलर को स्थायी रूप से हटा देगा (%1$s)। आप उन्हें कभी भी फिर से डाउनलोड कर सकते हैं।</string>
-    <string name="downloads_cleared">सभी डाउनलोड किए गए पैकेज हटा दिए गए हैं।</string>
+    <string name="delete_downloads_confirmation_message">यह डाउनलोड किए गए APK और इंस्टॉलर को स्थायी रूप से हटा देगा (%1$s)। जो फ़ाइलें अभी डाउनलोड हो रही हैं या इंस्टॉल की प्रतीक्षा में हैं, वे बनी रहेंगी। हटाई गई फ़ाइलें आप कभी भी फिर से डाउनलोड कर सकते हैं।</string>
+    <string name="downloads_cleared">डाउनलोड हटा दिए गए हैं। जो फ़ाइलें अभी डाउनलोड हो रही हैं या इंस्टॉल की प्रतीक्षा में हैं, उन्हें रखा गया है।</string>
     <string name="unable_to_verify_attestation">सत्यापित नहीं किया जा सका</string>
     <string name="details_attestation_verified_explainer">इस फ़ाइल का SHA-256 उस बिल्ड अटेस्टेशन से मेल खाता है जिसे रिपॉजिटरी ने GitHub पर प्रकाशित किया है, इसलिए यह रिपॉजिटरी के अपने बिल्ड से आई है।</string>
     <string name="details_attestation_unverified_explainer">Komi Store इस फ़ाइल को रिपॉजिटरी के बिल्ड अटेस्टेशन से नहीं जाँच सका। सिर्फ़ इससे यह असुरक्षित नहीं हो जाती।</string>
@@ -772,12 +796,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">इस रिपो से अनलिंक करें</string>
-    <string name="details_unlink_external_app_dialog_title">इस ऐप को अनलिंक करें?</string>
-    <string name="details_unlink_external_app_dialog_body">हम %1$s को इस रिपो से इंस्टॉल के रूप में ट्रैक करना बंद कर देंगे। ऐप आपके डिवाइस पर रहेगा — केवल लिंक हटाया जाएगा।</string>
     <string name="details_unlink_external_app_dialog_confirm">अनलिंक करें</string>
-    <string name="details_unlink_external_app_success">अनलिंक हो गया। अगले स्कैन में हम फिर से मेल सुझाएंगे।</string>
-    <string name="details_unlink_external_app_failure">अनलिंक नहीं हो सका — फिर कोशिश करें।</string>
     <string name="details_linked_repo_banner_title">%1$s/%2$s से लिंक्ड</string>
     <string name="details_linked_repo_banner_body">मैन्युअल लिंक — आपके द्वारा सत्यापित। पुनः स्कैन के लिए लिंक हटाएं।</string>
 
@@ -839,7 +858,6 @@
     <string name="done">पूर्ण</string>
 
     <string name="mirror_picker_title">डाउनलोड मिरर</string>
-    <string name="mirror_picker_description">रिलीज़ फ़ाइलें डाउनलोड करने के लिए उपयोग किया जाता है। GitHub API कॉल हमेशा सीधे जाते हैं। अधिकांश उपयोगकर्ताओं को इसे Direct GitHub पर छोड़ देना चाहिए।</string>
     <string name="mirror_section_official">आधिकारिक</string>
     <string name="mirror_section_community">समुदाय</string>
     <string name="mirror_pick_fastest">सबसे तेज़ चुनें</string>
@@ -847,7 +865,6 @@
     <string name="mirror_measuring">इस डिवाइस से माप रहे हैं…</string>
     <string name="mirror_measure_latency">लेटेंसी मापें</string>
     <string name="mirror_latency_local">आपसे %1$d ms</string>
-    <string name="mirror_fastest_badge">%1$s · सबसे तेज़</string>
     <string name="mirror_fastest_chosen">%1$s पर स्विच किया गया (%2$d ms)।</string>
     <string name="mirror_no_mirror_responded">किसी भी मिरर ने जवाब नहीं दिया। अपना कनेक्शन जाँचें और पुनः प्रयास करें।</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -858,7 +875,6 @@
     <string name="mirror_custom_dialog_title">कस्टम मिरर</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">टेम्पलेट https:// से शुरू होना चाहिए</string>
-    <string name="mirror_custom_validation_template">टेम्पलेट में {url} ठीक एक बार होना चाहिए</string>
     <string name="mirror_custom_save">सहेजें</string>
     <string name="mirror_test_button">चुने को टेस्ट करें</string>
     <string name="mirror_test_success">%1$dms में पहुंचा</string>
@@ -935,6 +951,10 @@
     <string name="apps_section_state_expanded">विस्तृत</string>
     <string name="apps_section_up_to_date">अद्यतन</string>
     <string name="confirm_discard_pending_message">%1$s के लिए पार्क किए गए इंस्टॉलर को छोड़ें और अपनी ऐप्स सूची से पंक्ति हटाएँ? डाउनलोड किया गया APK हटा दिया जाएगा।</string>
+    <string name="confirm_discard_staged_update_title">डाउनलोड किया गया अपडेट हटाएँ?</string>
+    <string name="confirm_discard_staged_update_message">%1$s का डाउनलोड किया गया, इंस्टॉल के लिए तैयार अपडेट हटाएँ? डाउनलोड किया गया APK हटा दिया जाएगा और ऐप आपकी लाइब्रेरी में बना रहेगा।</string>
+    <string name="remove_from_library_message">Komi Store %1$s को ट्रैक करना बंद कर देगा और इसका सुझाव फिर नहीं देगा। ऐप आपके डिवाइस पर रहेगा, और आप इसे कभी भी मैन्युअल रूप से लिंक कर सकते हैं। इसके डाउनलोड हटा दिए जाएँगे, इंस्टॉल की प्रतीक्षा कर रहा अपडेट भी।</string>
+    <string name="remove_from_library_done">%1$s को आपकी लाइब्रेरी से हटा दिया गया</string>
     <string name="confirm_discard_pending_title">लंबित इंस्टॉल छोड़ें?</string>
     <string name="dhizuku_grant_permission">अनुमति दें</string>
     <string name="dhizuku_install_hint">साइलेंट इंस्टॉल सक्षम करने के लिए Dhizuku इंस्टॉल करें और इसे Device Owner के रूप में सक्रिय करें</string>
@@ -957,6 +977,7 @@
     <string name="dhizuku_status_permission_needed">अनुमति आवश्यक</string>
     <string name="dhizuku_status_ready">तैयार</string>
     <string name="discard_pending_install">छोड़ें</string>
+    <string name="discard_staged_update">डाउनलोड किया गया अपडेट हटाएँ</string>
     <string name="delete_task">कार्य हटाएँ</string>
     <string name="error_state_go_back">वापस जाएँ</string>
     <string name="error_state_subtitle_generic">हम यह रिपो लोड नहीं कर सके। नीचे दिए गए पुनः प्रयास बटन का उपयोग करें।</string>
@@ -1021,13 +1042,17 @@
     <string name="starred_picker_cd_already_tracked">पहले से ट्रैक किया गया</string>
     <string name="starred_picker_cd_latest">नवीनतम %1$s</string>
     <string name="import_stars_title">उपयोगकर्ता नाम से तारांकित रिपो आयात करें</string>
-    <string name="import_stars_subtitle">इंस्टॉल योग्य ऐप वाले स्टार किए गए रिपॉजिटरी देखने के लिए GitHub में साइन इन करें और कोई भी उपयोगकर्ता नाम दर्ज करें।</string>
+    <string name="import_stars_subtitle">किसी भी उपयोगकर्ता के तारांकित रिपॉजिटरी देखने के लिए GitHub से साइन इन करें और उसका उपयोगकर्ता नाम दर्ज करें। जिनमें इंस्टॉल करने लायक ऐप है, उन पर निशान लगा होता है।</string>
     <string name="import_stars_hint">GitHub उपयोगकर्ता नाम</string>
     <string name="import_stars_user_not_found">इस नाम का कोई GitHub उपयोगकर्ता नहीं है।</string>
     <string name="import_stars_button">तारांकित रिपो देखें</string>
     <string name="import_stars_header_count">@%1$s · %2$d तारांकित रिपो</string>
     <string name="import_stars_search_hint">मालिक / रिपो / विवरण खोजें</string>
     <string name="import_stars_add_all">%1$d को पसंदीदा में जोड़ें</string>
+    <string name="import_stars_add_all_apps">ऐप वाले सभी को पसंदीदा में जोड़ें</string>
+    <string name="import_stars_add_all_progress">पसंदीदा में जोड़े गए: %1$d। जाँचे गए तारांकित रिपो: %3$d में से %2$d।</string>
+    <string name="import_stars_has_app">इंस्टॉल करने लायक ऐप है</string>
+    <string name="import_stars_no_app">इंस्टॉल करने लायक ऐप नहीं है</string>
     <string name="import_stars_empty">@%1$s के पास कोई तारांकित रिपॉजिटरी नहीं है।</string>
     <string name="import_stars_no_match">कुछ भी मेल नहीं खाता।</string>
     <string name="import_stars_add">पसंदीदा में जोड़ें</string>
@@ -1093,6 +1118,9 @@
     <string name="apps_section_pending_installs">इंस्टॉल के लिए तैयार</string>
     <string name="apps_section_in_progress">जारी</string>
     <string name="download_failed">डाउनलोड विफल रहा</string>
+    <string name="download_file_gone">यह फ़ाइल बदल दी गई या हटा दी गई है। रीफ़्रेश करें और पुनः प्रयास करें।</string>
+    <string name="download_file_gone_sign_in">यह फ़ाइल बदल दी गई या हटा दी गई है। नई फ़ाइल खोजने के लिए GitHub से साइन इन करें।</string>
+    <string name="download_file_replaced">डेवलपर ने यह फ़ाइल बदल दी है। आपको नई फ़ाइल मिलेगी।</string>
     <string name="apps_updates_banner_hide">सूची छिपाएँ</string>
     <string name="apps_updates_banner_show">सूची देखें</string>
     <string name="apps_updates_banner_subtitle">एक साथ सब कुछ देखें या अपडेट करें।</string>
@@ -1304,7 +1332,6 @@
     <string name="tweaks_sources_intro_body">ऐप डिफ़ॉल्ट रूप से GitHub खोजता है। क्षेत्रीय मिरर के माध्यम से रूट करें या कस्टम Forgejo / Gitea होस्ट जोड़ें।</string>
     <string name="tweaks_sources_intro_title">ऐप रिपॉजिटरी कहाँ देखता है</string>
     <string name="tweaks_sources_mirror_default">डिफ़ॉल्ट (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">हम इंस्टॉलर रखते हैं ताकि अपडेट तेज़ी से फिर शुरू हो सकें।</string>
     <string name="tweaks_storage_downloaded_apks_clear">साफ़ करें</string>
     <string name="tweaks_storage_download_dir_title">सहेजे गए आर्काइव का फ़ोल्डर</string>
     <string name="tweaks_storage_download_dir_default">डाउनलोड फ़ोल्डर</string>
@@ -1314,6 +1341,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s में सहेजा नहीं जा सकता। आर्काइव डाउनलोड फ़ोल्डर में जाते हैं।</string>
     <string name="tweaks_storage_downloaded_apks_title">डाउनलोड किए गए APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">%2$d में से %1$d डाउनलोड निर्यात किए गए। बाकी कॉपी नहीं हो सके।</string>
     <string name="tweaks_storage_using_label">उपयोग में: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">यह स्क्रीन प्रगति में पुनर्डिज़ाइन का हिस्सा है। सेटिंग्स अभी भी काम करती हैं — उन्हें पुराने लेआउट से यहाँ स्थानांतरित किया जा रहा है।</string>
     <string name="tweaks_stub_coming_soon_title">अगले अपडेट में आ रहा है</string>
@@ -1401,6 +1429,7 @@
     <string name="tweaks_licenses_load_failed">लाइसेंस लोड नहीं हो सके।</string>
     <string name="tweaks_app_info_website">वेबसाइट</string>
     <string name="tweaks_clear_downloads_failed">डाउनलोड साफ़ करने में विफल</string>
+    <string name="tweaks_clear_downloads_some_left">कुछ फ़ाइलें इस्तेमाल में हैं और हटाई नहीं जा सकीं। बाकी हटा दी गई हैं।</string>
     <string name="tweaks_custom_forge_invalid_hostname">मान्य होस्टनेम दर्ज करें (जैसे forgejo.example.com)।</string>
     <string name="tweaks_custom_forge_save_failed">होस्ट सहेजा नहीं जा सका। पुनः प्रयास करें।</string>
     <string name="tweaks_custom_forge_remove_failed">होस्ट हटाया नहीं जा सका। पुनः प्रयास करें।</string>
@@ -1537,10 +1566,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">डेवलपर और निदान</string>
-    <string name="tweaks_diagnostics_share_title">डायग्नोस्टिक लॉग शेयर करें</string>
-    <string name="tweaks_diagnostics_share_body">सत्र लॉग, नवीनतम क्रैश रिपोर्ट और डिवाइस की जानकारी को एक टेक्स्ट फ़ाइल में जोड़ता है।</string>
+    <string name="tweaks_diagnostics_display_title">दिखाए जाने वाले लॉग स्तर</string>
+    <string name="tweaks_diagnostics_display_hint">छिपे हुए स्तर भी रिकॉर्ड होते रहते हैं।</string>
+    <string name="tweaks_diagnostics_capacity_title">कुल कैश (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">एक पूर्ण संख्या दर्ज करें, कम से कम 4 MiB।</string>
+    <string name="tweaks_diagnostics_storage_title">लॉग फ़ाइल (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">हाल के रिकॉर्ड</string>
+    <string name="tweaks_diagnostics_load_more">और लोड करें</string>
+    <string name="tweaks_diagnostics_empty_hidden">कोई स्तर नहीं चुना गया।</string>
+    <string name="tweaks_diagnostics_empty_filtered">कोई मेल खाता रिकॉर्ड नहीं।</string>
+    <string name="tweaks_diagnostics_clear_action">साफ़ करें</string>
+    <string name="tweaks_diagnostics_clear_confirm">डायग्नोस्टिक लॉग साफ़ करें? इसे वापस नहीं लाया जा सकता।</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">सभी साफ़ करें</string>
+    <string name="tweaks_diagnostics_cancel">रद्द करें</string>
+    <string name="tweaks_diagnostics_export_current">दिख रहे लॉग निर्यात करें</string>
+    <string name="tweaks_diagnostics_export_all">सभी लॉग निर्यात करें</string>
     <string name="tweaks_diagnostics_share_action">शेयर करें</string>
-    <string name="tweaks_diagnostics_warning">लॉग इसी डिवाइस पर रहते हैं और उनमें ऐप का डेटा हो सकता है। कुछ भी अपने आप अपलोड नहीं होता।</string>
+    <string name="tweaks_diagnostics_warning">इस फ़ाइल में रिपॉजिटरी के नाम, आपकी खोजें और ऐप का अन्य डेटा हो सकता है। जब तक आप इसे शेयर नहीं करते, कुछ भी इस डिवाइस से बाहर नहीं जाता।</string>
     <string name="tweaks_diagnostics_share_error">डायग्नोस्टिक लॉग तैयार नहीं हो सके</string>
 
     <!-- Reviews -->
@@ -1665,6 +1707,7 @@
     <string name="gateway_auth_required_action">साइन इन करें</string>
     <string name="gateway_cooldown_active_title">अस्थायी विराम</string>
     <string name="gateway_cooldown_active_message">रेट लिमिट के कारण अनुरोध थोड़ी देर के लिए रोके गए हैं। %1$d सेकंड बाद फिर प्रयास करें।</string>
+    <string name="gateway_cooldown_active_message_host">रेट लिमिट के कारण %1$s को भेजे जाने वाले अनुरोध रोके गए हैं। %2$d सेकंड बाद फिर प्रयास करें।</string>
     <string name="gateway_cooldown_active_message_short">रेट लिमिट के कारण अनुरोध थोड़ी देर के लिए रोके गए हैं। कृपया थोड़ी देर बाद फिर प्रयास करें।</string>
     <string name="gateway_notice_retry">पुनः प्रयास करें</string>
     <!-- Details content deferred until asked -->
@@ -1674,14 +1717,14 @@
     <string name="details_sections_deferred_body">अभी लोड नहीं हुए। सामग्री लोड करें इन्हें इस रिपॉज़िटरी के लिए लाकर दिखाता है।</string>
     <string name="details_sections_deferred_load">सामग्री लोड करें</string>
     <string name="tweaks_connection_max_threads_title">अधिकतम समवर्ती अनुरोध थ्रेड</string>
-    <string name="tweaks_connection_max_threads_description">सभी स्रोतों में अनुमत कुल समानांतर नेटवर्क अनुरोध (1-32)। प्रति-साइट सुरक्षा सीमाएं अभी भी लागू रहेंगी।</string>
+    <string name="tweaks_connection_max_threads_description">सभी स्रोतों में अनुमत कुल समानांतर नेटवर्क अनुरोध (2-32)। प्रति-साइट सुरक्षा सीमाएं फिर भी लागू रहेंगी।</string>
 
     <string name="mirror_mode_direct_only">केवल सीधा</string>
     <string name="mirror_mode_auto_pool">ऑटो पूल</string>
     <string name="mirror_mode_pinned_single">पिन किया गया</string>
     <string name="mirror_mode_direct_only_desc">हमेशा सीधे GitHub से जुड़ें। किसी भी थर्ड-पार्टी मिरर पर कोई अनुरोध नहीं भेजा जाएगा।</string>
     <string name="mirror_mode_auto_pool_desc">अनुमत मार्ग चुनें। काम करने वाले मार्ग पर डाउनलोड जारी रहता है और केवल विफल होने पर बदलता है। अचयनित मार्गों से कभी संपर्क नहीं किया जाता।</string>
-    <string name="mirror_mode_pinned_single_desc">बिना ऑटो फॉलबैक के डाउनलोड को एक ही मार्ग पर लॉक करें।</string>
+    <string name="mirror_mode_pinned_single_desc">डाउनलोड पहले आपके मिरर से होता है। वह विफल हो, तो सीधे GitHub से कोशिश होती है।</string>
     <string name="mirror_pool_min_release_hint">कम से कम एक रिलीज़ डाउनलोड मार्ग सक्षम रखें।</string>
     <string name="mirror_raw_only_badge">केवल फ़ाइलें (रिलीज़ पैकेज नहीं)</string>
     <string name="mirror_raw_only_pinned_hint">केवल फ़ाइलें - ऑटो पूल में रिलीज़ मार्ग के साथ उपयोग करें</string>
@@ -1690,14 +1733,15 @@
     <string name="mirror_custom_validation_invalid">https:// के साथ एक बार {url} या {owner}/{repo}/{ref}/{path} का उपयोग करें</string>
     <string name="mirror_custom_clear">हटाएं</string>
     <string name="mirror_open_connectivity_settings">प्रॉक्सी और कनेक्शन सेटिंग्स</string>
-    <string name="mirror_measure_active">सक्रिय मार्गों की गति जांचें</string>
-    <string name="mirror_measure_active_sub">केवल वर्तमान मोड में अनुमत मार्गों की जांच करता है</string>
+    <string name="mirror_measure_active">सभी मिरर टेस्ट करें</string>
+    <string name="mirror_measure_active_sub">GitHub और हर मिरर की गति मापता है, चाहे कोई भी मोड चालू हो</string>
 
     <string name="gateway_escape_connection_settings">मार्ग और कनेक्शन</string>
     <string name="apps_local_ahead_neutral">नवीनतम रिलीज़ से नया</string>
     <string name="apps_detect_rebuilds_in_release">पुनर्निर्मित रिलीज़ पहचानें</string>
     <string name="apps_rebuilt_same_version">पुनर्निर्मित, वही संस्करण</string>
     <string name="apps_recheck_pending">पुनः जाँच लंबित</string>
+    <string name="mirror_pinned_choose_hint">नीचे वह मिरर चुनें जिसे आप इस्तेमाल करना चाहते हैं। तब तक कुछ नहीं बदलेगा।</string>
     <string name="mirror_pinned_only_this_mirror">केवल यही मिरर</string>
     <string name="mirror_pinned_only_this_mirror_desc">यह मिरर विफल होने पर कभी सीधे GitHub पर न जाएँ।</string>
     <string name="tweaks_auto_update_default_title">बैकग्राउंड अपडेट (डिफ़ॉल्ट इंस्टॉलर)</string>

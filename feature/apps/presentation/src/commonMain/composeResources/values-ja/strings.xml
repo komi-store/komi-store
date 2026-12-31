@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">ライブラリから削除 / 追跡を停止</string>
+    <string name="apps_remove_from_library_dialog_title">ライブラリから削除しますか？</string>
+    <string name="apps_remove_from_library_dialog_confirm">ライブラリから削除</string>
+    <string name="apps_remove_from_library_failure">%1$s をライブラリから削除できませんでした。もう一度お試しください。</string>
+    <string name="link_smart_search_waiting_for_network">ネットワーク接続を待っています。スキャン結果は保持されています。オンラインに戻ったら再試行してください。</string>
+    <string name="external_import_waiting_for_network_title">ネットワーク接続を待っています</string>
+    <string name="external_import_waiting_for_network_body">スキャンしたアプリと完了した照合の結果は保持されています。ネットワークが復帰すると自動的に続行します。今すぐ再試行することもできます。</string>
+    <string name="external_import_waiting_for_network_retry">今すぐ再試行</string>
+    <string name="starred_picker_load_more">さらに読み込む</string>
+</resources>

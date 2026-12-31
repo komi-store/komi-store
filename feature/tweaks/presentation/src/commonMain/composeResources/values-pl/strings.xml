@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Folder pobierania</string>
+    <string name="tweaks_download_directory_effective">Obecny: %1$s</string>
+    <string name="tweaks_download_directory_configured">Wybrany przez Ciebie: %1$s</string>
+    <string name="tweaks_download_directory_default">Używany jest folder domyślny</string>
+    <string name="tweaks_download_directory_custom">Używany jest wybrany przez Ciebie folder</string>
+    <string name="tweaks_download_directory_internal_fallback">Używany jest wewnętrzny folder zgodności</string>
+    <string name="tweaks_download_directory_fallback_reason">Powrót do folderu domyślnego, powód: %1$s</string>
+    <string name="tweaks_download_directory_choose">Wybierz folder</string>
+    <string name="tweaks_download_directory_reset">Przywróć domyślny</string>
+    <string name="tweaks_download_directory_exit_fallback">Nie używaj folderu wewnętrznego</string>
+    <string name="tweaks_download_directory_invalid">Tego folderu nie można użyć do pobierania. Wybierz folder lokalny, w którym można zapisywać.</string>
+    <string name="tweaks_download_directory_not_writable">Ten folder nie istnieje lub nie można w nim zapisywać.</string>
+    <string name="tweaks_download_directory_save_failed">Nie udało się zapisać folderu pobierania. Spróbuj ponownie.</string>
+    <string name="tweaks_archive_destination_title">Folder eksportu archiwów</string>
+    <string name="tweaks_archive_destination_body">Tylko do eksportu. Pobierane pliki nigdy nie trafiają bezpośrednio do tego folderu.</string>
+    <string name="tweaks_archive_destination_none">Nie wybrano folderu</string>
+    <string name="tweaks_archive_destination_selected">Wybrano: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Wybierz folder</string>
+    <string name="tweaks_archive_destination_clear">Wyczyść wybór</string>
+    <string name="tweaks_archive_destination_export">Eksportuj pobrane</string>
+    <string name="tweaks_archive_destination_exporting">Eksportowanie…</string>
+    <string name="tweaks_archive_destination_invalid">Tego folderu nie można użyć do eksportu. Wybierz inny.</string>
+    <string name="tweaks_archive_destination_export_done">Wyeksportowane ukończone pobrania: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Nie udało się wyeksportować ukończonych pobrań. Spróbuj ponownie.</string>
+    <string name="tweaks_archive_destination_no_downloads">Brak ukończonych pobrań do wyeksportowania.</string>
+</resources>

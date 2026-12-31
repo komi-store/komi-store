@@ -128,6 +128,7 @@
     <string name="not_available">Недоступно</string>
     <string name="install_latest">Установить последнюю</string>
     <string name="report_issue">Сообщить о проблеме</string>
+    <string name="download_queued">Ожидает загрузки</string>
 
     <string name="downloading">Загрузка</string>
     <string name="updating">Обновление</string>
@@ -238,6 +239,13 @@
         <item quantity="many">Включая %1$d избранных репозиториев без установочного релиза</item>
         <item quantity="other">Включая %1$d избранного репозитория без установочного релиза</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d избранный репозиторий ещё не проверен</item>
+        <item quantity="few">%1$d избранных репозитория ещё не проверены</item>
+        <item quantity="many">%1$d избранных репозиториев ещё не проверено</item>
+        <item quantity="other">%1$d избранного репозитория ещё не проверено</item>
+    </plurals>
+    <string name="starred_not_checked">Ещё не проверено</string>
     <string name="starred_show_all">Показать все</string>
     <string name="starred_installable_only">Только устанавливаемые</string>
     <string name="sign_in_with_github_for_stars">Войди через GitHub, чтобы увидеть избранные репозитории</string>
@@ -358,6 +366,8 @@
     <string name="proxy_test_error_auth_required">Требуется аутентификация прокси.</string>
     <string name="proxy_test_error_status">Неожиданный ответ: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">Не удалось проверить соединение</string>
+    <string name="local_network_access_denied">Доступ к локальной сети отклонён. Разреши его, чтобы подключиться к этому хосту.</string>
+    <string name="local_network_access_denied_permanently">Доступ к локальной сети заблокирован. Включи его в системных настройках приложения.</string>
     <string name="proxy_test_master_result">Поиск: %1$s, Загрузки: %2$s, Перевод: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d мс</string>
     <string name="proxy_test_probe_failed">ошибка</string>
@@ -378,6 +388,15 @@
     <string name="session_expired_hint">Ты можешь продолжить просмотр как гость с ограниченным количеством API-запросов.</string>
     <string name="sign_in_again">Войти снова</string>
     <string name="continue_as_guest">Продолжить как гость</string>
+    <string name="database_restored_title">Твоя библиотека восстановлена</string>
+    <string name="database_restored_message">Komi Store не смог открыть свою базу данных, поэтому перенёс твои приложения, избранное и историю в новую. Копия старого файла сохранена.</string>
+    <string name="database_partly_restored_title">Библиотека восстановлена частично</string>
+    <string name="database_partly_restored_message">Komi Store не смог открыть свою базу данных и перенёс в новую всё, что ещё удалось прочитать. Некоторых записей не хватает. Копия старого файла сохранена.</string>
+    <string name="database_started_empty_title">Не удалось прочитать библиотеку</string>
+    <string name="database_started_empty_message">Из старой базы данных ничего не удалось восстановить, поэтому Komi Store запустился с пустой библиотекой. Приложения на твоём устройстве не затронуты. Копия старого файла сохранена.</string>
+    <string name="database_unavailable_title">Сейчас не удаётся открыть библиотеку</string>
+    <string name="database_unavailable_message">Ничего не удалено. Убедись, что на устройстве есть свободное место, затем полностью закрой Komi Store и открой его снова. До этого библиотека будет выглядеть пустой, а изменения не будут сохраняться.</string>
+    <string name="database_backup_path">Копия: %1$s</string>
     <string name="logout_revocation_note">Это очистит твою локальную сессию и кэшированные данные. Чтобы полностью отозвать доступ, перейди в GitHub Settings > Applications.</string>
     <string name="auth_error_code_expired">Срок действия кода устройства истёк.</string>
     <string name="auth_hint_try_again">Пожалуйста, попробуй войти снова, чтобы получить новый код.</string>
@@ -447,7 +466,7 @@
     <string name="update_check_interval_title">Интервал проверки обновлений</string>
     <string name="update_check_interval_description">Как часто проверять обновления приложения в фоне</string>
     <string name="update_check_enabled_title">Фоновая проверка обновлений</string>
-    <string name="update_check_enabled_description">Периодически проверяет обновления в фоне. Отключи для экономии батареи — всегда можно проверить вручную из экрана деталей любого приложения.</string>
+    <string name="update_check_enabled_description">Проверяет обновления периодически, а также при открытии приложения или Библиотеки. Если отключить, Komi Store будет проверять их, только когда ты обновляешь список вручную.</string>
     <string name="battery_optimization_card_title">Разрешить обновления в фоне</string>
     <string name="battery_optimization_card_description">Твоё устройство агрессивно завершает фоновые задачи. Исключи Komi Store из оптимизации батареи, чтобы запланированные проверки обновлений и тихая установка работали надёжно.</string>
     <string name="battery_optimization_card_open">Открыть настройки</string>
@@ -476,7 +495,6 @@
     <string name="invalid_github_url">Неверный URL GitHub. Используй формат: github.com/owner/repo</string>
     <string name="repo_not_found">Репозиторий не найден: %1$s/%2$s</string>
     <string name="rate_limit_try_again">Превышен лимит запросов GitHub API. Попробуй позже.</string>
-    <string name="failed_to_link">Не удалось привязать: %1$s</string>
     <string name="failed_to_load_apps">Не удалось загрузить установленные приложения</string>
     <string name="app_linked_success">%1$s привязано к %2$s/%3$s</string>
     <string name="export_failed">Ошибка экспорта: %1$s</string>
@@ -496,6 +514,14 @@
     <string name="select_language">Выбрать язык</string>
     <string name="update_package_mismatch">Несоответствие пакета: APK — %1$s, но установленное приложение — %2$s. Обновление заблокировано.</string>
     <string name="update_signing_key_mismatch">Несоответствие ключа подписи: обновление подписано другим разработчиком. Обновление заблокировано.</string>
+    <string name="update_downgrade_blocked">Эта версия более старая, чем установленная. Её всё же можно установить со страницы приложения.</string>
+    <string name="install_failed_conflict">Установка конфликтует с приложением, которое уже есть на этом устройстве. Часто это то же приложение из другого источника.</string>
+    <string name="install_failed_storage">Недостаточно свободного места для установки. Освободи место и попробуй снова.</string>
+    <string name="install_failed_incompatible">Это приложение не работает на этом устройстве или с его версией Android.</string>
+    <string name="install_failed_blocked">Установку заблокировал Android или другое приложение на этом устройстве.</string>
+    <string name="install_failed_invalid">Android не принял файл. Возможно, он повреждён или его версия ниже установленной.</string>
+    <string name="install_failed_permission">Разреши Komi Store устанавливать неизвестные приложения в настройках Android, затем попробуй снова.</string>
+    <string name="install_failed_unknown">Не удалось установить приложение. Попробуй снова.</string>
 
     <string name="scrollbar_option_title">Полоса прокрутки</string>
     <string name="scrollbar_option_description">Показывать скроллбар в длинных списках (ПК)</string>
@@ -515,8 +541,8 @@
     <string name="profile_recently_viewed_description">Репозитории, которые ты посещал</string>
     <string name="delete_all">Удалить всё</string>
     <string name="delete_downloads_confirmation_title">Удалить все загрузки?</string>
-    <string name="delete_downloads_confirmation_message">Это навсегда удалит все APK и установщики (%1$s). Ты сможешь скачать их снова в любое время.</string>
-    <string name="downloads_cleared">Все загруженные пакеты удалены.</string>
+    <string name="delete_downloads_confirmation_message">Это навсегда удалит загруженные APK и установщики (%1$s). Файлы, которые ещё загружаются или ждут установки, останутся. Остальные ты сможешь скачать снова в любое время.</string>
+    <string name="downloads_cleared">Загрузки удалены. Файлы, которые ещё загружаются или ждут установки, сохранены.</string>
     <string name="unable_to_verify_attestation">Не удалось проверить</string>
     <string name="details_attestation_verified_explainer">SHA-256 этого файла совпадает с аттестацией сборки, которую репозиторий опубликовал на GitHub, значит файл получен из собственной сборки репозитория.</string>
     <string name="details_attestation_unverified_explainer">Komi Store не удалось сверить этот файл с аттестациями сборки репозитория. Само по себе это не делает его небезопасным.</string>
@@ -765,12 +791,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">Отвязать от этого репозитория</string>
-    <string name="details_unlink_external_app_dialog_title">Отвязать это приложение?</string>
-    <string name="details_unlink_external_app_dialog_body">Мы перестанем отслеживать %1$s как установленное из этого репозитория. Приложение останется на устройстве — удаляется только связь.</string>
     <string name="details_unlink_external_app_dialog_confirm">Отвязать</string>
-    <string name="details_unlink_external_app_success">Отвязано. При следующем сканировании мы предложим совпадение.</string>
-    <string name="details_unlink_external_app_failure">Не удалось отвязать — попробуй ещё раз.</string>
     <string name="details_linked_repo_banner_title">Связан с %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">Привязано вручную — проверено тобой. Отвяжи, чтобы пересканировать.</string>
 
@@ -832,7 +853,6 @@
     <string name="done">Готово</string>
 
     <string name="mirror_picker_title">Зеркало для загрузки</string>
-    <string name="mirror_picker_description">Используется для загрузки файлов релизов. Обращения к API GitHub всегда идут напрямую. Большинству пользователей следует оставить настройку «Напрямую через GitHub».</string>
     <string name="mirror_section_official">Официальное</string>
     <string name="mirror_section_community">Сообщество</string>
     <string name="mirror_pick_fastest">Выбрать самое быстрое</string>
@@ -840,7 +860,6 @@
     <string name="mirror_measuring">Замер с этого устройства…</string>
     <string name="mirror_measure_latency">Измерить задержку</string>
     <string name="mirror_latency_local">%1$d мс от тебя</string>
-    <string name="mirror_fastest_badge">%1$s · самое быстрое</string>
     <string name="mirror_fastest_chosen">Переключено на %1$s (%2$d мс).</string>
     <string name="mirror_no_mirror_responded">Ни одно зеркало не ответило. Проверь подключение и попробуй снова.</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -851,7 +870,6 @@
     <string name="mirror_custom_dialog_title">Своё зеркало</string>
     <string name="mirror_custom_dialog_hint">https://vashezerkalo.primer/{url}</string>
     <string name="mirror_custom_validation_https">Шаблон должен начинаться с https://</string>
-    <string name="mirror_custom_validation_template">Шаблон должен содержать {url} ровно один раз</string>
     <string name="mirror_custom_save">Сохранить</string>
     <string name="mirror_test_button">Проверить выбранное</string>
     <string name="mirror_test_success">Достигнуто за %1$dms</string>
@@ -928,6 +946,10 @@
     <string name="apps_section_state_expanded">Развёрнут</string>
     <string name="apps_section_up_to_date">Актуально</string>
     <string name="confirm_discard_pending_message">Отбросить отложенный установщик для %1$s и удалить строку из списка приложений? Загруженный APK будет удалён.</string>
+    <string name="confirm_discard_staged_update_title">Отбросить ожидающее обновление?</string>
+    <string name="confirm_discard_staged_update_message">Отбросить уже загруженное обновление для %1$s? Загруженный APK будет удалён, а приложение останется в твоей библиотеке.</string>
+    <string name="remove_from_library_message">Komi Store перестанет отслеживать %1$s и больше не будет предлагать это приложение. Оно останется на устройстве, и ты сможешь привязать его вручную в любое время. Его загрузки будут удалены, в том числе обновление, ожидающее установки.</string>
+    <string name="remove_from_library_done">Убрано из библиотеки: %1$s</string>
     <string name="confirm_discard_pending_title">Отбросить ожидающую установку?</string>
     <string name="dhizuku_grant_permission">Предоставить разрешение</string>
     <string name="dhizuku_install_hint">Установи Dhizuku и активируй его как Device Owner для тихих установок</string>
@@ -950,6 +972,7 @@
     <string name="dhizuku_status_permission_needed">Требуется разрешение</string>
     <string name="dhizuku_status_ready">Готов</string>
     <string name="discard_pending_install">Отбросить</string>
+    <string name="discard_staged_update">Отбросить обновление</string>
     <string name="delete_task">Удалить задачу</string>
     <string name="error_state_go_back">Назад</string>
     <string name="error_state_subtitle_generic">Не удалось загрузить этот репо. Нажми «Повторить» ниже.</string>
@@ -1014,13 +1037,17 @@
     <string name="starred_picker_cd_already_tracked">уже отслеживается</string>
     <string name="starred_picker_cd_latest">последний релиз %1$s</string>
     <string name="import_stars_title">Импорт репозиториев со звездой по имени пользователя</string>
-    <string name="import_stars_subtitle">Войдите в GitHub и введите имя пользователя, чтобы просмотреть отмеченные репозитории с устанавливаемыми приложениями.</string>
+    <string name="import_stars_subtitle">Войди в GitHub и введи любое имя пользователя, чтобы увидеть его репозитории со звездой. Те, где есть приложение для установки, помечены.</string>
     <string name="import_stars_hint">Имя пользователя GitHub</string>
     <string name="import_stars_user_not_found">Нет пользователя GitHub с таким именем.</string>
     <string name="import_stars_button">Показать репозитории со звездой</string>
     <string name="import_stars_header_count">@%1$s · %2$d репозиториев со звездой</string>
     <string name="import_stars_search_hint">Поиск по владельцу / репо / описанию</string>
     <string name="import_stars_add_all">Добавить %1$d в избранное</string>
+    <string name="import_stars_add_all_apps">Добавить все с приложением в избранное</string>
+    <string name="import_stars_add_all_progress">Добавлено в избранное: %1$d. Проверено репозиториев: %2$d из %3$d.</string>
+    <string name="import_stars_has_app">Есть приложение для установки</string>
+    <string name="import_stars_no_app">Нет приложения для установки</string>
     <string name="import_stars_empty">У @%1$s нет репозиториев со звездой.</string>
     <string name="import_stars_no_match">Ничего не найдено.</string>
     <string name="import_stars_add">Добавить в избранное</string>
@@ -1083,6 +1110,9 @@
     <string name="apps_section_pending_installs">Готово к установке</string>
     <string name="apps_section_in_progress">В процессе</string>
     <string name="download_failed">Ошибка загрузки</string>
+    <string name="download_file_gone">Этот файл заменён или удалён. Обнови страницу и попробуй снова.</string>
+    <string name="download_file_gone_sign_in">Этот файл заменён или удалён. Войди через GitHub, чтобы найти новый.</string>
+    <string name="download_file_replaced">Разработчик заменил этот файл. Ты получишь новый.</string>
     <string name="apps_updates_banner_hide">Скрыть список</string>
     <string name="apps_updates_banner_show">Показать список</string>
     <string name="apps_updates_banner_subtitle">Просмотри или обнови всё сразу.</string>
@@ -1312,7 +1342,6 @@
     <string name="tweaks_sources_intro_body">По умолчанию приложение ищет на GitHub. Можно направить через региональное зеркало или добавить свои хосты Forgejo / Gitea.</string>
     <string name="tweaks_sources_intro_title">Где приложение ищет репозитории</string>
     <string name="tweaks_sources_mirror_default">По умолчанию (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">Установщики остаются на диске, чтобы обновления возобновлялись быстро.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Очистить</string>
     <string name="tweaks_storage_download_dir_title">Папка для сохранённых архивов</string>
     <string name="tweaks_storage_download_dir_default">Папка «Загрузки»</string>
@@ -1322,6 +1351,7 @@
     <string name="tweaks_storage_download_dir_unavailable">Не удаётся сохранить в %1$s. Архивы попадают в папку «Загрузки».</string>
     <string name="tweaks_storage_downloaded_apks_title">Загруженные APK</string>
     <string name="tweaks_storage_empty_size">0 Б</string>
+    <string name="tweaks_archive_export_partial">Экспортировано загрузок: %1$d из %2$d. Остальные не удалось скопировать.</string>
     <string name="tweaks_storage_using_label">Занято: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Этот экран — часть продолжающегося редизайна. Сами настройки работают — их просто переносят сюда со старого экрана.</string>
     <string name="tweaks_stub_coming_soon_title">Появится в следующем обновлении</string>
@@ -1398,6 +1428,7 @@
     <string name="tweaks_licenses_load_failed">Не удалось загрузить лицензии.</string>
     <string name="tweaks_app_info_website">Веб-сайт</string>
     <string name="tweaks_clear_downloads_failed">Не удалось очистить загрузки</string>
+    <string name="tweaks_clear_downloads_some_left">Некоторые файлы используются, и удалить их не удалось. Остальные удалены.</string>
     <string name="tweaks_custom_forge_invalid_hostname">Введи корректное имя хоста (например, forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">Не удалось сохранить хост. Попробуй снова.</string>
     <string name="tweaks_custom_forge_remove_failed">Не удалось удалить хост. Попробуй снова.</string>
@@ -1535,10 +1566,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">Разработчик и диагностика</string>
-    <string name="tweaks_diagnostics_share_title">Поделиться журналами диагностики</string>
-    <string name="tweaks_diagnostics_share_body">Объединяет журнал сеанса, последний отчёт о сбое и сведения об устройстве в один текстовый файл.</string>
+    <string name="tweaks_diagnostics_display_title">Показывать уровни</string>
+    <string name="tweaks_diagnostics_display_hint">Скрытые уровни всё равно записываются.</string>
+    <string name="tweaks_diagnostics_capacity_title">Общий размер кеша (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">Введи целое число, не меньше 4 MiB.</string>
+    <string name="tweaks_diagnostics_storage_title">Файл журнала (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">Последние записи</string>
+    <string name="tweaks_diagnostics_load_more">Загрузить ещё</string>
+    <string name="tweaks_diagnostics_empty_hidden">Уровни не выбраны.</string>
+    <string name="tweaks_diagnostics_empty_filtered">Подходящих записей нет.</string>
+    <string name="tweaks_diagnostics_clear_action">Очистить</string>
+    <string name="tweaks_diagnostics_clear_confirm">Очистить журнал диагностики? Это действие нельзя отменить.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">Очистить всё</string>
+    <string name="tweaks_diagnostics_cancel">Отмена</string>
+    <string name="tweaks_diagnostics_export_current">Экспорт показанного</string>
+    <string name="tweaks_diagnostics_export_all">Экспорт всех записей</string>
     <string name="tweaks_diagnostics_share_action">Поделиться</string>
-    <string name="tweaks_diagnostics_warning">Журналы остаются на этом устройстве и могут содержать данные приложения. Ничего не отправляется автоматически.</string>
+    <string name="tweaks_diagnostics_warning">Этот файл может содержать названия репозиториев, твои поисковые запросы и другие данные приложения. Ничего не покинет это устройство, пока ты не поделишься файлом.</string>
     <string name="tweaks_diagnostics_share_error">Не удалось подготовить журналы диагностики</string>
 
     <!-- Reviews -->
@@ -1671,6 +1715,7 @@
     <string name="gateway_auth_required_action">Войти</string>
     <string name="gateway_cooldown_active_title">Временная пауза</string>
     <string name="gateway_cooldown_active_message">Запросы ненадолго приостановлены из-за ограничений скорости. Повторите через %1$d с.</string>
+    <string name="gateway_cooldown_active_message_host">Запросы к %1$s приостановлены: достигнут лимит запросов. Повтори через %2$d с.</string>
     <string name="gateway_cooldown_active_message_short">Запросы ненадолго приостановлены из-за ограничений скорости. Повторите попытку чуть позже.</string>
     <string name="gateway_notice_retry">Повторить</string>
     <!-- Details content deferred until asked -->
@@ -1680,14 +1725,14 @@
     <string name="details_sections_deferred_body">Ещё не загружены. Загрузить содержимое получит и покажет их для этого репозитория.</string>
     <string name="details_sections_deferred_load">Загрузить содержимое</string>
     <string name="tweaks_connection_max_threads_title">Максимум одновременных потоков запросов</string>
-    <string name="tweaks_connection_max_threads_description">Общее число параллельных сетевых запросов по всем источникам (1-32). Ограничения безопасности для отдельных сайтов сохраняются.</string>
+    <string name="tweaks_connection_max_threads_description">Общее число параллельных сетевых запросов по всем источникам (2-32). Ограничения безопасности для отдельных сайтов сохраняются.</string>
 
     <string name="mirror_mode_direct_only">Только напрямую</string>
     <string name="mirror_mode_auto_pool">Авто-пул</string>
     <string name="mirror_mode_pinned_single">Один канал</string>
     <string name="mirror_mode_direct_only_desc">Подключение только напрямую к GitHub. Сторонние зеркала не используются.</string>
     <string name="mirror_mode_auto_pool_desc">Выберите разрешенные маршруты. Рабочий маршрут не меняется и переключается только при сбое. Снятые маршруты не опрашиваются.</string>
-    <string name="mirror_mode_pinned_single_desc">Закрепляет загрузки за одним маршрутом без автоматического отката.</string>
+    <string name="mirror_mode_pinned_single_desc">Загрузки сначала идут через твоё зеркало. Если оно не сработает, они пойдут напрямую с GitHub.</string>
     <string name="mirror_pool_min_release_hint">Оставьте включенным хотя бы один маршрут для загрузки релизов.</string>
     <string name="mirror_raw_only_badge">Только файлы (не для релизов)</string>
     <string name="mirror_raw_only_pinned_hint">Только файлы - используйте в Авто-пуле с маршрутом релизов</string>
@@ -1696,14 +1741,15 @@
     <string name="mirror_custom_validation_invalid">Используйте https:// с одним {url} или {owner}/{repo}/{ref}/{path}</string>
     <string name="mirror_custom_clear">Очистить</string>
     <string name="mirror_open_connectivity_settings">Настройки прокси и подключения</string>
-    <string name="mirror_measure_active">Измерить активные маршруты</string>
-    <string name="mirror_measure_active_sub">Проверяются только маршруты, разрешенные текущим режимом</string>
+    <string name="mirror_measure_active">Проверить все зеркала</string>
+    <string name="mirror_measure_active_sub">Измеряет время ответа GitHub и каждого зеркала, какой бы режим ни был включён</string>
 
     <string name="gateway_escape_connection_settings">Маршруты и сеть</string>
     <string name="apps_local_ahead_neutral">Новее последнего выпуска</string>
     <string name="apps_detect_rebuilds_in_release">Отслеживать пересобранные выпуски</string>
     <string name="apps_rebuilt_same_version">Пересобрано, та же версия</string>
     <string name="apps_recheck_pending">Ожидается повторная проверка</string>
+    <string name="mirror_pinned_choose_hint">Выбери ниже зеркало, которое хочешь использовать. До этого ничего не изменится.</string>
     <string name="mirror_pinned_only_this_mirror">Только это зеркало</string>
     <string name="mirror_pinned_only_this_mirror_desc">Не переключаться напрямую на GitHub при сбое этого зеркала.</string>
     <string name="tweaks_auto_update_default_title">Фоновые обновления (системный установщик)</string>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Xóa khỏi thư viện / Ngừng theo dõi</string>
+    <string name="apps_remove_from_library_dialog_title">Xóa khỏi thư viện?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Xóa khỏi thư viện</string>
+    <string name="apps_remove_from_library_failure">Không xóa được %1$s khỏi thư viện. Hãy thử lại.</string>
+    <string name="link_smart_search_waiting_for_network">Đang chờ mạng. Kết quả quét của bạn vẫn được giữ. Hãy thử lại khi có mạng.</string>
+    <string name="external_import_waiting_for_network_title">Đang chờ mạng</string>
+    <string name="external_import_waiting_for_network_body">Các ứng dụng đã quét và kết quả khớp đã xong vẫn được giữ. Quá trình sẽ tự động tiếp tục khi có mạng trở lại, hoặc bạn có thể thử lại ngay.</string>
+    <string name="external_import_waiting_for_network_retry">Thử lại ngay</string>
+    <string name="starred_picker_load_more">Tải thêm</string>
+</resources>

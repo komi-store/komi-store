@@ -140,6 +140,7 @@
     <string name="architecture_compatible">架構相容</string>
     <string name="update_to_version">更新到 %1$s</string>
     <string name="report_issue">報告問題</string>
+    <string name="download_queued">等待下載</string>
 
     <string name="installer_saved_downloads">安裝程式已儲存到下載資料夾</string>
 
@@ -213,6 +214,10 @@
     <plurals name="starred_including_not_installable">
         <item quantity="other">包括 %1$d 個沒有可安裝版本的星標倉庫</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="other">%1$d 個星標倉庫尚未檢查</item>
+    </plurals>
+    <string name="starred_not_checked">尚未檢查</string>
     <string name="starred_show_all">顯示全部</string>
     <string name="starred_installable_only">僅可安裝</string>
     <string name="sign_in_with_github_for_stars">使用 GitHub 登入以檢視加星標的倉庫</string>
@@ -372,6 +377,15 @@
     <string name="session_expired_hint">您仍可以訪客身份瀏覽，但 API 請求次數有限。</string>
     <string name="sign_in_again">重新登入</string>
     <string name="continue_as_guest">以訪客身份繼續</string>
+    <string name="database_restored_title">你的應用庫已修復</string>
+    <string name="database_restored_message">Komi Store 無法開啟資料庫，因此已將你的應用程式、收藏和歷史記錄移到新的資料庫中。舊檔案的副本已保留。</string>
+    <string name="database_partly_restored_title">你的應用庫已部分還原</string>
+    <string name="database_partly_restored_message">Komi Store 無法開啟資料庫，已將仍能讀取的內容全部移到新的資料庫中。缺少部分項目。舊檔案的副本已保留。</string>
+    <string name="database_started_empty_title">無法讀取你的應用庫</string>
+    <string name="database_started_empty_message">舊資料庫中的內容都無法還原，因此 Komi Store 以空的應用庫啟動。裝置上的應用程式不受影響。舊檔案的副本已保留。</string>
+    <string name="database_unavailable_title">目前無法開啟你的應用庫</string>
+    <string name="database_unavailable_message">沒有刪除任何內容。請確認有可用的儲存空間，然後完全關閉 Komi Store 再重新開啟。在此之前，應用庫會顯示為空，變更也不會儲存。</string>
+    <string name="database_backup_path">副本：%1$s</string>
     <string name="logout_revocation_note">這將清除您的本地會話和快取資料。要完全撤銷訪問許可權，請訪問 GitHub Settings > Applications。</string>
     <string name="auth_error_code_expired">裝置驗證碼已過期。</string>
     <string name="auth_hint_try_again">請重新登入以獲取新的驗證碼。</string>
@@ -440,7 +454,7 @@
     <string name="update_check_interval_title">更新檢查間隔</string>
     <string name="update_check_interval_description">在後臺檢查應用更新的頻率</string>
     <string name="update_check_enabled_title">後臺檢查更新</string>
-    <string name="update_check_enabled_description">在後臺週期性檢查更新。可關閉以節省電量 — 你隨時可在任意應用的詳情頁手動檢查。</string>
+    <string name="update_check_enabled_description">在後臺定期檢查新版本，開啟 Komi Store 或應用庫時也會檢查。關閉後，Komi Store 只在你手動重新整理時檢查。</string>
     <string name="battery_optimization_card_title">允許後臺更新</string>
     <string name="battery_optimization_card_description">你的裝置會積極結束後臺任務。把 Komi Store 加入電池最佳化白名單，定時更新檢查和靜默安裝才能穩定執行。</string>
     <string name="battery_optimization_card_open">開啟設定</string>
@@ -469,7 +483,6 @@
     <string name="invalid_github_url">無效的GitHub URL。請使用格式：github.com/owner/repo</string>
     <string name="repo_not_found">未找到倉庫：%1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub API請求限制已超出。請稍後重試。</string>
-    <string name="failed_to_link">連結失敗：%1$s</string>
     <string name="failed_to_load_apps">無法載入已安裝的應用</string>
     <string name="app_linked_success">%1$s已連結到%2$s/%3$s</string>
     <string name="export_failed">匯出失敗：%1$s</string>
@@ -489,6 +502,14 @@
     <string name="select_language">選擇語言</string>
     <string name="update_package_mismatch">包名不匹配：APK 為 %1$s，但已安裝的應用為 %2$s。更新已阻止。</string>
     <string name="update_signing_key_mismatch">簽名金鑰不匹配：更新由不同的開發者簽名。更新已阻止。</string>
+    <string name="update_downgrade_blocked">此版本低於已安裝的版本。你仍可在應用程式的詳情頁安裝它。</string>
+    <string name="install_failed_conflict">無法安裝：與此裝置上已有的應用程式衝突，通常是從其他來源安裝的同一個應用程式。</string>
+    <string name="install_failed_storage">可用儲存空間不足，無法安裝。請清出一些空間後重試。</string>
+    <string name="install_failed_incompatible">此應用程式不支援這部裝置或目前的 Android 版本。</string>
+    <string name="install_failed_blocked">Android 或這部裝置上的其他應用程式阻擋了安裝。</string>
+    <string name="install_failed_invalid">Android 不接受此檔案。檔案可能已損毀，或版本低於已安裝的版本。</string>
+    <string name="install_failed_permission">請在 Android 設定中允許 Komi Store 安裝未知應用程式，然後重試。</string>
+    <string name="install_failed_unknown">無法安裝此應用程式，請重試。</string>
 
     <string name="scrollbar_option_title">捲軸</string>
     <string name="scrollbar_option_description">在可滾動列表中顯示捲軸（桌面）</string>
@@ -508,8 +529,8 @@
     <string name="profile_recently_viewed_description">你訪問過的倉庫</string>
     <string name="delete_all">全部刪除</string>
     <string name="delete_downloads_confirmation_title">刪除所有下載？</string>
-    <string name="delete_downloads_confirmation_message">這將永久刪除所有 APK 和安裝程式（%1$s）。你可以隨時重新下載。</string>
-    <string name="downloads_cleared">所有已下載的包已被刪除。</string>
+    <string name="delete_downloads_confirmation_message">這將永久刪除已下載的 APK 和安裝程式（%1$s）。正在下載或等待安裝的檔案會保留。已刪除的檔案可以隨時重新下載。</string>
+    <string name="downloads_cleared">下載已刪除。正在下載或等待安裝的檔案已保留。</string>
     <string name="unable_to_verify_attestation">無法驗證</string>
     <string name="details_attestation_verified_explainer">此檔案的 SHA-256 與該倉庫在 GitHub 上釋出的構建證明相符，因此它來自該倉庫自己的構建。</string>
     <string name="details_attestation_unverified_explainer">Komi Store 無法將此檔案與該倉庫的構建證明進行核對。僅憑這一點並不代表它不安全。</string>
@@ -734,12 +755,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">從此倉庫取消關聯</string>
-    <string name="details_unlink_external_app_dialog_title">取消關聯此應用？</string>
-    <string name="details_unlink_external_app_dialog_body">我們將停止追蹤 %1$s 作為從此倉庫安裝的應用。該應用仍保留在您的裝置上 — 僅刪除關聯。</string>
     <string name="details_unlink_external_app_dialog_confirm">取消關聯</string>
-    <string name="details_unlink_external_app_success">已取消關聯。下次掃描時將重新建議匹配。</string>
-    <string name="details_unlink_external_app_failure">無法取消關聯 — 請重試。</string>
     <string name="details_linked_repo_banner_title">已連結到 %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">手動連結 — 由你驗證。解除連結以重新掃描。</string>
 
@@ -801,7 +817,6 @@
     <string name="done">完成</string>
 
     <string name="mirror_picker_title">下載鏡像</string>
-    <string name="mirror_picker_description">用於下載釋出資源。GitHub API 呼叫始終直接進行。大多數使用者應保持"直連 GitHub"設定。</string>
     <string name="mirror_section_official">官方</string>
     <string name="mirror_section_community">社群</string>
     <string name="mirror_pick_fastest">選擇最快</string>
@@ -809,7 +824,6 @@
     <string name="mirror_measuring">正在從此裝置測量…</string>
     <string name="mirror_measure_latency">測量延遲</string>
     <string name="mirror_latency_local">距你 %1$d ms</string>
-    <string name="mirror_fastest_badge">%1$s · 最快</string>
     <string name="mirror_fastest_chosen">已切換到 %1$s（%2$d ms）。</string>
     <string name="mirror_no_mirror_responded">沒有鏡像響應。請檢查網路連線後重試。</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -820,7 +834,6 @@
     <string name="mirror_custom_dialog_title">自定義鏡像</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">模板必須以 https:// 開頭</string>
-    <string name="mirror_custom_validation_template">模板必須恰好包含一次 {url}</string>
     <string name="mirror_custom_save">儲存</string>
     <string name="mirror_test_button">測試所選</string>
     <string name="mirror_test_success">已在 %1$dms 內到達</string>
@@ -897,6 +910,10 @@
     <string name="apps_section_state_expanded">已展開</string>
     <string name="apps_section_up_to_date">已是最新</string>
     <string name="confirm_discard_pending_message">放棄 %1$s 的暫存安裝包並從應用列表中移除該行？已下載的 APK 將被刪除。</string>
+    <string name="confirm_discard_staged_update_title">放棄待安裝的更新？</string>
+    <string name="confirm_discard_staged_update_message">要放棄 %1$s 已下載、待安裝的更新嗎？已下載的 APK 將被刪除，應用程式仍會保留在應用庫中。</string>
+    <string name="remove_from_library_message">Komi Store 將停止追蹤 %1$s，之後也不會再建議關聯它。應用程式仍保留在裝置上，你可以隨時手動關聯。它的下載檔案會被刪除，包括等待安裝的更新。</string>
+    <string name="remove_from_library_done">已將 %1$s 從應用庫中移除</string>
     <string name="confirm_discard_pending_title">放棄待安裝項？</string>
     <string name="dhizuku_grant_permission">授予許可權</string>
     <string name="dhizuku_install_hint">安裝 Dhizuku 並將其啟用為 Device Owner，以啟用靜默安裝</string>
@@ -919,6 +936,7 @@
     <string name="dhizuku_status_permission_needed">需要許可權</string>
     <string name="dhizuku_status_ready">就緒</string>
     <string name="discard_pending_install">放棄</string>
+    <string name="discard_staged_update">放棄待安裝的更新</string>
     <string name="delete_task">刪除任務</string>
     <string name="pause">暫停</string>
     <string name="resume">繼續</string>
@@ -986,13 +1004,17 @@
     <string name="starred_picker_cd_already_tracked">已在追蹤</string>
     <string name="starred_picker_cd_latest">最新版本 %1$s</string>
     <string name="import_stars_title">按使用者名稱匯入星標倉庫</string>
-    <string name="import_stars_subtitle">請先登入 GitHub，再輸入任意使用者名稱以瀏覽包含可安裝應用程式的星標存放庫。</string>
+    <string name="import_stars_subtitle">請先登入 GitHub，再輸入任意使用者名稱以檢視其星標倉庫。有可安裝應用程式的倉庫會加上標記。</string>
     <string name="import_stars_hint">GitHub 使用者名稱</string>
     <string name="import_stars_user_not_found">沒有使用此名稱的 GitHub 使用者。</string>
     <string name="import_stars_button">檢視星標倉庫</string>
     <string name="import_stars_header_count">@%1$s · %2$d 個星標倉庫</string>
     <string name="import_stars_search_hint">搜尋作者 / 倉庫 / 描述</string>
     <string name="import_stars_add_all">新增 %1$d 個到收藏</string>
+    <string name="import_stars_add_all_apps">收藏全部有應用程式的倉庫</string>
+    <string name="import_stars_add_all_progress">已新增到收藏：%1$d 個。已檢查星標倉庫：%2$d / %3$d 個。</string>
+    <string name="import_stars_has_app">有可安裝的應用程式</string>
+    <string name="import_stars_no_app">沒有可安裝的應用程式</string>
     <string name="import_stars_empty">@%1$s 沒有星標的倉庫。</string>
     <string name="import_stars_no_match">沒有匹配項。</string>
     <string name="import_stars_add">新增星標</string>
@@ -1055,6 +1077,9 @@
     <string name="apps_section_pending_installs">可以安裝</string>
     <string name="apps_section_in_progress">進行中</string>
     <string name="download_failed">下載失敗</string>
+    <string name="download_file_gone">此檔案已被更換或移除，請重新整理後重試。</string>
+    <string name="download_file_gone_sign_in">此檔案已被更換或移除。請登入 GitHub 以尋找新檔案。</string>
+    <string name="download_file_replaced">開發者已更換此檔案，將為你下載新檔案。</string>
     <string name="apps_updates_banner_hide">隱藏列表</string>
     <string name="apps_updates_banner_show">檢視列表</string>
     <string name="apps_updates_banner_subtitle">逐個審查或一鍵全部更新。</string>
@@ -1275,7 +1300,6 @@
     <string name="tweaks_sources_intro_body">應用預設搜尋 GitHub。可透過區域鏡像路由，或新增自定義的 Forgejo / Gitea 主機。</string>
     <string name="tweaks_sources_intro_title">應用從哪裡查詢倉庫</string>
     <string name="tweaks_sources_mirror_default">預設 (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">我們會保留安裝包，以便更新可以快速繼續。</string>
     <string name="tweaks_storage_downloaded_apks_clear">清除</string>
     <string name="tweaks_storage_download_dir_title">壓縮檔儲存資料夾</string>
     <string name="tweaks_storage_download_dir_default">下載資料夾</string>
@@ -1285,6 +1309,7 @@
     <string name="tweaks_storage_download_dir_unavailable">無法儲存到 %1$s，壓縮檔會儲存到下載資料夾。</string>
     <string name="tweaks_storage_downloaded_apks_title">已下載的 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">共 %2$d 個下載，已匯出 %1$d 個，其餘無法複製。</string>
     <string name="tweaks_storage_using_label">佔用：%1$s</string>
     <string name="tweaks_stub_coming_soon_body">此頁面屬於正在進行的重新設計。設定依然有效 — 只是正從舊佈局遷移到這裡。</string>
     <string name="tweaks_stub_coming_soon_title">後續更新中</string>
@@ -1358,6 +1383,7 @@
     <string name="tweaks_licenses_load_failed">無法載入許可證。</string>
     <string name="tweaks_app_info_website">網站</string>
     <string name="tweaks_clear_downloads_failed">清除下載失敗</string>
+    <string name="tweaks_clear_downloads_some_left">部分檔案正在使用中，無法刪除，其餘檔案已刪除。</string>
     <string name="tweaks_custom_forge_invalid_hostname">請輸入有效的主機名（例如 forgejo.example.com）。</string>
     <string name="tweaks_custom_forge_save_failed">無法儲存該主機。請重試。</string>
     <string name="tweaks_custom_forge_remove_failed">無法移除該主機。請重試。</string>
@@ -1494,10 +1520,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">開發者與診斷</string>
-    <string name="tweaks_diagnostics_share_title">分享診斷記錄</string>
-    <string name="tweaks_diagnostics_share_body">將工作階段記錄、最近的當機報告和裝置資訊合併為一個文字檔。</string>
+    <string name="tweaks_diagnostics_display_title">顯示層級</string>
+    <string name="tweaks_diagnostics_display_hint">隱藏的層級仍會記錄。</string>
+    <string name="tweaks_diagnostics_capacity_title">快取總量（MiB）</string>
+    <string name="tweaks_diagnostics_capacity_error">請輸入不小於 4 的整數（MiB）。</string>
+    <string name="tweaks_diagnostics_storage_title">記錄檔（log.txt）</string>
+    <string name="tweaks_diagnostics_records_title">最近的記錄</string>
+    <string name="tweaks_diagnostics_load_more">載入更多</string>
+    <string name="tweaks_diagnostics_empty_hidden">尚未選擇任何層級。</string>
+    <string name="tweaks_diagnostics_empty_filtered">沒有符合的記錄。</string>
+    <string name="tweaks_diagnostics_clear_action">清除</string>
+    <string name="tweaks_diagnostics_clear_confirm">要清除診斷記錄嗎？此操作無法復原。</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">全部清除</string>
+    <string name="tweaks_diagnostics_cancel">取消</string>
+    <string name="tweaks_diagnostics_export_current">匯出目前檢視</string>
+    <string name="tweaks_diagnostics_export_all">匯出所有保留的記錄</string>
     <string name="tweaks_diagnostics_share_action">分享</string>
-    <string name="tweaks_diagnostics_warning">記錄只保留在這部裝置上，可能包含應用程式資料。不會自動上傳任何內容。</string>
+    <string name="tweaks_diagnostics_warning">此檔案可能包含倉庫名稱、你的搜尋內容和其他應用程式資料。在你分享之前，任何內容都不會離開這部裝置。</string>
     <string name="tweaks_diagnostics_share_error">無法準備診斷記錄</string>
 
     <!-- Reviews -->
@@ -1618,6 +1657,7 @@
     <string name="gateway_auth_required_action">前往登入</string>
     <string name="gateway_cooldown_active_title">暫時冷卻中</string>
     <string name="gateway_cooldown_active_message">因請求頻率受限已暫停連線，請於 %1$d 秒後重試。</string>
+    <string name="gateway_cooldown_active_message_host">因請求頻率受限，對 %1$s 的請求已暫停，請於 %2$d 秒後重試。</string>
     <string name="gateway_cooldown_active_message_short">因請求頻率受限已暫停連線，請稍後重試。</string>
     <string name="gateway_notice_retry">重試</string>
     <!-- Details content deferred until asked -->
@@ -1627,14 +1667,14 @@
     <string name="details_sections_deferred_body">尚未載入。點按載入內容即可取得並顯示此儲存庫的內容。</string>
     <string name="details_sections_deferred_load">載入內容</string>
     <string name="tweaks_connection_max_threads_title">最高允許存取執行緒</string>
-    <string name="tweaks_connection_max_threads_description">全部來源合計允許同時發起的並行網路請求總數 (1-32)。單一站點並行數仍受安全上限保護。</string>
+    <string name="tweaks_connection_max_threads_description">全部來源合計允許同時發起的並行網路請求總數 (2-32)。單一站點並行數仍受安全上限保護。</string>
 
     <string name="mirror_mode_direct_only">僅直連</string>
     <string name="mirror_mode_auto_pool">自動池</string>
     <string name="mirror_mode_pinned_single">單通道</string>
     <string name="mirror_mode_direct_only_desc">始終直連 GitHub，不向任何第三方鏡像傳送請求。</string>
     <string name="mirror_mode_auto_pool_desc">勾選允許使用的通道。目前通道正常時不切換，僅在斷流或限流時切換下一個候選，未勾選通道絕不探測或重試。</string>
-    <string name="mirror_mode_pinned_single_desc">強制鎖定單一通道，失敗時不自動回退到其他通道。</string>
+    <string name="mirror_mode_pinned_single_desc">下載時先使用你選擇的鏡像，失敗後再直連 GitHub。</string>
     <string name="mirror_pool_min_release_hint">至少保留一條支援安裝檔下載的通道。</string>
     <string name="mirror_raw_only_badge">僅支援文字檔（不支援安裝檔下載）</string>
     <string name="mirror_raw_only_pinned_hint">僅支援文字檔，請在自動池中搭配下載通道使用</string>
@@ -1643,14 +1683,15 @@
     <string name="mirror_custom_validation_invalid">須使用 https:// 且包含唯一 {url}，或同時包含 {owner}/{repo}/{ref}/{path}</string>
     <string name="mirror_custom_clear">清除</string>
     <string name="mirror_open_connectivity_settings">代理與連線設定</string>
-    <string name="mirror_measure_active">測速目前啟用通道</string>
-    <string name="mirror_measure_active_sub">僅探測目前模式允許使用的通道</string>
+    <string name="mirror_measure_active">測試所有鏡像</string>
+    <string name="mirror_measure_active_sub">測量 GitHub 和每個鏡像的延遲，與目前模式無關</string>
 
     <string name="gateway_escape_connection_settings">切換通道 / 連線設定</string>
     <string name="apps_local_ahead_neutral">高於最新發行版本</string>
     <string name="apps_detect_rebuilds_in_release">偵測同版本重新建置</string>
     <string name="apps_rebuilt_same_version">同版本已重新建置</string>
     <string name="apps_recheck_pending">待重新檢查</string>
+    <string name="mirror_pinned_choose_hint">請在下方選擇要使用的鏡像。選擇之前，一切維持不變。</string>
     <string name="mirror_pinned_only_this_mirror">僅使用此鏡像</string>
     <string name="mirror_pinned_only_this_mirror_desc">此鏡像失敗時不回退至 GitHub 直連。</string>
     <string name="tweaks_auto_update_default_title">背景自動更新（預設安裝程式）</string>

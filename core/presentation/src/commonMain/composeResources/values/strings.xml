@@ -752,7 +752,6 @@
     <string name="invalid_github_url">Invalid GitHub URL. Use format: github.com/owner/repo</string>
     <string name="repo_not_found">Repository not found: %1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub API rate limit exceeded. Try again later.</string>
-    <string name="failed_to_link">Failed to link: %1$s</string>
     <string name="failed_to_load_apps">Failed to load installed apps</string>
     <string name="app_linked_success">%1$s linked to %2$s/%3$s</string>
     <string name="export_failed">Export failed: %1$s</string>
@@ -1017,12 +1016,7 @@
     <string name="external_import_rescan_menu">Scan for GitHub apps</string>
 
     <!-- E1: Details unlink dialog -->
-    <string name="details_unlink_external_app_menu">Unlink from this repo</string>
-    <string name="details_unlink_external_app_dialog_title">Unlink this app?</string>
-    <string name="details_unlink_external_app_dialog_body">We'll stop tracking %1$s as installed from this repo. The app stays on your device — only the link is removed.</string>
     <string name="details_unlink_external_app_dialog_confirm">Unlink</string>
-    <string name="details_unlink_external_app_success">Unlinked. We'll re-suggest a match next scan.</string>
-    <string name="details_unlink_external_app_failure">Couldn't unlink — try again.</string>
     <string name="details_linked_repo_banner_title">Linked to %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">Manually linked — verified by you. Unlink to re-scan.</string>
 
@@ -1089,7 +1083,6 @@
     <string name="done">Done</string>
 
     <string name="mirror_picker_title">Download Mirror</string>
-    <string name="mirror_picker_description">Used for downloading release assets. GitHub API calls always go direct. Most users should leave this on Direct GitHub.</string>
 
     <!-- Mirror - Sections -->
     <string name="mirror_section_official">Official</string>
@@ -1100,7 +1093,6 @@
     <string name="mirror_measuring">Measuring from this device…</string>
     <string name="mirror_measure_latency">Measure latency</string>
     <string name="mirror_latency_local">%1$d ms from you</string>
-    <string name="mirror_fastest_badge">%1$s · fastest</string>
     <string name="mirror_fastest_chosen">Switched to %1$s (%2$d ms).</string>
     <string name="mirror_no_mirror_responded">No mirror answered. Check your connection and try again.</string>
 
@@ -1115,7 +1107,6 @@
     <string name="mirror_custom_dialog_title">Custom mirror</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">Template must start with https://</string>
-    <string name="mirror_custom_validation_template">Template must contain {url} exactly once</string>
     <string name="mirror_custom_save">Save</string>
 
     <!-- Mirror - Test connection -->
@@ -1444,7 +1435,6 @@
     <string name="tweaks_storage_download_dir_reset">Use default</string>
     <string name="tweaks_storage_download_dir_unavailable">Cannot save to %1$s. Archives go to the Downloads folder.</string>
     <string name="tweaks_storage_downloaded_apks_title">Downloaded APKs</string>
-    <string name="tweaks_storage_downloaded_apks_body">We keep installers around so updates resume fast.</string>
     <string name="tweaks_storage_using_label">Using: %1$s</string>
     <string name="tweaks_storage_downloaded_apks_clear">Clear</string>
     <string name="tweaks_storage_empty_size">0 B</string>
@@ -1620,15 +1610,12 @@
     <string name="tweaks_diagnostics_load_more">Load more</string>
     <string name="tweaks_diagnostics_empty_hidden">No levels selected.</string>
     <string name="tweaks_diagnostics_empty_filtered">No matching records.</string>
-    <string name="tweaks_diagnostics_clear_title">Clear diagnostic history</string>
     <string name="tweaks_diagnostics_clear_action">Clear</string>
     <string name="tweaks_diagnostics_clear_confirm">Clear the diagnostic log? This cannot be undone.</string>
     <string name="tweaks_diagnostics_clear_confirm_action">Clear all</string>
     <string name="tweaks_diagnostics_cancel">Cancel</string>
     <string name="tweaks_diagnostics_export_current">Export current view</string>
     <string name="tweaks_diagnostics_export_all">Export all retained</string>
-    <string name="tweaks_diagnostics_share_title">Share diagnostic logs</string>
-    <string name="tweaks_diagnostics_share_body">Combines the session log, the latest crash report and device details into one text file.</string>
     <string name="tweaks_diagnostics_share_action">Share</string>
     <string name="tweaks_diagnostics_warning">This file can contain repository names, your searches and other app data. Nothing leaves this device until you share it.</string>
     <string name="tweaks_diagnostics_share_error">Couldn't prepare the diagnostic logs</string>
@@ -1785,10 +1772,6 @@
     <string name="mirror_measure_active_sub">Times GitHub and every mirror, no matter which mode is on</string>
 
     <string name="gateway_escape_connection_settings">Routes &amp; connection</string>
-    <string name="apps_local_ahead_title">Installed version is ahead of remote</string>
-    <string name="apps_local_ahead_message">The installed version on this device is newer than the latest release on the remote repository. The remote tag or package may have been removed or retracted.</string>
-    <string name="apps_local_ahead_confirm">Got it</string>
-    <string name="apps_local_ahead_cd">Installed version is ahead of remote</string>
     <string name="apps_local_ahead_neutral">Newer than the latest release</string>
     <string name="apps_detect_rebuilds_in_release">Detect rebuilt releases</string>
     <string name="apps_rebuilt_same_version">Rebuilt, same version</string>

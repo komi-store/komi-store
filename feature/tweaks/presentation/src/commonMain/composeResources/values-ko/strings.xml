@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">다운로드 폴더</string>
+    <string name="tweaks_download_directory_effective">현재: %1$s</string>
+    <string name="tweaks_download_directory_configured">사용자 지정 설정: %1$s</string>
+    <string name="tweaks_download_directory_default">기본 폴더 사용 중</string>
+    <string name="tweaks_download_directory_custom">사용자 지정 폴더 사용 중</string>
+    <string name="tweaks_download_directory_internal_fallback">호환용 내부 폴더 사용 중</string>
+    <string name="tweaks_download_directory_fallback_reason">기본 폴더로 전환했습니다. 이유: %1$s</string>
+    <string name="tweaks_download_directory_choose">폴더 선택</string>
+    <string name="tweaks_download_directory_reset">기본값으로 되돌리기</string>
+    <string name="tweaks_download_directory_exit_fallback">원래 폴더로 되돌리기</string>
+    <string name="tweaks_download_directory_invalid">이 폴더는 다운로드에 사용할 수 없습니다. 쓰기 가능한 로컬 폴더를 선택하세요.</string>
+    <string name="tweaks_download_directory_not_writable">폴더가 없거나 쓸 수 없는 폴더입니다.</string>
+    <string name="tweaks_download_directory_save_failed">다운로드 폴더 설정을 저장하지 못했습니다. 다시 시도하세요.</string>
+    <string name="tweaks_archive_destination_title">다운로드 내보내기 위치</string>
+    <string name="tweaks_archive_destination_body">내보내기 전용입니다. 다운로드 중인 파일은 이 위치에 저장되지 않습니다.</string>
+    <string name="tweaks_archive_destination_none">선택한 위치 없음</string>
+    <string name="tweaks_archive_destination_selected">선택됨: %1$s</string>
+    <string name="tweaks_archive_destination_choose">위치 선택</string>
+    <string name="tweaks_archive_destination_clear">선택 해제</string>
+    <string name="tweaks_archive_destination_export">완료된 다운로드 내보내기</string>
+    <string name="tweaks_archive_destination_exporting">내보내는 중…</string>
+    <string name="tweaks_archive_destination_invalid">이 내보내기 위치는 사용할 수 없습니다. 사용할 수 있는 위치를 선택하세요.</string>
+    <string name="tweaks_archive_destination_export_done">완료된 다운로드 %1$d개를 내보냈습니다.</string>
+    <string name="tweaks_archive_destination_export_failed">완료된 다운로드를 내보내지 못했습니다. 다시 시도하세요.</string>
+    <string name="tweaks_archive_destination_no_downloads">내보낼 완료된 다운로드가 없습니다.</string>
+</resources>
