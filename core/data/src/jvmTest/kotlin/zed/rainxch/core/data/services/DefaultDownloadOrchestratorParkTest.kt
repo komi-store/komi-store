@@ -151,7 +151,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun the_ready_to_install_notification_knows_the_forge() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 

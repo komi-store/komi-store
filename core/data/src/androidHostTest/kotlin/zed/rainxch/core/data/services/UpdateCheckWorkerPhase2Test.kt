@@ -319,15 +319,14 @@ class UpdateCheckWorkerPhase2Test {
             PackageInfo().apply {
                 packageName = installerPackage
                 applicationInfo = appInfo
-                activities =
-                    arrayOf(
-                        ActivityInfo().apply {
-                            packageName = installerPackage
-                            name = component.className
-                            applicationInfo = appInfo
-                            exported = true
-                        },
-                    )
+            },
+        )
+        shadowPm.addOrUpdateActivity(
+            ActivityInfo().apply {
+                packageName = installerPackage
+                name = component.className
+                applicationInfo = appInfo
+                exported = true
             },
         )
         shadowPm.addIntentFilterForActivity(

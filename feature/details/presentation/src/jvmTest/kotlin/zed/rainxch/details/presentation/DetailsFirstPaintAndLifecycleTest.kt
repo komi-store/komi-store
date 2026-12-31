@@ -626,7 +626,7 @@ class DetailsFirstPaintAndLifecycleTest {
 
     @Test
     fun starMissingInTheLocalListIsCheckedOnGitHub() =
-        runBlocking {
+        runBlocking<Unit> {
             val (vm, store) = buildFixture(FakeDetailsRepository(), onVerifyStarred = { true })
             val collectJob = launch { vm.state.collect {} }
             try {
@@ -755,7 +755,7 @@ class DetailsFirstPaintAndLifecycleTest {
 
     @Test
     fun cancelledRefreshStopsTheSpinner() =
-        runBlocking {
+        runBlocking<Unit> {
             val repo =
                 FakeDetailsRepository(
                     onRefreshRepo = { withTimeout(200L) { awaitCancellation() } },
