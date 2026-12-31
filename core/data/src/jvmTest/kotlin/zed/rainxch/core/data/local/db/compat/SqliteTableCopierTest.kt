@@ -54,8 +54,7 @@ class SqliteTableCopierTest {
                 connection.execSQL("INSERT INTO $table VALUES ('app.one')")
             }
         }
-        val pageSize = source.length().toInt() / (tables.size + 1)
-        source.writeBytes(source.readBytes().also { bytes -> bytes.fill(-1, 2 * pageSize, 3 * pageSize) })
+        source.damagePage(source.number("SELECT rootpage FROM sqlite_master WHERE name = 'm_table'"))
         BundledSQLiteDriver().open(target.path).use { connection ->
             tables.forEach { table -> connection.execSQL("CREATE TABLE $table (packageName TEXT)") }
         }
@@ -67,6 +66,63 @@ class SqliteTableCopierTest {
         assertEquals(1L, rowCount(target, "a_table"))
         assertEquals(0L, rowCount(target, "m_table"))
         assertEquals(1L, rowCount(target, "z_table"))
+        assertEquals(setOf("a_table", "z_table"), result.filledTables)
+    }
+
+    @Test
+    fun damaged_pages_cost_only_their_own_rows() {
+        val source = File(tmp.root, "source.db")
+        val target = File(tmp.root, "target.db")
+        listOf(source, target).forEach { file ->
+            BundledSQLiteDriver().open(file.path).use { connection ->
+                connection.execSQL("CREATE TABLE starred_repos (repoId INTEGER PRIMARY KEY NOT NULL, repoName TEXT)")
+            }
+        }
+        BundledSQLiteDriver().open(source.path).use { connection ->
+            connection.execSQL(
+                "WITH RECURSIVE ids(n) AS (SELECT -500 UNION ALL SELECT n + 1 FROM ids WHERE n < 499) " +
+                    "INSERT INTO starred_repos SELECT n * 1000000, printf('%0100d', n) FROM ids",
+            )
+        }
+        val rootPage = source.number("SELECT rootpage FROM sqlite_master WHERE name = 'starred_repos'")
+        val lastPage = source.number("PRAGMA page_count")
+        val damagedPages = listOf(rootPage + 1, lastPage / 2, lastPage)
+        damagedPages.forEach { page -> source.damagePage(page) }
+
+        val result = copier.copy(source.path, target.path, setOf("starred_repos"))
+
+        assertEquals(setOf("starred_repos"), result.skippedTables)
+        assertEquals(setOf("starred_repos"), result.filledTables)
+        val rowsPerPage = 4096L / 100
+        assertTrue(rowCount(target, "starred_repos") >= 1000 - damagedPages.size * rowsPerPage)
+    }
+
+    @Test
+    fun a_row_with_unreadable_content_costs_only_itself() {
+        val source = File(tmp.root, "source.db")
+        val target = File(tmp.root, "target.db")
+        listOf(source, target).forEach { file ->
+            BundledSQLiteDriver().open(file.path).use { connection ->
+                connection.execSQL("CREATE TABLE installed_apps (packageName TEXT, releaseNotes TEXT)")
+            }
+        }
+        BundledSQLiteDriver().open(source.path).use { connection ->
+            listOf("a", "b", "c").forEach { name ->
+                connection.execSQL("INSERT INTO installed_apps VALUES ('$name', '${name.repeat(20_000)}')")
+            }
+        }
+        val pages = source.readBytes().toList().chunked(source.number("PRAGMA page_size"))
+        source.damagePage(1 + pages.indexOfFirst { page -> page.count { it == 'b'.code.toByte() } > page.size / 2 })
+
+        val result = copier.copy(source.path, target.path, setOf("installed_apps"))
+
+        assertEquals(setOf("installed_apps"), result.skippedTables)
+        BundledSQLiteDriver().open(target.path).use { connection ->
+            connection.prepare("SELECT group_concat(packageName) FROM installed_apps").use { statement ->
+                assertTrue(statement.step())
+                assertEquals("a,c", statement.getText(0))
+            }
+        }
     }
 
     @Test
@@ -164,13 +220,20 @@ class SqliteTableCopierTest {
     private fun rowCount(
         file: File,
         table: String,
-    ): Long =
-        BundledSQLiteDriver().open(file.path).use { connection ->
-            connection.prepare("SELECT COUNT(*) FROM $table").use { statement ->
+    ): Long = file.number("SELECT COUNT(*) FROM $table").toLong()
+
+    private fun File.number(sql: String): Int =
+        BundledSQLiteDriver().open(path).use { connection ->
+            connection.prepare(sql).use { statement ->
                 assertTrue(statement.step())
-                statement.getLong(0)
+                statement.getInt(0)
             }
         }
+
+    private fun File.damagePage(page: Int) {
+        val pageSize = number("PRAGMA page_size")
+        writeBytes(readBytes().also { bytes -> bytes.fill(-1, (page - 1) * pageSize, page * pageSize) })
+    }
 }
 
 private class DetachFailingConnection(

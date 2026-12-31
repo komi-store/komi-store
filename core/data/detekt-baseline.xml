@@ -29,6 +29,7 @@
     <ID>EmptyFunctionBlock:DesktopInstaller.kt$DesktopInstaller${ }</ID>
     <ID>EmptyFunctionBlock:DesktopUpdateScheduleManager.kt$DesktopUpdateScheduleManager${ }</ID>
     <ID>InstanceOfCheckForException:AnnouncementsRepositoryImpl.kt$AnnouncementsRepositoryImpl$t is CancellationException</ID>
+    <ID>LargeClass:DatabaseBootstrapTest.kt$DatabaseBootstrapTest</ID>
     <ID>LargeClass:DefaultDownloadOrchestrator.kt$DefaultDownloadOrchestrator : DownloadOrchestrator</ID>
     <ID>LargeClass:DefaultNetworkGateway.kt$DefaultNetworkGateway : NetworkGateway</ID>
     <ID>LargeClass:DesktopInstaller.kt$DesktopInstaller : Installer</ID>

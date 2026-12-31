@@ -2,6 +2,7 @@ package zed.rainxch.core.data.local.db.compat
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
 class DatabaseSalvageTest {
@@ -19,7 +20,7 @@ class DatabaseSalvageTest {
                 files = files,
             )
 
-        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps"))
+        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps")) { files.events += "beforeSwap" }
 
         assertIs<DatabaseSalvageOutcome.Salvaged>(outcome)
         assertEquals(
@@ -27,6 +28,7 @@ class DatabaseSalvageTest {
                 "delete:$TEST_DATABASE.import",
                 "create:$TEST_DATABASE.import",
                 "copy:$TEST_DATABASE->$TEST_DATABASE.import:installed_apps",
+                "beforeSwap",
                 "replace:$TEST_DATABASE.import->$TEST_DATABASE",
             ),
             files.events,
@@ -43,10 +45,11 @@ class DatabaseSalvageTest {
                 files = files,
             )
 
-        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps"))
+        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps")) { files.events += "beforeSwap" }
 
         val failed = assertIs<DatabaseSalvageOutcome.Failed>(outcome)
         assertEquals("copy failed", failed.cause.message)
+        assertFalse(failed.duringSwap)
         assertEquals(
             listOf(
                 "delete:$TEST_DATABASE.import",
@@ -67,7 +70,7 @@ class DatabaseSalvageTest {
                 files = files,
             )
 
-        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps"))
+        val outcome = salvage.salvage(TEST_DATABASE, setOf("installed_apps")) { files.events += "beforeSwap" }
 
         assertEquals(DatabaseSalvageOutcome.NothingCopied, outcome)
         assertEquals(

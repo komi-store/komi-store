@@ -383,7 +383,10 @@ private class JvmFileSystem : LocalFileSystem {
         path: String,
         text: String,
     ) {
-        File(path).writeText(text)
+        FileOutputStream(path).use { output ->
+            output.write(text.encodeToByteArray())
+            output.fd.sync()
+        }
     }
 
     override fun sameContent(

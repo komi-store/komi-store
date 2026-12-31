@@ -29,6 +29,7 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 
@@ -44,6 +45,7 @@ class UpdateCheckWorker(
     private val externalImportRepository: ExternalImportRepository by inject()
     private val externalLinkDao: ExternalLinkDao by inject()
     private val packageMonitor: PackageMonitor by inject()
+    private val databaseRecoverySource: DatabaseRecoverySource by inject()
 
     override suspend fun doWork(): Result =
         withContext(BackgroundRequest()) {
@@ -211,6 +213,7 @@ class UpdateCheckWorker(
                     .filter { it.isPendingInstall }
                     .map { it.packageName }
                     .toSet()
+            if (databaseRecoverySource.isTemporarySession) return
             AndroidInstaller.cleanupOrphanedSessions(
                 context = applicationContext,
                 pendingPackages = pendingPackages,

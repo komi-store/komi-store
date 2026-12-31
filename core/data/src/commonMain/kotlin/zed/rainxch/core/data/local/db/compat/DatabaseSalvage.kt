@@ -9,6 +9,7 @@ internal sealed interface DatabaseSalvageOutcome {
 
     data class Failed(
         val cause: Throwable,
+        val duringSwap: Boolean,
     ) : DatabaseSalvageOutcome
 }
 
@@ -21,23 +22,27 @@ internal class DatabaseSalvage(
     fun salvage(
         sourcePath: String,
         tables: Set<String>,
+        beforeSwap: (TableCopyResult) -> Unit,
     ): DatabaseSalvageOutcome {
         if (tables.isEmpty()) return DatabaseSalvageOutcome.NothingCopied
         val targetPath = "$sourcePath.import"
+        var isSwapping = false
         return try {
             files.delete(targetPath)
             targetFactory.create(targetPath)
             val copied = copier.copy(sourcePath, targetPath, tables)
-            if (copied.copiedTables.isEmpty()) {
+            if (copied.copiedTables.isEmpty() && copied.filledTables.isEmpty()) {
                 files.delete(targetPath)
                 DatabaseSalvageOutcome.NothingCopied
             } else {
+                isSwapping = true
+                beforeSwap(copied)
                 files.replace(targetPath, sourcePath)
                 DatabaseSalvageOutcome.Salvaged(copied)
             }
         } catch (e: Exception) {
             files.delete(targetPath)
-            DatabaseSalvageOutcome.Failed(e)
+            DatabaseSalvageOutcome.Failed(e, duringSwap = isSwapping)
         }
     }
 }

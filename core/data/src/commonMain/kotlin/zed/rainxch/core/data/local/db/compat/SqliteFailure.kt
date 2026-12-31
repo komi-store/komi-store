@@ -39,3 +39,15 @@ internal fun Throwable.isDatabaseDamage(): Boolean = sqliteErrorCode() in DAMAGE
 
 // Locked, full or unwritable storage says nothing about the database itself: its file must stay as it is.
 internal fun Throwable.isStorageFailure(): Boolean = sqliteErrorCode() in STORAGE_CODES
+
+// False when SQLite refuses the statement. A storage failure is thrown on: a copy that goes on without the
+// refused rows would lose good data.
+@Suppress("TooGenericExceptionCaught")
+internal inline fun succeeds(statement: () -> Unit): Boolean =
+    try {
+        statement()
+        true
+    } catch (failure: Exception) {
+        if (failure.isStorageFailure()) throw failure
+        false
+    }

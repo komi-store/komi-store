@@ -18,6 +18,7 @@ internal sealed interface DatabaseConversionResult {
         val droppedTables: Set<String>,
         val copiedTables: Set<String>,
         val skippedTables: Set<String>,
+        val filledTables: Set<String> = emptySet(),
     ) : DatabaseConversionResult
 
     data class Recreated(
