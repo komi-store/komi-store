@@ -38,7 +38,7 @@ internal class SqliteSchemaInspector(
     private fun SqlConnection.readInventory(): SchemaInventory =
         SchemaInventory(
             userVersion = readUserVersion(),
-            tables = unlessDamaged(emptyMap()) { readTables() },
+            tables = readTables(),
             integrityOk = unlessDamaged(false) { readIntegrity() },
         )
 
@@ -63,12 +63,13 @@ internal class SqliteSchemaInspector(
         }
 
     private fun SqlConnection.readTables(): Map<String, Set<String>> {
-        val names =
+        val names = mutableListOf<String>()
+        // The table list has pages of its own. SQLite still knows the tables in front of a damaged one.
+        unlessDamaged(Unit) {
             query(DatabaseSql.TABLE_NAMES) { rows ->
-                buildList {
-                    while (rows.step()) add(rows.text(0))
-                }
+                while (rows.step()) names += rows.text(0)
             }
+        }
         return names.associateWith { table -> columnsOf(TARGET_SCHEMA, table) }
     }
 }

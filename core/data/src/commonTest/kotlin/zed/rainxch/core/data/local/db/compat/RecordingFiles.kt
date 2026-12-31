@@ -26,7 +26,7 @@ internal class RecordingFiles(
 
     override fun delete(path: String) {
         events += "delete:$path"
-        if (isLocked) return
+        if (isLocked && path == TEST_DATABASE) return
         deleted += path
         texts.remove(path)
     }

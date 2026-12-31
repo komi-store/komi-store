@@ -33,7 +33,7 @@ internal fun DatabaseConversionResult.toNotice(): Notice? =
         is DatabaseConversionResult.SalvagedFromNewer -> {
             val outcome =
                 when {
-                    skippedTables.any { it in LIBRARY_TABLES } && filledTables.none { it in LIBRARY_TABLES } -> {
+                    filledTables.none { it in LIBRARY_TABLES } && !copiedTables.containsAll(LIBRARY_TABLES) -> {
                         Outcome.STARTED_EMPTY
                     }
 

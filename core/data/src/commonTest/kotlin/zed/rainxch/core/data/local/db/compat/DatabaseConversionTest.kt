@@ -223,6 +223,7 @@ class DatabaseConversionTest {
         }
 
         assertFalse("delete:$TEST_DATABASE" in files.events)
+        assertNull(files.readText("$TEST_DATABASE.recover"), "the next start must try to open the database first")
     }
 
     @Test
@@ -349,6 +350,7 @@ class DatabaseConversionTest {
         assertFailsWith<DatabaseConversionBlockedException> {
             conversion(files = files, inventory = currentInventory()).recoverAfterOpenFailure(TEST_DATABASE)
         }
+        assertNull(files.readText("$TEST_DATABASE.notice"), "nothing was recovered yet")
         files.isLocked = false
 
         val nextStart = conversion(files = files, inventory = currentInventory())

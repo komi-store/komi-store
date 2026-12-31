@@ -164,6 +164,7 @@ internal class DatabaseConversion(
         val tables =
             salvagePlan?.tables
                 ?: inventory.tables.keys.intersect(schema.contract.required.keys + schema.contract.optional.keys)
+        val hiddenByDamage = if (inventory.integrityOk) emptySet() else schema.contract.required.keys - inventory.tables.keys
 
         fun salvaged(copied: TableCopyResult): DatabaseConversionResult =
             DatabaseConversionResult.SalvagedFromNewer(
@@ -171,7 +172,7 @@ internal class DatabaseConversion(
                 backupPath = backupPath,
                 droppedTables = salvagePlan?.droppedTables.orEmpty(),
                 copiedTables = copied.copiedTables,
-                skippedTables = copied.skippedTables,
+                skippedTables = copied.skippedTables + hiddenByDamage,
                 filledTables = copied.filledTables,
             )
 
