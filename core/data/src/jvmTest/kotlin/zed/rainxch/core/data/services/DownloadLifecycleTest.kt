@@ -89,6 +89,29 @@ class DownloadLifecycleTest {
         }
 
     @Test
+    fun pausing_one_download_leaves_another_one_for_the_same_file_running() =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val source = FileWritingSource(dir).also { it.gate = gate }
+            val orchestrator = orchestrator(source)
+
+            orchestrator.enqueue(spec())
+            orchestrator.enqueue(spec().copy(packageName = OTHER_PACKAGE))
+            withTimeout(AWAIT_MS) {
+                orchestrator.downloads.first { state ->
+                    state.size == 2 && state.values.all { it.stage == DownloadStage.Downloading }
+                }
+            }
+            orchestrator.cancel(PACKAGE)
+            gate.complete(Unit)
+
+            withTimeout(AWAIT_MS) {
+                orchestrator.downloads.first { it[OTHER_PACKAGE]?.stage == DownloadStage.AwaitingInstall }
+            }
+            assertEquals(DownloadStage.Paused, orchestrator.downloads.value[PACKAGE]?.stage)
+        }
+
+    @Test
     fun a_chunked_response_can_show_progress_from_the_release_size() =
         runBlocking {
             val entry = snapshot(4L, DownloadProgress(1L, null, null))
@@ -238,7 +261,7 @@ class DownloadLifecycleTest {
         source: FileWritingSource,
         filesInUse: FilesInUse? = null,
     ) = DefaultDownloadOrchestrator(
-        downloader = DirDownloader(dir),
+        downloader = DirDownloader(dir, source),
         multiSourceDownloader = source,
         assetSourceRefetcher = StubAssetSourceRefetcher,
         digestVerifier = UnusedVerifier,
@@ -310,6 +333,7 @@ class DownloadLifecycleTest {
 
     private class DirDownloader(
         private val dir: File,
+        private val source: FileWritingSource,
     ) : Downloader {
         override fun download(
             url: String,
@@ -325,7 +349,9 @@ class DownloadLifecycleTest {
 
         override suspend fun getDownloadedFilePath(fileName: String): String? = File(dir, fileName).takeIf { it.exists() }?.absolutePath
 
-        override suspend fun cancelDownload(fileName: String): Boolean = false
+        // Like the real one, it ends every transfer with this name.
+        override suspend fun cancelDownload(fileName: String): Boolean =
+            source.gate?.completeExceptionally(java.io.IOException("Download cancelled")) == true
 
         override suspend fun discardPartial(fileName: String): Boolean = true
 
@@ -409,6 +435,7 @@ class DownloadLifecycleTest {
     private companion object {
         const val PACKAGE = "org.schabi.newpipe"
         const val FILE_NAME = "teamnewpipe_newpipe_newpipe_v0.29.1.apk"
+        const val OTHER_PACKAGE = "org.schabi.newpipe.debug"
         const val AWAIT_MS = 10_000L
         const val RELEASE_ID = 99L
     }

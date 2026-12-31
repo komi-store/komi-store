@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.download.AssetRefetchOutcome
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.download.DownloadDiagnostics
 import zed.rainxch.core.data.download.DownloadFailureKind
@@ -30,6 +31,7 @@ import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
@@ -42,6 +44,7 @@ import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,7 +84,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
     ) = DefaultDownloadOrchestrator(
         downloader = downloader,
         multiSourceDownloader = multi,
-        assetSourceRefetcher = StubAssetSourceRefetcher,
+        assetSourceRefetcher = SignedOutAssetSourceRefetcher,
         digestVerifier = verifier,
         installer = StubInstaller,
         installedAppsRepository = FakeInstalledAppsRepository(),
@@ -136,7 +139,33 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
 
             assertEquals(1, downloader.calls.size, "the source is tried exactly once")
             assertEquals(2, verifier.calls.size)
-            assertEquals("Checksum mismatch - file may have been tampered with", entry.errorMessage)
+            assertEquals(FailureCode.ChecksumMismatch, entry.failureCode)
+        }
+
+    @Test
+    fun a_source_refetch_without_a_connection_names_the_connection_and_not_the_sign_in() =
+        runBlocking {
+            val downloader =
+                object : TrackingDownloader() {
+                    override fun download(
+                        url: String,
+                        suggestedFileName: String?,
+                        bypassMirror: Boolean,
+                        identity: AssetIdentity?,
+                    ): Flow<DownloadProgress> = throw IOException("Connection reset")
+                }
+            val orchestrator =
+                orchestrator(downloader, TrackingMultiSource(), HandedVerifier("Digest mismatch (mirror bytes)"), scope = this)
+            orchestrator.enqueue(spec())
+
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first {
+                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                    }
+                }["net.cozic.joplin"]!!
+
+            assertEquals(FailureCode.NetworkUnreachable, entry.failureCode)
         }
 
     @Test
@@ -168,7 +197,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
                         }
                     }["net.cozic.joplin"]!!
 
-                assertEquals(DownloadStage.Failed, entry.stage)
+                assertEquals(FailureCode.MirrorFailed, entry.failureCode)
                 assertEquals(0, downloader.calls.size, "Must not fall back to Direct when direct is disallowed")
                 assertFalse(corruptFile.exists(), "Corrupt file must be deleted before failing")
                 val errors =
@@ -184,8 +213,11 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
             }
         }
 
-    private object StubAssetSourceRefetcher : AssetSourceRefetcher {
+    private object SignedOutAssetSourceRefetcher : AssetSourceRefetcher {
         override suspend fun refetch(spec: DownloadSpec): DownloadSpec? = null
+
+        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome =
+            AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired)
     }
 
     private companion object {

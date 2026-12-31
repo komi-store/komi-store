@@ -45,6 +45,7 @@ internal class ChannelGate {
         val userInitiated: Boolean,
         val demand: TaskDemand,
         val source: NetworkSource,
+        val isDownload: Boolean = false,
     )
 
     sealed interface AdmitCheck {
@@ -261,8 +262,9 @@ internal class ChannelGate {
         if (isSourcePrefetch && effectiveState == HealthState.Cautious) {
             return AdmitCheck.PrefetchBlocked
         }
+        // A download holds its slot for minutes, so a host that is only not proven yet must not make the next ones wait.
         val cap =
-            if (effectiveState == HealthState.Cautious) {
+            if (effectiveState == HealthState.Cautious && !request.isDownload) {
                 minOf(request.baseCap, CAUTIOUS_MAX_CONCURRENT)
             } else {
                 request.baseCap

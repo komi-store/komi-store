@@ -174,14 +174,14 @@ class AppsDownloadMirrorTest {
     }
 
     @Test
-    fun aFailureKeepsItsOwnMessageAndFallsBackWhenItHasNone() {
+    fun aFailureKeepsItsCodeAndFallsBackWhenItHasNone() {
         assertEquals(
-            UpdateState.Error("disk full"),
-            mirroredUpdateState(DownloadStage.Failed, errorMessage = "disk full", failedFallback = "fallback"),
+            UpdateState.Error("fallback", failureCode = FailureCode.InsufficientStorage),
+            mirroredUpdateState(DownloadStage.Failed, failedFallback = "fallback", failureCode = FailureCode.InsufficientStorage),
         )
         assertEquals(
             UpdateState.Error("fallback"),
-            mirroredUpdateState(DownloadStage.Failed, errorMessage = null, failedFallback = "fallback"),
+            mirroredUpdateState(DownloadStage.Failed, failedFallback = "fallback"),
         )
     }
 
@@ -246,11 +246,11 @@ class AppsDownloadMirrorTest {
     fun aParkedDownloadLeavesTheRowIdleSoTheLibraryGroupCanOfferIt() {
         assertEquals(
             UpdateState.Idle,
-            mirroredUpdateState(DownloadStage.AwaitingInstall, errorMessage = null, failedFallback = "f"),
+            mirroredUpdateState(DownloadStage.AwaitingInstall, failedFallback = "f"),
         )
         assertEquals(
             UpdateState.Idle,
-            mirroredUpdateState(DownloadStage.Completed, errorMessage = null, failedFallback = "f"),
+            mirroredUpdateState(DownloadStage.Completed, failedFallback = "f"),
         )
     }
 
@@ -258,15 +258,15 @@ class AppsDownloadMirrorTest {
     fun liveAndInstallingStagesKeepTheirOwnRowStates() {
         assertEquals(
             UpdateState.Downloading,
-            mirroredUpdateState(DownloadStage.Queued, errorMessage = null, failedFallback = "f"),
+            mirroredUpdateState(DownloadStage.Queued, failedFallback = "f"),
         )
         assertEquals(
             UpdateState.Downloading,
-            mirroredUpdateState(DownloadStage.Downloading, errorMessage = null, failedFallback = "f"),
+            mirroredUpdateState(DownloadStage.Downloading, failedFallback = "f"),
         )
         assertEquals(
             UpdateState.Installing,
-            mirroredUpdateState(DownloadStage.Installing, errorMessage = null, failedFallback = "f"),
+            mirroredUpdateState(DownloadStage.Installing, failedFallback = "f"),
         )
     }
 
@@ -350,7 +350,7 @@ class AppsDownloadMirrorTest {
     }
 
     @Test
-    fun aFileThatIsGoneKeepsTheTechnicalErrorOffTheRow() {
+    fun aFailedDownloadKeepsTheTechnicalErrorOffTheRow() {
         val failed = entry("com.app", DownloadStage.Failed, error = "Unexpected code 404")
 
         fun rowStateFor(entry: OrchestratedDownload) =
@@ -362,8 +362,11 @@ class AppsDownloadMirrorTest {
                 failedFallback = "failed",
             )
 
-        assertEquals(UpdateState.Error("Unexpected code 404"), rowStateFor(failed))
-        assertEquals(UpdateState.Error("failed"), rowStateFor(failed.copy(failureCode = FailureCode.AssetExpired)))
+        assertEquals(UpdateState.Error("failed"), rowStateFor(failed))
+        assertEquals(
+            UpdateState.Error("failed", failureCode = FailureCode.AssetExpired),
+            rowStateFor(failed.copy(failureCode = FailureCode.AssetExpired)),
+        )
     }
 
     @Test

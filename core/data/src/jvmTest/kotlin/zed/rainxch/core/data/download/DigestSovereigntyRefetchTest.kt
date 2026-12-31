@@ -167,10 +167,41 @@ class DigestSovereigntyRefetchTest {
                 val spec = sampleSpec(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD)
                 val removed = spec.copy(asset = spec.asset.copy(name = "removed.apk"))
 
-                assertEquals(AssetRefetchOutcome.Unchanged, signedOutRefetcher(github, backend).refetchOutcome(removed))
+                assertEquals(AssetRefetchOutcome.Removed, signedOutRefetcher(github, backend).refetchOutcome(removed))
             } finally {
                 github.close()
                 backend.close()
+            }
+        }
+
+    @Test
+    fun refetch_tells_a_file_the_release_lost_from_one_that_did_not_change(): Unit =
+        runBlocking {
+            val github =
+                mockGithubClient {
+                    respond(
+                        content = clobberedReleaseJson(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            try {
+                val refetcher =
+                    DefaultAssetSourceRefetcher(
+                        httpClient = { github },
+                        logger = NoopLogger,
+                        gateway = RecordingGateway(),
+                        tokenStore = FakeTokenStore(initialToken = "gho_authed_token"),
+                    )
+                val listed = sampleSpec(releaseId = 500L, assetId = 100L, digest = DIGEST_OLD)
+                val lost = listed.copy(asset = listed.asset.copy(name = "removed.apk"))
+                val unknownRelease = lost.copy(releaseId = 1L, releaseTag = "v0.1.0")
+
+                assertEquals(AssetRefetchOutcome.Unchanged, refetcher.refetchOutcome(listed))
+                assertEquals(AssetRefetchOutcome.Removed, refetcher.refetchOutcome(lost))
+                assertEquals(AssetRefetchOutcome.Unchanged, refetcher.refetchOutcome(unknownRelease))
+            } finally {
+                github.close()
             }
         }
 

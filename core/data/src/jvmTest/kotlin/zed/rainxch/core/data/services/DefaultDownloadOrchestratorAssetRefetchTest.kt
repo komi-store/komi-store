@@ -12,14 +12,18 @@ import zed.rainxch.core.data.download.AssetRefetchOutcome
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.download.DownloadFailureException
+import zed.rainxch.core.data.download.DownloadHttpStatusException
 import zed.rainxch.core.data.download.assetReplacementFor
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.network.AssetIdentity
@@ -38,8 +42,10 @@ import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The host is asked once where a gone asset lives now. The download, the digest check, the parked
@@ -149,7 +155,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
             assertEquals(1, multi.calls.size, "the primary download is attempted once")
             assertEquals(0, refetcher.calls.size, "a local fatal failure must not refetch the asset")
-            assertEquals("local download directory unavailable", entry.errorMessage)
+            assertEquals(FailureCode.Unexpected, entry.failureCode)
         }
 
     @Test
@@ -184,8 +190,68 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
             assertEquals(1, multi.calls.size)
             assertEquals(0, refetcher.calls.size)
-            assertEquals("the direct fallback is not part of these paths", entry.errorMessage)
+            assertEquals(1, downloader.directUrls.size)
         }
+
+    @Test
+    fun aFailedDownloadKeepsItsCodeAndNeverTheInternalText(): Unit =
+        runBlocking {
+            val storageFull = DownloadFailureException(FailureCode.InsufficientStorage, message = "need 5 bytes, available 1 bytes")
+            val refused = DownloadFailureException(FailureCode.NetworkUnreachable, message = "channelSuspended")
+            val forbidden = DownloadFailureException(FailureCode.AuthRequired, message = "HTTP 403")
+            val stalled = IOException("Download stalled")
+            val withDirect =
+                mapOf(
+                    storageFull to FailureCode.InsufficientStorage,
+                    refused to FailureCode.NetworkUnreachable,
+                    forbidden to FailureCode.Unexpected,
+                    stalled to FailureCode.NetworkUnreachable,
+                    DownloadHttpStatusException(500) to FailureCode.Unexpected,
+                )
+            val onlyMirrors =
+                mapOf(
+                    storageFull to FailureCode.InsufficientStorage,
+                    refused to FailureCode.MirrorFailed,
+                    forbidden to FailureCode.MirrorFailed,
+                    stalled to FailureCode.MirrorFailed,
+                )
+            val saved = ProxyManager.captureTestSnapshot()
+            try {
+                ProxyManager.setRoutePlan(RoutePlanSnapshot(preference = MirrorPreference.DirectOnly))
+                for ((failure, code) in withDirect) assertFailsWithCode(failure, code)
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com", onlyThisMirror = true)),
+                )
+                for ((failure, code) in onlyMirrors) assertFailsWithCode(failure, code)
+            } finally {
+                ProxyManager.restoreTestSnapshot(saved)
+            }
+        }
+
+    private suspend fun CoroutineScope.assertFailsWithCode(
+        failure: Exception,
+        code: FailureCode,
+    ) {
+        val orchestrator =
+            orchestrator(
+                downloader = TrackingDownloader(),
+                multi = FatalMultiSource(failure),
+                verifier = RecordingVerifier(),
+                repo = FakeInstalledAppsRepository(),
+                notifier = RecordingNotifier(),
+                refetcher = RecordingRefetcher(null),
+                scope = this,
+            )
+
+        orchestrator.enqueue(spec())
+        val entry =
+            withTimeout(AWAIT_MS) {
+                orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+            }[PKG]!!
+
+        assertEquals(code, entry.failureCode, "failure=$failure")
+        assertNull(entry.errorMessage)
+    }
 
     @Test
     fun theGoneAssetIsRefetchedFromTheHostAndTheDownloadEndsOnTheReplacement() =
@@ -264,11 +330,6 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
             assertEquals(listOf(OLD_URL), multi.calls, "the dead URL is attempted only once")
             assertEquals(1, refetcher.calls.size)
-            assertEquals(
-                "Unexpected code 404",
-                entry.errorMessage,
-                "the user-visible failure keeps its exact message when no replacement exists",
-            )
             assertEquals(FailureCode.AssetExpired, entry.failureCode)
         }
 
@@ -289,6 +350,37 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
                 }[PKG]!!
 
             assertEquals(FailureCode.AuthRequired, entry.failureCode)
+        }
+
+    @Test
+    fun aBrokenMirrorIsReportedAsSuchUnlessAFreshLookConfirmsTheFileIsGone(): Unit =
+        runBlocking {
+            val expected =
+                mapOf(
+                    AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired) to FailureCode.MirrorFailed,
+                    AssetRefetchOutcome.Unchanged to FailureCode.MirrorFailed,
+                    AssetRefetchOutcome.Removed to FailureCode.AssetExpired,
+                )
+            for ((outcome, code) in expected) {
+                val orchestrator =
+                    orchestrator(
+                        downloader = TrackingDownloader(),
+                        multi = FatalMultiSource(AssetSourceGoneException(200, failureCode = FailureCode.MirrorFailed)),
+                        verifier = RecordingVerifier(),
+                        repo = FakeInstalledAppsRepository(),
+                        notifier = RecordingNotifier(),
+                        refetcher = RecordingRefetcher(null, outcome),
+                        scope = this,
+                    )
+
+                orchestrator.enqueue(spec())
+                val entry =
+                    withTimeout(AWAIT_MS) {
+                        orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                    }[PKG]!!
+
+                assertEquals(code, entry.failureCode, "outcome=$outcome")
+            }
         }
 
     @Test
@@ -385,7 +477,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
             assertEquals(listOf(OLD_URL), multi.calls, "a version nobody picked is never downloaded")
             assertEquals(listOf(PKG), repo.resolvedPackages)
-            assertEquals("Unexpected code 404", entry.errorMessage)
+            assertEquals(FailureCode.AssetExpired, entry.failureCode)
         }
 
     @Test
@@ -493,11 +585,11 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
     private class RecordingRefetcher(
         private val result: DownloadSpec?,
-        private val failure: AssetRefetchOutcome.Unverifiable? = null,
+        private val outcome: AssetRefetchOutcome? = null,
     ) : AssetSourceRefetcher {
         val calls = mutableListOf<DownloadSpec>()
 
-        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome = failure ?: super.refetchOutcome(spec)
+        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome = outcome ?: super.refetchOutcome(spec)
 
         override suspend fun refetch(spec: DownloadSpec): DownloadSpec? {
             calls += spec
@@ -520,12 +612,17 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
     }
 
     private class TrackingDownloader : Downloader {
+        val directUrls = mutableListOf<String>()
+
         override fun download(
             url: String,
             suggestedFileName: String?,
             bypassMirror: Boolean,
             identity: AssetIdentity?,
-        ): Flow<DownloadProgress> = error("the direct fallback is not part of these paths")
+        ): Flow<DownloadProgress> {
+            directUrls += url
+            error("the direct fallback is not part of these paths")
+        }
 
         override suspend fun discardPartial(fileName: String): Boolean = false
 

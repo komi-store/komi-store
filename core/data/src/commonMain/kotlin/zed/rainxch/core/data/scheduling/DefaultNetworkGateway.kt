@@ -507,9 +507,10 @@ internal class DefaultNetworkGateway(
         }
         val canBreak = connectivity.canIceBreak(context, egress.host)
         val cap = cfg.hostCap(egress.host)
+        val isDownload = egress.trafficClass == NetworkTrafficClass.BulkTransfer
         val check =
             channelGate.evaluate(
-                ChannelGate.AdmitRequest(egress.host, cap, nowMs, canBreak, context.effectiveDemand(), egress.source),
+                ChannelGate.AdmitRequest(egress.host, cap, nowMs, canBreak, context.effectiveDemand(), egress.source, isDownload),
             )
         if (check !is ChannelGate.AdmitCheck.Allow) {
             if (allowSideEffects && check is ChannelGate.AdmitCheck.Suspended && scope != null) {
@@ -546,13 +547,31 @@ internal class DefaultNetworkGateway(
     }
 
     internal fun effectiveCapFor(
+        egress: NetworkEgress,
+        nowMs: Long,
+    ): Int {
+        val isDownload = egress.trafficClass == NetworkTrafficClass.BulkTransfer
+        return effectiveCapFor(egress.sourceKey.ifBlank { egress.host }, egress.host, nowMs, isDownload)
+    }
+
+    private fun effectiveCapFor(
         sourceKey: String,
         host: String,
         nowMs: Long,
+        isDownload: Boolean = false,
     ): Int {
         if (connectivity.offlineSuspended) return 0
         val blocked = cooldownAndFreeze.isHostCooldownBlocked(host, nowMs)
-        return SourceConcurrencyPolicy.effectiveCap(sourceKey, host, configState.value, dynamicRegistry, channelGate, blocked, nowMs)
+        return SourceConcurrencyPolicy.effectiveCap(
+            sourceKey,
+            host,
+            configState.value,
+            dynamicRegistry,
+            channelGate,
+            blocked,
+            nowMs,
+            isDownload,
+        )
     }
 
     internal fun syncBeforeEntryLocked(): Long {

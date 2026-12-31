@@ -19,6 +19,7 @@ internal object SourceConcurrencyPolicy {
         channelGate: ChannelGate,
         isCooldownBlocked: Boolean,
         nowMs: Long,
+        isDownload: Boolean = false,
     ): Int {
         if (isCooldownBlocked) return 0
         val health = channelGate.readOnlyHealth(host, nowMs)
@@ -31,7 +32,7 @@ internal object SourceConcurrencyPolicy {
             }
 
             ChannelGate.HealthState.Cautious -> {
-                minOf(ChannelGate.CAUTIOUS_MAX_CONCURRENT, healthyCap)
+                if (isDownload) healthyCap else minOf(ChannelGate.CAUTIOUS_MAX_CONCURRENT, healthyCap)
             }
 
             ChannelGate.HealthState.Normal -> {

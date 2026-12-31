@@ -41,6 +41,7 @@ import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.MirrorRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import java.io.ByteArrayInputStream
@@ -309,6 +310,46 @@ class MultiSourceDownloaderRoutingTest {
 
                 assertEquals(listOf("m1.example.test", "m2.example.test", "m3.example.test"), attemptedHosts)
                 assertContentEquals(payload, File(dir, "app.apk").readBytes())
+            } finally {
+                ProxyManager.restoreTestSnapshot(saved)
+                dir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun broken_mirrors_never_say_that_the_file_itself_is_gone(): Unit =
+        runBlocking {
+            val dir = Files.createTempDirectory("multi-broken-mirrors").toFile()
+            val saved = ProxyManager.captureTestSnapshot()
+            try {
+                val errorPage = "mirror is out of quota".toByteArray()
+                val executor =
+                    DownloadGatewayExecutor(gateway = AllowAllGateway(), digestVerifier = AlwaysPassDigestVerifier, delayFn = {})
+                val missingHosts = listOf(setOf("m1", "m2"), setOf("m2"), setOf("m1"), emptySet())
+                for (missing in missingHosts) {
+                    ProxyManager.setRoutePlan(
+                        RoutePlanSnapshot(
+                            preference = MirrorPreference.AutoPool(setOf("m1", "m2")),
+                            catalog = listOf(communityMirror("m1"), communityMirror("m2")),
+                        ),
+                    )
+                    val downloader =
+                        ExecutorBackedRoutedDownloader(dir = dir, executor = executor) { req ->
+                            if (req.host.substringBefore('.') in missing) StatusOnlyCall(404) else RangeSuccessCall(errorPage, from = 0)
+                        }
+
+                    val failure =
+                        assertFailsWith<AssetSourceGoneException> {
+                            MultiSourceDownloaderImpl(downloader = downloader)
+                                .download(
+                                    githubUrl = "https://github.com/acme/app/releases/download/v1/app.apk",
+                                    suggestedFileName = "app.apk",
+                                    identity = AssetIdentity(assetId = 80L, size = 256L),
+                                ).collect()
+                        }
+
+                    assertEquals(FailureCode.MirrorFailed, failure.failureCode, "404 from $missing")
+                }
             } finally {
                 ProxyManager.restoreTestSnapshot(saved)
                 dir.deleteRecursively()

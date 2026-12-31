@@ -1157,6 +1157,8 @@
     <string name="download_failed">Download failed</string>
     <string name="download_file_gone">This file was replaced or removed. Refresh and try again.</string>
     <string name="download_file_gone_sign_in">This file was replaced or removed. Sign in with GitHub to find the new one.</string>
+    <string name="download_mirror_failed">The mirror did not deliver the file. Check your connection or choose another mirror in Tweaks.</string>
+    <string name="download_file_damaged">This file is damaged or not the one the developer published. Refresh and try again.</string>
     <string name="download_file_replaced">The developer replaced this file. You get the new one.</string>
     <string name="adaptive_pick_repo_title">Pick a repository</string>
     <string name="adaptive_pick_repo_subtitle">Tap any card on the left to view its details here.</string>

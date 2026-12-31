@@ -21,6 +21,7 @@ import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.MirrorRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.MultiSourceDownloader
 import java.io.IOException
 
@@ -89,8 +90,14 @@ class MultiSourceDownloaderImpl(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (gone: AssetSourceGoneException) {
-                    lastError = gone
-                    handleRouteFailure(plan.snapshot, plan.routes, route, hopIndex, downloadId, attemptSnapshot, gone, route.isDirect)
+                    val effective =
+                        if (route.isMirror) {
+                            AssetSourceGoneException(gone.statusCode, gone.message.orEmpty(), FailureCode.MirrorFailed)
+                        } else {
+                            gone
+                        }
+                    lastError = effective
+                    handleRouteFailure(plan.snapshot, plan.routes, route, hopIndex, downloadId, attemptSnapshot, effective, route.isDirect)
                 } catch (t: Throwable) {
                     val effective = mirrorGone.resolve(t, attemptSnapshot?.httpStatus, hasNextRoute)
                     lastError = effective
@@ -132,7 +139,11 @@ class MultiSourceDownloaderImpl(
                 allMirrorsNotFound = false
             }
             val code = lastGoneCode
-            return if (!hasNextRoute && allMirrorsNotFound && code != null) AssetSourceGoneException(code) else error
+            return if (!hasNextRoute && allMirrorsNotFound && code != null) {
+                AssetSourceGoneException(code, failureCode = FailureCode.MirrorFailed)
+            } else {
+                error
+            }
         }
     }
 

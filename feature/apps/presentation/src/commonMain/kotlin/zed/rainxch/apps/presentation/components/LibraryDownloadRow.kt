@@ -25,7 +25,6 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
-import zed.rainxch.githubstore.core.presentation.res.download_failed
 import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
 import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
@@ -142,9 +141,7 @@ private fun OrchestratedDownload.failureText(): String =
 
         ApkInstallDecision.Proceed, null -> {
             installFailureReason?.let { stringResource(it.messageResource) }
-                ?: failureCode.downloadFailureResource()?.let { stringResource(it) }
-                ?: errorMessage
-                ?: stringResource(Res.string.download_failed)
+                ?: stringResource(failureCode.downloadFailureResource())
         }
     }
 

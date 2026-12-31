@@ -27,8 +27,9 @@ data class OrchestratedDownload(
     val progressPercent: Int?,
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long? = null,
+    // Only the installer's own words, for the log of an install. A failed download says why with its failureCode.
     val errorMessage: String? = null,
-    // Set when the file behind the link is gone or no longer the listed one. AuthRequired: signing in can help.
+    // AssetExpired: the file behind the link is gone or no longer the listed one. AuthRequired: the same, and signing in can help.
     val failureCode: FailureCode? = null,
     val isFileReplaced: Boolean = false,
     val installFailureReason: InstallFailureReason? = null,

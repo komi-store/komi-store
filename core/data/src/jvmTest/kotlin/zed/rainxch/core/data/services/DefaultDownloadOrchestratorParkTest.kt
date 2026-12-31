@@ -242,7 +242,7 @@ class DefaultDownloadOrchestratorParkTest {
                     }
                 }.getValue("net.cozic.joplin")
 
-            assertEquals("the row is gone", entry.errorMessage)
+            assertNull(entry.errorMessage)
             assertTrue(repository.awaitingInstallWrites.isEmpty())
             assertTrue(
                 notifier.notified.isEmpty(),
