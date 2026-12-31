@@ -23,10 +23,12 @@ import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -292,6 +294,48 @@ class DatabaseBootstrapTest {
     }
 
     @Test
+    fun a_recovery_cut_off_right_after_the_swap_is_still_explained_at_the_next_start() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        val cutOff =
+            object : DatabaseFileOperations by files {
+                override fun replace(
+                    fromPath: String,
+                    toPath: String,
+                ) {
+                    files.replace(fromPath, toPath)
+                    throw Error("power loss")
+                }
+            }
+        assertFailsWith<Error> {
+            bootstrap(dbFile = dbFile, files = cutOff, openDatabase = failingOpens(2)).openBlocking()
+        }
+
+        val nextStart = bootstrap(dbFile = dbFile)
+        nextStart.openBlocking().close()
+
+        assertEquals(DatabaseRecoverySource.Outcome.RESTORED, nextStart.recoveryNotice.value?.outcome)
+        assertEquals("1.0.0", installedVersionIn(dbFile))
+    }
+
+    @Test
+    fun a_damaged_page_of_the_table_list_keeps_the_tables_in_front_of_it() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        val bytes = dbFile.readBytes()
+        val pageSize = ByteBuffer.wrap(bytes).getShort(PAGE_SIZE_OFFSET).toInt()
+        val lastListPage = ByteBuffer.wrap(bytes).getInt(LAST_LIST_PAGE_OFFSET)
+        bytes.fill(-1, (lastListPage - 1) * pageSize, lastListPage * pageSize)
+        dbFile.writeBytes(bytes)
+        val bootstrap = bootstrap(dbFile = dbFile, openDatabase = failingOpens(2))
+
+        bootstrap.openBlocking().close()
+
+        assertEquals(DatabaseRecoverySource.Outcome.PARTLY_RESTORED, bootstrap.recoveryNotice.value?.outcome)
+        assertEquals("1.0.0", installedVersionIn(dbFile))
+    }
+
+    @Test
     fun a_locked_database_is_left_alone_and_read_again_at_the_next_start() {
         val dbFile = File(tmp.root, "github_store.db")
         DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
@@ -306,6 +350,7 @@ class DatabaseBootstrapTest {
 
         assertEquals(DatabaseRecoverySource.Outcome.UNAVAILABLE, bootstrap.recoveryNotice.value?.outcome)
         assertIs<DatabaseGateState.Blocked>(bootstrap.state.value)
+        assertTrue(bootstrap.isTemporarySession)
         assertContentEquals(original, dbFile.readBytes())
         assertTrue(backupDirs().isEmpty())
 
@@ -423,6 +468,7 @@ class DatabaseBootstrapTest {
         bootstrap.openBlocking().close()
 
         val failure = assertIs<DatabaseGateState.Recoverable>(bootstrap.state.value).failure
+        assertTrue(bootstrap.isTemporarySession)
         assertEquals(25, failure.sourceVersion)
         assertIs<CompatibilityPlan.UpgradeFromOlder>(failure.plan)
         assertFalse(opened)
@@ -614,6 +660,7 @@ class DatabaseBootstrapTest {
         assertIs<DatabaseGateState.Preparing>(bootstrap.state.value)
         bootstrap.openBlocking().close()
         assertIs<DatabaseGateState.Ready>(bootstrap.state.value)
+        assertFalse(bootstrap.isTemporarySession)
     }
 
     @Test
@@ -783,5 +830,9 @@ class DatabaseBootstrapTest {
 
     private companion object {
         const val STARTUP_THREAD = "db-startup"
+
+        // Fields of the SQLite file header and of the first page, which is the root of the table list.
+        const val PAGE_SIZE_OFFSET = 16
+        const val LAST_LIST_PAGE_OFFSET = 108
     }
 }

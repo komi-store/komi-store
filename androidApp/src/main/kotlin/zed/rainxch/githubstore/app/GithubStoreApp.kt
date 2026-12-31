@@ -40,6 +40,7 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.githubstore.app.di.initKoin
@@ -118,6 +119,7 @@ class GithubStoreApp : Application() {
                         .filter { it.isPendingInstall }
                         .map { it.packageName }
                         .toSet()
+                if (get<DatabaseRecoverySource>().isTemporarySession) return@launch
                 AndroidInstaller.cleanupOrphanedSessions(
                     context = this@GithubStoreApp,
                     pendingPackages = pendingPackages,

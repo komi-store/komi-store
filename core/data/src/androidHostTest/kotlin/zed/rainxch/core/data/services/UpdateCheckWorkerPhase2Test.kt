@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import androidx.work.ListenableWorker
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
@@ -58,6 +59,7 @@ import zed.rainxch.core.domain.scheduling.TaskOutcome
 import zed.rainxch.core.domain.scheduling.TaskStage
 import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.ScanResult
@@ -66,6 +68,7 @@ import java.lang.reflect.Proxy
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -311,6 +314,24 @@ class UpdateCheckWorkerPhase2Test {
             assertTrue(workInfos.isEmpty(), "nothing may install past the installer the user chose")
         }
 
+    @Test
+    @Config(sdk = [34])
+    fun installSessionsAreKeptWhileTheLibraryIsAStandIn() =
+        runBlocking {
+            val packageInstaller = context.packageManager.packageInstaller
+            val sessionId =
+                packageInstaller.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+            val tasks = FakeUpdateTasks(TaskOutcome.Completed(UpdateSummary(emptyList())))
+
+            startWorkerKoin(apps = emptyList(), tasks = tasks, isTemporarySession = true)
+            TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+            assertNotNull(packageInstaller.getSessionInfo(sessionId))
+
+            startWorkerKoin(apps = emptyList(), tasks = tasks)
+            TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+            assertNull(packageInstaller.getSessionInfo(sessionId))
+        }
+
     private fun installDefaultApkInstaller(installerPackage: String) {
         val component = ComponentName(installerPackage, "$installerPackage.InstallActivity")
         val appInfo = ApplicationInfo().apply { packageName = installerPackage }
@@ -348,6 +369,7 @@ class UpdateCheckWorkerPhase2Test {
         reporter: DiagnosticReporter? = null,
         autoUpdateEnabled: Boolean = false,
         installerType: InstallerType = InstallerType.DEFAULT,
+        isTemporarySession: Boolean = false,
     ) {
         stopKoin()
         val repo = FakeInstalledAppsRepository(apps)
@@ -365,11 +387,16 @@ class UpdateCheckWorkerPhase2Test {
                     single<ExternalImportRepository> { externalImport }
                     single<ExternalLinkDao> { linkDao }
                     single<PackageMonitor> { monitor }
+                    single<DatabaseRecoverySource> { FakeRecoverySource(isTemporarySession) }
                     if (reporter != null) single<DiagnosticReporter> { reporter }
                 },
             )
         }
     }
+
+    private class FakeRecoverySource(
+        override val isTemporarySession: Boolean,
+    ) : DatabaseRecoverySource by unsupported(DatabaseRecoverySource::class.java)
 
     private class RecordingReporter : DiagnosticReporter {
         val events = mutableListOf<DiagnosticEvent>()

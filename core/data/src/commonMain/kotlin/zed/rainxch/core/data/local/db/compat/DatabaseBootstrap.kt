@@ -39,6 +39,8 @@ internal class DatabaseBootstrap(
     val recovery: StateFlow<DatabaseConversionResult?> = _recovery.asStateFlow()
     private val _recoveryNotice = MutableStateFlow<DatabaseRecoverySource.Notice?>(null)
     override val recoveryNotice: StateFlow<DatabaseRecoverySource.Notice?> = _recoveryNotice.asStateFlow()
+    override val isTemporarySession: Boolean
+        get() = _state.value.let { it is DatabaseGateState.Recoverable || it is DatabaseGateState.Blocked }
 
     private val database: Deferred<AppDatabase> =
         scope.async(start = CoroutineStart.LAZY) {

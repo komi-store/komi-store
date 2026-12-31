@@ -49,6 +49,7 @@ import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.InstallOutcome
@@ -75,6 +76,7 @@ class AutoUpdateWorker(
     private val dhizukuServiceManager: DhizukuServiceManager by inject()
     private val rootServiceManager: RootServiceManager by inject()
     private val systemInstallSerializer: SystemInstallSerializer by inject()
+    private val databaseRecoverySource: DatabaseRecoverySource by inject()
     private var stagedByThisRun = false
 
     override suspend fun doWork(): Result =
@@ -278,6 +280,7 @@ class AutoUpdateWorker(
                     .filter { it.isPendingInstall }
                     .map { it.packageName }
                     .toSet()
+            if (databaseRecoverySource.isTemporarySession) return
             AndroidInstaller.cleanupOrphanedSessions(
                 context = applicationContext,
                 pendingPackages = pendingPackages,
