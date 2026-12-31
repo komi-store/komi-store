@@ -49,8 +49,21 @@ class DeveloperRepositoriesReleaseCheckTest {
             }
         }
 
+    @Test
+    fun onlyTheLastUpdatedReposOfALargeOwnerAreChecked() =
+        runBlocking {
+            val names = (1..130).map { "repo$it" }
+            withRepository(refused = emptySet(), names = names) { repository ->
+                val repos = repository.getDeveloperRepositories("acme").getOrThrow().repositories
+
+                assertEquals(names, repos.map { it.name })
+                assertEquals(names.take(100), repos.filter { it.hasReleases }.map { it.name })
+            }
+        }
+
     private suspend fun withRepository(
         refused: Set<String>,
+        names: List<String> = listOf("alpha", "beta"),
         block: suspend (DeveloperProfileRepositoryImpl) -> Unit,
     ) {
         val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
@@ -60,7 +73,9 @@ class DeveloperRepositoriesReleaseCheckTest {
                     val path = request.url.encodedPath
                     when {
                         path.endsWith("users/acme/repos") -> {
-                            respond("[${repoJson(1, "alpha")},${repoJson(2, "beta")}]", headers = jsonHeaders)
+                            val page = request.url.parameters["page"]!!.toInt()
+                            val repos = names.mapIndexed { index, name -> repoJson(index + 1L, name) }
+                            respond(repos.drop((page - 1) * 100).take(100).joinToString(",", "[", "]"), headers = jsonHeaders)
                         }
 
                         path.substringAfterLast('/') in refused -> {

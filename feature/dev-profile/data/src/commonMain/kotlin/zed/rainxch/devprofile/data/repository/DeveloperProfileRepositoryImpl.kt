@@ -272,10 +272,10 @@ class DeveloperProfileRepositoryImpl(
                     coroutineScope {
                         val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
                         val deferredResults =
-                            allRepos.map { repo ->
+                            allRepos.mapIndexed { index, repo ->
                                 async {
                                     semaphore.withPermit {
-                                        processRepository(repo, favoriteIds)
+                                        processRepository(repo, favoriteIds, isReleaseChecked = index < MAX_RELEASE_CHECKS)
                                     }
                                 }
                             }
@@ -304,6 +304,7 @@ class DeveloperProfileRepositoryImpl(
     private suspend fun processRepository(
         repo: GitHubRepoResponse,
         favoriteIds: Set<Long>,
+        isReleaseChecked: Boolean,
     ): ProcessedRepository {
         val installedApps = installedAppsRepository.getAppsByRepoId(repo.id)
         val isFavorite = favoriteIds.contains(repo.id)
@@ -311,10 +312,14 @@ class DeveloperProfileRepositoryImpl(
         var refusal: Exception? = null
         val info =
             try {
-                checkReleaseInfo(
-                    owner = repo.fullName.split("/")[0],
-                    repoName = repo.name,
-                )
+                if (isReleaseChecked) {
+                    checkReleaseInfo(
+                        owner = repo.fullName.split("/")[0],
+                        repoName = repo.name,
+                    )
+                } else {
+                    ReleaseInfo.EMPTY
+                }
             } catch (e: RateLimitException) {
                 refusal = e
                 ReleaseInfo.EMPTY
@@ -503,6 +508,9 @@ class DeveloperProfileRepositoryImpl(
     private companion object {
         const val OWNER = "DeveloperProfileRepository"
         const val CONTRIBUTIONS_HOST = "github-contributions-api.jogruber.de"
+
+        // A large organisation has more repos than the backend answers in a minute, and the list comes last updated first.
+        const val MAX_RELEASE_CHECKS = 100
     }
 }
 
