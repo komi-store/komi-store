@@ -577,6 +577,18 @@ class DefaultDownloadOrchestrator(
         }
     }
 
+    private fun goneAssetFailureCode(
+        outcome: AssetRefetchOutcome,
+        failure: AssetSourceGoneException,
+    ): FailureCode {
+        val needsSignIn = (outcome as? AssetRefetchOutcome.Unverifiable)?.failureCode == FailureCode.AuthRequired
+        return when {
+            outcome == AssetRefetchOutcome.Removed -> FailureCode.AssetExpired
+            failure.failureCode == FailureCode.AssetExpired && needsSignIn -> FailureCode.AuthRequired
+            else -> failure.failureCode
+        }
+    }
+
     private suspend fun handleGoneAsset(
         spec: DownloadSpec,
         scopedName: String,
@@ -589,13 +601,7 @@ class DefaultDownloadOrchestrator(
         val outcome = assetSourceRefetcher.refetchOutcome(spec)
         val refetchedRaw = (outcome as? AssetRefetchOutcome.Moved)?.spec ?: resolveTrackedReplacement(spec)
         if (refetchedRaw == null) {
-            val needsSignIn = (outcome as? AssetRefetchOutcome.Unverifiable)?.failureCode == FailureCode.AuthRequired
-            val code =
-                when {
-                    outcome == AssetRefetchOutcome.Removed -> FailureCode.AssetExpired
-                    failure.failureCode == FailureCode.AssetExpired && needsSignIn -> FailureCode.AuthRequired
-                    else -> failure.failureCode
-                }
+            val code = goneAssetFailureCode(outcome, failure)
             val reported = AssetSourceGoneException(failure.statusCode, failure.message.orEmpty(), code)
             retryViaAuthenticatedAssetApi(reported, spec, scopedName, identity, id)
             return spec

@@ -379,6 +379,23 @@ class ExternalImportSessionTest {
             }
         }
 
+    private fun scannerFor(singleCandidate: ExternalAppCandidate?): ExternalAppScanner =
+        object : ExternalAppScanner {
+            override suspend fun isPermissionGranted(): Boolean = true
+
+            override suspend fun visiblePackageCountEstimate() =
+                zed.rainxch.core.domain.system.VisiblePackageEstimate(
+                    visibleCount = 0,
+                    invisibleEstimate = 0,
+                    permissionGranted = true,
+                )
+
+            override suspend fun snapshot(): List<ExternalAppCandidate> = emptyList()
+
+            override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? =
+                singleCandidate?.takeIf { it.packageName == packageName }
+        }
+
     private suspend fun fixture(
         reporter: zed.rainxch.core.domain.diagnostics.DiagnosticReporter? = null,
         singleCandidate: ExternalAppCandidate? = null,
@@ -410,27 +427,11 @@ class ExternalImportSessionTest {
             object : StarredRepository by unsupported(StarredRepository::class.java) {
                 override fun getAllStarred() = flowOf(emptyList<zed.rainxch.core.domain.model.repository.StarredRepository>())
             }
-        val scanner =
-            object : ExternalAppScanner {
-                override suspend fun isPermissionGranted(): Boolean = true
-
-                override suspend fun visiblePackageCountEstimate() =
-                    zed.rainxch.core.domain.system.VisiblePackageEstimate(
-                        visibleCount = 0,
-                        invisibleEstimate = 0,
-                        permissionGranted = true,
-                    )
-
-                override suspend fun snapshot(): List<ExternalAppCandidate> = emptyList()
-
-                override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? =
-                    singleCandidate?.takeIf { it.packageName == packageName }
-            }
         val gateway = createInMemoryNetworkGateway(FakeMonotonicClock())
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val repository =
             ExternalImportRepositoryImpl(
-                scanner = scanner,
+                scanner = scannerFor(singleCandidate),
                 externalLinkDao = db.externalLinkDao,
                 installedAppDao = db.installedAppDao,
                 signingFingerprintDao = db.signingFingerprintDao,
