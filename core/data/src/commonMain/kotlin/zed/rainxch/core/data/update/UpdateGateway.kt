@@ -209,7 +209,7 @@ internal class UpdateGateway(
             "[UPDATE-CHECK] ${app.packageName}: matched=${finalDecision.matchedTarget?.release?.tagName} " +
                 "outcome=${finalDecision.result.availability}",
         )
-        return if (finalDecision.matchedTarget == null && !recordUnmatched) {
+        return if (finalDecision.matchedTarget == null && !recordUnmatched && !isOfferGone(app, effectiveBatch)) {
             storedResult(app)
         } else {
             commitOrRetry(
@@ -715,6 +715,22 @@ internal object WindowRegressionGuard {
             matchedReleaseId != null &&
             matchedReleaseId < storedReleaseId
     }
+}
+
+// Only asked when nothing in the list fits. The Details page lists fewer releases than a check reads, so a missing
+// release proves nothing unless the list also holds an older one.
+private fun isOfferGone(
+    app: InstalledAppEntity,
+    batch: ObservationBatch,
+): Boolean {
+    val offeredId = app.latestReleaseId
+    val isListed = batch.releases.any { it.tagName == app.latestVersion || (offeredId != null && it.id == offeredId) }
+    val isDeleted =
+        offeredId != null &&
+            batch.sourceProfile.idsAreMonotonic &&
+            batch.releases.any { (it.id ?: Long.MAX_VALUE) < offeredId }
+    val isUnwantedBeta = !app.includePreReleases && VersionMath.isPreReleaseTag(app.latestVersion)
+    return app.isUpdateAvailable && batch.releases.isNotEmpty() && (isListed || isDeleted || isUnwantedBeta)
 }
 
 private fun findStoredLatestRelease(

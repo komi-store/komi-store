@@ -53,7 +53,8 @@ interface InstalledAppsRepository {
     ): UpdateCheckResult
 
     // checkForUpdates on a release list the caller already read. A list older than the stored
-    // latest is read again from GitHub, and one without this app's release changes nothing.
+    // latest is read again from GitHub. One without a fitting release only takes the offered update
+    // back, and only when the list proves that it is gone or no longer wanted.
     suspend fun checkForUpdatesWithReleases(
         packageName: String,
         releases: List<GithubRelease>,

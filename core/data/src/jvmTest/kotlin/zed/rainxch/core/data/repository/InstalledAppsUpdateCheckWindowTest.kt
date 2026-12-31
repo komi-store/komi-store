@@ -888,6 +888,39 @@ class InstalledAppsUpdateCheckWindowTest {
             assertEquals("https://example.test/2.11.0/app.apk", row.latestAssetUrl)
         }
 
+    @Test
+    fun turning_pre_releases_off_takes_the_offered_beta_back_when_there_is_no_stable_release() =
+        withRepo { repo, db ->
+            val beta = testRelease(id = 212L, tag = "2.12.0-beta1", publishedAt = publishedAgo(1.hours), isPrerelease = true)
+            db.installedAppDao.insertApp(
+                testApp(packageName = PKG, installed = "2.10.0", installedCode = 210L)
+                    .withStoredLatest(beta)
+                    .copy(includePreReleases = false),
+            )
+
+            assertFalse(repo.checkForUpdatesWithReleases(PKG, listOf(beta)))
+
+            val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
+            assertFalse(row.isUpdateAvailable)
+            assertTrue(row.lastCheckedAt > 0L)
+        }
+
+    @Test
+    fun a_deleted_release_is_taken_back_when_the_list_reaches_past_it() =
+        withRepo { repo, db ->
+            fun notes(id: Long) = listOf(testAsset(id = id, name = "release-notes.txt"))
+
+            val deleted = testRelease(id = 300L, tag = "3.0.0", publishedAt = OCT_24)
+            val newer = testRelease(id = 400L, tag = "notes-4", publishedAt = OCT_26, assets = notes(4000L))
+            val older = testRelease(id = 200L, tag = "notes-2", publishedAt = OCT_1, assets = notes(2000L))
+            db.installedAppDao.insertApp(testApp(installed = "2.0.0", installedCode = 200L).withStoredLatest(deleted))
+
+            assertTrue(repo.checkForUpdatesWithReleases(PKG, listOf(newer)), "the list may just be too short")
+            assertFalse(repo.checkForUpdatesWithReleases(PKG, listOf(newer, older)))
+
+            assertFalse(assertNotNull(db.installedAppDao.getAppByPackage(PKG)).isUpdateAvailable)
+        }
+
     private fun publishedAgo(age: Duration): String = (Clock.System.now() - age).toString()
 
     private fun InstalledAppEntity.withStoredLatest(release: GithubRelease): InstalledAppEntity {
