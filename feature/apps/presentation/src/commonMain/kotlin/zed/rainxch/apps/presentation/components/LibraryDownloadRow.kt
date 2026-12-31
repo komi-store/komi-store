@@ -17,6 +17,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.icons.rounded.Pause
 import zed.rainxch.core.presentation.utils.formatFileSize
+import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apps_version_update
@@ -99,7 +100,10 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
         }
 
         DownloadStage.Failed -> {
-            val message = errorMessage ?: stringResource(Res.string.download_failed)
+            val message =
+                installFailureReason?.let { stringResource(it.messageResource) }
+                    ?: errorMessage
+                    ?: stringResource(Res.string.download_failed)
             stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
         }
 

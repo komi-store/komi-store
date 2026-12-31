@@ -9,6 +9,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.DownloadStagePhase
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.utils.VersionMath
@@ -67,7 +68,7 @@ internal fun transientDownloads(
             if (entry.stage !in cardStages) return@filter false
             val hasRow = key in knownPackages
             if (hasRow) {
-                entry.stage in takeoverStages
+                entry.takesOverRow(takeoverStages)
             } else {
                 !(entry.stage in adoptedSuppressionStages && installedApps.any { matchesAdoptedInstall(entry, it) })
             }
@@ -80,9 +81,13 @@ internal fun hiddenRowPackages(
     takeoverStages: Set<DownloadStage> = rowTakeoverStages,
 ): Set<String> =
     snapshot
-        .filter { (key, entry) -> key in knownPackages && entry.stage in takeoverStages }
+        .filter { (key, entry) -> key in knownPackages && entry.takesOverRow(takeoverStages) }
         .keys
         .toSet()
+
+// A failed install keeps the row: its Install or Update button is the retry, and its file stays.
+private fun OrchestratedDownload.takesOverRow(takeoverStages: Set<DownloadStage>): Boolean =
+    stage in takeoverStages && installFailureReason == null
 
 internal fun resolveRowUpdateState(
     app: InstalledAppUi,
@@ -93,8 +98,9 @@ internal fun resolveRowUpdateState(
 ): UpdateState =
     when {
         hasActiveLocalJob -> existingState
-        entry != null -> mirroredUpdateState(entry.stage, entry.errorMessage, failedFallback)
+        entry != null -> mirroredUpdateState(entry.stage, entry.errorMessage, failedFallback, entry.installFailureReason)
         existingState is UpdateState.CheckingUpdate -> existingState
+        existingState is UpdateState.Error && existingState.installFailureReason != null -> UpdateState.Idle
         existingState is UpdateState.Error && (app.isUpdateAvailable || app.isPendingInstall) -> existingState
         else -> UpdateState.Idle
     }
@@ -191,10 +197,11 @@ internal fun mirroredUpdateState(
     stage: DownloadStage,
     errorMessage: String?,
     failedFallback: String,
+    installFailureReason: InstallFailureReason? = null,
 ): UpdateState =
     when (stage.phase) {
         DownloadStagePhase.Live -> UpdateState.Downloading
         DownloadStagePhase.Installing -> UpdateState.Installing
         DownloadStagePhase.Resting -> UpdateState.Idle
-        DownloadStagePhase.Failed -> UpdateState.Error(errorMessage ?: failedFallback)
+        DownloadStagePhase.Failed -> UpdateState.Error(errorMessage ?: failedFallback, installFailureReason)
     }

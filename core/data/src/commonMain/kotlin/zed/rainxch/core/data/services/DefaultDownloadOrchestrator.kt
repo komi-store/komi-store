@@ -44,6 +44,7 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
+import zed.rainxch.core.domain.model.installation.isParkedBuildOutdated
 import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
@@ -59,6 +60,7 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.DownloadStagePhase
 import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
@@ -73,6 +75,8 @@ import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
 import zed.rainxch.core.domain.system.SystemInstallReconcileResult
 import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.system.installFailureReason
+import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.utils.AssetFileName
 import zed.rainxch.core.domain.utils.VersionMath
 import java.io.File
@@ -137,23 +141,76 @@ class DefaultDownloadOrchestrator(
             entry.stage == DownloadStage.Queued || entry.stage == DownloadStage.Downloading
         }
 
-    override fun reportInstallFailure(
+    // The result can come long after the entry was dismissed, or in a new process, so the row's
+    // waiting file stands in for a missing entry.
+    override suspend fun reportInstallFailure(
         packageName: String,
         reason: InstallFailureReason,
         detail: String?,
     ) {
-        _downloads.update { state ->
-            val current = state[packageName] ?: return@update state
-            state + (
-                packageName to
-                    current.copy(
-                        stage = DownloadStage.Failed,
-                        installFailureReason = reason,
-                        errorMessage = detail ?: current.errorMessage,
-                    )
-            )
+        val row = returnToWaiting(packageName)
+        stateMutex.withLock {
+            _downloads.update { state ->
+                val waiting =
+                    state[packageName]
+                        ?: state.values.firstOrNull { it.filePath != null && it.filePath == row?.pendingInstallFilePath }
+                        ?: row?.toWaitingDownload()
+                        ?: return@update state
+                val isDownloading =
+                    waiting.stage.phase == DownloadStagePhase.Live || waiting.stage == DownloadStage.Paused
+                if (isDownloading) return@update state
+                state - waiting.packageName + (
+                    packageName to
+                        waiting.copy(
+                            packageName = packageName,
+                            stage = DownloadStage.Failed,
+                            installOutcome = null,
+                            installFailureReason = reason,
+                            errorMessage = detail,
+                        )
+                )
+            }
         }
     }
+
+    override suspend fun reportInstallCancelled(packageName: String) {
+        returnToWaiting(packageName)
+        finishMemoryRollback(packageName, _downloads.value[packageName], memoryCandidate = true)
+    }
+
+    private suspend fun returnToWaiting(packageName: String): InstalledApp? {
+        val row = tryNonCancel { installedAppsRepository.getAppByPackage(packageName) }
+        if (row?.pendingInstallStartedAt == null) return row
+        val waiting = row.copy(pendingInstallStartedAt = null)
+        tryNonCancel { installedAppsRepository.updateApp(waiting) }
+        return waiting
+    }
+
+    private fun InstalledApp.toWaitingDownload(): OrchestratedDownload? =
+        pendingInstallFilePath?.let { path ->
+            OrchestratedDownload(
+                id = generateId(),
+                packageName = packageName,
+                repoOwner = repoOwner,
+                repoName = repoName,
+                repoId = repoId,
+                sourceHost = sourceHost,
+                repoOwnerAvatarUrl = repoOwnerAvatarUrl,
+                repoDescription = repoDescription,
+                displayAppName = appName,
+                assetName = pendingInstallAssetName ?: File(path).name,
+                assetSize = latestAssetSize?.takeUnless { isParkedBuildOutdated } ?: 0L,
+                assetId = pendingInstallAssetId ?: 0L,
+                assetDigest = pendingInstallAssetDigest,
+                downloadUrl = latestAssetUrl?.takeUnless { isParkedBuildOutdated }.orEmpty(),
+                releaseTag = pendingInstallVersion.orEmpty(),
+                releaseId = pendingInstallReleaseId,
+                filePath = path,
+                installPolicy = InstallPolicy.DeferUntilUserAction,
+                stage = DownloadStage.AwaitingInstall,
+                progressPercent = 100,
+            )
+        }
 
     override suspend fun enqueue(spec: DownloadSpec): String {
         val id = generateId()
@@ -873,7 +930,7 @@ class DefaultDownloadOrchestrator(
                     .onFailure { Logger.w(it) { "Orchestrator: failed to clear pending for ${spec.packageName}" } }
             }
             Logger.e(t) { "Orchestrator: install failed for ${spec.packageName}" }
-            markFailed(spec.packageName, t.message, onlyId = id)
+            markFailed(spec.packageName, t.message, onlyId = id, reason = t.installFailureReason)
         } finally {
             inFlightInstalls -= spec.packageName
         }
@@ -1847,7 +1904,9 @@ class DefaultDownloadOrchestrator(
     ): InstallOutcome? {
         val entryId = _downloads.value[packageName]?.id
         inFlightInstalls += packageName
-        updateEntry(packageName) { it.copy(stage = DownloadStage.Installing) }
+        updateEntry(packageName) {
+            it.copy(stage = DownloadStage.Installing, installFailureReason = null, errorMessage = null)
+        }
         var delegated = false
         return try {
             if (blockStandaloneInstallIfGateFails(packageName, filePath, entry, entryId)) {
@@ -1868,7 +1927,7 @@ class DefaultDownloadOrchestrator(
         } catch (t: Throwable) {
             if (!delegated) systemInstallSerializer.markCompleted(packageName)
             Logger.e(t) { "Orchestrator: standalone install failed for $packageName" }
-            if (entryId != null) markFailed(packageName, t.message, onlyId = entryId)
+            reportInstallFailure(packageName, t.installFailureReason, t.message)
             null
         } finally {
             inFlightInstalls -= packageName
@@ -2125,12 +2184,20 @@ class DefaultDownloadOrchestrator(
         packageName: String,
         message: String?,
         onlyId: String? = null,
+        reason: InstallFailureReason? = null,
     ) {
         stateMutex.withLock {
             _downloads.update { state ->
                 val current = state[packageName] ?: return@update state
                 if (onlyId != null && current.id != onlyId) return@update state
-                state + (packageName to current.copy(stage = DownloadStage.Failed, errorMessage = message))
+                state + (
+                    packageName to
+                        current.copy(
+                            stage = DownloadStage.Failed,
+                            errorMessage = message,
+                            installFailureReason = reason,
+                        )
+                )
             }
         }
     }

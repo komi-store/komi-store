@@ -735,6 +735,13 @@
     <string name="import_failed">Import failed: %1$s</string>
     <string name="update_package_mismatch">Package mismatch: the APK is %1$s, but the installed app is %2$s. Update blocked.</string>
     <string name="update_signing_key_mismatch">Signing key mismatch: the update was signed by a different developer. Update blocked.</string>
+    <string name="install_failed_conflict">The install conflicts with an app already on this device, often the same app from another source.</string>
+    <string name="install_failed_storage">Not enough free storage for the install. Free up some space and try again.</string>
+    <string name="install_failed_incompatible">This app doesn't work on this device or its Android version.</string>
+    <string name="install_failed_blocked">Android or another app on this device blocked the install.</string>
+    <string name="install_failed_invalid">Android didn't accept the file. It may be damaged, or older than the installed version.</string>
+    <string name="install_failed_permission">Allow Komi Store to install unknown apps in the Android settings, then try again.</string>
+    <string name="install_failed_unknown">The app couldn't be installed. Try again.</string>
 
 
     <string name="scrollbar_option_title">Scrollbar</string>

@@ -142,7 +142,10 @@ class PackageInstallerSessionReceiver :
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
                 // User cancelled confirmation: keep the parked APK and pending state without error.
                 Logger.i { "PackageInstallerSessionReceiver: session=$sessionId aborted by user for $packageName" }
-                packageName?.let { serializer?.markCompleted(it) }
+                packageName?.let { pkg ->
+                    serializer?.markCompleted(pkg)
+                    orchestrator?.reportInstallCancelled(pkg)
+                }
             }
 
             else -> {

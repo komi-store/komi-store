@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.system.SystemArchitecture
+import zed.rainxch.core.domain.system.InstallFailedException
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
@@ -60,7 +62,10 @@ class AndroidInstaller(
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             context.startActivity(intent)
-            throw IllegalStateException("Please enable 'Install unknown apps' for this app in Settings and try again.")
+            throw InstallFailedException(
+                InstallFailureReason.PERMISSION,
+                "Please enable 'Install unknown apps' for this app in Settings and try again.",
+            )
         }
     }
 
@@ -325,7 +330,10 @@ class AndroidInstaller(
                         .getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                         .orEmpty()
                         .ifBlank { "unknown error" }
-                error("PackageInstaller failed (status=$status): $message")
+                throw InstallFailedException(
+                    PackageInstallerSessionReceiver.mapPackageInstallerFailureReason(status),
+                    "PackageInstaller failed (status=$status): $message",
+                )
             }
         }
     }

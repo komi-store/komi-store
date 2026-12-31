@@ -27,9 +27,11 @@ interface DownloadOrchestrator {
 
     fun hasActiveUserDownload(): Boolean = false
 
-    fun reportInstallFailure(
+    suspend fun reportInstallFailure(
         packageName: String,
         reason: InstallFailureReason,
         detail: String? = null,
     ) = Unit
+
+    suspend fun reportInstallCancelled(packageName: String) = Unit
 }

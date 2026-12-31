@@ -510,7 +510,10 @@ class AutoUpdateWorker(
     // An entry that still waits for the replaced file would hand a missing file to the next install.
     private fun dismissEntryWithoutFile(packageName: String) {
         val orchestrator = getKoin().getOrNull<DownloadOrchestrator>() ?: return
-        val waiting = orchestrator.downloads.value[packageName]?.takeIf { it.stage == DownloadStage.AwaitingInstall }
+        val waiting =
+            orchestrator.downloads.value[packageName]?.takeIf {
+                it.stage == DownloadStage.AwaitingInstall || it.installFailureReason != null
+            }
         val waitingPath = waiting?.filePath
         if (waitingPath != null && !File(waitingPath).exists()) orchestrator.dismiss(packageName)
     }

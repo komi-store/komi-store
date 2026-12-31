@@ -24,6 +24,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuTone
 import zed.rainxch.core.presentation.icons.automirrored.rounded.OpenInNew
 import zed.rainxch.core.presentation.icons.rounded.DeleteOutline
 import zed.rainxch.core.presentation.icons.rounded.LinkOff
+import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.advanced_settings_open
@@ -103,7 +104,8 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
     val app = installedApp
     return when {
         updateState is UpdateState.Error -> {
-            stringResource(Res.string.error_with_message, updateState.message) to LibraryStatusTone.Error
+            val message = updateState.installFailureReason?.let { stringResource(it.messageResource) } ?: updateState.message
+            stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
         }
 
         updateState is UpdateState.CheckingUpdate -> {

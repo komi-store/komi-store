@@ -22,6 +22,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
+import zed.rainxch.core.domain.system.InstallFailedException
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import java.io.File
@@ -263,13 +265,14 @@ class AndroidInstallerSessionTest {
 
                 deliverSessionBroadcast(
                     Intent(PackageInstallerSessionReceiver.ACTION_SESSION_INSTALL_RESULT)
-                        .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED)
-                        .putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "user cancelled")
+                        .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_STORAGE)
+                        .putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "no space")
                         .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId),
                 )
 
-                val error = assertFailsWith<IllegalStateException> { withTimeout(3_000L) { installJob.await() } }
-                assertTrue(error.message.orEmpty().contains("user cancelled"))
+                val error = assertFailsWith<InstallFailedException> { withTimeout(3_000L) { installJob.await() } }
+                assertEquals(InstallFailureReason.STORAGE, error.reason)
+                assertTrue(error.message.orEmpty().contains("no space"))
                 assertFalse(PackageInstallerSessionRegistry.isTracked(sessionId))
             }
         }

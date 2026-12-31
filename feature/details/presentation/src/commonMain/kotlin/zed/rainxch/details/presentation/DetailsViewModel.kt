@@ -83,11 +83,13 @@ import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStagePhase
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.domain.utils.AssetFilter
@@ -100,6 +102,7 @@ import zed.rainxch.core.domain.utils.platforms
 import zed.rainxch.core.domain.utils.toDiscoveryPlatform
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.daysSinceIso
+import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.details.domain.model.ApkValidationResult
 import zed.rainxch.details.domain.model.FingerprintCheckResult
@@ -303,6 +306,9 @@ class DetailsViewModel(
         }
 
     private var currentAssetName: String? = null
+
+    // The app whose install this page handed to the system; its result arrives later.
+    private var handedOffPackage: String? = null
     private val releaseWindowGate = ReleaseWindowGate()
     private var initialLoadJob: Job? = null
 
@@ -375,6 +381,7 @@ class DetailsViewModel(
 
     init {
         observeOrchestratorForDisplay()
+        observeHandedOffInstall()
         observeAutoTranslateSetting()
         observeReviewChanges()
     }
@@ -2476,6 +2483,7 @@ class DetailsViewModel(
                     logger.error("Install after override failed: ${t.message}")
                     _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE, installError = t.message)
                     currentAssetName = null
+                    showInstallFailure(t.installFailureReason)
                 }
             }
     }
@@ -2588,6 +2596,7 @@ class DetailsViewModel(
                         tag = payload.releaseTag,
                         result = Error(t.message),
                     )
+                    showInstallFailure(t.installFailureReason)
                 }
             }
     }
@@ -2720,6 +2729,27 @@ class DetailsViewModel(
                     if (entry != null && entry.installPolicy == InstallPolicy.SaveOnly) reportSavedArchive(entry)
                 }
         }
+    }
+
+    private fun observeHandedOffInstall() {
+        sceneScope.launch {
+            downloadOrchestrator.downloads.collect { downloads ->
+                val entry = handedOffPackage?.let { downloads[it] } ?: return@collect
+                val reason = entry.installFailureReason ?: return@collect
+                handedOffPackage = null
+                appendLog(
+                    assetName = entry.assetName,
+                    size = entry.assetSize,
+                    tag = entry.releaseTag,
+                    result = Error(entry.errorMessage),
+                )
+                showInstallFailure(reason)
+            }
+        }
+    }
+
+    private suspend fun showInstallFailure(reason: InstallFailureReason) {
+        _events.send(DetailsEvent.OnMessage(getString(reason.messageResource)))
     }
 
     private fun mirrorOrchestratorStage(entry: OrchestratedDownload?) {
@@ -2911,6 +2941,7 @@ class DetailsViewModel(
                 tag = payload.releaseTag,
                 result = Error(t.message),
             )
+            showInstallFailure(t.installFailureReason)
         }
     }
 
@@ -2943,6 +2974,7 @@ class DetailsViewModel(
                 isCompleted = isCompleted,
             )
         }
+        if (!isCompleted) handedOffPackage = _state.value.installedApp?.packageName
         if (isCompleted && _state.value.signingKeyWarning == null) {
             downloadOrchestrator.dismiss(packageKey)
         }
@@ -2963,7 +2995,7 @@ class DetailsViewModel(
         )
     }
 
-    private fun handleFailedOrchestratorStage(
+    private suspend fun handleFailedOrchestratorStage(
         packageKey: String,
         entry: OrchestratedDownload,
         payload: DetailsInstallPayload,
@@ -2981,6 +3013,7 @@ class DetailsViewModel(
             result = Error(entry.errorMessage),
         )
         downloadOrchestrator.dismiss(packageKey)
+        entry.installFailureReason?.let { showInstallFailure(it) }
     }
 
     private suspend fun installAsset(
@@ -3231,6 +3264,10 @@ class DetailsViewModel(
         val hadSameParkedFile =
             existingBeforeInstall?.isPendingInstall == true &&
                 existingBeforeInstall.pendingInstallFilePath == filePath
+        // Left in place, an earlier failure would hide the next one with the same reason.
+        if (downloadOrchestrator.downloads.value[gatePkg]?.installFailureReason != null) {
+            downloadOrchestrator.dismiss(gatePkg)
+        }
         val handoffStartedAt = nowEpochMs()
         systemInstallSerializer.awaitFreeAndMarkPending(gatePkg, timeoutMs = 0L)
         saveInstalledAppToDatabase(
@@ -3263,6 +3300,7 @@ class DetailsViewModel(
                 isFirstInstall = existingBeforeInstall == null,
             )
         } else {
+            handedOffPackage = gatePkg
             refreshInstalledAppSnapshot(gatePkg)
         }
     }

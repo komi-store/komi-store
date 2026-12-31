@@ -1,5 +1,7 @@
 package zed.rainxch.apps.presentation.model
 
+import zed.rainxch.core.domain.system.InstallFailureReason
+
 sealed class UpdateState {
     data object Idle : UpdateState()
 
@@ -13,5 +15,6 @@ sealed class UpdateState {
 
     data class Error(
         val message: String,
+        val installFailureReason: InstallFailureReason? = null,
     ) : UpdateState()
 }
