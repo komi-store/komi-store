@@ -168,8 +168,10 @@ class SearchConcurrencyAndNoticeTest {
         }
 
     @Test
-    fun searchViewModelSurfacesGatewayAccessNoticeAndAutoClearsOnRecovery() =
+    fun aSearchTheGatewayRefusedRunsAgainAfterSigningInOrRecovery() =
         runBlocking {
+            val searchCalls = AtomicInteger(0)
+            var isRefusing = true
             val statusFlow = MutableStateFlow(GatewayUiStatus(isAnonymousDirectRestricted = true))
             val observer =
                 object : GatewayStatusObserver {
@@ -188,9 +190,19 @@ class SearchConcurrencyAndNoticeTest {
                         source: SearchSource,
                     ): Flow<PaginatedDiscoveryRepositories> =
                         flow {
-                            throw GatewayAccessDeniedException(
-                                notice = GatewayAccessNotice.AuthRequired,
-                                failureCode = FailureCode.AuthRequired,
+                            searchCalls.incrementAndGet()
+                            if (isRefusing) {
+                                throw GatewayAccessDeniedException(
+                                    notice = GatewayAccessNotice.AuthRequired,
+                                    failureCode = FailureCode.AuthRequired,
+                                )
+                            }
+                            emit(
+                                PaginatedDiscoveryRepositories(
+                                    repos = listOf(sampleRepo(1L)),
+                                    hasMore = false,
+                                    nextPageIndex = 2,
+                                ),
                             )
                         }
 
@@ -213,23 +225,32 @@ class SearchConcurrencyAndNoticeTest {
                 }
                 assertEquals(GatewayAccessNotice.AuthRequired, vm.state.value.accessNotice)
 
+                // The sign-in screen covers Search, so the search waits until Search is back.
+                vm.onSceneInvisible()
+                isRefusing = false
                 loggedInFlow.value = true
                 withTimeout(5_000L) {
                     while (vm.state.value.accessNotice != null) delay(10L)
                 }
-                assertNull(vm.state.value.accessNotice)
+                delay(80L)
+                assertEquals(1, searchCalls.get())
 
+                vm.onSceneVisible()
+                withTimeout(5_000L) { vm.state.first { !it.isLoading && it.repositories.size == 1 } }
+                assertEquals(2, searchCalls.get())
+
+                isRefusing = true
                 loggedInFlow.value = false
                 vm.onAction(SearchAction.Retry)
                 withTimeout(5_000L) {
                     while (vm.state.value.accessNotice !is GatewayAccessNotice.AuthRequired) delay(10L)
                 }
 
+                isRefusing = false
                 statusFlow.value = GatewayUiStatus(isAnonymousDirectRestricted = false)
-                withTimeout(5_000L) {
-                    while (vm.state.value.accessNotice != null) delay(10L)
-                }
+                withTimeout(5_000L) { vm.state.first { !it.isLoading && it.repositories.size == 1 } }
                 assertNull(vm.state.value.accessNotice)
+                assertEquals(4, searchCalls.get())
             } finally {
                 collectJob.cancel()
                 store.clear()
