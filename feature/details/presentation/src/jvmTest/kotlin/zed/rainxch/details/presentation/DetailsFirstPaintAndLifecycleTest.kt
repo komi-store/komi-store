@@ -439,6 +439,7 @@ class DetailsFirstPaintAndLifecycleTest {
                     }
                 assertNotNull(previewState.primaryAsset, "CTA slot must light up from /releases/latest preview")
                 assertTrue(previewState.areSectionsPending, "Full sections must still be pending before list returns")
+                assertFalse(previewState.sectionsLoad.showsCard, "A normal load must not show the card")
                 assertNull(previewState.readmeMarkdown)
                 assertNull(previewState.stats)
 

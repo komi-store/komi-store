@@ -16,8 +16,17 @@ class SectionsLoadTest {
     }
 
     @Test
-    fun loading_blocks_another_request_and_keeps_the_card() {
+    fun automatic_load_shows_no_card() {
         val load = SectionsLoad().begin()
+
+        assertEquals(SectionsLoadPhase.Loading, load.phase)
+        assertFalse(load.showsCard)
+        assertFalse(load.copy(readmeFailed = true).showsCard)
+    }
+
+    @Test
+    fun requested_load_blocks_another_request_and_keeps_the_card() {
+        val load = SectionsLoad().begin(isRequested = true)
 
         assertEquals(SectionsLoadPhase.Loading, load.phase)
         assertFalse(load.canStart)

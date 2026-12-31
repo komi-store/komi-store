@@ -4481,7 +4481,7 @@ class DetailsViewModel(
         _state.update {
             it.copy(
                 areSectionsPending = true,
-                sectionsLoad = it.sectionsLoad.begin(),
+                sectionsLoad = it.sectionsLoad.begin(isRequested = true),
             )
         }
         val job =
