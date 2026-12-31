@@ -1577,4 +1577,40 @@ class InstalledAppUpdatesTest {
         assertEquals(null, crossRelease.latestReleasePublishedAt)
         assertEquals(false, base.copy(isUpdateAvailable = true, updateCheckEnabled = false).hasActualUpdate())
     }
+
+    @Test
+    fun a_waiting_file_hides_the_update_only_while_it_is_the_build_on_offer() {
+        val digestA = "sha256:" + "a".repeat(64)
+        val digestB = "sha256:" + "b".repeat(64)
+        val parked =
+            app(installedVersion = "1.0.0", latestVersion = "2.0.0").copy(
+                isUpdateAvailable = true,
+                isPendingInstall = true,
+                latestAssetName = "app.apk",
+                pendingInstallVersion = "v2.0.0",
+                pendingInstallAssetName = "app.apk",
+            )
+        assertEquals(false, parked.hasActualUpdate())
+        assertEquals(false, parked.copy(pendingInstallVersion = null).hasActualUpdate())
+
+        val newerOnOffer = parked.copy(latestVersion = "2.1.0")
+        assertEquals(true, newerOnOffer.hasActualUpdate())
+        assertEquals(false, newerOnOffer.copy(updateCheckEnabled = false).hasActualUpdate())
+        assertEquals(false, newerOnOffer.copy(installedVersion = "").hasActualUpdate())
+        assertEquals(
+            false,
+            newerOnOffer
+                .copy(
+                    pendingInstallReleasePublishedAt = "2026-12-20T00:00:00Z",
+                    latestReleasePublishedAt = "2026-12-01T00:00:00Z",
+                ).hasActualUpdate(),
+        )
+
+        val rebuilt = parked.copy(pendingInstallAssetDigest = digestA, latestAssetDigest = digestB)
+        assertEquals(true, rebuilt.hasActualUpdate())
+        assertEquals(false, rebuilt.copy(latestAssetDigest = digestA, pendingInstallAssetId = 1L, latestAssetId = 2L).hasActualUpdate())
+        assertEquals(false, rebuilt.copy(detectAssetRebuildsInRelease = false).hasActualUpdate())
+        assertEquals(false, rebuilt.copy(latestAssetName = "app-arm64.apk").hasActualUpdate())
+        assertEquals(true, parked.copy(pendingInstallAssetId = 1L, latestAssetId = 2L).hasActualUpdate())
+    }
 }

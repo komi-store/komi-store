@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,6 +27,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -49,6 +51,7 @@ import zed.rainxch.core.domain.system.ApkInspector
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
@@ -67,7 +70,10 @@ import zed.rainxch.details.domain.repository.ReadmePath
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
+import zed.rainxch.details.presentation.model.LogResult
 import java.lang.reflect.Proxy
+import java.util.Queue
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.reflect.KClass
@@ -127,6 +133,48 @@ class DetailsApkGateTest {
                 assertTrue(spec.enforceTargetPackage)
                 assertNotNull(warned.downgradeWarning)
                 assertEquals(0, env.installCalls.get())
+
+                env.downloads.update { state ->
+                    state.mapValues { (_, entry) -> entry.copy(gateConflict = ApkInstallDecision.VersionCodeDowngrade(500L, 400L)) }
+                }
+                env.vm.onAction(DetailsAction.OnDismissDowngradeWarning)
+                assertTrue("com.acme.demo" in env.dismissed, "a declined download must not fail later")
+            } finally {
+                collectJob.cancel()
+                env.store.clear()
+            }
+        }
+
+    @Test
+    fun aFailureOfAHandedOffInstallReachesThePage() =
+        runBlocking {
+            val existing = sampleInstalledApp(pkg = "com.acme.demo", version = "v1.0.0", code = 100L, isUpdate = true)
+            val env =
+                buildEnv(
+                    installed = existing,
+                    apkInfo = ApkPackageInfo("com.acme.demo", "2.0.0", 200L, "Demo", null),
+                    packageMismatchOnUpdate = false,
+                    installOutcome = InstallOutcome.DELEGATED_TO_SYSTEM,
+                )
+            val collectJob = launch { env.vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { env.vm.state.first { it.selectedRelease != null && it.installedApp != null } }
+                env.vm.onAction(DetailsAction.UpdateApp)
+                withTimeout(5_000L) { env.vm.state.first { st -> st.installLogs.any { it.result == LogResult.Updated } } }
+
+                env.downloads.update { state ->
+                    state.mapValues { (_, entry) ->
+                        entry.copy(
+                            stage = DownloadStage.Failed,
+                            installFailureReason = InstallFailureReason.STORAGE,
+                            errorMessage = "no space",
+                        )
+                    }
+                }
+
+                val failed =
+                    withTimeout(5_000L) { env.vm.state.first { st -> st.installLogs.any { it.result is LogResult.Error } } }
+                assertTrue(failed.installLogs.any { it.result == LogResult.Error("no space") })
             } finally {
                 collectJob.cancel()
                 env.store.clear()
@@ -139,6 +187,8 @@ class DetailsApkGateTest {
         val enqueuedSpec: CompletableDeferred<DownloadSpec>,
         val installInvoked: CompletableDeferred<Unit>,
         val installCalls: AtomicInteger,
+        val downloads: MutableStateFlow<Map<String, OrchestratedDownload>>,
+        val dismissed: Queue<String>,
     )
 
     private fun buildEnv(
@@ -146,6 +196,7 @@ class DetailsApkGateTest {
         apkInfo: ApkPackageInfo,
         packageMismatchOnUpdate: Boolean,
         releaseTag: String = "v2.0.0",
+        installOutcome: InstallOutcome = InstallOutcome.COMPLETED,
     ): TestEnv {
         val enqueuedSpec = CompletableDeferred<DownloadSpec>()
         val installInvoked = CompletableDeferred<Unit>()
@@ -176,10 +227,11 @@ class DetailsApkGateTest {
                     }
                 }
             }
-        val orchestrator = stubOrchestrator(downloadFlow, enqueuedSpec, lastSpec)
-        val installer = stubInstaller(installCalls, installInvoked)
+        val dismissed = ConcurrentLinkedQueue<String>()
+        val orchestrator = stubOrchestrator(downloadFlow, enqueuedSpec, lastSpec, dismissed)
+        val installer = stubInstaller(installCalls, installInvoked, installOutcome)
         val (vm, store) = createViewModel(installedRepo, installManager, orchestrator, installer, releaseTag)
-        return TestEnv(vm, store, enqueuedSpec, installInvoked, installCalls)
+        return TestEnv(vm, store, enqueuedSpec, installInvoked, installCalls, downloadFlow, dismissed)
     }
 
     private fun createViewModel(
@@ -321,6 +373,7 @@ class DetailsApkGateTest {
         flow: MutableStateFlow<Map<String, OrchestratedDownload>>,
         enqueuedSpec: CompletableDeferred<DownloadSpec>,
         lastSpec: AtomicReference<DownloadSpec?>,
+        dismissed: Queue<String>,
     ): DownloadOrchestrator =
         object : DownloadOrchestrator {
             override val downloads: StateFlow<Map<String, OrchestratedDownload>> = flow
@@ -364,12 +417,15 @@ class DetailsApkGateTest {
 
             override suspend fun installPending(packageName: String) = null
 
-            override fun dismiss(packageName: String) = Unit
+            override fun dismiss(packageName: String) {
+                dismissed += packageName
+            }
         }
 
     private fun stubInstaller(
         installCalls: AtomicInteger,
         installInvoked: CompletableDeferred<Unit>,
+        installOutcome: InstallOutcome,
     ): Installer =
         Proxy.newProxyInstance(Installer::class.java.classLoader, arrayOf(Installer::class.java)) { _, method, args ->
             when (method.name) {
@@ -396,7 +452,7 @@ class DetailsApkGateTest {
                 "install" -> {
                     installCalls.incrementAndGet()
                     installInvoked.complete(Unit)
-                    InstallOutcome.COMPLETED
+                    installOutcome
                 }
 
                 else -> {

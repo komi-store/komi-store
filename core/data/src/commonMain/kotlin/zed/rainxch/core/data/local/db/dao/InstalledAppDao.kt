@@ -18,9 +18,11 @@ interface InstalledAppDao {
     @Query("SELECT * FROM installed_apps ORDER BY installedAt DESC")
     fun getAllInstalledApps(): Flow<List<InstalledAppEntity>>
 
+    // Includes rows with a file waiting to be installed: whether that file is still the build on offer
+    // takes a version comparison, which InstalledApp.hasActualUpdate does.
     @Query(
         "SELECT * FROM installed_apps " +
-            "WHERE isUpdateAvailable = 1 AND updateCheckEnabled = 1 AND isPendingInstall = 0 " +
+            "WHERE isUpdateAvailable = 1 AND updateCheckEnabled = 1 " +
             "ORDER BY lastCheckedAt DESC",
     )
     fun getAppsWithUpdates(): Flow<List<InstalledAppEntity>>
@@ -39,11 +41,6 @@ interface InstalledAppDao {
 
     @Query("SELECT * FROM installed_apps WHERE repoId = :repoId ORDER BY installedAt DESC")
     fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledAppEntity>>
-
-    @Query(
-        "SELECT COUNT(*) FROM installed_apps WHERE isUpdateAvailable = 1 AND updateCheckEnabled = 1 AND isPendingInstall = 0",
-    )
-    fun getUpdateCount(): Flow<Int>
 
     @Upsert
     suspend fun insertApp(app: InstalledAppEntity)

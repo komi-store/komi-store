@@ -45,8 +45,9 @@ class DefaultSystemInstallSerializer : SystemInstallSerializer {
         }
     }
 
+    // Results can arrive late, when another package already holds the slot.
     override fun markCompleted(packageName: String) {
-        pending.value = null
+        val _ = pending.compareAndSet(packageName, null)
     }
 
     // Only clear the gate if this package is still the holder. A stale reconciliation pass must

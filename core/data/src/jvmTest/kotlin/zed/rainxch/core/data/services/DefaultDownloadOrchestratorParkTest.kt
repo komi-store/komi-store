@@ -379,6 +379,56 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals(0, installer.installCalls)
         }
 
+    @Test
+    fun a_silent_downgrade_keeps_its_file_and_waits_for_an_answer() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked = trackedRow().copy(installedVersionCode = 9_999L)
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+            val entry = orchestrator.settle(InstallPolicy.AlwaysInstall)
+
+            assertEquals(DownloadStage.AwaitingInstall, entry.stage)
+            assertEquals(parkedPath, entry.filePath)
+            assertEquals(ApkInstallDecision.VersionCodeDowngrade(9_999L, 3041L), entry.gateConflict)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+            assertEquals(0, installer.installCalls)
+
+            orchestrator.downgradeToDeferred("net.cozic.joplin")
+
+            val left = orchestrator.downloads.value.getValue("net.cozic.joplin")
+            assertEquals(DownloadStage.Failed, left.stage)
+            assertEquals(entry.gateConflict, left.gateConflict, "the Library words the refusal from the conflict")
+            assertNull(left.errorMessage)
+        }
+
+    @Test
+    fun a_waiting_older_version_keeps_its_file_when_it_is_refused() =
+        runBlocking {
+            val waitingFile = File.createTempFile("komi-older-", ".apk")
+            try {
+                val repository = FakeInstalledAppsRepository()
+                repository.tracked =
+                    trackedRow().copy(
+                        installedVersionCode = 9_999L,
+                        isPendingInstall = true,
+                        pendingInstallFilePath = waitingFile.absolutePath,
+                    )
+                val installer = SettlingInstaller(InstallOutcome.COMPLETED)
+                val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+                assertNull(orchestrator.installPending("net.cozic.joplin"))
+
+                assertEquals(0, installer.installCalls)
+                assertTrue(waitingFile.exists())
+                assertTrue(repository.pendingStatusWrites.isEmpty())
+                assertTrue(repository.pendingInstallFilePathWrites.isEmpty())
+            } finally {
+                waitingFile.delete()
+            }
+        }
+
     private fun assertHandedBack(extractor: InstallerInfoExtractor) =
         runBlocking {
             val repository = FakeInstalledAppsRepository()

@@ -86,6 +86,8 @@ import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStagePhase
+import zed.rainxch.core.domain.system.InstallFailedException
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
@@ -94,6 +96,7 @@ import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
 import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.system.installFailureReason
 import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
@@ -104,6 +107,8 @@ import zed.rainxch.core.presentation.utils.CoalescedProgressDispatcher
 import zed.rainxch.core.presentation.utils.DEFAULT_PROGRESS_COALESCE_WINDOW_MS
 import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
 import zed.rainxch.core.presentation.utils.formatFileSize
+import zed.rainxch.core.presentation.utils.messageResource
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.io.File
@@ -1690,7 +1695,7 @@ class AppsViewModel(
                                 if (target.fromStoredMatch) storedMatchFailures += app.packageName
                                 updateAppState(
                                     app.packageName,
-                                    UpdateState.Error(orchestratorResult.message ?: "Download failed"),
+                                    UpdateState.Error(orchestratorResult.message ?: "Download failed", orchestratorResult.reason),
                                 )
                                 return@launch
                             }
@@ -1759,10 +1764,9 @@ class AppsViewModel(
                                 } catch (revertEx: Exception) {
                                     logger.error("Failed to revert handoff timestamp: ${revertEx.message}")
                                 }
-                                updateAppState(
-                                    app.packageName,
-                                    UpdateState.Error(e.message ?: "Update failed"),
-                                )
+                                logger.error("Install failed for ${app.packageName}: ${e.message}")
+                                downloadOrchestrator.reportInstallFailure(app.packageName, e.installFailureReason, e.message)
+                                updateAppState(app.packageName, UpdateState.Error(e.toInstallErrorMessage()))
                                 return@launch
                             }
                             installedAppsRepository.updatePendingStatus(app.packageName, false)
@@ -1847,19 +1851,9 @@ class AppsViewModel(
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on error: ${clearEx.message}")
                     }
-                    updateAppState(
-                        app.packageName,
-                        UpdateState.Error(e.message ?: "Update failed"),
-                    )
-                    _events.send(
-                        AppsEvent.ShowError(
-                            getString(
-                                Res.string.failed_to_update,
-                                app.appName,
-                                e.message ?: "",
-                            ),
-                        ),
-                    )
+                    val message = e.toUpdateErrorMessage()
+                    updateAppState(app.packageName, UpdateState.Error(message))
+                    _events.send(AppsEvent.ShowError(getString(Res.string.failed_to_update, app.appName, message)))
                 } finally {
                     activeUpdates.remove(app.packageName)
                     syncAppsWithOrchestratorSnapshot()
@@ -2048,7 +2042,7 @@ class AppsViewModel(
                 if (baseRow != null) {
                     installedAppsRepository.updateApp(baseRow.copy(advisory = UpdateAdvisory.SIGNER_CONFLICT))
                 }
-                updateAppState(packageName, UpdateState.Error("Signing key mismatch"))
+                updateAppState(packageName, UpdateState.Error(getString(Res.string.update_signing_key_mismatch)))
             }
 
             is ApkInstallDecision.VersionCodeDowngrade -> {
@@ -2060,12 +2054,10 @@ class AppsViewModel(
                         ),
                     )
                 }
-                updateAppState(
-                    packageName,
-                    UpdateState.Error(
-                        "Downgrade blocked (${decision.candidateVersionCode} < ${decision.installedVersionCode})",
-                    ),
-                )
+                val message = getString(Res.string.update_downgrade_blocked)
+                updateAppState(packageName, UpdateState.Error(message))
+                // The row's error goes away together with its update.
+                _events.send(AppsEvent.ShowError(message))
             }
 
             ApkInstallDecision.Proceed -> {
@@ -2198,8 +2190,14 @@ class AppsViewModel(
 
         data class Failed(
             val message: String?,
+            val reason: InstallFailureReason? = null,
         ) : OrchestratorResult
     }
+
+    private suspend fun Throwable.toUpdateErrorMessage(): String =
+        if (this is InstallFailedException) toInstallErrorMessage() else toLoadErrorMessage(Res.string.error_unknown)
+
+    private suspend fun Throwable.toInstallErrorMessage(): String = getString(installFailureReason.messageResource)
 
     private suspend fun waitForOrchestratorReady(
         packageName: String,
@@ -2234,7 +2232,7 @@ class AppsViewModel(
             }
 
             terminal.stage == OrchestratorStage.Failed -> {
-                OrchestratorResult.Failed(terminal.errorMessage)
+                OrchestratorResult.Failed(terminal.errorMessage, terminal.installFailureReason)
             }
 
             else -> {
@@ -2261,10 +2259,7 @@ class AppsViewModel(
                     throw e
                 } catch (t: Throwable) {
                     logger.error("Failed to install pending app ${app.packageName}: ${t.message}")
-                    updateAppState(
-                        app.packageName,
-                        UpdateState.Error(t.message ?: "Install failed"),
-                    )
+                    updateAppState(app.packageName, UpdateState.Error(t.toInstallErrorMessage()))
                 } finally {
                     activeUpdates.remove(app.packageName)
                     syncAppsWithOrchestratorSnapshot()
@@ -2275,18 +2270,30 @@ class AppsViewModel(
 
     private suspend fun installParked(app: InstalledAppUi) {
         updateAppState(app.packageName, UpdateState.Installing)
-        val filePath =
-            downloadOrchestrator.downloads.value[app.packageName]?.filePath
-                ?: app.pendingInstallFilePath
+        val waiting = downloadOrchestrator.downloads.value[app.packageName]
+        val filePath = waiting?.filePath ?: app.pendingInstallFilePath
         if (filePath != null) {
             val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
             if (blockIfMismatched(app, filePath, apkInfo)) return
+            if (waiting?.allowDowngrade != true && blockIfOlder(app, apkInfo)) return
         }
         val outcome = downloadOrchestrator.installPending(app.packageName)
         updateAppState(
             app.packageName,
-            if (outcome == null) UpdateState.Error("Install failed") else UpdateState.Idle,
+            if (outcome == null) UpdateState.Error(getString(Res.string.install_failed_unknown)) else UpdateState.Idle,
         )
+    }
+
+    // The waiting file stays: the app's page asks about the older version and can install it.
+    private suspend fun blockIfOlder(
+        app: InstalledAppUi,
+        apkInfo: ApkPackageInfo?,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(app.packageName) ?: app.toDomain()
+        val decision = ApkInstallGate.evaluate(expectedPackageName = null, existingTarget = tracked, apkInfo = apkInfo)
+        if (decision !is ApkInstallDecision.VersionCodeDowngrade) return false
+        updateAppState(app.packageName, UpdateState.Error(getString(Res.string.update_downgrade_blocked)))
+        return true
     }
 
     private suspend fun blockIfMismatched(
@@ -2357,7 +2364,7 @@ class AppsViewModel(
                             if (target.fromStoredMatch) storedMatchFailures += app.packageName
                             updateAppState(
                                 app.packageName,
-                                UpdateState.Error(result.message ?: "Download failed"),
+                                UpdateState.Error(result.message ?: "Download failed", result.reason),
                             )
                         }
 
@@ -2380,7 +2387,7 @@ class AppsViewModel(
                     reportMissingRelease(app, e)
                 } catch (e: Exception) {
                     logger.error("Downloading ${app.packageName} again failed: ${e.message}")
-                    updateAppState(app.packageName, UpdateState.Error(e.message ?: "Download failed"))
+                    updateAppState(app.packageName, UpdateState.Error(e.toUpdateErrorMessage()))
                 } finally {
                     activeUpdates.remove(app.packageName)
                     syncAppsWithOrchestratorSnapshot()

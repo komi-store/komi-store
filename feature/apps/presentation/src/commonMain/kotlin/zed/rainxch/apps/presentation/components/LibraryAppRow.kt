@@ -24,6 +24,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuTone
 import zed.rainxch.core.presentation.icons.automirrored.rounded.OpenInNew
 import zed.rainxch.core.presentation.icons.rounded.DeleteOutline
 import zed.rainxch.core.presentation.icons.rounded.LinkOff
+import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.advanced_settings_open
@@ -103,7 +104,8 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
     val app = installedApp
     return when {
         updateState is UpdateState.Error -> {
-            stringResource(Res.string.error_with_message, updateState.message) to LibraryStatusTone.Error
+            val message = updateState.installFailureReason?.let { stringResource(it.messageResource) } ?: updateState.message
+            stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
         }
 
         updateState is UpdateState.CheckingUpdate -> {
@@ -118,7 +120,7 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
             stringResource(Res.string.installing) to LibraryStatusTone.Plain
         }
 
-        app.isParked -> {
+        app.isReadyToInstall -> {
             readyStatus()
         }
 
@@ -140,11 +142,6 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
 @Composable
 private fun staleStatus(app: InstalledAppUi): String =
     stringResource(if (app.hasActualUpdate) Res.string.variant_stale_hint else Res.string.apps_variant_stale_pick)
-
-// The sync keeps a file whose park was cleared until it can prove the install; that file is not
-// something to offer, so only a live park counts.
-private val InstalledAppUi.isParked: Boolean
-    get() = isPendingInstall && pendingInstallFilePath != null
 
 @Composable
 private fun AppItem.readyStatus(): Pair<String, LibraryStatusTone> {
@@ -179,7 +176,7 @@ private fun MainAction(
     val app = appItem.installedApp
     val cooldown = rememberTapCooldown()
     when {
-        app.isParked -> {
+        app.isReadyToInstall -> {
             KomiButton(
                 onClick = { cooldown.run { onAction(AppsAction.OnInstallPendingApp(app)) } },
                 label = stringResource(Res.string.install),

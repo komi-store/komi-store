@@ -57,12 +57,18 @@ data class InstalledAppUi(
     val detectAssetRebuildsInRelease: Boolean = true,
     val advisory: UpdateAdvisory? = null,
     val updateReason: UpdateReason? = null,
+    val isParkedBuildOutdated: Boolean = false,
 ) {
     val isReallyInstalled: Boolean
         get() = isReallyInstalled(isPendingInstall, installedVersion)
 
     val hasActualUpdate: Boolean
-        get() = isUpdateAvailable && updateCheckEnabled && !isPendingInstall
+        get() = isUpdateAvailable && updateCheckEnabled && (!isPendingInstall || isParkedBuildOutdated)
+
+    // The sync keeps a file whose park was cleared until it can prove the install; that file is not
+    // something to offer, so only a live park counts, and only until a newer build is on offer.
+    val isReadyToInstall: Boolean
+        get() = isPendingInstall && pendingInstallFilePath != null && !hasActualUpdate
 
     val isRebuiltUpdate: Boolean
         get() = isUpdateAvailable && updateReason == UpdateReason.SAME_VERSION_REPUBLISHED

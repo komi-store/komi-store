@@ -2,6 +2,8 @@ package zed.rainxch.core.domain.model.installation
 
 import zed.rainxch.core.domain.model.update.UpdateReason
 import zed.rainxch.core.domain.update.UpdateAdvisory
+import zed.rainxch.core.domain.update.VersionCoordinate
+import zed.rainxch.core.domain.utils.VersionMath
 
 data class InstalledApp(
     val packageName: String,
@@ -85,7 +87,34 @@ fun isReallyInstalled(
 
 fun InstalledApp?.isReallyInstalled(): Boolean = this != null && isReallyInstalled(this.isPendingInstall, this.installedVersion)
 
-fun InstalledApp?.hasActualUpdate(): Boolean = this != null && this.isUpdateAvailable && this.updateCheckEnabled && !this.isPendingInstall
+// A file that waits for its install stays quiet only while it is the build on offer.
+fun InstalledApp?.hasActualUpdate(): Boolean =
+    this != null && this.isUpdateAvailable && this.updateCheckEnabled && (!this.isPendingInstall || this.isParkedBuildOutdated)
+
+val InstalledApp.isParkedBuildOutdated: Boolean
+    get() =
+        when {
+            !isPendingInstall || !isReallyInstalled() || pendingInstallVersion == null || latestVersion == null -> false
+            VersionMath.isExactSameVersion(pendingInstallVersion, latestVersion) -> isParkedBuildRepublished
+            // The user can pick a release in Details that the last update check did not know yet.
+            else -> !VersionMath.isPublishedAtAfter(pendingInstallReleasePublishedAt, latestReleasePublishedAt)
+        }
+
+// The release still has the tag of the waiting file, but its file was replaced since the download.
+val InstalledApp.isParkedBuildRepublished: Boolean
+    get() {
+        if (!isPendingInstall || !VersionMath.isExactSameVersion(pendingInstallVersion, latestVersion)) return false
+        val isRollingSlot = latestVersion?.let { VersionCoordinate.classify(it).isMutableRollingSlot } == true
+        // Another file name in a fixed release is another variant the user picked, not a rebuild.
+        if (!isRollingSlot && (!detectAssetRebuildsInRelease || pendingInstallAssetName != latestAssetName)) return false
+        val parkedId = pendingInstallAssetId?.takeIf { it > 0L }
+        val offeredId = latestAssetId?.takeIf { it > 0L }
+        return when {
+            ArtifactDigest.matches(pendingInstallAssetDigest, latestAssetDigest) -> false
+            ArtifactDigest.contradicts(pendingInstallAssetDigest, latestAssetDigest) -> true
+            else -> parkedId != null && offeredId != null && parkedId != offeredId
+        }
+    }
 
 data class DownloadedArtifact(
     val filePath: String?,

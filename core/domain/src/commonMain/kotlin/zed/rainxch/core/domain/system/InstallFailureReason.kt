@@ -6,5 +6,6 @@ enum class InstallFailureReason {
     INCOMPATIBLE,
     BLOCKED,
     INVALID,
+    PERMISSION,
     UNKNOWN,
 }

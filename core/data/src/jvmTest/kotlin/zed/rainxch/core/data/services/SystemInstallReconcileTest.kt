@@ -29,6 +29,8 @@ import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.InstallFailedException
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
@@ -273,6 +275,71 @@ class SystemInstallReconcileTest {
         }
 
     @Test
+    fun a_failure_reported_after_the_entry_is_gone_is_kept_with_the_waiting_file() =
+        runBlocking {
+            withFixture { file, repo, _, _, _, orchestrator ->
+                repo.apps[PKG] = pendingApp(file)
+
+                orchestrator.reportInstallFailure(PKG, InstallFailureReason.STORAGE, "no space")
+
+                val entry = orchestrator.downloads.value.getValue(PKG)
+                assertEquals(DownloadStage.Failed, entry.stage)
+                assertEquals(InstallFailureReason.STORAGE, entry.installFailureReason)
+                assertEquals("v3.4.1", entry.releaseTag)
+                assertEquals(file.absolutePath, entry.filePath)
+                val row = repo.apps[PKG]!!
+                assertTrue(row.isPendingInstall)
+                assertNull(row.pendingInstallStartedAt)
+                assertTrue(file.exists())
+
+                val outcome = orchestrator.installPending(PKG)
+
+                assertEquals(InstallOutcome.DELEGATED_TO_SYSTEM, outcome)
+                assertNull(orchestrator.downloads.value.getValue(PKG).installFailureReason, "a new try starts clean")
+            }
+        }
+
+    @Test
+    fun a_cancelled_install_waits_again_without_an_error() =
+        runBlocking {
+            withFixture { file, repo, _, _, _, orchestrator ->
+                repo.apps[PKG] = pendingApp(file)
+
+                orchestrator.reportInstallCancelled(PKG)
+
+                assertTrue(orchestrator.downloads.value.isEmpty())
+                val row = repo.apps[PKG]!!
+                assertTrue(row.isPendingInstall)
+                assertNull(row.pendingInstallStartedAt)
+                assertTrue(file.exists())
+            }
+        }
+
+    @Test
+    fun an_install_from_the_library_that_fails_at_once_keeps_its_reason() =
+        runBlocking {
+            val blocked =
+                object : BaseTestInstaller() {
+                    override suspend fun install(
+                        filePath: String,
+                        extOrMime: String,
+                        allowUserActionPrompt: Boolean,
+                    ): InstallOutcome = throw InstallFailedException(InstallFailureReason.BLOCKED, "blocked")
+                }
+            withFixture(installer = blocked) { file, repo, _, _, _, orchestrator ->
+                repo.apps[PKG] = pendingApp(file, startedAt = null)
+
+                assertNull(orchestrator.installPending(PKG))
+
+                val entry = orchestrator.downloads.value.getValue(PKG)
+                assertEquals(DownloadStage.Failed, entry.stage)
+                assertEquals(InstallFailureReason.BLOCKED, entry.installFailureReason)
+                assertNull(repo.apps[PKG]!!.pendingInstallStartedAt)
+                assertTrue(file.exists())
+            }
+        }
+
+    @Test
     fun always_install_alias_key_background_run_install_adopts_new_and_updates_existing_app() =
         runBlocking {
             val completedInstaller =
@@ -374,6 +441,7 @@ class SystemInstallReconcileTest {
                     }
                 }
                 assertTrue(repo.apps["com.zed.app"]?.isPendingInstall == true)
+                assertEquals("com.zed.app", serializer.held, "the system reports the result by package")
 
                 val result = orchestrator.reconcilePendingSystemInstalls()
 

@@ -26,6 +26,7 @@ import zed.rainxch.core.data.repository.testApp
 import zed.rainxch.core.data.repository.testAsset
 import zed.rainxch.core.data.repository.testPackageInfo
 import zed.rainxch.core.data.repository.testRelease
+import zed.rainxch.core.data.repository.testRepository
 import zed.rainxch.core.data.scheduling.ActiveCooldown
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.AuthFreezeLease
@@ -607,25 +608,57 @@ class ModularVerdictDataStressTest {
         )
 
     @Test
-    fun dao_update_queries_exclude_disabled_and_pending_install_apps_and_fingerprint_confidence_blocks_owner_collision() =
+    fun update_lists_exclude_disabled_and_pending_install_apps_and_fingerprint_confidence_blocks_owner_collision() =
         runBlocking {
             val db = inMemoryDatabase()
             try {
+                val repo = testRepository(db)
                 db.installedAppDao.insertApp(testApp(packageName = "com.active.update").copy(isUpdateAvailable = true))
                 db.installedAppDao.insertApp(
                     testApp(packageName = "com.disabled.update").copy(isUpdateAvailable = true, updateCheckEnabled = false),
                 )
                 db.installedAppDao.insertApp(
-                    testApp(packageName = "com.pending.update").copy(isUpdateAvailable = true, isPendingInstall = true),
+                    testApp(packageName = "com.pending.update").copy(
+                        isUpdateAvailable = true,
+                        isPendingInstall = true,
+                        latestVersion = "2.0.0",
+                        pendingInstallVersion = "2.0.0",
+                    ),
+                )
+                db.installedAppDao.insertApp(
+                    testApp(packageName = "com.pending.placeholder", installed = "").copy(
+                        isUpdateAvailable = true,
+                        isPendingInstall = true,
+                        latestVersion = "2.1.0",
+                        pendingInstallVersion = "2.0.0",
+                    ),
                 )
                 assertEquals(
                     listOf("com.active.update"),
-                    db.installedAppDao
+                    repo
                         .getAppsWithUpdates()
                         .first()
                         .map { it.packageName },
                 )
-                assertEquals(1, db.installedAppDao.getUpdateCount().first())
+                assertEquals(1, repo.getUpdateCount().first())
+
+                db.installedAppDao.insertApp(
+                    testApp(packageName = "com.pending.update").copy(
+                        isUpdateAvailable = true,
+                        isPendingInstall = true,
+                        latestVersion = "2.1.0",
+                        pendingInstallVersion = "2.0.0",
+                    ),
+                )
+                assertEquals(
+                    setOf("com.active.update", "com.pending.update"),
+                    repo
+                        .getAppsWithUpdates()
+                        .first()
+                        .map { it.packageName }
+                        .toSet(),
+                )
+                assertEquals(2, repo.getUpdateCount().first())
 
                 val obtainX =
                     zed.rainxch.core.domain.system.ExternalAppCandidate(

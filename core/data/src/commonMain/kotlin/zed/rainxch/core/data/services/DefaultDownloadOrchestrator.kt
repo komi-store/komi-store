@@ -44,6 +44,7 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
+import zed.rainxch.core.domain.model.installation.isParkedBuildOutdated
 import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
@@ -59,6 +60,7 @@ import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.DownloadStagePhase
 import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.InstallPolicy
@@ -73,6 +75,8 @@ import zed.rainxch.core.domain.system.SystemInstallReconcileOutcome
 import zed.rainxch.core.domain.system.SystemInstallReconcileResult
 import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.system.installFailureReason
+import zed.rainxch.core.domain.system.phase
 import zed.rainxch.core.domain.utils.AssetFileName
 import zed.rainxch.core.domain.utils.VersionMath
 import java.io.File
@@ -137,23 +141,77 @@ class DefaultDownloadOrchestrator(
             entry.stage == DownloadStage.Queued || entry.stage == DownloadStage.Downloading
         }
 
-    override fun reportInstallFailure(
+    // The result can come long after the entry was dismissed, or in a new process, so the row's
+    // waiting file stands in for a missing entry.
+    override suspend fun reportInstallFailure(
         packageName: String,
         reason: InstallFailureReason,
         detail: String?,
     ) {
-        _downloads.update { state ->
-            val current = state[packageName] ?: return@update state
-            state + (
-                packageName to
-                    current.copy(
-                        stage = DownloadStage.Failed,
-                        installFailureReason = reason,
-                        errorMessage = detail ?: current.errorMessage,
-                    )
-            )
+        val row = returnToWaiting(packageName)
+        stateMutex.withLock {
+            _downloads.update { state ->
+                val waiting =
+                    state[packageName]
+                        ?: state.values.firstOrNull { it.filePath != null && it.filePath == row?.pendingInstallFilePath }
+                        ?: row?.toWaitingDownload()
+                        ?: return@update state
+                val isDownloading =
+                    waiting.stage.phase == DownloadStagePhase.Live || waiting.stage == DownloadStage.Paused
+                if (isDownloading) return@update state
+                state - waiting.packageName + (
+                    packageName to
+                        waiting.copy(
+                            packageName = packageName,
+                            stage = DownloadStage.Failed,
+                            installOutcome = null,
+                            installFailureReason = reason,
+                            gateConflict = null,
+                            errorMessage = detail,
+                        )
+                )
+            }
         }
     }
+
+    override suspend fun reportInstallCancelled(packageName: String) {
+        returnToWaiting(packageName)
+        finishMemoryRollback(packageName, _downloads.value[packageName], memoryCandidate = true)
+    }
+
+    private suspend fun returnToWaiting(packageName: String): InstalledApp? {
+        val row = tryNonCancel { installedAppsRepository.getAppByPackage(packageName) }
+        if (row?.pendingInstallStartedAt == null) return row
+        val waiting = row.copy(pendingInstallStartedAt = null)
+        tryNonCancel { installedAppsRepository.updateApp(waiting) }
+        return waiting
+    }
+
+    private fun InstalledApp.toWaitingDownload(): OrchestratedDownload? =
+        pendingInstallFilePath?.let { path ->
+            OrchestratedDownload(
+                id = generateId(),
+                packageName = packageName,
+                repoOwner = repoOwner,
+                repoName = repoName,
+                repoId = repoId,
+                sourceHost = sourceHost,
+                repoOwnerAvatarUrl = repoOwnerAvatarUrl,
+                repoDescription = repoDescription,
+                displayAppName = appName,
+                assetName = pendingInstallAssetName ?: File(path).name,
+                assetSize = latestAssetSize?.takeUnless { isParkedBuildOutdated } ?: 0L,
+                assetId = pendingInstallAssetId ?: 0L,
+                assetDigest = pendingInstallAssetDigest,
+                downloadUrl = latestAssetUrl?.takeUnless { isParkedBuildOutdated }.orEmpty(),
+                releaseTag = pendingInstallVersion.orEmpty(),
+                releaseId = pendingInstallReleaseId,
+                filePath = path,
+                installPolicy = InstallPolicy.DeferUntilUserAction,
+                stage = DownloadStage.AwaitingInstall,
+                progressPercent = 100,
+            )
+        }
 
     override suspend fun enqueue(spec: DownloadSpec): String {
         val id = generateId()
@@ -338,7 +396,10 @@ class DefaultDownloadOrchestrator(
 
         when (effectivePolicy) {
             InstallPolicy.AlwaysInstall -> {
-                if (differsFromTrackedApp(spec.packageName, verified.filePath)) {
+                val gateDecision = evaluateDownloadedApkGateDecision(verified.spec, verified.filePath)
+                if (gateDecision != ApkInstallDecision.Proceed) {
+                    handleGateConflict(verified.spec, verified.filePath, id, gateDecision)
+                } else if (differsFromTrackedApp(spec.packageName, verified.filePath)) {
                     // Handed back to the screen that asked, and not parked: no row may offer this file.
                     Logger.w {
                         "Orchestrator: ${verified.spec.asset.name} is not the tracked " +
@@ -839,6 +900,7 @@ class DefaultDownloadOrchestrator(
         filePath: String,
         id: String,
     ) {
+        val slotKey = installSlotKey(spec.packageName, filePath)
         inFlightInstalls += spec.packageName
         updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.Installing) }
         val ext =
@@ -848,36 +910,41 @@ class DefaultDownloadOrchestrator(
         var delegated = false
         var parkedTarget = false
         try {
-            val gateFailure = evaluateDownloadedApkGate(spec, filePath)
-            if (gateFailure != null) {
-                Logger.w { "Orchestrator: blocking install for ${spec.packageName}: $gateFailure" }
-                deleteParkedFile(filePath)
-                markFailed(spec.packageName, gateFailure, onlyId = id)
-                return
-            }
             installer.ensurePermissionsOrThrow(ext)
             val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
             parkedTarget = parkTargetIdentity(spec, filePath, handoffStartedAt)
-            systemInstallSerializer.awaitFreeAndMarkPending(spec.packageName)
+            systemInstallSerializer.awaitFreeAndMarkPending(slotKey)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             adoptUntrackedDownload(_downloads.value[spec.packageName], filePath, outcome, handoffStartedAt)
             settleCompletedInstall(spec.packageName, filePath, id, outcome)
         } catch (e: CancellationException) {
-            if (!delegated) systemInstallSerializer.markCompleted(spec.packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             throw e
         } catch (t: Throwable) {
-            if (!delegated) systemInstallSerializer.markCompleted(spec.packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             if (parkedTarget) {
                 runCatching { installedAppsRepository.updatePendingStatus(spec.packageName, false) }
                     .onFailure { Logger.w(it) { "Orchestrator: failed to clear pending for ${spec.packageName}" } }
             }
             Logger.e(t) { "Orchestrator: install failed for ${spec.packageName}" }
-            markFailed(spec.packageName, t.message, onlyId = id)
+            markFailed(spec.packageName, t.message, onlyId = id, reason = t.installFailureReason)
         } finally {
             inFlightInstalls -= spec.packageName
         }
     }
+
+    // An untracked app is keyed by its repository, but the system reports results by package.
+    private suspend fun installSlotKey(
+        packageName: String,
+        filePath: String,
+    ): String =
+        if (packageName.contains('/')) {
+            extractApkInfoOrNull(filePath, packageName)?.packageName ?: packageName
+        } else {
+            packageName
+        }
 
     // Only callers that pass a release hand the install record to the orchestrator; Details writes its own.
     private suspend fun parkTargetIdentity(
@@ -927,11 +994,6 @@ class DefaultDownloadOrchestrator(
     private suspend fun resolveEffectiveGateTarget(packageName: String): InstalledApp? =
         installedAppsRepository.getAppByPackage(packageName)
 
-    private suspend fun evaluateDownloadedApkGate(
-        spec: DownloadSpec,
-        filePath: String,
-    ): String? = installGateFailureMessage(evaluateDownloadedApkGateDecision(spec, filePath), spec.displayAppName)
-
     private fun buildParkedInstallApp(
         app: zed.rainxch.core.domain.model.installation.InstalledApp,
         spec: DownloadSpec,
@@ -963,7 +1025,7 @@ class DefaultDownloadOrchestrator(
     ) {
         val gateDecision = evaluateDownloadedApkGateDecision(spec, filePath)
         if (gateDecision != ApkInstallDecision.Proceed) {
-            handleParkGateDecision(spec, filePath, id, gateDecision)
+            handleGateConflict(spec, filePath, id, gateDecision)
             return
         }
         val downloadedDigest =
@@ -1013,7 +1075,7 @@ class DefaultDownloadOrchestrator(
         updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.AwaitingInstall) }
     }
 
-    private suspend fun handleParkGateDecision(
+    private suspend fun handleGateConflict(
         spec: DownloadSpec,
         filePath: String,
         id: String,
@@ -1025,12 +1087,11 @@ class DefaultDownloadOrchestrator(
                 if (current != null && current.id != id) return
                 current?.installPolicy ?: spec.installPolicy
             }
-        val interactiveOverrideEligible =
-            currentPolicy == InstallPolicy.InstallWhileForeground &&
-                (gateDecision is ApkInstallDecision.SignerConflict || gateDecision is ApkInstallDecision.VersionCodeDowngrade)
-        if (interactiveOverrideEligible) {
+        val hasWaitingScreen =
+            currentPolicy == InstallPolicy.InstallWhileForeground || currentPolicy == InstallPolicy.AlwaysInstall
+        if (hasWaitingScreen) {
             Logger.w {
-                "Orchestrator: holding foreground gate conflict ($gateDecision) for ${spec.packageName} without parking"
+                "Orchestrator: holding gate conflict ($gateDecision) for ${spec.packageName} without parking"
             }
             updateEntry(spec.packageName, onlyId = id) {
                 it.copy(
@@ -1041,10 +1102,9 @@ class DefaultDownloadOrchestrator(
             }
             return
         }
-        val gateFailure = installGateFailureMessage(gateDecision, spec.displayAppName)
-        Logger.w { "Orchestrator: blocking park for ${spec.packageName}: $gateFailure" }
+        Logger.w { "Orchestrator: blocking park for ${spec.packageName}: $gateDecision" }
         deleteParkedFile(filePath)
-        markFailed(spec.packageName, gateFailure, onlyId = id)
+        markFailed(spec.packageName, message = null, onlyId = id, gateConflict = gateDecision)
     }
 
     private fun deleteSupersededParkedFile(
@@ -1075,7 +1135,7 @@ class DefaultDownloadOrchestrator(
     override suspend fun downgradeToDeferred(packageName: String) {
         val notice: PendingInstallNotice?
         var externalHandoffToPark: ExternalHandoffParkData? = null
-        var unconfirmedConflictToDrop: Pair<String?, String?>? = null
+        var conflictFileToDrop: String? = null
         stateMutex.withLock {
             val existing =
                 _downloads.value[packageName]?.takeUnless {
@@ -1095,21 +1155,17 @@ class DefaultDownloadOrchestrator(
                 }
 
                 DownloadStage.AwaitingInstall -> {
-                    val conflict = existing.gateConflict
-                    if (conflict != null) {
-                        val failureMsg = installGateFailureMessage(conflict, existing.displayAppName)
+                    if (existing.gateConflict != null) {
                         _downloads.update { state ->
                             state + (
                                 packageName to
                                     existing.copy(
                                         installPolicy = InstallPolicy.DeferUntilUserAction,
                                         stage = DownloadStage.Failed,
-                                        errorMessage = failureMsg,
-                                        gateConflict = null,
                                     )
                             )
                         }
-                        unconfirmedConflictToDrop = existing.filePath to failureMsg
+                        conflictFileToDrop = existing.filePath
                         notice = null
                     } else {
                         val wasExternalHandoff = existing.installPolicy == InstallPolicy.ExternalHandoff
@@ -1159,9 +1215,8 @@ class DefaultDownloadOrchestrator(
                 }
             }
         }
-        val droppedConflict = unconfirmedConflictToDrop
-        if (droppedConflict != null) {
-            deleteParkedFile(droppedConflict.first)
+        if (conflictFileToDrop != null) {
+            deleteParkedFile(conflictFileToDrop)
             return
         }
         val parkData = externalHandoffToPark
@@ -1846,29 +1901,33 @@ class DefaultDownloadOrchestrator(
         entry: OrchestratedDownload? = null,
     ): InstallOutcome? {
         val entryId = _downloads.value[packageName]?.id
+        val slotKey = installSlotKey(packageName, filePath)
         inFlightInstalls += packageName
-        updateEntry(packageName) { it.copy(stage = DownloadStage.Installing) }
+        updateEntry(packageName) {
+            it.copy(stage = DownloadStage.Installing, installFailureReason = null, errorMessage = null)
+        }
         var delegated = false
         return try {
             if (blockStandaloneInstallIfGateFails(packageName, filePath, entry, entryId)) {
                 return null
             }
             installer.ensurePermissionsOrThrow(ext)
-            systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
+            systemInstallSerializer.awaitFreeAndMarkPending(slotKey, timeoutMs = 0L)
             val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
             markInstallHandoff(packageName, handoffStartedAt)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             adoptUntrackedDownload(entry, filePath, outcome, handoffStartedAt)
             settleCompletedInstall(packageName, filePath, entryId, outcome)
             outcome
         } catch (e: CancellationException) {
-            if (!delegated) systemInstallSerializer.markCompleted(packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             throw e
         } catch (t: Throwable) {
-            if (!delegated) systemInstallSerializer.markCompleted(packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             Logger.e(t) { "Orchestrator: standalone install failed for $packageName" }
-            if (entryId != null) markFailed(packageName, t.message, onlyId = entryId)
+            reportInstallFailure(packageName, t.installFailureReason, t.message)
             null
         } finally {
             inFlightInstalls -= packageName
@@ -1891,11 +1950,14 @@ class DefaultDownloadOrchestrator(
                 allowDowngrade = entry?.allowDowngrade ?: false,
                 allowSignerOverride = entry?.allowSignerOverride ?: false,
             )
-        val gateFailure = installGateFailureMessage(decision, entry?.displayAppName ?: trackedTarget.appName) ?: return false
-        Logger.w { "Orchestrator: blocking standalone install for $packageName: $gateFailure" }
-        deleteParkedFile(filePath)
-        clearPendingRecordOnDiscard(packageName)
-        if (entryId != null) markFailed(packageName, gateFailure, onlyId = entryId)
+        if (decision == ApkInstallDecision.Proceed) return false
+        Logger.w { "Orchestrator: blocking standalone install for $packageName: $decision" }
+        // An older version stays: the app's page asks about it and can still install this file.
+        if (decision !is ApkInstallDecision.VersionCodeDowngrade) {
+            deleteParkedFile(filePath)
+            clearPendingRecordOnDiscard(packageName)
+        }
+        if (entryId != null) markFailed(packageName, message = null, onlyId = entryId, gateConflict = decision)
         return true
     }
 
@@ -1907,7 +1969,6 @@ class DefaultDownloadOrchestrator(
         outcome: InstallOutcome,
     ) {
         if (outcome == InstallOutcome.COMPLETED) {
-            systemInstallSerializer.markCompleted(packageName)
             val row = tryNonCancel { installedAppsRepository.getAppByPackage(packageName) }
             if (row != null && (row.isPendingInstall || row.hasPendingIdentity)) {
                 val apkInfo = extractApkInfoOrNull(filePath, packageName)
@@ -2125,12 +2186,22 @@ class DefaultDownloadOrchestrator(
         packageName: String,
         message: String?,
         onlyId: String? = null,
+        reason: InstallFailureReason? = null,
+        gateConflict: ApkInstallDecision? = null,
     ) {
         stateMutex.withLock {
             _downloads.update { state ->
                 val current = state[packageName] ?: return@update state
                 if (onlyId != null && current.id != onlyId) return@update state
-                state + (packageName to current.copy(stage = DownloadStage.Failed, errorMessage = message))
+                state + (
+                    packageName to
+                        current.copy(
+                            stage = DownloadStage.Failed,
+                            errorMessage = message,
+                            installFailureReason = reason,
+                            gateConflict = gateConflict,
+                        )
+                )
             }
         }
     }
@@ -2173,25 +2244,3 @@ private val InstallPolicy.priority: Int
             InstallPolicy.AlwaysInstall -> 2
             InstallPolicy.SaveOnly -> Int.MAX_VALUE
         }
-
-private fun installGateFailureMessage(
-    decision: ApkInstallDecision,
-    displayAppName: String,
-): String? =
-    when (decision) {
-        ApkInstallDecision.Proceed -> {
-            null
-        }
-
-        is ApkInstallDecision.PackageMismatch -> {
-            "Package mismatch for $displayAppName: expected ${decision.expectedPackageName}, got ${decision.actualPackageName}"
-        }
-
-        is ApkInstallDecision.SignerConflict -> {
-            "Signing certificate mismatch for $displayAppName"
-        }
-
-        is ApkInstallDecision.VersionCodeDowngrade -> {
-            "Downgrade blocked for $displayAppName: versionCode ${decision.candidateVersionCode} < ${decision.installedVersionCode}"
-        }
-    }

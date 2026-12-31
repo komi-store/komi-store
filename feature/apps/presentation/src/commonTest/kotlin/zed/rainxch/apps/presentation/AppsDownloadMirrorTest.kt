@@ -5,6 +5,7 @@ import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.InstallFailureReason
 import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import kotlin.test.Test
@@ -180,6 +181,39 @@ class AppsDownloadMirrorTest {
         assertEquals(
             UpdateState.Error("fallback"),
             mirroredUpdateState(DownloadStage.Failed, errorMessage = null, failedFallback = "fallback"),
+        )
+    }
+
+    @Test
+    fun aFailedInstallShowsItsReasonOnTheRowUntilItsEntryIsGone() {
+        val waiting = installedApp().copy(isUpdateAvailable = true, isPendingInstall = true).toUi()
+        val failed =
+            entry("com.app", DownloadStage.Failed).copy(
+                errorMessage = "INSTALL_FAILED_INSUFFICIENT_STORAGE",
+                installFailureReason = InstallFailureReason.STORAGE,
+            )
+        val known = setOf("com.app")
+        assertTrue(transientDownloads(mapOf("com.app" to failed), known).isEmpty())
+        assertTrue(hiddenRowPackages(mapOf("com.app" to failed), known).isEmpty())
+
+        val shown =
+            resolveRowUpdateState(
+                app = waiting,
+                existingState = UpdateState.Idle,
+                entry = failed,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            )
+        assertEquals(InstallFailureReason.STORAGE, (shown as UpdateState.Error).installFailureReason)
+        assertEquals(
+            UpdateState.Idle,
+            resolveRowUpdateState(
+                app = waiting,
+                existingState = shown,
+                entry = null,
+                hasActiveLocalJob = false,
+                failedFallback = "failed",
+            ),
         )
     }
 

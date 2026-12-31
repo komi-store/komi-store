@@ -220,6 +220,30 @@ class SmartInstallButtonStateTest {
     }
 
     @Test
+    fun a_release_newer_than_the_waiting_file_is_shown_as_an_update() {
+        val asset = asset(id = 300L, digest = DIGEST_B)
+        val waiting =
+            installedApp(
+                installedReleaseId = 50L,
+                installedAssetId = 100L,
+                installedAssetDigest = DIGEST_A,
+                latestVersion = "v1.1.0",
+                isUpdateAvailable = true,
+            ).copy(isPendingInstall = true, pendingInstallVersion = "v1.1.0", pendingInstallAssetName = "app.apk")
+        assertEquals(HeaderStatus.Pending, headerStatusOf(waiting, showAppSwitcher = false))
+
+        val newerOnOffer = waiting.copy(latestVersion = "v1.2.0")
+        val state =
+            DetailsState(
+                installedApp = newerOnOffer,
+                selectedRelease = release(id = 52L, tag = "v1.2.0", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+        assertEquals(HeaderStatus.Update, headerStatusOf(newerOnOffer, showAppSwitcher = false))
+        assertTrue(resolveSmartInstallCtaState(state, asset).showUpdateAffordance)
+    }
+
+    @Test
     fun rolling_tag_update_is_not_labeled_as_rebuilt_same_version() {
         val asset = asset(id = 200L, digest = DIGEST_B)
         val rollingState =

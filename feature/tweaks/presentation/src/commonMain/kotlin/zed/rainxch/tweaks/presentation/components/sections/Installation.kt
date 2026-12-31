@@ -127,7 +127,8 @@ private fun AutoUpdateSettingsGroup(
     silentReady: Boolean,
     onAction: (TweaksAction) -> Unit,
 ) {
-    val showDefaultAutoUpdateToggle = state.installerType == InstallerType.DEFAULT
+    val showDefaultAutoUpdateToggle =
+        state.installerType == InstallerType.DEFAULT && state.supportsUnattendedDefaultUpdates
     val showAllowMeteredToggle =
         (silentReady && state.autoUpdateEnabled) ||
             (showDefaultAutoUpdateToggle && state.defaultInstallerAutoUpdateEnabled)

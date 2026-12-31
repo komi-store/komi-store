@@ -201,8 +201,7 @@ class AppsListDeriver(
                 if (kept.isEmpty()) null else group.copy(items = kept)
             }.toImmutableList()
 
-    private fun isPendingBucket(item: AppItem): Boolean =
-        item.installedApp.isPendingInstall && item.installedApp.pendingInstallFilePath != null
+    private fun isPendingBucket(item: AppItem): Boolean = item.installedApp.isReadyToInstall
 
     private fun isUpdateBucket(item: AppItem): Boolean = item.installedApp.hasActualUpdate
 

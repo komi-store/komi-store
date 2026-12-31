@@ -2,6 +2,7 @@ package zed.rainxch.apps.presentation.mappers
 
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.isParkedBuildOutdated
 
 fun InstalledApp.toUi(): InstalledAppUi =
     InstalledAppUi(
@@ -55,6 +56,7 @@ fun InstalledApp.toUi(): InstalledAppUi =
         detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
         advisory = advisory,
         updateReason = updateReason,
+        isParkedBuildOutdated = isParkedBuildOutdated,
     )
 
 fun InstalledAppUi.toDomain(): InstalledApp =
