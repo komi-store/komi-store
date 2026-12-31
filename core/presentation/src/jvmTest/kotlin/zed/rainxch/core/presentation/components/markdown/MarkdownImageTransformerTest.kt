@@ -1,5 +1,9 @@
 package zed.rainxch.core.presentation.components.markdown
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import com.mikepenz.markdown.model.ImageWidth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,6 +57,25 @@ class MarkdownImageTransformerTest {
         assertEquals(48, parsed.widthDp)
         assertEquals(48, parsed.heightDp)
         assertTrue(parsed.isAvatarHost)
+    }
+
+    @Test
+    fun oversizedPictureLeavesTheTextAndKeepsASmallSpotInTables() {
+        val density = Density(density = 4f, fontScale = 2f)
+        val tallestLineHeightPx = with(density) { 48.sp.toPx() }
+        assertTrue(OversizedImagePainter.intrinsicSize.height > tallestLineHeightPx * 1.5f)
+
+        val spot =
+            MarkdownImageTransformer().placeholderConfig(
+                link = "https://example.com/huge.gif",
+                density = density,
+                containerSize = Size(1080f, 400f),
+                imageWidth = ImageWidth.IMAGE_WIDTH,
+                imageSize = OversizedImagePainter.intrinsicSize,
+                imageSizeChanged = null,
+            )
+
+        assertEquals(Size(120f, 32f), spot.size)
     }
 
     @Test

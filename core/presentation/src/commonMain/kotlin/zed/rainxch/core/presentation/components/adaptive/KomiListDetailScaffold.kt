@@ -36,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,6 +48,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -106,10 +109,12 @@ fun KomiListDetailScaffold(
             initialAnchoredIndex = INITIAL_ANCHOR_INDEX,
         )
     val scope = rememberCoroutineScope()
-    val detailArgs =
-        navigator.currentDestination
-            ?.contentKey
-            ?.let(::decodeAdaptiveDetailArgs)
+    val detailKey = navigator.currentDestination?.contentKey
+    val detailArgs = detailKey?.let(::decodeAdaptiveDetailArgs)
+    val detailPaneViewModel = viewModel { DetailPaneViewModel() }
+    LaunchedEffect(detailKey) {
+        detailPaneViewModel.keepOnly(detailKey)
+    }
     val isDetailFullScreen =
         navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded &&
             navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Hidden
@@ -193,14 +198,19 @@ fun KomiListDetailScaffold(
         },
         detailPane = {
             AnimatedPane(modifier = Modifier.fillMaxSize()) {
-                if (detailArgs == null) {
+                if (detailKey == null || detailArgs == null) {
                     EmptyDetailPlaceholder(
                         title = emptyPaneTitle,
                         subtitle = emptyPaneSubtitle,
                     )
                 } else {
-                    CompositionLocalProvider(LocalTabCardSlot provides null) {
-                        detail(detailArgs, actions)
+                    key(detailKey) {
+                        CompositionLocalProvider(
+                            LocalTabCardSlot provides null,
+                            LocalViewModelStoreOwner provides detailPaneViewModel.ownerOf(detailKey),
+                        ) {
+                            detail(detailArgs, actions)
+                        }
                     }
                 }
             }

@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,25 +19,43 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.mikepenz.markdown.compose.LocalMarkdownA11yLabels
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownAlert
+import com.mikepenz.markdown.compose.elements.MarkdownBlockQuote
+import com.mikepenz.markdown.compose.elements.MarkdownInlineImage
 import com.mikepenz.markdown.model.ImageTransformer
+import com.mikepenz.markdown.model.MarkdownAlertType
+import com.mikepenz.markdown.utils.findAlertType
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.text.KomiText
+import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.icons.outlined.Description
 import zed.rainxch.core.presentation.icons.outlined.OpenInBrowser
+import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.cd_markdown_code_block
+import zed.rainxch.githubstore.core.presentation.res.cd_markdown_quote
+import zed.rainxch.githubstore.core.presentation.res.markdown_alert_caution
+import zed.rainxch.githubstore.core.presentation.res.markdown_alert_important
+import zed.rainxch.githubstore.core.presentation.res.markdown_alert_note
+import zed.rainxch.githubstore.core.presentation.res.markdown_alert_tip
+import zed.rainxch.githubstore.core.presentation.res.markdown_alert_warning
 import zed.rainxch.githubstore.core.presentation.res.markdown_oversized_image_action
 import zed.rainxch.githubstore.core.presentation.res.markdown_oversized_image_open_link
 import zed.rainxch.githubstore.core.presentation.res.markdown_oversized_image_title
@@ -51,13 +71,21 @@ fun githubStoreMarkdownComponents(
     isDark: Boolean,
 ): MarkdownComponents =
     markdownComponents(
+        alert = { model ->
+            val type = model.node.findAlertType(model.content) ?: MarkdownAlertType.NOTE
+            ProvideMarkdownLabels {
+                MarkdownAlert(
+                    content = model.content,
+                    node = model.node,
+                    type = type,
+                    title = alertTitle(type),
+                    style = model.typography.alertTitle,
+                )
+            }
+        },
         blockQuote = { model ->
-            AlertBlockQuote(
-                model = model,
-                imageTransformer = imageTransformer,
-                isDark = isDark,
-            ) {
-                DefaultBlockQuoteFallback(model)
+            ProvideMarkdownLabels {
+                MarkdownBlockQuote(model.content, model.node, model.typography.quote)
             }
         },
         codeBlock = { model ->
@@ -81,7 +109,60 @@ fun githubStoreMarkdownComponents(
             }
         },
         image = { model -> LinkAwareMarkdownImage(model.content, model.node, imageTransformer) },
+        inlineImage = { model -> InlineMarkdownImage(model.content, model.node) },
     )
+
+@Composable
+private fun ProvideMarkdownLabels(content: @Composable () -> Unit) {
+    val labels =
+        LocalMarkdownA11yLabels.current.copy(
+            blockquote = stringResource(Res.string.cd_markdown_quote),
+            codeBlock = stringResource(Res.string.cd_markdown_code_block),
+            alert = { title -> title },
+        )
+    CompositionLocalProvider(LocalMarkdownA11yLabels provides labels, content = content)
+}
+
+@Composable
+private fun alertTitle(type: MarkdownAlertType): String =
+    stringResource(
+        when (type) {
+            MarkdownAlertType.NOTE -> Res.string.markdown_alert_note
+            MarkdownAlertType.TIP -> Res.string.markdown_alert_tip
+            MarkdownAlertType.IMPORTANT -> Res.string.markdown_alert_important
+            MarkdownAlertType.WARNING -> Res.string.markdown_alert_warning
+            MarkdownAlertType.CAUTION -> Res.string.markdown_alert_caution
+        },
+    )
+
+@Composable
+private fun InlineMarkdownImage(
+    link: String,
+    node: ASTNode,
+) {
+    val cleanUrl = remember(link) { MarkdownImageTransformer.parseMarkdownImageUrl(link)?.cleanUrl }
+    val knownOversizedUrls by OversizedMarkdownImageRegistry.knownOversizedUrls.collectAsState()
+    val approvedUrls by OversizedMarkdownImageRegistry.approvedUrls.collectAsState()
+
+    if (cleanUrl != null && cleanUrl in knownOversizedUrls && cleanUrl !in approvedUrls) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .clickable(role = Role.Button) { OversizedMarkdownImageRegistry.approve(cleanUrl) },
+            contentAlignment = Alignment.Center,
+        ) {
+            KomiText(
+                text = stringResource(Res.string.markdown_oversized_image_action),
+                role = KomiTextRole.LabelSmall,
+                color = LocalPersonality.current.colors.primary,
+                maxLines = 1,
+            )
+        }
+    } else {
+        MarkdownInlineImage(link, node)
+    }
+}
 
 @Composable
 private fun LinkAwareMarkdownImage(

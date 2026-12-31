@@ -5,18 +5,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -111,49 +104,8 @@ private val DetailPaneRouteSaver =
         },
     )
 
-private class PaneViewModelStoreOwner : ViewModelStoreOwner {
-    override val viewModelStore: ViewModelStore = ViewModelStore()
-}
-
 @Composable
 fun AdaptiveDetailPaneContent(
-    args: AdaptiveDetailArgs,
-    navController: NavHostController,
-    onCrossNavToRepo: (AdaptiveDetailArgs) -> Unit,
-    onClearPane: () -> Unit,
-) {
-    val vmKey =
-        buildString {
-            append(args.repositoryId)
-            append('|')
-            append(args.owner.orEmpty())
-            append('|')
-            append(args.repo.orEmpty())
-            append('|')
-            append(args.sourceHost.orEmpty())
-            append('|')
-            append(args.packageName.orEmpty())
-        }
-    key(vmKey) {
-        val paneOwner = remember(vmKey) { PaneViewModelStoreOwner() }
-        DisposableEffect(paneOwner) {
-            onDispose {
-                paneOwner.viewModelStore.clear()
-            }
-        }
-        CompositionLocalProvider(LocalViewModelStoreOwner provides paneOwner) {
-            AdaptiveDetailPaneBody(
-                args = args,
-                navController = navController,
-                onCrossNavToRepo = onCrossNavToRepo,
-                onClearPane = onClearPane,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AdaptiveDetailPaneBody(
     args: AdaptiveDetailArgs,
     navController: NavHostController,
     onCrossNavToRepo: (AdaptiveDetailArgs) -> Unit,

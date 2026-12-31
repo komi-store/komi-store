@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isUnspecified
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +49,15 @@ data class ParsedMarkdownImageUrl(
     val isBadgeLike: Boolean,
     val isAvatarHost: Boolean,
 )
+
+// The library moves a tall picture out of the text and hands it to the image component, which draws the tile.
+internal object OversizedImagePainter : Painter() {
+    private const val SIDE_PX = 4096f
+
+    override val intrinsicSize = Size(SIDE_PX, SIDE_PX)
+
+    override fun DrawScope.onDraw() = Unit
+}
 
 class MarkdownImageTransformer : ImageTransformer {
     @Composable
@@ -97,7 +107,7 @@ class MarkdownImageTransformer : ImageTransformer {
         }
         val inlineModifier = modifierForParsedImage(parsed)
         return ImageData(
-            painter = painter,
+            painter = if (blockUnapprovedOversize) OversizedImagePainter else painter,
             modifier = inlineModifier,
             contentDescription = stringResource(Res.string.cd_image),
             contentScale = ContentScale.Fit,
@@ -130,6 +140,7 @@ class MarkdownImageTransformer : ImageTransformer {
                 }
 
                 imageSize.isUnspecified ||
+                    imageSize == OversizedImagePainter.intrinsicSize ||
                     imageSize.width <= 0f ||
                     imageSize.height <= 0f -> {
                     BADGE_DEFAULT_WIDTH_SP to BADGE_DEFAULT_HEIGHT_SP

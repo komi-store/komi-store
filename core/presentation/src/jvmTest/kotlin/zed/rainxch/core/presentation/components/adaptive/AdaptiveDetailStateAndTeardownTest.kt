@@ -1,10 +1,17 @@
 package zed.rainxch.core.presentation.components.adaptive
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.CreationExtras
+import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AdaptiveDetailStateAndTeardownTest {
@@ -43,5 +50,64 @@ class AdaptiveDetailStateAndTeardownTest {
         assertTrue(base.matches(samePackage))
         assertFalse(base.matches(differentPackage))
         assertFalse(base.matches(nullPackage))
+    }
+
+    @Test
+    fun openPageIsKeptUntilAnotherOneIsChosenOrThePaneCloses() {
+        val pane = DetailPaneViewModel()
+        val first = openPage(pane, "first")
+
+        // A rotation or a page on top only takes the pane out of the composition.
+        pane.keepOnly("first")
+        assertSame(first, openPage(pane, "first"))
+        assertFalse(first.isCleared)
+
+        val second = openPage(pane, "second")
+        pane.keepOnly("second")
+        assertTrue(first.isCleared)
+        assertFalse(second.isCleared)
+
+        pane.keepOnly(null)
+        assertTrue(second.isCleared)
+        assertNotSame(second, openPage(pane, "second"))
+    }
+
+    @Test
+    fun removedNavigationEntryClearsTheOpenPage() {
+        val entryStore = ViewModelStore()
+        val pane = entryStore.viewModel { DetailPaneViewModel() }
+        val page = openPage(pane, "first")
+
+        entryStore.clear()
+
+        assertTrue(page.isCleared)
+    }
+
+    private fun openPage(
+        pane: DetailPaneViewModel,
+        contentKey: String,
+    ): PageViewModel = pane.ownerOf(contentKey).viewModelStore.viewModel { PageViewModel() }
+
+    private inline fun <reified VM : ViewModel> ViewModelStore.viewModel(noinline create: () -> VM): VM =
+        ViewModelProvider
+            .create(
+                store = this,
+                factory =
+                    object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : ViewModel> create(
+                            modelClass: KClass<T>,
+                            extras: CreationExtras,
+                        ): T = create() as T
+                    },
+            )[VM::class]
+
+    private class PageViewModel : ViewModel() {
+        var isCleared = false
+            private set
+
+        override fun onCleared() {
+            isCleared = true
+        }
     }
 }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -59,6 +60,8 @@ import zed.rainxch.details.domain.repository.ReadmePath
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
+import zed.rainxch.details.presentation.components.states.ErrorKind
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -71,6 +74,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class DetailsFirstPaintAndLifecycleTest {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -253,6 +257,7 @@ class DetailsFirstPaintAndLifecycleTest {
         onIsFavourite: suspend () -> Boolean = { false },
         onToggleFavourite: suspend (FavoriteRepo) -> Unit = {},
         onIsStarred: suspend () -> Boolean = { false },
+        onVerifyStarred: suspend () -> Boolean? = { null },
         onSetStarred: suspend (Boolean) -> Unit = {},
     ): Pair<DetailsViewModel, ViewModelStore> {
         val favState = AtomicBoolean(false)
@@ -268,6 +273,11 @@ class DetailsFirstPaintAndLifecycleTest {
         val starRepo =
             object : StarredRepository by proxyStub(StarredRepository::class.java) {
                 override suspend fun isStarred(repoId: Long): Boolean = onIsStarred()
+
+                override suspend fun verifyStarred(
+                    owner: String,
+                    repo: String,
+                ): Boolean? = onVerifyStarred()
 
                 override suspend fun setStarred(
                     owner: String,
@@ -429,6 +439,7 @@ class DetailsFirstPaintAndLifecycleTest {
                     }
                 assertNotNull(previewState.primaryAsset, "CTA slot must light up from /releases/latest preview")
                 assertTrue(previewState.areSectionsPending, "Full sections must still be pending before list returns")
+                assertFalse(previewState.sectionsLoad.showsCard, "A normal load must not show the card")
                 assertNull(previewState.readmeMarkdown)
                 assertNull(previewState.stats)
 
@@ -447,6 +458,59 @@ class DetailsFirstPaintAndLifecycleTest {
                         vm.state.first { it.readmeMarkdown == "# Full Readme" && it.stats?.stars == 99 }
                     }
                 assertEquals(SectionsLoadPhase.Loaded, settled.sectionsLoad.phase)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun releaseListKeepsTheFilePickedInThePreview() =
+        runBlocking {
+            val allReleasesGate = CompletableDeferred<List<GithubRelease>>()
+            val arm = sampleRelease(id = 15L, tag = "v1.5.0")
+            val universal = arm.assets.first().copy(id = 151L, name = "demo-v1.5.0-universal.apk")
+            val preview = arm.copy(assets = arm.assets + universal)
+            val repo =
+                FakeDetailsRepository(
+                    onGetLatest = { preview },
+                    onGetAllReleases = { allReleasesGate.await() },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.selectedRelease?.tagName == "v1.5.0" } }
+                vm.onAction(DetailsAction.SelectDownloadAsset(universal))
+
+                allReleasesGate.complete(listOf(sampleRelease(id = 20L, tag = "v2.0.0"), preview))
+                val loaded = withTimeout(5_000L) { vm.state.first { it.allReleases.size == 2 } }
+                assertEquals("v1.5.0", loaded.selectedRelease?.tagName)
+                assertEquals(universal.name, loaded.primaryAsset?.name)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun failedReleaseListKeepsThePreviewInstallable() =
+        runBlocking {
+            val allReleasesGate = CompletableDeferred<List<GithubRelease>>()
+            val repo =
+                FakeDetailsRepository(
+                    onGetLatest = { sampleRelease(id = 15L, tag = "v1.5.0") },
+                    onGetAllReleases = { allReleasesGate.await() },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.primaryAsset != null } }
+
+                allReleasesGate.completeExceptionally(IOException("connection reset"))
+                val failed = withTimeout(5_000L) { vm.state.first { it.sectionsLoad.phase == SectionsLoadPhase.Failed } }
+                assertEquals("v1.5.0", failed.selectedRelease?.tagName)
+                assertNotNull(failed.primaryAsset)
+                assertTrue(failed.releasesLoadFailed)
             } finally {
                 collectJob.cancel()
                 store.clear()
@@ -512,6 +576,102 @@ class DetailsFirstPaintAndLifecycleTest {
         }
 
     @Test
+    fun failedLoadShowsTheCardThatFitsTheError() =
+        runBlocking {
+            val failures =
+                mapOf(
+                    IOException("unexpected end of stream") to ErrorKind.OFFLINE,
+                    IllegalStateException("HTTP 404: Not Found") to ErrorKind.NOT_FOUND,
+                )
+            failures.forEach { (failure, expected) ->
+                val (vm, store) = buildFixture(FakeDetailsRepository(onGetRepo = { throw failure }))
+                val collectJob = launch { vm.state.collect {} }
+                try {
+                    val failed = withTimeout(5_000L) { vm.state.first { it.errorMessage != null } }
+                    assertEquals(expected, failed.errorKind)
+                } finally {
+                    collectJob.cancel()
+                    store.clear()
+                }
+            }
+        }
+
+    @Test
+    fun readmeFailureStaysOnThePageWhenTheReleaseListArrivesLater() =
+        runBlocking {
+            val allReleasesGate = CompletableDeferred<List<GithubRelease>>()
+            val repo =
+                FakeDetailsRepository(
+                    onGetAllReleases = { allReleasesGate.await() },
+                    onGetReadme = { throw IOException("connection reset") },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.sectionsLoad.readmeFailed } }
+
+                allReleasesGate.complete(listOf(sampleRelease(id = 1L, tag = "v1.0.0")))
+                val loaded = withTimeout(5_000L) { vm.state.first { it.sectionsLoad.phase == SectionsLoadPhase.Loaded } }
+                assertTrue(loaded.sectionsLoad.readmeFailed)
+
+                repo.onGetReadme = { Triple("# Readme", "en", "README.md") }
+                vm.onAction(DetailsAction.Refresh)
+                val refreshed = withTimeout(5_000L) { vm.state.first { it.readmeMarkdown != null } }
+                assertFalse(refreshed.sectionsLoad.readmeFailed)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun starMissingInTheLocalListIsCheckedOnGitHub() =
+        runBlocking {
+            val (vm, store) = buildFixture(FakeDetailsRepository(), onVerifyStarred = { true })
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.isStarred } }
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun lateStarCheckNeverOverridesTheUsersTap() =
+        runBlocking {
+            val checkEntered = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            val writeEntered = CompletableDeferred<Unit>()
+            val (vm, store) =
+                buildFixture(
+                    FakeDetailsRepository(),
+                    onVerifyStarred = {
+                        checkEntered.complete(Unit)
+                        answer.await()
+                        true
+                    },
+                    onSetStarred = {
+                        writeEntered.complete(Unit)
+                        error("star write failed")
+                    },
+                )
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { checkEntered.await() }
+                vm.onAction(DetailsAction.OnToggleStar)
+                withTimeout(5_000L) { writeEntered.await() }
+
+                answer.complete(Unit)
+                delay(100L)
+                assertFalse(vm.state.value.isStarred, "A late answer must not undo the user's tap")
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
     fun manualRefreshPreemptsSlowInitialLoadOnceHeaderIsVisibleAndRejectsLateInitialReleases() =
         runBlocking {
             val initialReleasesEntered = CompletableDeferred<Unit>()
@@ -554,6 +714,92 @@ class DetailsFirstPaintAndLifecycleTest {
                     vm.state.value.selectedRelease
                         ?.tagName,
                 )
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun failedRefreshThatReplacedTheFirstLoadStartsItAgain() =
+        runBlocking {
+            val firstLoadEntered = CompletableDeferred<Unit>()
+            val releaseCalls = AtomicInteger(0)
+            val repo =
+                FakeDetailsRepository(
+                    onRefreshRepo = { error("refresh failed") },
+                    onGetAllReleases = {
+                        if (releaseCalls.incrementAndGet() == 1) {
+                            firstLoadEntered.complete(Unit)
+                            awaitCancellation()
+                        } else {
+                            listOf(sampleRelease(id = 1L, tag = "v1.0.0"))
+                        }
+                    },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { firstLoadEntered.await() }
+                vm.onAction(DetailsAction.Refresh)
+
+                val loaded = withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() } }
+                assertFalse(loaded.isLoading)
+                assertFalse(loaded.isRefreshing)
+                assertEquals(SectionsLoadPhase.Loaded, loaded.sectionsLoad.phase)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun cancelledRefreshStopsTheSpinner() =
+        runBlocking {
+            val repo =
+                FakeDetailsRepository(
+                    onRefreshRepo = { withTimeout(200L) { awaitCancellation() } },
+                    onGetAllReleases = { listOf(sampleRelease(id = 1L, tag = "v1.0.0")) },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() } }
+
+                vm.onAction(DetailsAction.Refresh)
+                withTimeout(5_000L) { vm.state.first { it.isRefreshing } }
+                withTimeout(5_000L) { vm.state.first { !it.isRefreshing } }
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun readmeCutOffByASubPageIsReadAgainOnReturn() =
+        runBlocking {
+            val readmeEntered = CompletableDeferred<Unit>()
+            val repo =
+                FakeDetailsRepository(
+                    onGetAllReleases = { listOf(sampleRelease(id = 1L, tag = "v1.0.0")) },
+                    onGetReadme = {
+                        readmeEntered.complete(Unit)
+                        awaitCancellation()
+                    },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { readmeEntered.await() }
+                withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() } }
+
+                vm.cancelExclusiveReads()
+                repo.onGetReadme = { Triple("# Readme", "en", "README.md") }
+                vm.onSceneEntered()
+
+                val resumed = withTimeout(5_000L) { vm.state.first { it.readmeMarkdown != null } }
+                assertEquals("# Readme", resumed.readmeMarkdown)
+                assertEquals(1, repo.allReleasesCalls.get(), "The loaded release list must not be read again")
             } finally {
                 collectJob.cancel()
                 store.clear()

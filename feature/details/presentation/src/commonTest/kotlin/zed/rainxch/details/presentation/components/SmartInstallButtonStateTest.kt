@@ -317,16 +317,94 @@ class SmartInstallButtonStateTest {
         assertFalse(cta.isRebuiltUpdate)
     }
 
+    @Test
+    fun other_variant_of_installed_version_is_a_normal_install() {
+        listOf("mihon-v0.21.3-foss.apk", "mihon-universal-v0.21.3.apk").forEach { pickedName ->
+            val picked = asset(id = 101L, digest = DIGEST_B, name = pickedName)
+
+            val cta = resolveSmartInstallCtaState(mihonState(picked, isUpdateAvailable = false), picked)
+
+            assertTrue(cta.isOtherVariant, pickedName)
+            assertFalse(cta.isSameVersionInstalled, pickedName)
+            assertFalse(cta.showUpdateAffordance, pickedName)
+            assertFalse(cta.isRebuiltUpdate, pickedName)
+        }
+    }
+
+    @Test
+    fun rebuild_notice_of_installed_file_does_not_move_to_other_variant() {
+        val picked = asset(id = 101L, digest = DIGEST_B, name = "mihon-universal-v0.21.3.apk")
+
+        val cta = resolveSmartInstallCtaState(mihonState(picked, isUpdateAvailable = true), picked)
+
+        assertTrue(cta.isOtherVariant)
+        assertFalse(cta.showUpdateAffordance)
+    }
+
+    @Test
+    fun rebuild_of_installed_file_is_an_update() {
+        val rebuilt = asset(id = 101L, digest = DIGEST_B, name = MIHON_ARM64)
+
+        val cta = resolveSmartInstallCtaState(mihonState(rebuilt, isUpdateAvailable = false), rebuilt)
+
+        assertFalse(cta.isOtherVariant)
+        assertTrue(cta.showUpdateAffordance)
+        assertTrue(cta.isRebuiltUpdate)
+    }
+
+    @Test
+    fun rebuild_with_new_commit_hash_in_its_name_is_an_update() {
+        val rebuilt = asset(id = 101L, digest = DIGEST_B, name = "mihon-release-b2c3d4e.apk")
+        val state =
+            DetailsState(
+                installedApp = mihonApp(isUpdateAvailable = false).copy(installedAssetName = "mihon-release-a1b2c3d.apk"),
+                selectedRelease = release(id = 50L, tag = "v0.21.3", assets = listOf(rebuilt)),
+                primaryAsset = rebuilt,
+            )
+
+        val cta = resolveSmartInstallCtaState(state, rebuilt)
+
+        assertFalse(cta.isOtherVariant)
+        assertTrue(cta.isRebuiltUpdate)
+    }
+
+    private fun mihonState(
+        picked: GithubAsset,
+        isUpdateAvailable: Boolean,
+    ): DetailsState {
+        val installedFile = asset(id = 100L, digest = DIGEST_A, name = MIHON_ARM64)
+        return DetailsState(
+            installedApp = mihonApp(isUpdateAvailable),
+            selectedRelease =
+                release(
+                    id = 50L,
+                    tag = "v0.21.3",
+                    assets = listOf(installedFile, picked).distinctBy { it.name },
+                ),
+            primaryAsset = picked,
+        )
+    }
+
+    private fun mihonApp(isUpdateAvailable: Boolean): InstalledApp =
+        installedApp(
+            installedReleaseId = 50L,
+            installedAssetId = 100L,
+            installedAssetDigest = DIGEST_A,
+            latestVersion = "v0.21.3",
+            isUpdateAvailable = isUpdateAvailable,
+        ).copy(installedVersion = "v0.21.3", installedAssetName = MIHON_ARM64)
+
     private fun asset(
         id: Long,
         digest: String?,
+        name: String = "app.apk",
     ): GithubAsset =
         GithubAsset(
             id = id,
-            name = "app.apk",
+            name = name,
             contentType = "application/vnd.android.package-archive",
             size = 2_048L,
-            downloadUrl = "https://github.com/acme/app/releases/download/v1.0.0/app.apk",
+            downloadUrl = "https://github.com/acme/app/releases/download/v1.0.0/$name",
             digest = digest,
         )
 
@@ -386,6 +464,7 @@ class SmartInstallButtonStateTest {
         )
 
     private companion object {
+        const val MIHON_ARM64 = "mihon-arm64-v8a-v0.21.3.apk"
         const val DIGEST_A = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         const val DIGEST_B = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }

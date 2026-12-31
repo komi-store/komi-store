@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
@@ -55,7 +58,6 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isParkedBuildRepublished
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
-import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
@@ -122,6 +124,7 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.domain.system.VerificationResult
 import zed.rainxch.details.domain.util.VersionHelper
+import zed.rainxch.details.presentation.components.resolveSmartInstallCtaState
 import zed.rainxch.details.presentation.components.states.ErrorKind
 import zed.rainxch.details.presentation.components.states.toErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
@@ -303,6 +306,9 @@ class DetailsViewModel(
 
     private val localDownloadJob = MutableStateFlow<Job?>(null)
 
+    // The page's own key changes once the installed app is known; a running download keeps the key it started with.
+    private val startedDownloadKey = MutableStateFlow<String?>(null)
+
     private var starCheckJob: Job? = null
 
     private var currentDownloadJob: Job?
@@ -326,6 +332,17 @@ class DetailsViewModel(
     private var latestPreviewJob: Job? = null
     private var deferredSectionsJob: Job? = null
     private var secondaryFieldsJob: Job? = null
+
+    // Set when leaving the page cut off reads that run beside the release list, such as the README.
+    @Volatile
+    private var secondaryReadsInterrupted = false
+
+    @Volatile
+    private var isSceneEntered = false
+
+    // Set by a sign-in that answers the notice on the page, until what failed before it has been read again.
+    @Volatile
+    private var retryAfterSignIn = false
     private var refreshJob: Job? = null
     private var retryReleasesJob: Job? = null
     private var revalidateReleasesJob: Job? = null
@@ -505,7 +522,6 @@ class DetailsViewModel(
     fun onAction(action: DetailsAction) {
         when (action) {
             DetailsAction.Retry -> {
-                hasLoadedInitialData = false
                 loadInitial(isRetry = true)
             }
 
@@ -575,7 +591,7 @@ class DetailsViewModel(
                     )
                 }
                 currentAssetName = null
-                downloadOrchestrator.dismiss(orchestratorKey())
+                downloadOrchestrator.dismiss(currentDownloadKey())
                 if (warning != null) {
                     downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
                 }
@@ -1697,6 +1713,7 @@ class DetailsViewModel(
             )
         }
 
+        startedDownloadKey.value = spec.packageName
         // Downloads run in appScope via DownloadOrchestrator so leaving Details never cuts them;
         // only this UI observer cancels when the ViewModel is cleared.
         currentDownloadJob =
@@ -2091,7 +2108,9 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp
         val selectedRelease = _state.value.selectedRelease
 
-        val canUpdate = installedApp?.isUpdateAvailable == true || installedApp?.isRebuiltUpdate == true
+        // The button's own rule, so a tap always does what its label says.
+        val canUpdate =
+            resolveSmartInstallCtaState(_state.value.toView(), _state.value.primaryAsset).showUpdateAffordance
         if (installedApp != null && selectedRelease != null && canUpdate) {
             val latestAsset =
                 _state.value.primaryAsset
@@ -2254,7 +2273,7 @@ class DetailsViewModel(
     }
 
     private fun pauseCurrentDownload() {
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         sceneScope.launch {
             try {
                 downloadOrchestrator.cancel(packageKey)
@@ -2267,7 +2286,7 @@ class DetailsViewModel(
     }
 
     private fun resumeCurrentDownload() {
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         sceneScope.launch {
             try {
                 downloadOrchestrator.resume(packageKey)
@@ -2283,7 +2302,7 @@ class DetailsViewModel(
         currentDownloadJob?.cancel()
         currentDownloadJob = null
 
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         sceneScope.launch {
             try {
                 downloadOrchestrator.discard(packageKey)
@@ -2406,6 +2425,7 @@ class DetailsViewModel(
         val repository = _state.value.repository ?: return
         val packageKey = orchestratorKey()
         currentDownloadJob?.cancel()
+        startedDownloadKey.value = packageKey
         currentAssetName = archive.name
         appendLog(
             assetName = archive.name,
@@ -2477,7 +2497,7 @@ class DetailsViewModel(
                         )
                     } else {
                         installer.install(warning.pendingFilePath, ext)
-                        downloadOrchestrator.dismiss(orchestratorKey())
+                        downloadOrchestrator.dismiss(currentDownloadKey())
                         downloadOrchestrator.dismiss(warning.pendingApkInfo.packageName)
                     }
                     _state.value = _state.value.copy(downloadStage = DownloadStage.IDLE)
@@ -2643,6 +2663,7 @@ class DetailsViewModel(
         asset: GithubAsset,
         payload: DetailsInstallPayload,
     ) {
+        startedDownloadKey.value = packageKey
         currentDownloadJob =
             sceneScope.launch {
                 try {
@@ -2734,19 +2755,27 @@ class DetailsViewModel(
         return "$owner/$name"
     }
 
+    private fun currentDownloadKey(): String {
+        val startedKey = startedDownloadKey.value ?: return orchestratorKey()
+        return if (startedKey in downloadOrchestrator.downloads.value) startedKey else orchestratorKey()
+    }
+
     private fun observeOrchestratorForDisplay() {
         sceneScope.launch {
             combine(
                 downloadOrchestrator.downloads,
                 _state.map { orchestratorKey(it) }.distinctUntilChanged(),
+                startedDownloadKey,
                 localDownloadJob,
-            ) { downloads, packageKey, job -> Triple(downloads[packageKey], packageKey, job) }
-                .collect { (entry, packageKey, job) ->
-                    if (packageKey == NO_ORCHESTRATOR_KEY) return@collect
-                    if (job?.isActive == true) return@collect
-                    mirrorOrchestratorStage(entry)
-                    if (entry != null && entry.installPolicy == InstallPolicy.SaveOnly) reportSavedArchive(entry)
-                }
+            ) { downloads, pageKey, startedKey, job ->
+                val packageKey = startedKey?.takeIf { it in downloads } ?: pageKey
+                Triple(downloads[packageKey], packageKey, job)
+            }.collect { (entry, packageKey, job) ->
+                if (packageKey == NO_ORCHESTRATOR_KEY) return@collect
+                if (job?.isActive == true) return@collect
+                mirrorOrchestratorStage(entry)
+                if (entry != null && entry.installPolicy == InstallPolicy.SaveOnly) reportSavedArchive(entry)
+            }
         }
     }
 
@@ -3521,7 +3550,7 @@ class DetailsViewModel(
         } catch (t: Throwable) {
             logger.warn("Failed to discard parked install file after completion: ${t.message}")
         }
-        downloadOrchestrator.dismiss(orchestratorKey())
+        downloadOrchestrator.dismiss(currentDownloadKey())
         downloadOrchestrator.dismiss(apkInfo.packageName)
         refreshInstalledAppSnapshot(apkInfo.packageName)
     }
@@ -3680,6 +3709,7 @@ class DetailsViewModel(
                 downloadProgressPercent = null,
             )
 
+        startedDownloadKey.value = packageKey
         currentDownloadJob =
             sceneScope.launch {
                 try {
@@ -3779,7 +3809,7 @@ class DetailsViewModel(
         observeInstalledAppJob = null
         currentDownloadJob?.cancel()
 
-        val packageKey = orchestratorKey()
+        val packageKey = currentDownloadKey()
         appScope.launch {
             try {
                 downloadOrchestrator.downgradeToDeferred(packageKey)
@@ -3961,6 +3991,8 @@ class DetailsViewModel(
         allInstalledApps: List<InstalledApp>,
         installedApp: InstalledApp?,
     ): ResolvedReleaseSections {
+        val userPick = allReleases.userPick()
+        if (userPick != null) return resolvePickedReleaseSections(userPick, allReleases, allInstalledApps, installedApp)
         val installedAssetName =
             installedApp?.let {
                 it.installedAssetName ?: it.latestAssetName ?: it.pendingInstallAssetName
@@ -4012,9 +4044,36 @@ class DetailsViewModel(
         )
     }
 
+    private fun List<GithubRelease>.userPick(): GithubRelease? =
+        _state.value.selectedRelease?.takeIf { hasUserPickedRelease }?.let { picked ->
+            firstOrNull { it.id == picked.id } ?: firstOrNull { it.tagName == picked.tagName }
+        }
+
+    private fun resolvePickedReleaseSections(
+        picked: GithubRelease,
+        allReleases: List<GithubRelease>,
+        allInstalledApps: List<InstalledApp>,
+        installedApp: InstalledApp?,
+    ): ResolvedReleaseSections {
+        val (installable, recommended) = recomputeAssetsForRelease(picked, installedApp)
+        val primary = picked.assets.firstOrNull { it.name == pickedAssetName } ?: recommended
+        val owner =
+            pickPrimaryInstalledApp(allInstalledApps, primary?.name, installable, allReleases, picked.tagName)
+        return ResolvedReleaseSections(
+            installedApp = owner,
+            selectedRelease = picked,
+            selectedReleaseCategory = _state.value.selectedReleaseCategory,
+            deviceBuildReleaseIds = deviceBuildReleaseIds(allReleases),
+            installableAssets = installable,
+            primaryAsset = primary,
+            insights = computeReleaseInsights(allReleases, owner),
+        )
+    }
+
     @Suppress("TooGenericExceptionCaught")
     private fun launchLatestReleasePreview(
         repo: GithubRepoSummary,
+        installedApps: Deferred<List<InstalledApp>>,
         pageGen: Long,
         windowToken: Long,
     ) {
@@ -4041,35 +4100,57 @@ class DetailsViewModel(
                         logger.debug("Latest release preview skipped for ${repo.name}: ${t.message}")
                         null
                     } ?: return@launch
+                val allInstalledApps = installedApps.await()
                 if (!releaseWindowGate.isWindowCurrent(pageGen, windowToken)) return@launch
-                applyLatestReleasePreview(repo.id, preview)
+                applyLatestReleasePreview(repo.id, preview, allInstalledApps)
             }
     }
 
+    // The preview can be installed, so it needs the installed app that the install checks compare with.
     private fun applyLatestReleasePreview(
         repoId: Long,
         preview: GithubRelease,
+        allInstalledApps: List<InstalledApp>,
     ) {
         val current = _state.value
         if (current.repository?.id != repoId || current.allReleases.isNotEmpty() || hasUserPickedRelease) return
         val previewList = listOf(preview)
-        val deviceBuildIds = deviceBuildReleaseIds(previewList)
-        val (installable, primary) = recomputeAssetsForRelease(preview, current.installedApp)
+        val installedApp = resolveInitialInstalledApp(allInstalledApps)
+        val sections = resolveReleaseSections(previewList, allInstalledApps, installedApp)
+        // The newest release can hold another app of the repo; then only the full list shows the right one.
+        if (installedApp != null && !sections.belongsTo(installedApp, allInstalledApps)) return
         _state.update { state ->
             if (state.repository?.id != repoId || state.allReleases.isNotEmpty() || hasUserPickedRelease) {
                 state
             } else {
                 state.copy(
                     selectedRelease = preview,
-                    selectedReleaseCategory =
-                        if (preview.isEffectivelyPreRelease()) ReleaseCategory.PRE_RELEASE else ReleaseCategory.STABLE,
+                    selectedReleaseCategory = sections.selectedReleaseCategory,
                     releasePlatforms = platformsByRelease(previewList),
-                    deviceBuildReleaseIds = deviceBuildIds,
-                    installableAssets = installable,
-                    primaryAsset = primary,
+                    deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
+                    installableAssets = sections.installableAssets,
+                    primaryAsset = sections.primaryAsset,
+                    installedApp = installedApp,
+                    installedApps = allInstalledApps,
                 )
             }
         }
+    }
+
+    private fun ResolvedReleaseSections.belongsTo(
+        app: InstalledApp,
+        repoApps: List<InstalledApp>,
+    ): Boolean {
+        val fileName = primaryAsset?.name ?: return true
+        val owner =
+            pickPrimaryInstalledApp(
+                repoApps,
+                fileName,
+                installableAssets,
+                listOfNotNull(selectedRelease),
+                selectedRelease?.tagName,
+            )
+        return owner?.packageName == app.packageName
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -4180,20 +4261,24 @@ class DetailsViewModel(
         sections: ResolvedReleaseSections,
     ) {
         val isAndroid = platform == Platform.ANDROID
-        val nextSectionsLoad =
-            if (autoLoad) {
-                SectionsLoad().finish(releasesFailed = releasesRead.failed, readmeFailed = false)
-            } else {
-                SectionsLoad()
-            }
         _state.update {
+            val nextSectionsLoad =
+                if (autoLoad) {
+                    SectionsLoad().finish(
+                        releasesFailed = releasesRead.failed,
+                        readmeFailed = it.sectionsLoad.readmeFailed,
+                    )
+                } else {
+                    SectionsLoad()
+                }
             it.copy(
                 isLoading = false,
                 areSectionsPending = false,
                 errorMessage = null,
                 repository = repo,
                 allReleases = releasesRead.releases,
-                releasePlatforms = platformsByRelease(releasesRead.releases),
+                releasePlatforms =
+                    platformsByRelease(releasesRead.releases.ifEmpty { listOfNotNull(sections.selectedRelease) }),
                 deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
                 releaseLines = releaseLines(releasesRead.releases),
                 releasesLoadFailed = releasesRead.failed,
@@ -4228,6 +4313,7 @@ class DetailsViewModel(
             it.copy(
                 isLoading = true,
                 areSectionsPending = autoLoad,
+                isRefreshing = false,
                 errorMessage = null,
                 accessNotice = null,
                 sectionsLoad = if (autoLoad) SectionsLoad().begin() else SectionsLoad(),
@@ -4278,7 +4364,12 @@ class DetailsViewModel(
                     null
                 }
             if (autoLoad && cachedReleases == null) {
-                launchLatestReleasePreview(repo = repo, pageGen = pageGen, windowToken = lease.windowToken)
+                launchLatestReleasePreview(
+                    repo = repo,
+                    installedApps = installedAppsDeferred,
+                    pageGen = pageGen,
+                    windowToken = lease.windowToken,
+                )
             }
 
             val allReleasesDeferred =
@@ -4302,9 +4393,12 @@ class DetailsViewModel(
             val releasesRead = allReleasesDeferred.await()
             checkForWindowsZip(repo, releasesRead.releases)
             if (!releaseWindowGate.isActive(lease)) return@coroutineScope
-            latestPreviewJob?.cancel()
+            if (!releasesRead.failed) latestPreviewJob?.cancel()
             val installedApp = resolveInitialInstalledApp(allInstalledApps)
-            val sections = resolveReleaseSections(releasesRead.releases, allInstalledApps, installedApp)
+            // Without the list the previewed release stays on the page, so it can still be installed.
+            val knownReleases =
+                if (releasesRead.failed) listOfNotNull(_state.value.selectedRelease) else releasesRead.releases
+            val sections = resolveReleaseSections(knownReleases, allInstalledApps, installedApp)
 
             logger.debug("Loaded repo: ${repo.name}, installedApp: ${sections.installedApp?.packageName}")
             initialLoadCompleted = true
@@ -4327,6 +4421,7 @@ class DetailsViewModel(
         pageGen: Long,
         readmeToken: Long,
     ) {
+        secondaryReadsInterrupted = false
         secondaryFieldsJob?.cancel()
         secondaryFieldsJob =
             sceneScope.launch {
@@ -4344,6 +4439,9 @@ class DetailsViewModel(
                     if (!releaseWindowGate.isPageCurrent(pageGen)) return@launch
                     _state.update {
                         it.copy(isStarred = if (starredTouched) it.isStarred else isStarred ?: it.isStarred)
+                    }
+                    if (repo.supportsGitHubStars && isStarred != true && !starredTouched) {
+                        starCheckJob = launch { checkStarOnGitHub(repo, pageGen) }
                     }
                 }
                 launch {
@@ -4369,18 +4467,24 @@ class DetailsViewModel(
             }
     }
 
+    // The local table only knows the last sync, so a star added elsewhere can be missing.
+    private suspend fun checkStarOnGitHub(
+        repo: GithubRepoSummary,
+        pageGen: Long,
+    ) {
+        val starredOnGitHub =
+            userSessionRepository.isCurrentlyUserLoggedIn() &&
+                starredRepository.verifyStarred(repo.owner.login, repo.name) == true
+        if (!starredOnGitHub || !releaseWindowGate.isPageCurrent(pageGen)) return
+        _state.update { if (starredTouched) it else it.copy(isStarred = true) }
+    }
+
     private fun applyInitialReadme(readme: ReadmeRead) {
         _state.update { current ->
-            val updatedLoad =
-                if (readme is ReadmeRead.Failed) {
-                    current.sectionsLoad.copy(readmeFailed = true)
-                } else {
-                    current.sectionsLoad
-                }
             current.copy(
                 readmeMarkdown = readme.markdown ?: current.readmeMarkdown,
                 readmeLanguage = readme.language ?: current.readmeLanguage,
-                sectionsLoad = updatedLoad,
+                sectionsLoad = current.sectionsLoad.copy(readmeFailed = readme is ReadmeRead.Failed),
             )
         }
         if (readme is ReadmeRead.Loaded) {
@@ -4393,11 +4497,12 @@ class DetailsViewModel(
 
     @Suppress("TooGenericExceptionCaught")
     private fun loadInitial(isRetry: Boolean = false) {
-        cancelAllReadJobs()
         releaseWindowGate.advancePageGeneration()
+        cancelAllReadJobs()
         favouriteTouched = false
         starredTouched = false
         initialLoadCompleted = false
+        retryAfterSignIn = false
         val lease = releaseWindowGate.tryAcquire(ReleaseWindowOwner.Initial) ?: return
         val job =
             sceneScope.launch(userRetryIf(isRetry)) {
@@ -4419,7 +4524,12 @@ class DetailsViewModel(
                     logger.error("Rate limited: ${e.message}")
                     val message = formatRateLimitMessage(e)
                     _state.update {
-                        it.copy(isLoading = false, areSectionsPending = false, errorMessage = message)
+                        it.copy(
+                            isLoading = false,
+                            areSectionsPending = false,
+                            errorMessage = message,
+                            errorKind = ErrorKind.RATE_LIMIT,
+                        )
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -4431,6 +4541,7 @@ class DetailsViewModel(
                             isLoading = false,
                             areSectionsPending = false,
                             errorMessage = getString(Res.string.failed_to_load_details),
+                            errorKind = t.toErrorKind(),
                         )
                     }
                 }
@@ -4453,7 +4564,7 @@ class DetailsViewModel(
         _state.update {
             it.copy(
                 areSectionsPending = true,
-                sectionsLoad = it.sectionsLoad.begin(),
+                sectionsLoad = it.sectionsLoad.begin(isRequested = true),
             )
         }
         val job =
@@ -4744,8 +4855,6 @@ class DetailsViewModel(
 
         val nowMs = System.now().toEpochMilliseconds()
         val cooledDown = _state.value.refreshCooldownUntilEpochMs?.let { it > nowMs } == true
-        val needsReadme = autoLoadSections != false && _state.value.readmeMarkdown == null
-        val readmeToken = if (needsReadme) releaseWindowGate.nextReadmeToken() else null
 
         _state.update { it.copy(isRefreshing = true) }
         val job =
@@ -4755,15 +4864,15 @@ class DetailsViewModel(
                         repo = repo,
                         cooledDown = cooledDown,
                         nowMs = nowMs,
-                        needsReadme = needsReadme,
-                        readmeToken = readmeToken,
                         lease = lease,
                     )
                 } catch (e: GatewayAccessDeniedException) {
                     if (!releaseWindowGate.isActive(lease)) return@launch
                     releaseWindowGate.release(lease)
                     logger.warn("Refresh blocked by gateway: ${e.failureCode.wireName}")
-                    _state.update { it.copy(isRefreshing = false, accessNotice = e.notice) }
+                    _state.update {
+                        it.copy(isRefreshing = false, isLoading = false, areSectionsPending = false, accessNotice = e.notice)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: RefreshException) {
@@ -4784,20 +4893,30 @@ class DetailsViewModel(
                 }
             }
         refreshJob = job
-        job.invokeOnCompletion { releaseWindowGate.release(lease) }
+        job.invokeOnCompletion { onRefreshComplete(lease) }
     }
 
-    @Suppress("TooGenericExceptionCaught", "LongParameterList")
+    // Clears the spinner of a cancelled refresh as well, which skips the catch blocks above.
+    private fun onRefreshComplete(lease: ReleaseWindowLease) {
+        releaseWindowGate.release(lease)
+        if (!releaseWindowGate.isWindowCurrent(lease.pageGeneration, lease.windowToken)) return
+        _state.update { it.copy(isRefreshing = false) }
+        // The refresh took the place of the first load, so that one starts again when the refresh brought nothing.
+        if (!initialLoadCompleted && _state.value.accessNotice == null && viewModelScope.isActive) loadInitial()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun executeRefresh(
         repo: GithubRepoSummary,
         cooledDown: Boolean,
         nowMs: Long,
-        needsReadme: Boolean,
-        readmeToken: Long?,
         lease: ReleaseWindowLease,
     ) {
         val refreshed = fetchRefreshedRepository(repo, cooledDown, nowMs)
         if (!releaseWindowGate.isActive(lease)) return
+        // Taken only now, so a refresh that fails before this point leaves a running README read alone.
+        val needsReadme = autoLoadSections != false && _state.value.readmeMarkdown == null
+        val readmeToken = if (needsReadme) releaseWindowGate.nextReadmeToken() else null
         val owner = repo.owner.login
         val name = repo.name
         kotlinx.coroutines.coroutineScope {
@@ -4870,15 +4989,16 @@ class DetailsViewModel(
     ) {
         _state.update { current ->
             val base = freshReleases?.let { current.withFreshReleases(it) } ?: current
-            val releasesFailed = freshReleases == null && current.releasesLoadFailed
+            // Only a refresh that took the place of the first load finds the sections still loading.
+            val isFirstLoad = current.sectionsLoad.phase == SectionsLoadPhase.Loading
+            val releasesFailed = freshReleases == null && (isFirstLoad || current.releasesLoadFailed)
+            val readmeFailed =
+                if (freshReadme == null) current.sectionsLoad.readmeFailed else freshReadme is ReadmeRead.Failed
             val nextSectionsLoad =
-                if (freshReleases != null) {
-                    SectionsLoad().finish(
-                        releasesFailed = false,
-                        readmeFailed = freshReadme is ReadmeRead.Failed || current.sectionsLoad.readmeFailed,
-                    )
+                if (freshReleases != null || isFirstLoad) {
+                    SectionsLoad().finish(releasesFailed = releasesFailed, readmeFailed = readmeFailed)
                 } else {
-                    current.sectionsLoad
+                    current.sectionsLoad.copy(readmeFailed = readmeFailed)
                 }
             val updated =
                 base.copy(
@@ -4898,29 +5018,40 @@ class DetailsViewModel(
         sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
                 if (!loggedIn) return@collect
-                _state.update { current ->
-                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
-                        current.copy(accessNotice = null)
-                    } else {
-                        current
+                val previous =
+                    _state.getAndUpdate { current ->
+                        if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                            current.copy(accessNotice = null)
+                        } else {
+                            current
+                        }
                     }
-                }
+                if (previous.accessNotice == GatewayAccessNotice.AuthRequired) onSignInNoticeAnswered()
             }
         }
         val observer = gatewayStatusObserver ?: return
         sceneScope.launch {
             observer.statusFlow.collect { status ->
-                _state.update { current ->
-                    val shouldClear =
-                        when (current.accessNotice) {
-                            GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
-                            is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
-                            null -> false
-                        }
-                    if (shouldClear) current.copy(accessNotice = null) else current
+                val previous =
+                    _state.getAndUpdate { current ->
+                        val shouldClear =
+                            when (current.accessNotice) {
+                                GatewayAccessNotice.AuthRequired -> !status.isAnonymousDirectRestricted
+                                is GatewayAccessNotice.CooldownActive -> status.activeCooldowns == 0
+                                null -> false
+                            }
+                        if (shouldClear) current.copy(accessNotice = null) else current
+                    }
+                if (previous.accessNotice == GatewayAccessNotice.AuthRequired && !status.isAnonymousDirectRestricted) {
+                    onSignInNoticeAnswered()
                 }
             }
         }
+    }
+
+    private fun onSignInNoticeAnswered() {
+        retryAfterSignIn = true
+        if (isSceneEntered) resumeUnfinishedReads()
     }
 
     // Best-effort: a failed sync must not fail the refresh that read these releases.
@@ -5115,16 +5246,42 @@ class DetailsViewModel(
         }
 
     fun onSceneEntered() {
+        isSceneEntered = true
+        resumeUnfinishedReads()
+    }
+
+    private fun resumeUnfinishedReads() {
         val current = _state.value
         val needsReload =
             hasLoadedInitialData &&
                 !initialLoadCompleted &&
                 initialLoadJob?.isActive != true &&
+                refreshJob?.isActive != true &&
                 current.errorMessage == null &&
                 current.accessNotice == null
         if (needsReload) {
             loadInitial()
+        } else if (initialLoadCompleted) {
+            if (secondaryReadsInterrupted) resumeSecondaryReads()
+            if (retryAfterSignIn) retryFailedSections()
         }
+    }
+
+    private fun retryFailedSections() {
+        retryAfterSignIn = false
+        val sections = _state.value.sectionsLoad
+        if (sections.phase == SectionsLoadPhase.Failed || sections.readmeFailed) loadDeferredSections()
+    }
+
+    private fun resumeSecondaryReads() {
+        val current = _state.value
+        val repo = current.repository ?: return
+        launchSecondaryFieldCollectors(
+            repo = repo,
+            autoLoad = autoLoadSections != false && current.readmeMarkdown == null,
+            pageGen = releaseWindowGate.currentPageGeneration,
+            readmeToken = releaseWindowGate.nextReadmeToken(),
+        )
     }
 
     private fun cancelAllReadJobs() {
@@ -5159,7 +5316,10 @@ class DetailsViewModel(
     }
 
     fun cancelExclusiveReads() {
+        isSceneEntered = false
         releaseWindowGate.advancePageGeneration()
+        val cutOff = listOf(secondaryFieldsJob, reviewsJob, refreshJob).any { it?.isActive == true }
+        if (cutOff) secondaryReadsInterrupted = true
         cancelAllReadJobs()
         _state.update { current ->
             val resetLoad =

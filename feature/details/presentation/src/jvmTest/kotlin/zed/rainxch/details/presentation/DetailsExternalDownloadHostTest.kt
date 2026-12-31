@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -162,35 +163,7 @@ class DetailsExternalDownloadHostTest {
                     appName = "Acme App",
                     signingFingerprint = "new-fp",
                 )
-            val existingApp =
-                InstalledApp(
-                    packageName = "com.acme.app",
-                    repoId = 42L,
-                    repoName = "app",
-                    repoOwner = "acme",
-                    repoOwnerAvatarUrl = "https://example.invalid/a.png",
-                    repoDescription = "demo",
-                    primaryLanguage = "Kotlin",
-                    repoUrl = "https://github.com/acme/app",
-                    installedVersion = "v1.0.0",
-                    installedAssetName = "app-arm64.apk",
-                    installedAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
-                    latestVersion = "v1.0.0",
-                    latestAssetName = "app-arm64.apk",
-                    latestAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
-                    latestAssetSize = 4_096L,
-                    latestReleaseId = 101L,
-                    appName = "Acme App",
-                    installSource = InstallSource.MANUAL,
-                    installedAt = 1L,
-                    lastCheckedAt = 1L,
-                    lastUpdatedAt = 1L,
-                    isUpdateAvailable = false,
-                    signingFingerprint = "old-fp",
-                    systemArchitecture = "arm64-v8a",
-                    fileExtension = "apk",
-                    installedVersionCode = 90L,
-                )
+            val existingApp = sampleInstalledApp()
             val installManager =
                 object : InstallationManager {
                     override suspend fun validateApk(
@@ -282,14 +255,132 @@ class DetailsExternalDownloadHostTest {
             }
         }
 
+    @Test
+    fun updateTapOnRebuiltFileOfInstalledVersionStartsTheDownload() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val release = sampleRelease()
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    existingInstalledApp = sampleInstalledApp().copy(installedAssetDigest = "sha256:" + "a".repeat(64)),
+                    release = release.copy(assets = release.assets.map { it.copy(digest = "sha256:" + "b".repeat(64)) }),
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    vm.state.first { it.primaryAsset != null && it.selectedRelease != null && it.installedApp != null }
+                }
+
+                vm.onAction(DetailsAction.UpdateApp)
+
+                val enqueued = withTimeout(5_000L) { orchestrator.enqueuedSignal.await() }
+                assertEquals("app-arm64.apk", enqueued.asset.name)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
+    @Test
+    fun installFromThePreviewWarnsAboutADowngradeLikeTheFullPage() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    existingInstalledApp = sampleInstalledApp().copy(installedVersion = "v2.0.0", latestVersion = "v2.0.0"),
+                    detailsRepository = previewOnlyDetailsRepo(sampleRelease()),
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.primaryAsset != null } }
+                assertTrue(vm.state.value.areSectionsPending)
+
+                vm.onAction(DetailsAction.InstallPrimary)
+
+                val warned = withTimeout(5_000L) { vm.state.first { it.downgradeWarning != null } }
+                assertEquals("com.acme.app", warned.installedApp?.packageName)
+                assertFalse(orchestrator.enqueuedSignal.isCompleted)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
+    @Test
+    fun pauseFindsTheDownloadAfterTheInstalledAppBecameKnown() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val installedApps = MutableStateFlow(emptyList<InstalledApp>())
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    installedApps = installedApps,
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    vm.state.first { it.primaryAsset != null && !it.areSectionsPending }
+                }
+                vm.onAction(DetailsAction.InstallPrimary)
+                val enqueued = withTimeout(5_000L) { orchestrator.enqueuedSignal.await() }
+                assertEquals("acme/app", enqueued.packageName)
+
+                installedApps.value = listOf(sampleInstalledApp())
+                withTimeout(5_000L) { vm.state.first { it.installedApp != null } }
+                vm.onAction(DetailsAction.PauseDownload)
+
+                assertEquals("acme/app", withTimeout(5_000L) { orchestrator.cancelSignal.await() })
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
+    private fun previewOnlyDetailsRepo(release: GithubRelease): DetailsRepository =
+        object : DetailsRepository by stubDetailsRepo(sampleRepo(), release) {
+            override suspend fun getLatestPublishedRelease(
+                owner: String,
+                repo: String,
+                defaultBranch: String,
+                sourceHost: String?,
+            ): GithubRelease = release
+
+            override suspend fun getAllReleases(
+                owner: String,
+                repo: String,
+                defaultBranch: String,
+                sourceHost: String?,
+                bypassCache: Boolean,
+                allowStale: Boolean,
+                preferDirectSource: Boolean,
+            ): List<GithubRelease> = awaitCancellation()
+        }
+
     private fun createDetailsViewModel(
         orchestrator: DownloadOrchestrator,
         appScope: CoroutineScope,
         installer: Installer = stubInstaller(),
         installationManager: InstallationManager = proxyStub(InstallationManager::class.java),
         existingInstalledApp: InstalledApp? = null,
+        installedApps: Flow<List<InstalledApp>> = emptyFlow(),
+        release: GithubRelease = sampleRelease(),
+        detailsRepository: DetailsRepository = stubDetailsRepo(sampleRepo(), release),
     ): DetailsViewModel {
-        val installedRepo = stubInstalledAppsRepo(existingInstalledApp)
+        val installedRepo = stubInstalledAppsRepo(existingInstalledApp, installedApps)
         val packageMonitor = stubPackageMonitor()
         val logger = SilentDetailsLogger
         return DetailsViewModel(
@@ -297,7 +388,7 @@ class DetailsExternalDownloadHostTest {
             ownerParam = "acme",
             repoParam = "app",
             sourceHostParam = null,
-            detailsRepository = stubDetailsRepo(sampleRepo(), sampleRelease()),
+            detailsRepository = detailsRepository,
             installer = installer,
             platform = Platform.ANDROID,
             helper = proxyStub(BrowserHelper::class.java),
@@ -390,8 +481,12 @@ class DetailsExternalDownloadHostTest {
                 )
         }
 
-    private fun stubInstalledAppsRepo(existing: InstalledApp? = null): InstalledAppsRepository =
+    private fun stubInstalledAppsRepo(
+        existing: InstalledApp?,
+        installedApps: Flow<List<InstalledApp>>,
+    ): InstalledAppsRepository =
         object : InstalledAppsRepository by proxyStub(InstalledAppsRepository::class.java) {
+            override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = installedApps
             override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(listOfNotNull(existing))
 
             override suspend fun getAppByPackage(packageName: String): InstalledApp? = existing?.takeIf { it.packageName == packageName }
@@ -535,6 +630,36 @@ class DetailsExternalDownloadHostTest {
         ViewModelProvider.create(store, factory)[vm::class]
         return store
     }
+
+    private fun sampleInstalledApp(): InstalledApp =
+        InstalledApp(
+            packageName = "com.acme.app",
+            repoId = 42L,
+            repoName = "app",
+            repoOwner = "acme",
+            repoOwnerAvatarUrl = "https://example.invalid/a.png",
+            repoDescription = "demo",
+            primaryLanguage = "Kotlin",
+            repoUrl = "https://github.com/acme/app",
+            installedVersion = "v1.0.0",
+            installedAssetName = "app-arm64.apk",
+            installedAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
+            latestVersion = "v1.0.0",
+            latestAssetName = "app-arm64.apk",
+            latestAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
+            latestAssetSize = 4_096L,
+            latestReleaseId = 101L,
+            appName = "Acme App",
+            installSource = InstallSource.MANUAL,
+            installedAt = 1L,
+            lastCheckedAt = 1L,
+            lastUpdatedAt = 1L,
+            isUpdateAvailable = false,
+            signingFingerprint = "old-fp",
+            systemArchitecture = "arm64-v8a",
+            fileExtension = "apk",
+            installedVersionCode = 90L,
+        )
 
     private fun sampleRepo(): GithubRepoSummary =
         GithubRepoSummary(
