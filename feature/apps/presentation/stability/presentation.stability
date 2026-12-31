@@ -663,6 +663,14 @@ public fun zed.rainxch.apps.presentation.import.util.rememberSystemReducedMotion
   params:
 
 @Composable
+private fun zed.rainxch.apps.presentation.starred.LoadMoreFooter(state: zed.rainxch.apps.presentation.starred.StarredPickerState, onAction: kotlin.Function1<zed.rainxch.apps.presentation.starred.StarredPickerAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: STABLE (class with no mutable properties)
+    - onAction: STABLE (function type)
+
+@Composable
 public fun zed.rainxch.apps.presentation.starred.StarredPickerRoot(viewModel: zed.rainxch.apps.presentation.starred.StarredPickerViewModel, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \): kotlin.Unit
   skippable: true
   restartable: true

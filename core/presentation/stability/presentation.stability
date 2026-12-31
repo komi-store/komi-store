@@ -1035,6 +1035,15 @@ private fun zed.rainxch.core.presentation.components.discovery.DiscoveryGrid(chi
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+public fun zed.rainxch.core.presentation.components.discovery.DiscoveryLoadMoreError(message: kotlin.String, onRetry: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - message: STABLE (String is immutable)
+    - onRetry: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 private fun zed.rainxch.core.presentation.components.discovery.DiscoveryLoading(): kotlin.Unit
   skippable: true
   restartable: true
@@ -1089,6 +1098,13 @@ public fun zed.rainxch.core.presentation.components.dividers.KomiVerticalDivider
     - modifier: STABLE (marked @Stable or @Immutable)
     - thickness: STABLE (marked @Stable or @Immutable)
     - color: STABLE (marked @Stable or @Immutable)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.gatewayAccessNoticeMessage(notice: zed.rainxch.core.presentation.model.GatewayAccessNoticeUi): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+    - notice: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.icon.KomiIcon(imageVector: androidx.compose.ui.graphics.vector.ImageVector, contentDescription: kotlin.String?, modifier: androidx.compose.ui.Modifier, tint: androidx.compose.ui.graphics.Color): kotlin.Unit
