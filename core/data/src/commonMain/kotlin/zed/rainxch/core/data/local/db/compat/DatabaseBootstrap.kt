@@ -51,7 +51,7 @@ internal class DatabaseBootstrap(
                 val converted = conversion.convert(path)
                 conversionResult = converted
                 log(converted)
-                if (converted.isRecovery()) recordRecovery(path, converted)
+                recordRecovery(converted)
                 val database =
                     try {
                         openWithRetry(path)
@@ -67,7 +67,7 @@ internal class DatabaseBootstrap(
                         }
                         conversionResult = recovery
                         log(recovery)
-                        if (recovery.isRecovery()) recordRecovery(path, recovery)
+                        recordRecovery(recovery)
                         openAndVerify(path)
                     }
                 if (!reported) {
@@ -154,42 +154,11 @@ internal class DatabaseBootstrap(
         }
     }
 
-    private fun recordRecovery(
-        path: String,
-        result: DatabaseConversionResult,
-    ) {
-        val notice = result.toNotice()
+    private fun recordRecovery(result: DatabaseConversionResult) {
+        val notice = result.toNotice() ?: return
         _recovery.value = result
         _recoveryNotice.value = notice
-        notices.save(path, notice)
     }
-
-    private fun DatabaseConversionResult.isRecovery(): Boolean =
-        this is DatabaseConversionResult.SalvagedFromNewer || this is DatabaseConversionResult.Recreated
-
-    private fun DatabaseConversionResult.toNotice(): DatabaseRecoverySource.Notice =
-        when (this) {
-            is DatabaseConversionResult.SalvagedFromNewer -> {
-                val libraryTables = DatabaseSchema.CURRENT.contract.required.keys
-                val outcome =
-                    when {
-                        copiedTables.none { it in libraryTables } -> DatabaseRecoverySource.Outcome.STARTED_EMPTY
-                        skippedTables.any { it in libraryTables } -> DatabaseRecoverySource.Outcome.PARTLY_RESTORED
-                        else -> DatabaseRecoverySource.Outcome.RESTORED
-                    }
-                DatabaseRecoverySource.Notice(outcome, backupPath)
-            }
-
-            is DatabaseConversionResult.Recreated -> {
-                DatabaseRecoverySource.Notice(DatabaseRecoverySource.Outcome.STARTED_EMPTY, backupPath)
-            }
-
-            is DatabaseConversionResult.BackedUpForUpgrade,
-            is DatabaseConversionResult.NoConversion,
-            -> {
-                error("Only a recovery result can become a notice")
-            }
-        }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun reportMigration(

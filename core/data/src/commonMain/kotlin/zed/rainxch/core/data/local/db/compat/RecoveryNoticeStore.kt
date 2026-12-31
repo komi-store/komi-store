@@ -27,3 +27,34 @@ internal class RecoveryNoticeStore(
 
     private fun noticePath(databasePath: String): String = "$databasePath.notice"
 }
+
+internal fun DatabaseConversionResult.toNotice(): Notice? =
+    when (this) {
+        is DatabaseConversionResult.SalvagedFromNewer -> {
+            val outcome =
+                when {
+                    skippedTables.any { it in LIBRARY_TABLES } && filledTables.none { it in LIBRARY_TABLES } -> {
+                        Outcome.STARTED_EMPTY
+                    }
+
+                    skippedTables.any { it in DatabaseSchema.CURRENT.contract.required } -> {
+                        Outcome.PARTLY_RESTORED
+                    }
+
+                    else -> {
+                        Outcome.RESTORED
+                    }
+                }
+            Notice(outcome, backupPath)
+        }
+
+        is DatabaseConversionResult.Recreated -> {
+            Notice(Outcome.STARTED_EMPTY, backupPath)
+        }
+
+        is DatabaseConversionResult.BackedUpForUpgrade,
+        is DatabaseConversionResult.NoConversion,
+        -> {
+            null
+        }
+    }

@@ -8,6 +8,8 @@ internal class DatabaseConversion(
     private val backupRoots: () -> List<String>,
     private val salvage: DatabaseSalvage,
 ) {
+    private val notices = RecoveryNoticeStore(files)
+
     constructor(
         schema: DatabaseSchema,
         inspector: DatabaseFileInspector,
@@ -162,15 +164,20 @@ internal class DatabaseConversion(
         val tables =
             salvagePlan?.tables
                 ?: inventory.tables.keys.intersect(schema.contract.required.keys + schema.contract.optional.keys)
-        return when (val outcome = salvage.salvage(path, tables)) {
+
+        fun salvaged(copied: TableCopyResult): DatabaseConversionResult =
+            DatabaseConversionResult.SalvagedFromNewer(
+                sourceVersion = inventory.userVersion,
+                backupPath = backupPath,
+                droppedTables = salvagePlan?.droppedTables.orEmpty(),
+                copiedTables = copied.copiedTables,
+                skippedTables = copied.skippedTables,
+                filledTables = copied.filledTables,
+            )
+
+        return when (val outcome = salvage.salvage(path, tables) { copied -> announce(path, salvaged(copied)) }) {
             is DatabaseSalvageOutcome.Salvaged -> {
-                DatabaseConversionResult.SalvagedFromNewer(
-                    sourceVersion = inventory.userVersion,
-                    backupPath = backupPath,
-                    droppedTables = salvagePlan?.droppedTables.orEmpty(),
-                    copiedTables = outcome.copied.copiedTables,
-                    skippedTables = outcome.copied.skippedTables,
-                )
+                salvaged(outcome.copied)
             }
 
             DatabaseSalvageOutcome.NothingCopied -> {
@@ -179,8 +186,8 @@ internal class DatabaseConversion(
             }
 
             is DatabaseSalvageOutcome.Failed -> {
+                if (outcome.duringSwap) finishAtNextStart(path)
                 if (inventory.integrityOk || !outcome.cause.isDatabaseDamage()) {
-                    finishAtNextStart(path)
                     throw salvageFailure(inventory, plan, backupPath, outcome.cause)
                 }
                 recreate(path, inventory, plan, backupPath)
@@ -188,9 +195,18 @@ internal class DatabaseConversion(
         }
     }
 
+    // Saved before the live file is touched, so that a crash right after the swap still leaves an explanation.
+    private fun announce(
+        path: String,
+        result: DatabaseConversionResult,
+    ) {
+        result.toNotice()?.let { notice -> notices.save(path, notice) }
+    }
+
     // Windows keeps a file locked that Room failed to open, until the process ends. It can then be neither
     // replaced nor deleted, so the next start takes up the recovery before Room opens the file again.
     private fun finishAtNextStart(path: String) {
+        notices.clear(path)
         files.writeText(unfinishedRecoveryMarker(path), "")
     }
 
@@ -225,18 +241,21 @@ internal class DatabaseConversion(
         backupPath: String,
     ): DatabaseConversionResult.Recreated {
         val recreatePlan = plan as? CompatibilityPlan.Recreate
+        val result =
+            DatabaseConversionResult.Recreated(
+                sourceVersion = inventory.userVersion,
+                backupPath = backupPath,
+                reason = recreatePlan?.reason ?: CompatibilityPlan.Reason.OPEN_FAILED,
+                missingTable = recreatePlan?.missingTable,
+                missingColumn = recreatePlan?.missingColumn,
+            )
+        announce(path, result)
         files.delete(path)
         if (files.exists(path)) {
             finishAtNextStart(path)
             throw salvageFailure(inventory, plan, backupPath)
         }
-        return DatabaseConversionResult.Recreated(
-            sourceVersion = inventory.userVersion,
-            backupPath = backupPath,
-            reason = recreatePlan?.reason ?: CompatibilityPlan.Reason.OPEN_FAILED,
-            missingTable = recreatePlan?.missingTable,
-            missingColumn = recreatePlan?.missingColumn,
-        )
+        return result
     }
 
     // A failed backup must not fall through to a fresh database: that would destroy the only copy

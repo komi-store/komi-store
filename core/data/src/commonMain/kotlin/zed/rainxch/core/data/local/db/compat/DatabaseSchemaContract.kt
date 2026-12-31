@@ -2,6 +2,9 @@ package zed.rainxch.core.data.local.db.compat
 
 internal const val CURRENT_SCHEMA_VERSION = 27
 
+// What a user calls the library; the other tables only add to it.
+internal val LIBRARY_TABLES = setOf("installed_apps", "favorite_repos", "starred_repos")
+
 // Baseline columns that every supported pre-26 database already has. Newer columns are additive and
 // are copied by name when present; they are deliberately not required here, otherwise a valid DB21
 // or DB25 file would be classified as structurally broken.
