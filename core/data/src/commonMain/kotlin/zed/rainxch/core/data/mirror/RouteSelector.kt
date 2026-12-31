@@ -226,7 +226,7 @@ object RouteSelector {
         val resolved = effective.firstOrNull { it.id == pref.id }?.let { toResolvedRoute(it, kind) }
         val direct = directRoute(kind)
         return when {
-            resolved == null && kind == TrafficKind.RELEASE_ASSET && !pref.onlyThisMirror -> {
+            resolved == null && !pref.onlyThisMirror -> {
                 listOf(direct)
             }
 
