@@ -227,15 +227,28 @@ class ExternalImportViewModel(
     }
 
     private fun closeMatchSessionAndSend(event: ExternalImportEvent) {
+        // Closing the session hands its partial results to a running scan, which would still link them.
+        cancelScan()
         viewModelScope.launch {
-            try {
-                externalImportRepository.closeMatchSession()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.warn("Closing match session failed: ${e.message}")
-            }
+            closeMatchSession()
             _events.send(event)
+        }
+    }
+
+    private fun cancelScan() {
+        skipRevealJob?.cancel()
+        skipRevealJob = null
+        scanJob?.cancel()
+        scanJob = null
+    }
+
+    private suspend fun closeMatchSession() {
+        try {
+            externalImportRepository.closeMatchSession()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Closing match session failed: ${e.message}")
         }
     }
 
@@ -467,16 +480,14 @@ class ExternalImportViewModel(
     }
 
     private fun skipLongScan() {
-        val active = scanJob ?: return
-        if (!active.isActive) return
-        scanJob = null
-        skipRevealJob?.cancel()
-        skipRevealJob = null
-        active.cancel()
+        if (scanJob?.isActive != true) return
+        cancelScan()
 
         val partialCandidates = candidatesByPackage.values.toList()
-        val partialMatchesByPkg = lastResolvedMatches.associateBy { it.packageName }
+        val partialMatchesByPkg =
+            (lastResolvedMatches + externalImportRepository.matchSession.value.results).associateBy { it.packageName }
         viewModelScope.launch {
+            closeMatchSession()
             val cards =
                 partialCandidates
                     .mapNotNull { candidate ->
@@ -1145,14 +1156,6 @@ class ExternalImportViewModel(
         scanJob?.cancel()
         searchJob?.cancel()
         val scope = appScope ?: return
-        scope.launch {
-            try {
-                externalImportRepository.closeMatchSession()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.warn("Closing match session on cleared failed: ${e.message}")
-            }
-        }
+        scope.launch { closeMatchSession() }
     }
 }
