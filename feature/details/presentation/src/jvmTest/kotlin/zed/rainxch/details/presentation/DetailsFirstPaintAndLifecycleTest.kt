@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +74,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class DetailsFirstPaintAndLifecycleTest {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -711,6 +713,92 @@ class DetailsFirstPaintAndLifecycleTest {
                     vm.state.value.selectedRelease
                         ?.tagName,
                 )
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun failedRefreshThatReplacedTheFirstLoadStartsItAgain() =
+        runBlocking {
+            val firstLoadEntered = CompletableDeferred<Unit>()
+            val releaseCalls = AtomicInteger(0)
+            val repo =
+                FakeDetailsRepository(
+                    onRefreshRepo = { error("refresh failed") },
+                    onGetAllReleases = {
+                        if (releaseCalls.incrementAndGet() == 1) {
+                            firstLoadEntered.complete(Unit)
+                            awaitCancellation()
+                        } else {
+                            listOf(sampleRelease(id = 1L, tag = "v1.0.0"))
+                        }
+                    },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { firstLoadEntered.await() }
+                vm.onAction(DetailsAction.Refresh)
+
+                val loaded = withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() } }
+                assertFalse(loaded.isLoading)
+                assertFalse(loaded.isRefreshing)
+                assertEquals(SectionsLoadPhase.Loaded, loaded.sectionsLoad.phase)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun cancelledRefreshStopsTheSpinner() =
+        runBlocking {
+            val repo =
+                FakeDetailsRepository(
+                    onRefreshRepo = { withTimeout(200L) { awaitCancellation() } },
+                    onGetAllReleases = { listOf(sampleRelease(id = 1L, tag = "v1.0.0")) },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() } }
+
+                vm.onAction(DetailsAction.Refresh)
+                withTimeout(5_000L) { vm.state.first { it.isRefreshing } }
+                withTimeout(5_000L) { vm.state.first { !it.isRefreshing } }
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun readmeCutOffByASubPageIsReadAgainOnReturn() =
+        runBlocking {
+            val readmeEntered = CompletableDeferred<Unit>()
+            val repo =
+                FakeDetailsRepository(
+                    onGetAllReleases = { listOf(sampleRelease(id = 1L, tag = "v1.0.0")) },
+                    onGetReadme = {
+                        readmeEntered.complete(Unit)
+                        awaitCancellation()
+                    },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { readmeEntered.await() }
+                withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() } }
+
+                vm.cancelExclusiveReads()
+                repo.onGetReadme = { Triple("# Readme", "en", "README.md") }
+                vm.onSceneEntered()
+
+                val resumed = withTimeout(5_000L) { vm.state.first { it.readmeMarkdown != null } }
+                assertEquals("# Readme", resumed.readmeMarkdown)
+                assertEquals(1, repo.allReleasesCalls.get(), "The loaded release list must not be read again")
             } finally {
                 collectJob.cancel()
                 store.clear()

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
@@ -312,6 +313,10 @@ class DetailsViewModel(
     private var latestPreviewJob: Job? = null
     private var deferredSectionsJob: Job? = null
     private var secondaryFieldsJob: Job? = null
+
+    // Set when leaving the page cut off reads that run beside the release list, such as the README.
+    @Volatile
+    private var secondaryReadsInterrupted = false
     private var refreshJob: Job? = null
     private var retryReleasesJob: Job? = null
     private var revalidateReleasesJob: Job? = null
@@ -490,7 +495,6 @@ class DetailsViewModel(
     fun onAction(action: DetailsAction) {
         when (action) {
             DetailsAction.Retry -> {
-                hasLoadedInitialData = false
                 loadInitial()
             }
 
@@ -4179,6 +4183,7 @@ class DetailsViewModel(
             it.copy(
                 isLoading = true,
                 areSectionsPending = autoLoad,
+                isRefreshing = false,
                 errorMessage = null,
                 accessNotice = null,
                 sectionsLoad = if (autoLoad) SectionsLoad().begin() else SectionsLoad(),
@@ -4281,6 +4286,7 @@ class DetailsViewModel(
         pageGen: Long,
         readmeToken: Long,
     ) {
+        secondaryReadsInterrupted = false
         secondaryFieldsJob?.cancel()
         secondaryFieldsJob =
             sceneScope.launch {
@@ -4340,16 +4346,10 @@ class DetailsViewModel(
 
     private fun applyInitialReadme(readme: ReadmeRead) {
         _state.update { current ->
-            val updatedLoad =
-                if (readme is ReadmeRead.Failed) {
-                    current.sectionsLoad.copy(readmeFailed = true)
-                } else {
-                    current.sectionsLoad
-                }
             current.copy(
                 readmeMarkdown = readme.markdown ?: current.readmeMarkdown,
                 readmeLanguage = readme.language ?: current.readmeLanguage,
-                sectionsLoad = updatedLoad,
+                sectionsLoad = current.sectionsLoad.copy(readmeFailed = readme is ReadmeRead.Failed),
             )
         }
         if (readme is ReadmeRead.Loaded) {
@@ -4362,8 +4362,8 @@ class DetailsViewModel(
 
     @Suppress("TooGenericExceptionCaught")
     private fun loadInitial() {
-        cancelAllReadJobs()
         releaseWindowGate.advancePageGeneration()
+        cancelAllReadJobs()
         favouriteTouched = false
         starredTouched = false
         initialLoadCompleted = false
@@ -4719,8 +4719,6 @@ class DetailsViewModel(
 
         val nowMs = System.now().toEpochMilliseconds()
         val cooledDown = _state.value.refreshCooldownUntilEpochMs?.let { it > nowMs } == true
-        val needsReadme = autoLoadSections != false && _state.value.readmeMarkdown == null
-        val readmeToken = if (needsReadme) releaseWindowGate.nextReadmeToken() else null
 
         _state.update { it.copy(isRefreshing = true) }
         val job =
@@ -4730,15 +4728,15 @@ class DetailsViewModel(
                         repo = repo,
                         cooledDown = cooledDown,
                         nowMs = nowMs,
-                        needsReadme = needsReadme,
-                        readmeToken = readmeToken,
                         lease = lease,
                     )
                 } catch (e: GatewayAccessDeniedException) {
                     if (!releaseWindowGate.isActive(lease)) return@launch
                     releaseWindowGate.release(lease)
                     logger.warn("Refresh blocked by gateway: ${e.failureCode.wireName}")
-                    _state.update { it.copy(isRefreshing = false, accessNotice = e.notice) }
+                    _state.update {
+                        it.copy(isRefreshing = false, isLoading = false, areSectionsPending = false, accessNotice = e.notice)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: RefreshException) {
@@ -4759,20 +4757,30 @@ class DetailsViewModel(
                 }
             }
         refreshJob = job
-        job.invokeOnCompletion { releaseWindowGate.release(lease) }
+        job.invokeOnCompletion { onRefreshComplete(lease) }
     }
 
-    @Suppress("TooGenericExceptionCaught", "LongParameterList")
+    // Clears the spinner of a cancelled refresh as well, which skips the catch blocks above.
+    private fun onRefreshComplete(lease: ReleaseWindowLease) {
+        releaseWindowGate.release(lease)
+        if (!releaseWindowGate.isWindowCurrent(lease.pageGeneration, lease.windowToken)) return
+        _state.update { it.copy(isRefreshing = false) }
+        // The refresh took the place of the first load, so that one starts again when the refresh brought nothing.
+        if (!initialLoadCompleted && _state.value.accessNotice == null && viewModelScope.isActive) loadInitial()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun executeRefresh(
         repo: GithubRepoSummary,
         cooledDown: Boolean,
         nowMs: Long,
-        needsReadme: Boolean,
-        readmeToken: Long?,
         lease: ReleaseWindowLease,
     ) {
         val refreshed = fetchRefreshedRepository(repo, cooledDown, nowMs)
         if (!releaseWindowGate.isActive(lease)) return
+        // Taken only now, so a refresh that fails before this point leaves a running README read alone.
+        val needsReadme = autoLoadSections != false && _state.value.readmeMarkdown == null
+        val readmeToken = if (needsReadme) releaseWindowGate.nextReadmeToken() else null
         val owner = repo.owner.login
         val name = repo.name
         kotlinx.coroutines.coroutineScope {
@@ -4845,12 +4853,14 @@ class DetailsViewModel(
     ) {
         _state.update { current ->
             val base = freshReleases?.let { current.withFreshReleases(it) } ?: current
-            val releasesFailed = freshReleases == null && current.releasesLoadFailed
+            // Only a refresh that took the place of the first load finds the sections still loading.
+            val isFirstLoad = current.sectionsLoad.phase == SectionsLoadPhase.Loading
+            val releasesFailed = freshReleases == null && (isFirstLoad || current.releasesLoadFailed)
             val readmeFailed =
                 if (freshReadme == null) current.sectionsLoad.readmeFailed else freshReadme is ReadmeRead.Failed
             val nextSectionsLoad =
-                if (freshReleases != null) {
-                    SectionsLoad().finish(releasesFailed = false, readmeFailed = readmeFailed)
+                if (freshReleases != null || isFirstLoad) {
+                    SectionsLoad().finish(releasesFailed = releasesFailed, readmeFailed = readmeFailed)
                 } else {
                     current.sectionsLoad.copy(readmeFailed = readmeFailed)
                 }
@@ -5098,7 +5108,20 @@ class DetailsViewModel(
                 current.accessNotice == null
         if (needsReload) {
             loadInitial()
+        } else if (initialLoadCompleted && secondaryReadsInterrupted) {
+            resumeSecondaryReads()
         }
+    }
+
+    private fun resumeSecondaryReads() {
+        val current = _state.value
+        val repo = current.repository ?: return
+        launchSecondaryFieldCollectors(
+            repo = repo,
+            autoLoad = autoLoadSections != false && current.readmeMarkdown == null,
+            pageGen = releaseWindowGate.currentPageGeneration,
+            readmeToken = releaseWindowGate.nextReadmeToken(),
+        )
     }
 
     private fun cancelAllReadJobs() {
@@ -5134,6 +5157,8 @@ class DetailsViewModel(
 
     fun cancelExclusiveReads() {
         releaseWindowGate.advancePageGeneration()
+        val cutOff = listOf(secondaryFieldsJob, reviewsJob, refreshJob).any { it?.isActive == true }
+        if (cutOff) secondaryReadsInterrupted = true
         cancelAllReadJobs()
         _state.update { current ->
             val resetLoad =
