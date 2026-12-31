@@ -405,7 +405,7 @@ class StarredRepositoryImpl(
         withContext(Dispatchers.IO + BackgroundRequest()) {
             try {
                 val signedIn = isSignedIn()
-                val release =
+                val check =
                     checkStarredRepoValidAssets(
                         owner = owner,
                         repo = repo,
@@ -415,7 +415,7 @@ class StarredRepositoryImpl(
                         httpClient = httpClient,
                         matcher = { assetName -> matchesStarredPlatformAsset(platform, assetName) },
                     )
-                release != null
+                check?.let { it.release != null }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GatewayAccessDeniedException) {
@@ -650,8 +650,7 @@ class StarredRepositoryImpl(
                 buildStarredRepository(
                     wrapped = wrapped,
                     installedApps = installedAppsDao.getAppsByRepoId(repo.id),
-                    latestVersion = existing?.latestVersion,
-                    latestReleaseUrl = existing?.latestReleaseUrl,
+                    existing = existing?.toDomain(),
                     addedAt = existing?.addedAt ?: now,
                     now = now,
                 )

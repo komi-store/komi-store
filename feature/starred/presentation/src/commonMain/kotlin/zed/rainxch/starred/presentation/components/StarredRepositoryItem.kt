@@ -179,6 +179,14 @@ fun StarredRepositoryItem(
                         content = colors.primary,
                     )
                 }
+
+                if (repository.latestRelease == null && !repository.isReleaseChecked) {
+                    TonalBadge(
+                        text = stringResource(Res.string.starred_not_checked),
+                        container = colors.surfaceContainerHigh,
+                        content = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

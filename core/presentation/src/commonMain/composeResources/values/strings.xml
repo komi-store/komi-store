@@ -400,6 +400,11 @@
         <item quantity="one">Including %1$d starred repo with no installable release</item>
         <item quantity="other">Including %1$d starred repos with no installable release</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d starred repo is not checked yet</item>
+        <item quantity="other">%1$d starred repos are not checked yet</item>
+    </plurals>
+    <string name="starred_not_checked">Not checked yet</string>
     <string name="starred_show_all">Show all</string>
     <string name="starred_installable_only">Installable only</string>
     <string name="star_repos_hint">Star repositories on GitHub with installable releases to see them here</string>

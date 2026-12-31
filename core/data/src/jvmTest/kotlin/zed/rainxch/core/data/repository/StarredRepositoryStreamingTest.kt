@@ -424,6 +424,35 @@ class StarredRepositoryStreamingTest {
         }
 
     @Test
+    fun only_a_finished_check_marks_a_star_as_having_nothing_to_install() =
+        runBlocking {
+            val harness = Harness(token = null)
+            try {
+                harness.github.pages = { _, _ -> listOf(RepoFixture(420L, "library"), RepoFixture(421L, "unreachable")) }
+                harness.backend.releases = { request ->
+                    if (request.path.endsWith("/library")) ReleaseFixture("v1", "sources.tar.gz") else null
+                }
+
+                repeat(2) {
+                    val _ = harness.repository.syncStarredPage(1, forceRefresh = true).getOrThrow()
+                    harness.repository.awaitReleaseValidation()
+
+                    val rows =
+                        harness.repository
+                            .getAllStarred()
+                            .first()
+                            .associateBy { it.repoId }
+                    assertTrue(rows.getValue(420L).isReleaseChecked)
+                    assertNull(rows.getValue(420L).latestVersion)
+                    assertNull(rows.getValue(420L).latestReleaseUrl)
+                    assertFalse(rows.getValue(421L).isReleaseChecked)
+                }
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
     fun auth_required_during_validation_stops_the_remaining_batch() =
         runBlocking {
             val gateway =

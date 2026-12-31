@@ -60,6 +60,7 @@ class StarredPickerViewModel(
             }
         return copy(
             apkCount = candidates.count { it.hasApkRelease },
+            notCheckedCount = candidates.count { !it.hasApkRelease && !it.isReleaseChecked },
             trackedCount = candidates.count { it.isAlreadyTracked },
             visibleCandidates = sorted.toImmutableList(),
         )
@@ -97,6 +98,7 @@ class StarredPickerViewModel(
                     candidate.copy(
                         hasApkRelease = repo.latestVersion != null,
                         latestReleaseTag = repo.latestVersion,
+                        isReleaseChecked = repo.isReleaseChecked,
                         stargazersCount = repo.stargazersCount,
                         description = repo.repoDescription ?: candidate.description,
                     )
@@ -300,5 +302,6 @@ class StarredPickerViewModel(
             hasApkRelease = latestVersion != null,
             isAlreadyTracked = "${repoOwner.lowercase()}/${repoName.lowercase()}" in tracked,
             latestReleaseTag = latestVersion,
+            isReleaseChecked = isReleaseChecked,
         )
 }

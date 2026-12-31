@@ -184,13 +184,14 @@ fun StarredReposScreen(
                                     modifier = Modifier.fillMaxSize()
                                         .arrowKeyScroll(gridState, autoFocus = true),
                                 ) {
-                                    if (state.notInstallableCount > 0) {
+                                    if (state.notInstallableCount > 0 || state.notCheckedCount > 0) {
                                         item(
                                             key = "not_installable_hint",
                                             span = StaggeredGridItemSpan.FullLine,
                                         ) {
                                             NotInstallableHint(
                                                 count = state.notInstallableCount,
+                                                notCheckedCount = state.notCheckedCount,
                                                 showingAll = state.showAllStarred,
                                                 onToggle = {
                                                     onAction(StarredReposAction.OnToggleShowAllStarred)
@@ -482,6 +483,7 @@ private fun PreviewStarred() {
 @Composable
 private fun NotInstallableHint(
     count: Int,
+    notCheckedCount: Int,
     showingAll: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -492,21 +494,31 @@ private fun NotInstallableHint(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        KomiText(
-            text =
-                pluralStringResource(
-                    if (showingAll) {
-                        Res.plurals.starred_including_not_installable
-                    } else {
-                        Res.plurals.starred_hidden_not_installable
-                    },
-                    count,
-                    count,
-                ),
-            role = KomiTextRole.Body,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            if (count > 0) {
+                KomiText(
+                    text =
+                        pluralStringResource(
+                            if (showingAll) {
+                                Res.plurals.starred_including_not_installable
+                            } else {
+                                Res.plurals.starred_hidden_not_installable
+                            },
+                            count,
+                            count,
+                        ),
+                    role = KomiTextRole.Body,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (notCheckedCount > 0) {
+                KomiText(
+                    text = pluralStringResource(Res.plurals.starred_not_checked_count, notCheckedCount, notCheckedCount),
+                    role = KomiTextRole.Body,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
         KomiButton(
             onClick = onToggle,
             label =

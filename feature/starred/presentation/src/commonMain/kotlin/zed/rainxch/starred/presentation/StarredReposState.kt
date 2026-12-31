@@ -18,6 +18,7 @@ data class StarredReposState(
     val sortRule: StarredSortRule = StarredSortRule.RecentlyStarred,
     val showAllStarred: Boolean = false,
     val notInstallableCount: Int = 0,
+    val notCheckedCount: Int = 0,
     val currentPage: Int = 1,
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,

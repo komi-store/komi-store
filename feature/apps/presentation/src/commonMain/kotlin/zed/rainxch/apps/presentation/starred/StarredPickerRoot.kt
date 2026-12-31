@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.apps.presentation.starred.components.StarredCandidateRow
@@ -40,6 +41,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.starred_not_checked_count
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_empty
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_filter_show_all
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_header_counts
@@ -136,6 +138,18 @@ private fun StarredPickerScreen(
                             role = KomiTextRole.Body,
                             color = colors.onSurfaceVariant,
                         )
+
+                        if (state.notCheckedCount > 0) {
+                            KomiText(
+                                text = pluralStringResource(
+                                    Res.plurals.starred_not_checked_count,
+                                    state.notCheckedCount,
+                                    state.notCheckedCount,
+                                ),
+                                role = KomiTextRole.Body,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
 
                         if (state.phase == StarredPickerState.Phase.ScanningReleases) {
                             Spacer(Modifier.height(8.dp))
