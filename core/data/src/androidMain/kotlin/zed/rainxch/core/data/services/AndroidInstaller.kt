@@ -196,7 +196,7 @@ class AndroidInstaller(
             }
             return InstallOutcome.COMPLETED
         }
-        val _ = runCatching { packageInstaller.abandonSession(sessionId) }
+        PackageInstallerSessionRegistry.abandon(packageInstaller, sessionId)
         error("PackageInstaller session $sessionId timed out before delivering result")
     }
 
@@ -212,8 +212,7 @@ class AndroidInstaller(
                 .filter { it.appPackageName == targetPackageName }
                 .forEach { stale ->
                     abandonedIds += stale.sessionId
-                    val _ = PackageInstallerSessionRegistry.unregister(stale.sessionId)
-                    val _ = runCatching { packageInstaller.abandonSession(stale.sessionId) }
+                    PackageInstallerSessionRegistry.abandon(packageInstaller, stale.sessionId)
                     Logger.i {
                         "AndroidInstaller: abandoned previous session ${stale.sessionId} " +
                             "for $targetPackageName before reinstall"
@@ -223,8 +222,7 @@ class AndroidInstaller(
         val remaining = sessions.filterNot { it.sessionId in abandonedIds }
         val idsToPrune = selectOverflowSessionIdsToAbandon(remaining, MAX_SESSIONS_BEFORE_PRUNE)
         idsToPrune.forEach { oldId ->
-            val _ = PackageInstallerSessionRegistry.unregister(oldId)
-            val _ = runCatching { packageInstaller.abandonSession(oldId) }
+            PackageInstallerSessionRegistry.abandon(packageInstaller, oldId)
             Logger.i { "AndroidInstaller: pruned oldest session $oldId to stay below system session cap" }
         }
     }
@@ -347,16 +345,14 @@ class AndroidInstaller(
         if (!allowUserActionPrompt) {
             // Unattended background callers must never launch an Activity; abandon immediately
             // so the active session quota is not leaked.
-            val _ = PackageInstallerSessionRegistry.unregister(pendingSessionId)
-            val _ = runCatching { packageInstaller.abandonSession(pendingSessionId) }
+            PackageInstallerSessionRegistry.abandon(packageInstaller, pendingSessionId)
             Logger.i { "PackageInstaller session $pendingSessionId requires user action; abandoned in background" }
             return InstallOutcome.USER_ACTION_REQUIRED
         }
         val confirmIntent =
             IntentCompat.getParcelableExtra(callback, Intent.EXTRA_INTENT, Intent::class.java)
                 ?: run {
-                    val _ = PackageInstallerSessionRegistry.unregister(pendingSessionId)
-                    val _ = runCatching { packageInstaller.abandonSession(pendingSessionId) }
+                    PackageInstallerSessionRegistry.abandon(packageInstaller, pendingSessionId)
                     error("PackageInstaller requested user action without confirmation intent")
                 }
         confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -621,8 +617,7 @@ class AndroidInstaller(
                     )
                 if (abandon) {
                     abandonedIds += info.sessionId
-                    val _ = PackageInstallerSessionRegistry.unregister(info.sessionId)
-                    val _ = runCatching { packageInstaller.abandonSession(info.sessionId) }
+                    PackageInstallerSessionRegistry.abandon(packageInstaller, info.sessionId)
                     Logger.i {
                         "AndroidInstaller: abandoned orphaned session ${info.sessionId} " +
                             "(pkg=${info.appPackageName}, active=${info.isActive}, sealed=${info.isSealed})"
@@ -631,8 +626,7 @@ class AndroidInstaller(
             }
             val remaining = sessions.filterNot { it.sessionId in abandonedIds }
             selectOverflowSessionIdsToAbandon(remaining, MAX_SESSIONS_BEFORE_PRUNE).forEach { oldId ->
-                val _ = PackageInstallerSessionRegistry.unregister(oldId)
-                val _ = runCatching { packageInstaller.abandonSession(oldId) }
+                PackageInstallerSessionRegistry.abandon(packageInstaller, oldId)
                 Logger.i { "AndroidInstaller: pruned overflow session $oldId during cleanup" }
             }
         }

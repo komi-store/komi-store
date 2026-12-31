@@ -28,6 +28,7 @@ internal data class TrackedInstallSession(
 // Tracks live PackageInstaller.Session ids across confirmation prompt handoff and final result.
 internal object PackageInstallerSessionRegistry {
     private val sessionsById = ConcurrentHashMap<Int, TrackedInstallSession>()
+    private val abandonedIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     fun register(
         sessionId: Int,
@@ -49,6 +50,18 @@ internal object PackageInstallerSessionRegistry {
 
     fun unregister(sessionId: Int): TrackedInstallSession? = sessionsById.remove(sessionId)
 
+    // Android reports an abandoned session as cancelled, often once the next install has begun.
+    fun abandon(
+        packageInstaller: PackageInstaller,
+        sessionId: Int,
+    ) {
+        val _ = sessionsById.remove(sessionId)
+        abandonedIds += sessionId
+        val _ = runCatching { packageInstaller.abandonSession(sessionId) }
+    }
+
+    fun isAbandoned(sessionId: Int): Boolean = sessionId in abandonedIds
+
     fun isTracked(sessionId: Int): Boolean = sessionsById.containsKey(sessionId)
 
     fun hasActiveSession(packageName: String): Boolean = sessionsById.values.any { it.packageName == packageName }
@@ -57,6 +70,7 @@ internal object PackageInstallerSessionRegistry {
 
     internal fun clearForTests() {
         sessionsById.clear()
+        abandonedIds.clear()
     }
 }
 
@@ -73,6 +87,10 @@ class PackageInstallerSessionReceiver :
         if (intent == null || !intent.hasExtra(PackageInstaller.EXTRA_STATUS)) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (status != PackageInstaller.STATUS_SUCCESS && PackageInstallerSessionRegistry.isAbandoned(sessionId)) {
+            Logger.d { "PackageInstallerSessionReceiver: ignoring status=$status of abandoned session=$sessionId" }
+            return
+        }
         val tracked = if (sessionId >= 0) PackageInstallerSessionRegistry.get(sessionId) else null
         val packageName =
             intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() }

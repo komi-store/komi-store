@@ -900,6 +900,7 @@ class DefaultDownloadOrchestrator(
         filePath: String,
         id: String,
     ) {
+        val slotKey = installSlotKey(spec.packageName, filePath)
         inFlightInstalls += spec.packageName
         updateEntry(spec.packageName, onlyId = id) { it.copy(stage = DownloadStage.Installing) }
         val ext =
@@ -912,16 +913,17 @@ class DefaultDownloadOrchestrator(
             installer.ensurePermissionsOrThrow(ext)
             val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
             parkedTarget = parkTargetIdentity(spec, filePath, handoffStartedAt)
-            systemInstallSerializer.awaitFreeAndMarkPending(spec.packageName)
+            systemInstallSerializer.awaitFreeAndMarkPending(slotKey)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             adoptUntrackedDownload(_downloads.value[spec.packageName], filePath, outcome, handoffStartedAt)
             settleCompletedInstall(spec.packageName, filePath, id, outcome)
         } catch (e: CancellationException) {
-            if (!delegated) systemInstallSerializer.markCompleted(spec.packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             throw e
         } catch (t: Throwable) {
-            if (!delegated) systemInstallSerializer.markCompleted(spec.packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             if (parkedTarget) {
                 runCatching { installedAppsRepository.updatePendingStatus(spec.packageName, false) }
                     .onFailure { Logger.w(it) { "Orchestrator: failed to clear pending for ${spec.packageName}" } }
@@ -932,6 +934,17 @@ class DefaultDownloadOrchestrator(
             inFlightInstalls -= spec.packageName
         }
     }
+
+    // An untracked app is keyed by its repository, but the system reports results by package.
+    private suspend fun installSlotKey(
+        packageName: String,
+        filePath: String,
+    ): String =
+        if (packageName.contains('/')) {
+            extractApkInfoOrNull(filePath, packageName)?.packageName ?: packageName
+        } else {
+            packageName
+        }
 
     // Only callers that pass a release hand the install record to the orchestrator; Details writes its own.
     private suspend fun parkTargetIdentity(
@@ -1888,6 +1901,7 @@ class DefaultDownloadOrchestrator(
         entry: OrchestratedDownload? = null,
     ): InstallOutcome? {
         val entryId = _downloads.value[packageName]?.id
+        val slotKey = installSlotKey(packageName, filePath)
         inFlightInstalls += packageName
         updateEntry(packageName) {
             it.copy(stage = DownloadStage.Installing, installFailureReason = null, errorMessage = null)
@@ -1898,19 +1912,20 @@ class DefaultDownloadOrchestrator(
                 return null
             }
             installer.ensurePermissionsOrThrow(ext)
-            systemInstallSerializer.awaitFreeAndMarkPending(packageName, timeoutMs = 0L)
+            systemInstallSerializer.awaitFreeAndMarkPending(slotKey, timeoutMs = 0L)
             val handoffStartedAt = Clock.System.now().toEpochMilliseconds()
             markInstallHandoff(packageName, handoffStartedAt)
             val outcome = installer.install(filePath, ext)
             delegated = outcome == InstallOutcome.DELEGATED_TO_SYSTEM
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             adoptUntrackedDownload(entry, filePath, outcome, handoffStartedAt)
             settleCompletedInstall(packageName, filePath, entryId, outcome)
             outcome
         } catch (e: CancellationException) {
-            if (!delegated) systemInstallSerializer.markCompleted(packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             throw e
         } catch (t: Throwable) {
-            if (!delegated) systemInstallSerializer.markCompleted(packageName)
+            if (!delegated) systemInstallSerializer.markCompleted(slotKey)
             Logger.e(t) { "Orchestrator: standalone install failed for $packageName" }
             reportInstallFailure(packageName, t.installFailureReason, t.message)
             null
@@ -1954,7 +1969,6 @@ class DefaultDownloadOrchestrator(
         outcome: InstallOutcome,
     ) {
         if (outcome == InstallOutcome.COMPLETED) {
-            systemInstallSerializer.markCompleted(packageName)
             val row = tryNonCancel { installedAppsRepository.getAppByPackage(packageName) }
             if (row != null && (row.isPendingInstall || row.hasPendingIdentity)) {
                 val apkInfo = extractApkInfoOrNull(filePath, packageName)

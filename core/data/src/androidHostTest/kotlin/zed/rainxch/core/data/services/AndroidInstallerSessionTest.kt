@@ -165,6 +165,8 @@ class AndroidInstallerSessionTest {
             assertNotEquals(staleId, newId)
             assertNull(packageInstaller.getSessionInfo(staleId), "stale session for same package must be abandoned")
             assertFalse(PackageInstallerSessionRegistry.isTracked(staleId))
+            assertTrue(PackageInstallerSessionRegistry.isAbandoned(staleId), "its late result must not touch the new install")
+            assertFalse(PackageInstallerSessionRegistry.isAbandoned(newId))
 
             deliverSessionBroadcast(
                 Intent(PackageInstallerSessionReceiver.ACTION_SESSION_INSTALL_RESULT)

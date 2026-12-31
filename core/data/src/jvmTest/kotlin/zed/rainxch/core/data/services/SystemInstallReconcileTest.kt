@@ -441,6 +441,7 @@ class SystemInstallReconcileTest {
                     }
                 }
                 assertTrue(repo.apps["com.zed.app"]?.isPendingInstall == true)
+                assertEquals("com.zed.app", serializer.held, "the system reports the result by package")
 
                 val result = orchestrator.reconcilePendingSystemInstalls()
 
