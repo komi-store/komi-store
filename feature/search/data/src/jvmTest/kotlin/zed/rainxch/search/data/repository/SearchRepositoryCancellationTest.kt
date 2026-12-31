@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SearchRepositoryCancellationTest {
@@ -114,7 +115,7 @@ class SearchRepositoryCancellationTest {
         }
 
     @Test
-    fun fallbackCapsCandidateChecksAtTwentyAndKeepsReleaseChecksNonUserInitiated() =
+    fun fallbackChecksTwentyCandidatesAtATimeAndKeepsReleaseChecksNonUserInitiated() =
         runBlocking {
             val releaseCalls = AtomicInteger(0)
             val gateway = RecordingGateway()
@@ -161,6 +162,13 @@ class SearchRepositoryCancellationTest {
                     gateway.admissions.any { it.first == "search-github:1" && it.second },
                     "first fallback search page must be user-initiated",
                 )
+                assertTrue(result.last().hasMore)
+
+                val rest = fixture.repo.search(result.last().nextPageIndex).toList()
+                assertEquals((20 until 30).map { "app-$it" }, rest.flatMap { page -> page.repos.map { it.name } })
+                assertFalse(rest.last().hasMore)
+                assertEquals(30, releaseCalls.get())
+                assertEquals(1, gateway.admissions.count { it.first.startsWith("search-github:") })
             } finally {
                 fixture.close()
             }

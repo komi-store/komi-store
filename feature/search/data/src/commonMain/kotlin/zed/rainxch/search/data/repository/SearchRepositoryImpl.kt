@@ -76,6 +76,7 @@ class SearchRepositoryImpl(
     private val httpClient: HttpClient get() = clientProvider.client
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val releaseCheckCache = LruCache<String, CachedReleaseCheck>(maxSize = 500)
+    private val loadedFallbackPage = LruCache<String, GithubRepoSearchResponse>(maxSize = 1)
     private val cacheMutex = Mutex()
     private var lastCredentialKey: String? = null
     private val searchCacheKeysByCredential = mutableMapOf<String, MutableSet<String>>()
@@ -88,6 +89,10 @@ class SearchRepositoryImpl(
         private const val RELEASES_PER_CHECK = 5
         private const val BACKEND_PAGE_SIZE = 20
         private const val MAX_FALLBACK_CANDIDATES = 20
+        private const val FALLBACK_STEPS_PER_PAGE = PER_PAGE / MAX_FALLBACK_CANDIDATES
+
+        // GitHub answers no search beyond its first 1,000 results, whatever the total says.
+        private const val MAX_GITHUB_RESULTS = 1000
         private const val MAX_GITHUB_CHECKS = 10
         private const val GITHUB_HITS_PAGE_SIZE = BACKEND_PAGE_SIZE + MAX_GITHUB_CHECKS
         private const val GITHUB_HITS_TIMEOUT_MS = 4000L
@@ -222,6 +227,7 @@ class SearchRepositoryImpl(
             val previous = lastCredentialKey
             if (previous != null && previous != key) {
                 releaseCheckCache.evictAll()
+                loadedFallbackPage.evictAll()
                 keysToInvalidate += searchCacheKeysByCredential.values.flatten()
                 searchCacheKeysByCredential.clear()
             }
@@ -468,19 +474,26 @@ class SearchRepositoryImpl(
         val result =
             firstInstallablePage(page) { currentPage ->
                 currentCoroutineContext().ensureActive()
+                val githubPage = (currentPage - 1) / FALLBACK_STEPS_PER_PAGE + 1
+                val step = (currentPage - 1) % FALLBACK_STEPS_PER_PAGE
+                val pageKey = "$credentialGeneration:$searchQuery:${sortBy.name}:${sortOrder.name}:$githubPage"
+                // Only the first step asks GitHub, the next ones go on through the results it loaded.
+                val loaded = if (step == 0) null else loadedFallbackPage[pageKey]
                 val response =
-                    githubSearchPage(
-                        searchQuery = searchQuery,
-                        sortBy = sortBy,
-                        sortOrder = sortOrder,
-                        page = currentPage,
-                        perPage = PER_PAGE,
-                        signedIn = signedIn,
-                        userInitiated = page == 1 && currentPage == page,
-                    )
+                    loaded
+                        ?: githubSearchPage(
+                            searchQuery = searchQuery,
+                            sortBy = sortBy,
+                            sortOrder = sortOrder,
+                            page = githubPage,
+                            perPage = PER_PAGE,
+                            signedIn = signedIn,
+                            userInitiated = page == 1 && currentPage == page,
+                        )
+                loadedFallbackPage.put(pageKey, response)
                 val checked =
                     verifyBatch(
-                        items = response.items.take(MAX_FALLBACK_CANDIDATES),
+                        items = response.items.drop(step * MAX_FALLBACK_CANDIDATES).take(MAX_FALLBACK_CANDIDATES),
                         searchPlatform = platform,
                         signedIn = signedIn,
                         credentialGeneration = credentialGeneration,
@@ -490,7 +503,9 @@ class SearchRepositoryImpl(
                 isComplete = isComplete && checked.isComplete
                 PaginatedDiscoveryRepositories(
                     repos = checked.repos,
-                    hasMore = response.items.isNotEmpty() && currentPage * PER_PAGE < response.totalCount,
+                    hasMore =
+                        response.items.isNotEmpty() &&
+                            currentPage * MAX_FALLBACK_CANDIDATES < minOf(response.totalCount, MAX_GITHUB_RESULTS),
                     nextPageIndex = currentPage + 1,
                     totalCount = response.totalCount,
                 )
