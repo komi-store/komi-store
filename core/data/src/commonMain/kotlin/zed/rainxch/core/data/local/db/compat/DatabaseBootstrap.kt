@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.local.db.compat
 
+import androidx.room.execSQL
 import androidx.room.useWriterConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -143,7 +144,9 @@ internal class DatabaseBootstrap(
     private suspend fun openAndVerify(path: String): AppDatabase {
         val db = openDatabase(path)
         try {
-            db.useWriterConnection { }
+            // Room opens a file it cannot write without a word, and the first write would then crash the app.
+            // Setting the version it already has is a real write that changes nothing.
+            db.useWriterConnection { it.execSQL("PRAGMA user_version = ${DatabaseSchema.CURRENT.version}") }
             return db
         } catch (failure: Exception) {
             val _ = runCatching { db.close() }

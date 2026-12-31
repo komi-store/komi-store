@@ -84,6 +84,24 @@ class JvmDatabaseFileOperationsTest {
     }
 
     @Test
+    fun only_the_newest_two_backups_are_kept_across_all_folders() {
+        val databaseFile = File(tmp.newFolder("databases"), "github_store.db").also { it.writeText("db") }
+        val external = tmp.newFolder("external")
+        val internal = tmp.newFolder("internal")
+        listOf(File(external, "github_store-100"), File(internal, "github_store-200"), File(external, "github_store-300"))
+            .forEach { copy -> copy.mkdirs() }
+        val foreign = File(external, "github_store-notes").also { it.mkdirs() }
+        val latest = File(internal, "github_store-250").also { it.mkdirs() }
+
+        operations.pruneBackups(databaseFile.path, listOf(external.path, internal.path), latest.path)
+
+        assertTrue(latest.exists())
+        assertTrue(foreign.exists())
+        assertEquals(setOf("github_store-300", "github_store-notes"), external.list()?.toSet())
+        assertEquals(setOf("github_store-250"), internal.list()?.toSet())
+    }
+
+    @Test
     fun delete_removes_the_database_and_its_sidecars() {
         val databaseFile = File(tmp.root, "github_store.db").also { it.writeText("db") }
         val wal = File("${databaseFile.path}-wal").also { it.writeText("wal") }

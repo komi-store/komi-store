@@ -318,6 +318,28 @@ class DatabaseBootstrapTest {
     }
 
     @Test
+    fun a_database_that_cannot_be_written_is_kept_and_does_not_fail_the_start() {
+        val dbFile = File(tmp.root, "github_store.db")
+        DatabaseTestFixtures.openAtVersion(dbFile, CURRENT_SCHEMA_VERSION).use { it.insertRows() }
+        assertTrue(dbFile.setReadOnly())
+        val bootstrap = bootstrap(dbFile = dbFile)
+        try {
+            val database = bootstrap.openBlocking()
+            try {
+                runBlocking { database.installedAppDao.insertApp(DatabaseTestFixtures.installedAppRow()) }
+            } finally {
+                database.close()
+            }
+        } finally {
+            assertTrue(dbFile.setWritable(true))
+        }
+
+        assertEquals(DatabaseRecoverySource.Outcome.UNAVAILABLE, bootstrap.recoveryNotice.value?.outcome)
+        assertTrue(backupDirs().isEmpty())
+        assertEquals("1.0.0", installedVersionIn(dbFile))
+    }
+
+    @Test
     fun a_file_that_is_no_database_is_replaced_once_and_kept_as_a_copy() {
         val dbFile = File(tmp.root, "github_store.db").also { it.writeText("not a sqlite database") }
         val bootstrap = bootstrap(dbFile = dbFile)

@@ -245,7 +245,12 @@ internal class DatabaseConversion(
         path: String,
         sourceVersion: Int,
         plan: CompatibilityPlan,
-    ): String =
-        backupRoots().firstNotNullOfOrNull { root -> files.copyBackup(path, root) }
-            ?: throw DatabaseConversionBlockedException(sourceVersion, plan)
+    ): String {
+        val roots = backupRoots()
+        val backupPath =
+            roots.firstNotNullOfOrNull { root -> files.copyBackup(path, root) }
+                ?: throw DatabaseConversionBlockedException(sourceVersion, plan)
+        files.pruneBackups(path, roots, latest = backupPath)
+        return backupPath
+    }
 }

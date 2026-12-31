@@ -83,11 +83,26 @@ internal class LocalDatabaseFileOperations(
     private fun backupDirectories(
         path: String,
         backupRoot: String,
-    ): List<String> =
-        fs
+    ): List<String> {
+        val backupName = Regex("${Regex.escape(nameWithoutExtensionOf(path))}-\\d+(-\\d+)?")
+        return fs
             .listEntries(backupRoot)
-            .filter { entry -> entry.startsWith("${nameWithoutExtensionOf(path)}-") }
+            .filter { entry -> backupName.matches(entry) }
             .map { entry -> fs.childPath(backupRoot, entry) }
+    }
+
+    override fun pruneBackups(
+        path: String,
+        backupRoots: List<String>,
+        latest: String,
+    ) {
+        backupRoots
+            .flatMap { root -> backupDirectories(path, root) }
+            .filter { directory -> directory != latest }
+            .sortedByDescending(::fileNameOf)
+            .drop(KEPT_BACKUPS - 1)
+            .forEach(fs::deleteRecursively)
+    }
 
     @Suppress("TooGenericExceptionCaught")
     private fun newBackup(
@@ -314,6 +329,8 @@ internal class LocalDatabaseFileOperations(
         }
     }
 }
+
+private const val KEPT_BACKUPS = 2
 
 private fun fileNameOf(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
 

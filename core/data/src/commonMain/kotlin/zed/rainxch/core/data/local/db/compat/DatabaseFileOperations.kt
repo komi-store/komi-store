@@ -12,6 +12,12 @@ internal interface DatabaseFileOperations {
         backupRoot: String,
     ): String?
 
+    fun pruneBackups(
+        path: String,
+        backupRoots: List<String>,
+        latest: String,
+    ) = Unit
+
     fun delete(path: String)
 
     fun replace(
