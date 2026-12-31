@@ -633,7 +633,7 @@
     <string name="update_check_interval_title">Check every</string>
     <string name="update_check_interval_description">How often to look for new releases.</string>
     <string name="update_check_enabled_title">Check automatically</string>
-    <string name="update_check_enabled_description">Look for new releases on a schedule. Turn off to save battery — you can still check manually from any app's details screen.</string>
+    <string name="update_check_enabled_description">Look for new releases on a schedule and when you open the app or the Library. When this is off, Komi Store only checks when you refresh.</string>
     <string name="interval_every_hours">Every %1$d hours</string>
     <string name="interval_daily">Daily</string>
     <string name="interval_every_days">Every %1$d days</string>

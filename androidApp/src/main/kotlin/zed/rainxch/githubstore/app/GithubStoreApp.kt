@@ -207,6 +207,7 @@ class GithubStoreApp : Application() {
                 externalLinkDao = get<ExternalLinkDao>(),
                 appScope = get<CoroutineScope>(),
                 systemInstallSerializer = get<SystemInstallSerializer>(),
+                tweaksRepository = get<TweaksRepository>(),
             )
         val filter = PackageEventReceiver.createIntentFilter()
 

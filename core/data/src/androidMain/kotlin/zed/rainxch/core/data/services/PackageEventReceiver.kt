@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +33,7 @@ import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalLinkState
@@ -50,6 +52,7 @@ class PackageEventReceiver() :
     private val externalImportRepositoryKoin: ExternalImportRepository by inject()
     private val externalLinkDaoKoin: ExternalLinkDao by inject()
     private val systemInstallSerializerKoin: SystemInstallSerializer by inject()
+    private val tweaksRepositoryKoin: TweaksRepository by inject()
 
     private var explicitRepository: InstalledAppsRepository? = null
     private var explicitMonitor: PackageMonitor? = null
@@ -57,6 +60,7 @@ class PackageEventReceiver() :
     private var explicitExternalLinkDao: ExternalLinkDao? = null
     private var explicitAppScope: CoroutineScope? = null
     private var explicitSystemInstallSerializer: SystemInstallSerializer? = null
+    private var explicitTweaksRepository: TweaksRepository? = null
     private var explicitDiagnosticReporter: DiagnosticReporter? = null
     internal var explicitPendingInstallNotifier: PendingInstallNotifier? = null
     private var backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS
@@ -70,6 +74,7 @@ class PackageEventReceiver() :
         externalLinkDao: ExternalLinkDao,
         appScope: CoroutineScope,
         systemInstallSerializer: SystemInstallSerializer,
+        tweaksRepository: TweaksRepository,
         backfillWaitMs: Long = DEFAULT_BACKFILL_WAIT_MS,
         diagnosticReporter: DiagnosticReporter? = null,
     ) : this() {
@@ -79,6 +84,7 @@ class PackageEventReceiver() :
         this.explicitExternalLinkDao = externalLinkDao
         this.explicitAppScope = appScope
         this.explicitSystemInstallSerializer = systemInstallSerializer
+        this.explicitTweaksRepository = tweaksRepository
         this.backfillWaitMs = backfillWaitMs
         this.explicitDiagnosticReporter = diagnosticReporter
     }
@@ -92,6 +98,8 @@ class PackageEventReceiver() :
     private fun getExternalLinkDao(): ExternalLinkDao = explicitExternalLinkDao ?: externalLinkDaoKoin
 
     private fun getSystemInstallSerializer(): SystemInstallSerializer = explicitSystemInstallSerializer ?: systemInstallSerializerKoin
+
+    private fun getTweaks(): TweaksRepository = explicitTweaksRepository ?: tweaksRepositoryKoin
 
     private fun getBackstopScope(): CoroutineScope = explicitAppScope ?: runCatching { appScopeKoin }.getOrElse { scope }
 
@@ -410,7 +418,7 @@ class PackageEventReceiver() :
 
         runBackfillBounded {
             try {
-                repo.checkForUpdates(packageName)
+                checkIfAutomaticChecksAreOn(packageName, repo)
                 Logger.d {
                     "External-install re-validation completed for $packageName"
                 }
@@ -456,13 +464,20 @@ class PackageEventReceiver() :
         }
         runBackfillBounded {
             try {
-                repo.checkForUpdates(packageName)
+                checkIfAutomaticChecksAreOn(packageName, repo)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.e(e) { "Backstop update check failed for $packageName" }
             }
         }
+    }
+
+    private suspend fun checkIfAutomaticChecksAreOn(
+        packageName: String,
+        repo: InstalledAppsRepository,
+    ) {
+        if (getTweaks().getUpdateCheckEnabled().first()) repo.checkForUpdates(packageName)
     }
 
     private suspend fun onPackageRemoved(packageName: String) {
