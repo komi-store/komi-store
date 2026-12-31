@@ -167,6 +167,8 @@ evidence that `SCHED-G` is complete.
   - `CheckAllRunner` zero-slot park: when no source can admit and no package is active, park
     waiting for gateway availability or a refresh join without holding a coroutine or queue slot;
     wake on availability signals or network-generation change, then enqueue only the refresh delta.
+    A run the user started gives up after `3s` and fails the blocked apps, so a refresh without a
+    connection ends. While every pending app waits for a sign-in, only the end of the sign-in wakes it.
   - Three self-healing fuses (all report `SchedulingFallbackEvent` at `WARN` or `ERROR` first):
     1. `Lease` bound to caller `Job.invokeOnCompletion` -> `ERROR` `LeaseLeakRecovered`.
     2. `checkAll` zero-progress watchdog (`45s`) -> `WARN` `ZeroProgressWatchdog`.

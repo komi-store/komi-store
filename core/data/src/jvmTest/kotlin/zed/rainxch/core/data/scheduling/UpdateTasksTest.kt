@@ -1681,12 +1681,22 @@ class UpdateTasksTest {
             val gateway = newGateway(scope)
             val freeze = gateway.acquireAuthFreeze(AuthFreezeLease.Scope.GitHubApi, timeoutMs = 60_000L)
             val checker = RecordingChecker { completed() }
-            val tasks = newTasks(scope, checker, listOf(PackageTarget(PKG_A)), gateway = gateway)
+            val parks = AtomicInteger(0)
+            val tasks =
+                newTasks(
+                    scope = scope,
+                    checker = checker,
+                    packages = listOf(PackageTarget(PKG_A)),
+                    gateway = gateway,
+                    afterCheckAllParkSubscription = { parks.incrementAndGet() },
+                )
 
             val handle = tasks.checkAll(TaskDemand.NormalProgress, userInitiated = false)
             withTimeout(2_000L) {
                 while (handle.stage.value != TaskStage.Queued(TaskWaitReason.WaitingSlot)) delay(5L)
             }
+            delay(100L)
+            assertEquals(1, parks.get(), "the run sleeps until the sign-in ends")
             assertTrue(checker.calls.isEmpty())
             assertEquals(0, gateway.activeCountForSource("github"))
 

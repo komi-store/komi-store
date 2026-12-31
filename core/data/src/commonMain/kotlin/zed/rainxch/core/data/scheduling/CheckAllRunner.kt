@@ -333,15 +333,26 @@ internal class CheckAllRunner(
         }
     }
 
+    // During a sign-in the frozen source still has free slots, so capacity says nothing about when to go on.
     private fun parkShouldReturnImmediately(
         state: RunState,
         ctx: RunContext,
         reason: TaskWaitReason,
     ): Boolean =
-        ctx.isStopRequested() ||
-            (reason == TaskWaitReason.WaitingSlot && !state.allPendingTargetsFrozen(isTargetFrozen)) ||
-            state.hasPendingBucketWithPositiveCapacity(::effectiveCapOf) ||
-            (state.hasPendingTargets() && !state.iceBreakUsedInRound && ctx.isUserInitiated())
+        when {
+            ctx.isStopRequested() -> {
+                true
+            }
+
+            reason == TaskWaitReason.WaitingSlot -> {
+                !state.allPendingTargetsFrozen(isTargetFrozen)
+            }
+
+            else -> {
+                state.hasPendingBucketWithPositiveCapacity(::effectiveCapOf) ||
+                    (state.hasPendingTargets() && !state.iceBreakUsedInRound && ctx.isUserInitiated())
+            }
+        }
 
     private fun effectiveCapOf(sourceKey: String): Int {
         val cap = sourceEffectiveCap(sourceKey)
