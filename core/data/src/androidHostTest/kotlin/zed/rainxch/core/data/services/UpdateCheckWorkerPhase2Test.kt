@@ -366,7 +366,7 @@ class UpdateCheckWorkerPhase2Test {
 
         override fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
 
-        override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(false)
+        override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(true)
 
         override fun getInstallerType(): Flow<InstallerType> = flowOf(installerType)
     }

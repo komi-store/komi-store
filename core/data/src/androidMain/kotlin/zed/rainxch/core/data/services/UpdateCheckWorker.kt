@@ -239,11 +239,14 @@ class UpdateCheckWorker(
         val silentAutoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
         val defaultAutoUpdateEnabled = tweaksRepository.getDefaultInstallerAutoUpdateEnabled().first()
         val allowMetered = tweaksRepository.getAutoUpdateAllowMetered().first()
+        // The queued installs wait for Wi-Fi, which may never come on this phone.
+        val waitsForWifi = !allowMetered && applicationContext.isActiveNetworkMetered()
         when {
             silentAutoUpdateEnabled && isSilentBackend -> {
                 val (rebuiltUpdates, autoUpdatable) = appsWithUpdates.partition { it.isRebuiltUpdate }
-                if (rebuiltUpdates.isNotEmpty()) {
-                    showUpdateNotification(rebuiltUpdates)
+                val announced = if (waitsForWifi) appsWithUpdates else rebuiltUpdates
+                if (announced.isNotEmpty()) {
+                    showUpdateNotification(announced)
                 }
                 if (autoUpdatable.isNotEmpty()) {
                     Logger.i {
@@ -260,8 +263,9 @@ class UpdateCheckWorker(
                         !app.isRebuiltUpdate &&
                             applicationContext.ownsUnattendedUpdateFor(app.packageName)
                     }
-                if (notifyUpdates.isNotEmpty()) {
-                    showUpdateNotification(notifyUpdates)
+                val announced = if (waitsForWifi) appsWithUpdates else notifyUpdates
+                if (announced.isNotEmpty()) {
+                    showUpdateNotification(announced)
                 }
                 if (ownedAutoUpdatable.isNotEmpty()) {
                     Logger.i {

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -176,7 +175,7 @@ class AutoUpdateWorker(
                 return Result.success()
             }
 
-            if (!allowMetered && isActiveNetworkMetered()) {
+            if (!allowMetered && applicationContext.isActiveNetworkMetered()) {
                 Logger.i { "AutoUpdateWorker: Active network is metered and metered updates are disabled; retrying later" }
                 return Result.retry()
             }
@@ -302,11 +301,6 @@ class AutoUpdateWorker(
             false
         }
 
-    private fun isActiveNetworkMetered(): Boolean =
-        runCatching {
-            val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
-            cm?.isActiveNetworkMetered == true
-        }.getOrDefault(false)
 
     private suspend fun isSilentInstallerReady(installerType: InstallerType): Boolean =
         when (installerType) {

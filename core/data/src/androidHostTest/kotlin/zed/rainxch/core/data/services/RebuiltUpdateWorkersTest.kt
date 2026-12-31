@@ -6,6 +6,7 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.net.ConnectivityManager
 import androidx.work.ListenableWorker
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
@@ -101,6 +102,30 @@ class RebuiltUpdateWorkersTest {
         }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun updateCheckWorkerAnnouncesAutoUpdatesThatHaveToWaitForWifi() =
+        runBlocking {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            shadowOf(connectivity).setActiveNetworkInfo(connectivity.getNetworkInfo(ConnectivityManager.TYPE_MOBILE))
+            startCheckWorkerKoin(
+                apps = listOf(sampleUpdateApp("com.example.normal", "NormalApp", UpdateReason.VERSION_ADVANCED)),
+                autoUpdateEnabled = true,
+                installerType = InstallerType.SHIZUKU,
+                allowMetered = false,
+            )
+
+            val result = TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            val nm = context.getSystemService(NotificationManager::class.java)
+            val notification = shadowOf(nm).getNotification(UpdateNotificationHelper.NOTIFICATION_ID)
+            assertNotNull(notification, "an update that waits for Wi-Fi must be announced")
+            assertTrue(shadowOf(notification).contentTitle.contains("NormalApp"))
+            val workInfos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(AutoUpdateWorker.WORK_NAME).get()
+            assertTrue(workInfos.isNotEmpty(), "the automatic update stays queued for Wi-Fi")
+        }
+
+    @Test
     @Config(sdk = [34])
     fun updateCheckWorkerNotifiesOwnedRebuiltUpdatesOnDefaultInstallerBranch() =
         runBlocking {
@@ -178,10 +203,11 @@ class RebuiltUpdateWorkersTest {
         apps: List<InstalledApp>,
         autoUpdateEnabled: Boolean,
         installerType: InstallerType,
+        allowMetered: Boolean = true,
     ) {
         stopKoin()
         val repo = SimpleAppsRepo(apps)
-        val tweaks = SimpleTweaksRepo(autoUpdateEnabled, installerType)
+        val tweaks = SimpleTweaksRepo(autoUpdateEnabled, installerType, allowMetered)
         val monitor = SimpleMonitor()
         val tasks = SimpleUpdateTasks()
         startKoin {
@@ -245,12 +271,13 @@ class RebuiltUpdateWorkersTest {
     private class SimpleTweaksRepo(
         private val autoUpdateEnabled: Boolean,
         private val installerType: InstallerType,
+        private val allowMetered: Boolean = true,
     ) : TweaksRepository by workerUnsupported(TweaksRepository::class.java) {
         override fun getAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
 
         override fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
 
-        override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(true)
+        override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(allowMetered)
 
         override fun getInstallerType(): Flow<InstallerType> = flowOf(installerType)
     }
