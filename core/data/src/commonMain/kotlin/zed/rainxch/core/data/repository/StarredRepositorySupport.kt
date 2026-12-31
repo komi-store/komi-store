@@ -3,6 +3,7 @@ package zed.rainxch.core.data.repository
 import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -24,6 +25,7 @@ import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.utils.isAndroidApk
 import zed.rainxch.core.domain.utils.isLinuxInstaller
 import zed.rainxch.core.domain.utils.isWindowsInstaller
 import kotlin.coroutines.cancellation.CancellationException
@@ -32,6 +34,7 @@ import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepo
 
 private const val STARRED_VALIDATOR_OWNER = "StarredRepository"
 private const val RELEASE_CHECK_PER_PAGE = 10
+private const val RELEASE_CHECK_TIMEOUT_MS = 15_000L
 
 @Serializable
 internal data class GithubReleaseNetworkModel(
@@ -54,10 +57,10 @@ internal fun matchesStarredPlatformAsset(
 ): Boolean {
     val name = assetName.lowercase()
     return when (platform) {
-        Platform.ANDROID -> name.endsWith(".apk")
+        Platform.ANDROID -> isAndroidApk(assetName)
         Platform.WINDOWS -> isWindowsInstaller(name)
         Platform.MACOS -> name.endsWith(".dmg") || name.endsWith(".pkg")
-        Platform.LINUX -> isLinuxInstaller(name)
+        Platform.LINUX -> isLinuxInstaller(name) || (name.endsWith(".apk") && !isAndroidApk(assetName))
     }
 }
 
@@ -127,6 +130,10 @@ private suspend fun checkStarredRepoValidAssetsFromGithub(
                     httpClient.get("/repos/$owner/$repo/releases") {
                         header("Accept", "application/vnd.github.v3+json")
                         parameter("per_page", RELEASE_CHECK_PER_PAGE)
+                        timeout {
+                            requestTimeoutMillis = RELEASE_CHECK_TIMEOUT_MS
+                            socketTimeoutMillis = RELEASE_CHECK_TIMEOUT_MS
+                        }
                     }
                 },
                 decode = { response ->
