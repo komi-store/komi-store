@@ -122,6 +122,10 @@ fun GatewayAccessNoticeBanner(
     }
 }
 
+// The notice as one text, for a list that could not load because of it.
+@Composable
+fun gatewayAccessNoticeMessage(notice: GatewayAccessNoticeUi): String = resolveNoticeText(notice, remainingSeconds = 0).second
+
 @Composable
 private fun NoticeCopyColumn(
     title: String,

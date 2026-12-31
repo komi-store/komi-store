@@ -8,6 +8,7 @@ import io.ktor.client.request.parameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -75,6 +76,7 @@ class SearchRepositoryImpl(
     private val httpClient: HttpClient get() = clientProvider.client
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val releaseCheckCache = LruCache<String, CachedReleaseCheck>(maxSize = 500)
+    private val loadedFallbackPage = LruCache<String, GithubRepoSearchResponse>(maxSize = 1)
     private val cacheMutex = Mutex()
     private var lastCredentialKey: String? = null
     private val searchCacheKeysByCredential = mutableMapOf<String, MutableSet<String>>()
@@ -87,13 +89,17 @@ class SearchRepositoryImpl(
         private const val RELEASES_PER_CHECK = 5
         private const val BACKEND_PAGE_SIZE = 20
         private const val MAX_FALLBACK_CANDIDATES = 20
+        private const val FALLBACK_STEPS_PER_PAGE = PER_PAGE / MAX_FALLBACK_CANDIDATES
+
+        // GitHub answers no search beyond its first 1,000 results, whatever the total says.
+        private const val MAX_GITHUB_RESULTS = 1000
         private const val MAX_GITHUB_CHECKS = 10
         private const val GITHUB_HITS_PAGE_SIZE = BACKEND_PAGE_SIZE + MAX_GITHUB_CHECKS
         private const val GITHUB_HITS_TIMEOUT_MS = 4000L
         private const val GITHUB_SEARCH_RESOURCE = "search"
     }
 
-    @Suppress("TooGenericExceptionCaught", "LongMethod")
+    @Suppress("TooGenericExceptionCaught", "LongMethod", "CyclomaticComplexMethod")
     override fun searchRepositories(
         query: String,
         platform: DiscoveryPlatform,
@@ -138,7 +144,7 @@ class SearchRepositoryImpl(
                 if (page == 1 && query.isNotBlank()) {
                     searchPrivateRepos(query, platform, language, credentialGeneration)
                 } else {
-                    emptyList()
+                    CheckedRepos(emptyList())
                 }
 
             val backendResult = tryBackendSearch(query, platform, sortBy, page)
@@ -165,13 +171,13 @@ class SearchRepositoryImpl(
             }
 
             if (page > 1 || !backendResult.needsGithubHits(query, BACKEND_PAGE_SIZE)) {
-                val combined = backendResult.prepend(privateMatches)
-                cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
+                val combined = backendResult.prepend(privateMatches.repos)
+                if (privateMatches.isComplete) cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
                 send(combined)
                 return@channelFlow
             }
 
-            send(backendResult.prepend(privateMatches))
+            send(backendResult.prepend(privateMatches.repos))
 
             val searchQuery = buildGithubSearchQuery(query, language.queryValue)
             val signedIn = isSignedIn()
@@ -185,9 +191,10 @@ class SearchRepositoryImpl(
                     viaBackend = true,
                 )
             // Only the new hits: resending the index page would undo favourite and star changes made meanwhile.
-            if (hits.isNotEmpty()) send(backendResult.copy(repos = hits))
-            if (candidates != null && areAllChecked(candidates, platform, credentialGeneration)) {
-                cacheManager.put(cacheKey, backendResult.withGithubHits(hits).prepend(privateMatches), SEARCH_RESULTS)
+            if (hits.repos.isNotEmpty()) send(backendResult.copy(repos = hits.repos))
+            if (candidates != null && hits.isComplete && privateMatches.isComplete) {
+                val combined = backendResult.withGithubHits(hits.repos).prepend(privateMatches.repos)
+                cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
             }
         }.flowOn(Dispatchers.IO)
 
@@ -220,6 +227,7 @@ class SearchRepositoryImpl(
             val previous = lastCredentialKey
             if (previous != null && previous != key) {
                 releaseCheckCache.evictAll()
+                loadedFallbackPage.evictAll()
                 keysToInvalidate += searchCacheKeysByCredential.values.flatten()
                 searchCacheKeysByCredential.clear()
             }
@@ -229,14 +237,14 @@ class SearchRepositoryImpl(
         return key
     }
 
-    @Suppress("ReturnCount", "ThrowsCount")
+    @Suppress("ReturnCount")
     private suspend fun searchPrivateRepos(
         query: String,
         platform: DiscoveryPlatform,
         language: ProgrammingLanguage,
         credentialGeneration: String,
-    ): List<GithubRepoSummary> {
-        if (!isSignedIn()) return emptyList()
+    ): CheckedRepos {
+        if (!isSignedIn()) return CheckedRepos(emptyList())
 
         val safeQuery = query.trim().replace("\"", "")
         val q =
@@ -265,22 +273,18 @@ class SearchRepositoryImpl(
                                 parameter("per_page", 20)
                             }
                         }
-                    }.getOrNull() ?: return emptyList()
+                    }.getOrNull() ?: return CheckedRepos(emptyList(), isComplete = false)
 
             val privateItems = response.items.filter { it.private }
             if (platform == DiscoveryPlatform.All) {
-                privateItems.map { it.toSummary() }
+                CheckedRepos(privateItems.map { it.toSummary() })
             } else {
                 verifyBatch(privateItems, platform, signedIn = true, credentialGeneration = credentialGeneration)
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: GatewayAccessDeniedException) {
-            throw e
-        } catch (e: RateLimitException) {
-            throw e
         } catch (_: Exception) {
-            emptyList()
+            CheckedRepos(emptyList(), isComplete = false)
         }
     }
 
@@ -456,44 +460,58 @@ class SearchRepositoryImpl(
         sortOrder: SortOrder,
         page: Int,
         cacheKey: String,
-        privateMatches: List<GithubRepoSummary>,
+        privateMatches: CheckedRepos,
         credentialGeneration: String,
     ) {
         // Sent before the public search, so they stay on screen when it fails.
-        if (privateMatches.isNotEmpty()) {
-            send(PaginatedDiscoveryRepositories(repos = privateMatches, hasMore = false, nextPageIndex = page))
+        if (privateMatches.repos.isNotEmpty()) {
+            send(PaginatedDiscoveryRepositories(repos = privateMatches.repos, hasMore = false, nextPageIndex = page))
         }
 
         val searchQuery = buildGithubSearchQuery(query, language.queryValue)
         val signedIn = isSignedIn()
+        var isComplete = privateMatches.isComplete
         val result =
             firstInstallablePage(page) { currentPage ->
                 currentCoroutineContext().ensureActive()
+                val githubPage = (currentPage - 1) / FALLBACK_STEPS_PER_PAGE + 1
+                val step = (currentPage - 1) % FALLBACK_STEPS_PER_PAGE
+                val pageKey = "$credentialGeneration:$searchQuery:${sortBy.name}:${sortOrder.name}:$githubPage"
+                // Only the first step asks GitHub, the next ones go on through the results it loaded.
+                val loaded = if (step == 0) null else loadedFallbackPage[pageKey]
                 val response =
-                    githubSearchPage(
-                        searchQuery = searchQuery,
-                        sortBy = sortBy,
-                        sortOrder = sortOrder,
-                        page = currentPage,
-                        perPage = PER_PAGE,
-                        signedIn = signedIn,
-                        userInitiated = page == 1 && currentPage == page,
-                    )
-                PaginatedDiscoveryRepositories(
-                    repos =
-                        verifyBatch(
-                            items = response.items.take(MAX_FALLBACK_CANDIDATES),
-                            searchPlatform = platform,
+                    loaded
+                        ?: githubSearchPage(
+                            searchQuery = searchQuery,
+                            sortBy = sortBy,
+                            sortOrder = sortOrder,
+                            page = githubPage,
+                            perPage = PER_PAGE,
                             signedIn = signedIn,
-                            credentialGeneration = credentialGeneration,
-                        ),
-                    hasMore = response.items.isNotEmpty() && currentPage * PER_PAGE < response.totalCount,
+                            userInitiated = page == 1 && currentPage == page,
+                        )
+                loadedFallbackPage.put(pageKey, response)
+                val checked =
+                    verifyBatch(
+                        items = response.items.drop(step * MAX_FALLBACK_CANDIDATES).take(MAX_FALLBACK_CANDIDATES),
+                        searchPlatform = platform,
+                        signedIn = signedIn,
+                        credentialGeneration = credentialGeneration,
+                    )
+                // Without a single answer an empty page would read as "nothing found".
+                checked.refusal?.let { throw it }
+                isComplete = isComplete && checked.isComplete
+                PaginatedDiscoveryRepositories(
+                    repos = checked.repos,
+                    hasMore =
+                        response.items.isNotEmpty() &&
+                            currentPage * MAX_FALLBACK_CANDIDATES < minOf(response.totalCount, MAX_GITHUB_RESULTS),
                     nextPageIndex = currentPage + 1,
                     totalCount = response.totalCount,
                 )
             }
-        val combined = result.prepend(privateMatches)
-        if (result.repos.isNotEmpty()) cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
+        val combined = result.prepend(privateMatches.repos)
+        if (isComplete && result.repos.isNotEmpty()) cacheManager.put(cacheKey, combined, SEARCH_RESULTS)
         send(combined)
     }
 
@@ -573,73 +591,61 @@ class SearchRepositoryImpl(
             }
     }
 
-    @Suppress("CyclomaticComplexMethod", "ThrowsCount", "SwallowedException")
+    // A refused, failed or slow check skips only its own repo and leaves no entry, so it is asked again next time.
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun verifyBatch(
         items: List<GithubRepoNetworkModel>,
         searchPlatform: DiscoveryPlatform,
         signedIn: Boolean,
         credentialGeneration: String,
         viaBackend: Boolean = false,
-    ): List<GithubRepoSummary> {
+    ): CheckedRepos {
         val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
         val checkTimeoutMs = if (viaBackend) BACKEND_CHECK_TIMEOUT_MS else PER_CHECK_TIMEOUT_MS
 
-        val deferredChecks =
+        val checks =
             coroutineScope {
-                items.map { repo ->
-                    async {
-                        try {
-                            semaphore.withPermit {
-                                withTimeoutOrNull(checkTimeoutMs) {
-                                    checkRepoHasInstallersCached(
-                                        repo = repo,
-                                        targetPlatform = searchPlatform,
-                                        signedIn = signedIn,
-                                        credentialGeneration = credentialGeneration,
-                                        viaBackend = viaBackend,
-                                    )
-                                }
+                items
+                    .map { repo ->
+                        async {
+                            try {
+                                val check =
+                                    semaphore.withPermit {
+                                        withTimeoutOrNull(checkTimeoutMs) {
+                                            checkRepoHasInstallersCached(
+                                                repo = repo,
+                                                targetPlatform = searchPlatform,
+                                                signedIn = signedIn,
+                                                credentialGeneration = credentialGeneration,
+                                                viaBackend = viaBackend,
+                                            )
+                                        }
+                                    }
+                                Result.success(check)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure<CachedReleaseCheck?>(e)
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: GatewayAccessDeniedException) {
-                            throw e
-                        } catch (e: RateLimitException) {
-                            throw e
-                        } catch (e: HttpStatusException) {
-                            if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
-                            null
-                        } catch (_: Exception) {
-                            // Transport/timeout failures are not definitive "no installer" results.
-                            // Returning null here keeps the negative-cache path unreachable.
-                            null
                         }
-                    }
-                }
+                    }.awaitAll()
             }
 
-        return buildList {
-            for (i in items.indices) {
-                currentCoroutineContext().ensureActive()
-                val result =
-                    try {
-                        deferredChecks[i].await()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: GatewayAccessDeniedException) {
-                        throw e
-                    } catch (e: RateLimitException) {
-                        throw e
-                    } catch (e: HttpStatusException) {
-                        if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
-                        null
-                    } catch (_: Exception) {
-                        null
-                    }
-                if (result != null) add(result)
-            }
-        }
+        val answered = checks.mapNotNull { it.getOrNull() }
+        return CheckedRepos(
+            repos = answered.mapNotNull { it.summary },
+            isComplete = answered.size == items.size,
+            refusal = if (answered.isEmpty()) checks.firstNotNullOfOrNull { it.exceptionOrNull()?.asRefusal() } else null,
+        )
     }
+
+    private fun Throwable.asRefusal(): Exception? =
+        when (this) {
+            is GatewayAccessDeniedException -> this
+            is RateLimitException -> this
+            is HttpStatusException -> toRateLimitExceptionOrNull()
+            else -> null
+        }
 
     private suspend fun fetchReleases(
         repo: GithubRepoNetworkModel,
@@ -746,40 +752,35 @@ class SearchRepositoryImpl(
         viaBackend: Boolean,
     ): String = "$credentialGeneration:${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}:$viaBackend"
 
-    // A failed or slow check leaves no entry, so it is asked again next time.
-    private suspend fun areAllChecked(
-        repos: List<GithubRepoNetworkModel>,
-        targetPlatform: DiscoveryPlatform,
-        credentialGeneration: String,
-    ): Boolean =
-        cacheMutex.withLock {
-            repos.all {
-                releaseCheckCache[releaseCheckKey(it, targetPlatform, credentialGeneration, viaBackend = true)] != null
-            }
-        }
-
     private suspend fun checkRepoHasInstallersCached(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
         signedIn: Boolean,
         credentialGeneration: String,
         viaBackend: Boolean,
-    ): GithubRepoSummary? {
+    ): CachedReleaseCheck {
         val key = releaseCheckKey(repo, targetPlatform, credentialGeneration, viaBackend)
         val cached = cacheMutex.withLock { releaseCheckCache[key] }
         if (cached != null) {
-            return cached.summary
+            return cached
         }
 
-        val result = checkRepoHasInstallers(repo, targetPlatform, signedIn, viaBackend)
+        val result = CachedReleaseCheck(checkRepoHasInstallers(repo, targetPlatform, signedIn, viaBackend))
         cacheMutex.withLock {
-            releaseCheckCache.put(key, CachedReleaseCheck(result))
+            releaseCheckCache.put(key, result)
         }
         return result
     }
 
     private class CachedReleaseCheck(
         val summary: GithubRepoSummary?,
+    )
+
+    // Not complete when a repo got no answer: such a page must not be cached. The refusal is set only when no repo got one.
+    private class CheckedRepos(
+        val repos: List<GithubRepoSummary>,
+        val isComplete: Boolean = true,
+        val refusal: Exception? = null,
     )
 
     override suspend fun exploreFromGithub(

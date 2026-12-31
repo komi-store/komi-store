@@ -414,6 +414,16 @@ class DeveloperProfileViewModel(
                 loadJob?.isInFlight != true
         if (needsResume) {
             loadDeveloperData()
+        } else if (loadJob?.isInFlight != true) {
+            if (reposLoaded) applyFiltersAndSort()
+            val needsContributions =
+                current.profile?.isOrganization == false &&
+                    current.contributions == null &&
+                    contributionsJob?.isInFlight != true
+            if (needsContributions) {
+                _state.update { it.copy(isLoadingContributions = true) }
+                loadContributions()
+            }
         }
     }
 

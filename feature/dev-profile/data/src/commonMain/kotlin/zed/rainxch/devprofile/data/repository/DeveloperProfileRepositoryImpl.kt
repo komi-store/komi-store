@@ -281,7 +281,11 @@ class DeveloperProfileRepositoryImpl(
                         deferredResults.awaitAll()
                     }
 
-                Result.success(processedRepos)
+                // One refused check leaves only its repo without release details. When all were refused the screen says why.
+                val refusal = processedRepos.firstOrNull()?.refusal
+                if (refusal != null && processedRepos.all { it.refusal != null }) throw refusal
+
+                Result.success(processedRepos.map { it.repository })
             } catch (e: RateLimitException) {
                 throw e
             } catch (e: CancellationException) {
@@ -298,25 +302,43 @@ class DeveloperProfileRepositoryImpl(
     private suspend fun processRepository(
         repo: GitHubRepoResponse,
         favoriteIds: Set<Long>,
-    ): DeveloperRepository {
+    ): ProcessedRepository {
         val installedApps = installedAppsRepository.getAppsByRepoId(repo.id)
         val isFavorite = favoriteIds.contains(repo.id)
 
+        var refusal: Exception? = null
         val info =
-            checkReleaseInfo(
-                owner = repo.fullName.split("/")[0],
-                repoName = repo.name,
-            )
+            try {
+                checkReleaseInfo(
+                    owner = repo.fullName.split("/")[0],
+                    repoName = repo.name,
+                )
+            } catch (e: RateLimitException) {
+                refusal = e
+                ReleaseInfo.EMPTY
+            } catch (e: GatewayAccessDeniedException) {
+                refusal = e
+                ReleaseInfo.EMPTY
+            }
 
-        return repo.toDomain(
-            hasReleases = info.hasReleases,
-            hasInstallableAssets = info.hasInstallable,
-            isInstalled = installedApps.any { isReallyInstalled(it.isPendingInstall, it.installedVersion) },
-            isFavorite = isFavorite,
-            latestVersion = info.latestVersion,
-            latestReleaseAt = info.publishedAt,
+        return ProcessedRepository(
+            repository =
+                repo.toDomain(
+                    hasReleases = info.hasReleases,
+                    hasInstallableAssets = info.hasInstallable,
+                    isInstalled = installedApps.any { isReallyInstalled(it.isPendingInstall, it.installedVersion) },
+                    isFavorite = isFavorite,
+                    latestVersion = info.latestVersion,
+                    latestReleaseAt = info.publishedAt,
+                ),
+            refusal = refusal,
         )
     }
+
+    private class ProcessedRepository(
+        val repository: DeveloperRepository,
+        val refusal: Exception?,
+    )
 
     private data class ReleaseInfo(
         val hasReleases: Boolean,

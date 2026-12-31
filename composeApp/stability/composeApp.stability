@@ -112,11 +112,12 @@ private fun zed.rainxch.githubstore.app.navigation.InkDiamond(filled: kotlin.Boo
     - filled: STABLE (primitive type)
 
 @Composable
-private fun zed.rainxch.githubstore.app.navigation.MainDetailPane(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>, onOpenAbout: kotlin.Function5<kotlin.Long, kotlin.String, kotlin.String, kotlin.String?, kotlin.String?, kotlin.Unit>, onOpenWhatsNew: kotlin.Function4<kotlin.Long, kotlin.String, kotlin.String, kotlin.String?, kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.githubstore.app.navigation.MainDetailPane(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, isCurrentPage: kotlin.Boolean, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>, onOpenAbout: kotlin.Function5<kotlin.Long, kotlin.String, kotlin.String, kotlin.String?, kotlin.String?, kotlin.Unit>, onOpenWhatsNew: kotlin.Function4<kotlin.Long, kotlin.String, kotlin.String, kotlin.String?, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - args: STABLE (marked @Stable or @Immutable)
+    - isCurrentPage: STABLE (primitive type)
     - navController: UNSTABLE (cross-module type without @Stable/@Immutable)
     - onCrossNavToRepo: STABLE (function type)
     - onClearPane: STABLE (function type)

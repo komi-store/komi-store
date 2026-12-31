@@ -1,22 +1,30 @@
 package zed.rainxch.githubstore.app.navigation
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
-import zed.rainxch.core.presentation.components.adaptive.PlatformBackHandler
+import zed.rainxch.core.presentation.components.adaptive.PlatformPredictiveBackHandler
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
@@ -115,13 +123,25 @@ fun AdaptiveDetailPaneContent(
         mutableStateOf(DetailPaneRoute.Main)
     }
 
-    PlatformBackHandler(enabled = route !is DetailPaneRoute.Main) {
-        route = DetailPaneRoute.Main
+    val pageState = remember { SeekableTransitionState(route) }
+    LaunchedEffect(route) { pageState.animateTo(route) }
+
+    PlatformPredictiveBackHandler(enabled = route !is DetailPaneRoute.Main) { progress ->
+        val page = route
+        try {
+            progress.collect { fraction ->
+                // A page that is still sliding in can't follow the finger yet.
+                if (pageState.currentState == page) pageState.seekTo(fraction, DetailPaneRoute.Main)
+            }
+            route = DetailPaneRoute.Main
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) { pageState.snapTo(page) }
+            throw ce
+        }
     }
 
     val motion = LocalPersonality.current.motion
-    AnimatedContent(
-        targetState = route,
+    rememberTransition(pageState, label = "detail-pane-route").AnimatedContent(
         transitionSpec = {
             val forward = targetState !is DetailPaneRoute.Main
             if (forward) {
@@ -134,22 +154,28 @@ fun AdaptiveDetailPaneContent(
                         animationSpec = motion.medium(),
                     )
             } else {
-                slideInHorizontally(
-                    initialOffsetX = { fullWidth -> -fullWidth / 4 },
-                    animationSpec = motion.medium(),
-                ) togetherWith
-                    slideOutHorizontally(
-                        targetOffsetX = { fullWidth -> fullWidth },
-                        animationSpec = motion.medium(),
-                    )
+                ContentTransform(
+                    targetContentEnter =
+                        slideInHorizontally(
+                            initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                            animationSpec = motion.medium(),
+                        ),
+                    initialContentExit =
+                        slideOutHorizontally(
+                            targetOffsetX = { fullWidth -> fullWidth },
+                            animationSpec = motion.medium(),
+                        ),
+                    // Below the leaving page, so that a back swipe uncovers it.
+                    targetContentZIndex = -1f,
+                )
             }
         },
-        label = "detail-pane-route",
     ) { current ->
         when (current) {
             DetailPaneRoute.Main -> {
                 MainDetailPane(
                     args = args,
+                    isCurrentPage = route is DetailPaneRoute.Main,
                     navController = navController,
                     onCrossNavToRepo = onCrossNavToRepo,
                     onClearPane = onClearPane,
@@ -239,6 +265,7 @@ fun AdaptiveDetailPaneContent(
 @Composable
 private fun MainDetailPane(
     args: AdaptiveDetailArgs,
+    isCurrentPage: Boolean,
     navController: NavHostController,
     onCrossNavToRepo: (AdaptiveDetailArgs) -> Unit,
     onClearPane: () -> Unit,
@@ -272,9 +299,10 @@ private fun MainDetailPane(
         }
     val sceneRegistry: SceneRegistry = koinInject()
     ProvideSceneTicket(
-        sceneRegistry = sceneRegistry,
+        // Shown behind a back swipe it must not take the network from the page on top: the swipe can still be called off.
+        sceneRegistry = sceneRegistry.takeIf { isCurrentPage },
         ticket = viewModel.sceneTicket,
-        onEnter = { viewModel.onSceneEntered() },
+        onEnter = { if (isCurrentPage) viewModel.onSceneEntered() },
         onCancel = { viewModel.cancelExclusiveReads() },
         closeOnDispose = true,
     ) {

@@ -32,6 +32,7 @@ import zed.rainxch.core.presentation.components.discovery.DiscoveryFeedStatus
 import zed.rainxch.core.presentation.components.discovery.DiscoveryPlatformButton
 import zed.rainxch.core.presentation.components.discovery.DiscoveryPlatformPicker
 import zed.rainxch.core.presentation.components.discovery.DiscoverySearchButton
+import zed.rainxch.core.presentation.components.gatewayAccessNoticeMessage
 import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
@@ -145,6 +146,11 @@ private fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
+            // Without a message the list would ask again by itself, and be refused again, without end.
+            val noticeMessage =
+                state.accessNotice
+                    ?.takeIf { state.hasMore || state.repos.isEmpty() }
+                    ?.let { gatewayAccessNoticeMessage(it.toUi()) }
             DiscoveryFeed(
                 chips = chips,
                 selectedChip = state.selectedChart.name,
@@ -155,7 +161,7 @@ private fun HomeScreen(
                         isLoadingMore = state.isLoadingMore,
                         hasMore = state.hasMore,
                         isEmpty = state.repos.isEmpty(),
-                        errorMessage = state.errorMessage,
+                        errorMessage = state.errorMessage ?: noticeMessage,
                     ),
                 listState = listState,
                 gridLayout = state.isGridLayout,

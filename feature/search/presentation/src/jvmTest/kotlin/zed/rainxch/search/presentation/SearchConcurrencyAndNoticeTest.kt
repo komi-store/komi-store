@@ -59,6 +59,7 @@ import zed.rainxch.domain.model.SortBy
 import zed.rainxch.domain.model.SortOrder
 import zed.rainxch.domain.repository.SearchHistoryRepository
 import zed.rainxch.domain.repository.SearchRepository
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -167,8 +168,10 @@ class SearchConcurrencyAndNoticeTest {
         }
 
     @Test
-    fun searchViewModelSurfacesGatewayAccessNoticeAndAutoClearsOnRecovery() =
+    fun aSearchTheGatewayRefusedRunsAgainAfterSigningInOrRecovery() =
         runBlocking {
+            val searchCalls = AtomicInteger(0)
+            var isRefusing = true
             val statusFlow = MutableStateFlow(GatewayUiStatus(isAnonymousDirectRestricted = true))
             val observer =
                 object : GatewayStatusObserver {
@@ -187,9 +190,19 @@ class SearchConcurrencyAndNoticeTest {
                         source: SearchSource,
                     ): Flow<PaginatedDiscoveryRepositories> =
                         flow {
-                            throw GatewayAccessDeniedException(
-                                notice = GatewayAccessNotice.AuthRequired,
-                                failureCode = FailureCode.AuthRequired,
+                            searchCalls.incrementAndGet()
+                            if (isRefusing) {
+                                throw GatewayAccessDeniedException(
+                                    notice = GatewayAccessNotice.AuthRequired,
+                                    failureCode = FailureCode.AuthRequired,
+                                )
+                            }
+                            emit(
+                                PaginatedDiscoveryRepositories(
+                                    repos = listOf(sampleRepo(1L)),
+                                    hasMore = false,
+                                    nextPageIndex = 2,
+                                ),
                             )
                         }
 
@@ -212,23 +225,115 @@ class SearchConcurrencyAndNoticeTest {
                 }
                 assertEquals(GatewayAccessNotice.AuthRequired, vm.state.value.accessNotice)
 
+                // The sign-in screen covers Search, so the search waits until Search is back.
+                vm.onSceneInvisible()
+                isRefusing = false
                 loggedInFlow.value = true
                 withTimeout(5_000L) {
                     while (vm.state.value.accessNotice != null) delay(10L)
                 }
-                assertNull(vm.state.value.accessNotice)
+                delay(80L)
+                assertEquals(1, searchCalls.get())
 
+                vm.onSceneVisible()
+                withTimeout(5_000L) { vm.state.first { !it.isLoading && it.repositories.size == 1 } }
+                assertEquals(2, searchCalls.get())
+
+                isRefusing = true
                 loggedInFlow.value = false
                 vm.onAction(SearchAction.Retry)
                 withTimeout(5_000L) {
                     while (vm.state.value.accessNotice !is GatewayAccessNotice.AuthRequired) delay(10L)
                 }
 
+                isRefusing = false
                 statusFlow.value = GatewayUiStatus(isAnonymousDirectRestricted = false)
-                withTimeout(5_000L) {
-                    while (vm.state.value.accessNotice != null) delay(10L)
-                }
+                withTimeout(5_000L) { vm.state.first { !it.isLoading && it.repositories.size == 1 } }
                 assertNull(vm.state.value.accessNotice)
+                assertEquals(4, searchCalls.get())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun aFailedNextPageKeepsTheResultsShowsAnErrorAndLoadsOnRetry() =
+        runBlocking {
+            val requestedPages = CopyOnWriteArrayList<Int>()
+            val searchRepo =
+                object : SearchRepository {
+                    override fun searchRepositories(
+                        query: String,
+                        platform: DiscoveryPlatform,
+                        language: ProgrammingLanguage,
+                        sortBy: SortBy,
+                        sortOrder: SortOrder,
+                        page: Int,
+                        source: SearchSource,
+                    ): Flow<PaginatedDiscoveryRepositories> =
+                        flow {
+                            requestedPages += page
+                            when (requestedPages.size) {
+                                2 -> {
+                                    throw IOException("offline")
+                                }
+
+                                3 -> {
+                                    throw GatewayAccessDeniedException(
+                                        notice = GatewayAccessNotice.AuthRequired,
+                                        failureCode = FailureCode.AuthRequired,
+                                    )
+                                }
+
+                                else -> {
+                                    emit(
+                                        PaginatedDiscoveryRepositories(
+                                            repos = listOf(sampleRepo(page.toLong())),
+                                            hasMore = page == 1,
+                                            nextPageIndex = page + 1,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
+                    override suspend fun exploreFromGithub(
+                        query: String,
+                        platform: DiscoveryPlatform,
+                        page: Int,
+                    ): ExploreResult = ExploreResult(emptyList(), page = page, hasMore = false)
+                }
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow: StateFlow<GatewayUiStatus> =
+                        MutableStateFlow(GatewayUiStatus(isAnonymousDirectRestricted = true))
+                }
+            val vm = createSearchViewModel(searchRepo, observer)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                vm.onAction(SearchAction.OnSearchChange("kotlin"))
+                vm.onAction(SearchAction.OnSearchImeClick)
+                withTimeout(5_000L) {
+                    vm.state.first { !it.isLoading && !it.isLoadingMore && it.repositories.size == 1 }
+                }
+
+                vm.onAction(SearchAction.LoadMore)
+                val failed = withTimeout(5_000L) { vm.state.first { it.errorMessage != null } }
+                assertEquals(1, failed.repositories.size)
+                assertTrue(failed.hasMorePages)
+
+                vm.onAction(SearchAction.LoadMore)
+                val refused = withTimeout(5_000L) { vm.state.first { it.accessNotice != null } }
+                assertEquals(1, refused.repositories.size)
+                assertTrue(refused.hasMorePages)
+                assertNull(refused.errorMessage)
+
+                vm.onAction(SearchAction.LoadMore)
+                val loaded = withTimeout(5_000L) { vm.state.first { it.repositories.size == 2 } }
+                assertNull(loaded.accessNotice)
+                assertEquals(listOf(1, 2, 2, 2), requestedPages.toList())
             } finally {
                 collectJob.cancel()
                 store.clear()
@@ -354,22 +459,6 @@ class SearchConcurrencyAndNoticeTest {
             val searchCalls = AtomicInteger(0)
             val firstSearchEntered = CompletableDeferred<Unit>()
             val firstSearchCancelled = CompletableDeferred<Boolean>()
-            val sampleRepo =
-                GithubRepoSummary(
-                    id = 99L,
-                    name = "komi",
-                    fullName = "acme/komi",
-                    owner = GithubUser(1L, "acme", "https://example.invalid/a.png", "https://github.com/acme"),
-                    description = "demo",
-                    defaultBranch = "main",
-                    htmlUrl = "https://github.com/acme/komi",
-                    stargazersCount = 42,
-                    forksCount = 3,
-                    language = "Kotlin",
-                    topics = emptyList(),
-                    releasesUrl = "",
-                    updatedAt = "2026-01-01T00:00:00Z",
-                )
             val searchRepo =
                 object : SearchRepository {
                     override fun searchRepositories(
@@ -393,7 +482,7 @@ class SearchConcurrencyAndNoticeTest {
                             } else {
                                 emit(
                                     PaginatedDiscoveryRepositories(
-                                        repos = listOf(sampleRepo),
+                                        repos = listOf(sampleRepo(99L)),
                                         hasMore = false,
                                         nextPageIndex = 2,
                                     ),
@@ -444,6 +533,23 @@ class SearchConcurrencyAndNoticeTest {
                 store.clear()
             }
         }
+
+    private fun sampleRepo(id: Long) =
+        GithubRepoSummary(
+            id = id,
+            name = "komi",
+            fullName = "acme/komi",
+            owner = GithubUser(1L, "acme", "https://example.invalid/a.png", "https://github.com/acme"),
+            description = "demo",
+            defaultBranch = "main",
+            htmlUrl = "https://github.com/acme/komi",
+            stargazersCount = 42,
+            forksCount = 3,
+            language = "Kotlin",
+            topics = emptyList(),
+            releasesUrl = "",
+            updatedAt = "2026-01-01T00:00:00Z",
+        )
 
     private fun createSearchViewModel(
         searchRepo: SearchRepository,

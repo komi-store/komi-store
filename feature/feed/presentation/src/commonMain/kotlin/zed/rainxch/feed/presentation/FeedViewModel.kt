@@ -277,7 +277,7 @@ class FeedViewModel(
         replace: Boolean,
         forceRefresh: Boolean,
     ) {
-        if (!replace) _state.update { it.copy(isLoadingMore = true) }
+        if (!replace) _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
 
         feedRepository.getFeed(selectedPlatform, page, forceRefresh).fold(
             onSuccess = { feedPage -> handleFeedLoadSuccess(feedPage, replace) },
@@ -342,7 +342,7 @@ class FeedViewModel(
                 isRefreshing = false,
                 isLoadingMore = false,
                 errorMessage =
-                    if (feedRepos.isEmpty()) {
+                    if (feedRepos.isEmpty() || page > 1) {
                         error.toLoadErrorMessage(Res.string.feed_failed_to_load)
                     } else {
                         it.errorMessage
@@ -546,6 +546,8 @@ class FeedViewModel(
     }
 
     private fun cancelPendingReads() {
+        // A platform change has already emptied the list, so without its reload Explore would stay empty.
+        if (loadJob?.isActive == true && feedRepos.isEmpty()) pendingPlatformDirty = true
         loadJob?.cancel()
         loadJob = null
         pageJob?.cancel()

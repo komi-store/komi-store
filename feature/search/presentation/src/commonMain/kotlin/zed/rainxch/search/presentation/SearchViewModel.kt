@@ -578,6 +578,7 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
+                            hasMorePages = true,
                             errorMessage = null,
                             accessNotice = e.notice,
                         )
@@ -595,7 +596,7 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            hasMorePages = false,
+                            hasMorePages = true,
                             errorMessage = message,
                         )
                     }
@@ -608,8 +609,8 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            // Otherwise the load-more check repeats the failed request without end.
-                            hasMorePages = false,
+                            // The page is still to come; the message keeps the list from asking for it again by itself.
+                            hasMorePages = true,
                             errorMessage = e.toLoadErrorMessage(Res.string.search_failed),
                         )
                     }
@@ -1067,13 +1068,8 @@ class SearchViewModel(
     private fun observeGatewayStatus() {
         sceneScope.launch {
             userSessionRepository.isUserLoggedIn().collect { loggedIn ->
-                if (!loggedIn) return@collect
-                _state.update { current ->
-                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
-                        current.copy(accessNotice = null)
-                    } else {
-                        current
-                    }
+                if (loggedIn && _state.value.accessNotice == GatewayAccessNotice.AuthRequired) {
+                    clearNoticeAndSearchAgain(GatewayAccessNotice.AuthRequired)
                 }
             }
         }
@@ -1082,18 +1078,25 @@ class SearchViewModel(
             observer.statusFlow.collect { status ->
                 val currentNotice = _state.value.accessNotice ?: return@collect
                 if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
-                _state.update { current ->
-                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
-                }
-                if (currentNotice is GatewayAccessNotice.CooldownActive &&
-                    _state.value.repositories.isEmpty() &&
-                    _state.value.query
-                        .trim()
-                        .length >= MIN_QUERY_LENGTH
-                ) {
-                    performSearch(isInitial = true)
-                }
+                clearNoticeAndSearchAgain(currentNotice)
             }
+        }
+    }
+
+    private fun clearNoticeAndSearchAgain(notice: GatewayAccessNotice) {
+        _state.update { current ->
+            if (current.accessNotice == notice) current.copy(accessNotice = null) else current
+        }
+        val hasQuery =
+            _state.value.query
+                .trim()
+                .length >= MIN_QUERY_LENGTH
+        if (_state.value.repositories.isNotEmpty() || !hasQuery) return
+        if (isSceneVisible) {
+            performSearch(isInitial = true)
+        } else {
+            // Behind the sign-in screen the gateway refuses Search's requests, so it waits until it is visible again.
+            interruptedInitialSearch = true
         }
     }
 

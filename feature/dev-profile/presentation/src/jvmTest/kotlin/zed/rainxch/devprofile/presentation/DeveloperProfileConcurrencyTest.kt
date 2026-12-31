@@ -237,6 +237,94 @@ class DeveloperProfileConcurrencyTest {
         }
 
     @Test
+    fun aContributionCalendarCancelledByLeavingLoadsOnReturn() =
+        runBlocking {
+            withContext(Dispatchers.Main) {}
+            val profileCalls = AtomicInteger(0)
+            val calendarCalls = AtomicInteger(0)
+            val firstCalendarEntered = CompletableDeferred<Unit>()
+            val repo =
+                object : DeveloperProfileRepository {
+                    override suspend fun getDeveloperProfile(username: String): Result<DeveloperProfile> {
+                        profileCalls.incrementAndGet()
+                        return Result.success(
+                            DeveloperProfile(
+                                login = username,
+                                name = "Alice",
+                                avatarUrl = "https://example.invalid/a.png",
+                                bio = null,
+                                company = null,
+                                location = null,
+                                email = null,
+                                blog = null,
+                                twitterUsername = null,
+                                publicRepos = 0,
+                                publicGists = 0,
+                                followers = 10,
+                                following = 1,
+                                createdAt = "2020-01-01T00:00:00Z",
+                                updatedAt = "2026-01-01T00:00:00Z",
+                                htmlUrl = "https://github.com/$username",
+                                userType = "User",
+                            ),
+                        )
+                    }
+
+                    override suspend fun getDeveloperRepositories(username: String): Result<List<DeveloperRepository>> =
+                        Result.success(emptyList())
+
+                    override suspend fun getContributionCalendar(username: String): Result<ContributionCalendar> {
+                        if (calendarCalls.incrementAndGet() == 1) {
+                            firstCalendarEntered.complete(Unit)
+                            delay(60_000L)
+                        }
+                        return Result.success(ContributionCalendar(totalLastYear = 7, days = emptyList()))
+                    }
+                }
+            val favRepo =
+                Proxy.newProxyInstance(
+                    FavouritesRepository::class.java.classLoader,
+                    arrayOf(FavouritesRepository::class.java),
+                ) { _, method, _ ->
+                    when (method.name) {
+                        "getAllFavorites" -> flowOf(emptyList<Any>())
+                        else -> null
+                    }
+                } as FavouritesRepository
+
+            val vm = DeveloperProfileViewModel("acme", repo, favRepo)
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { firstCalendarEntered.await() }
+                withTimeout(5_000L) {
+                    while (vm.state.value.profile == null || vm.state.value.isLoadingRepos) delay(10L)
+                }
+
+                vm.onSceneParked()
+                withTimeout(5_000L) {
+                    while (vm.state.value.isLoadingContributions) delay(10L)
+                }
+                assertNull(vm.state.value.contributions)
+
+                vm.onSceneVisible()
+                withTimeout(5_000L) {
+                    while (vm.state.value.contributions == null) delay(10L)
+                }
+                assertEquals(
+                    7,
+                    vm.state.value.contributions
+                        ?.totalLastYear,
+                )
+                assertEquals(2, calendarCalls.get())
+                assertEquals(1, profileCalls.get())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
     fun developerProfileShowsCooldownNoticeOnRateLimitAndAutoReloadsWhenCleared() =
         runBlocking {
             withContext(Dispatchers.Main) {}
