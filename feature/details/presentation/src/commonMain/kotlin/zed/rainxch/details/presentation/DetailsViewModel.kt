@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -3974,6 +3975,7 @@ class DetailsViewModel(
     @Suppress("TooGenericExceptionCaught")
     private fun launchLatestReleasePreview(
         repo: GithubRepoSummary,
+        installedApps: Deferred<List<InstalledApp>>,
         pageGen: Long,
         windowToken: Long,
     ) {
@@ -4000,35 +4002,57 @@ class DetailsViewModel(
                         logger.debug("Latest release preview skipped for ${repo.name}: ${t.message}")
                         null
                     } ?: return@launch
+                val allInstalledApps = installedApps.await()
                 if (!releaseWindowGate.isWindowCurrent(pageGen, windowToken)) return@launch
-                applyLatestReleasePreview(repo.id, preview)
+                applyLatestReleasePreview(repo.id, preview, allInstalledApps)
             }
     }
 
+    // The preview can be installed, so it needs the installed app that the install checks compare with.
     private fun applyLatestReleasePreview(
         repoId: Long,
         preview: GithubRelease,
+        allInstalledApps: List<InstalledApp>,
     ) {
         val current = _state.value
         if (current.repository?.id != repoId || current.allReleases.isNotEmpty() || hasUserPickedRelease) return
         val previewList = listOf(preview)
-        val deviceBuildIds = deviceBuildReleaseIds(previewList)
-        val (installable, primary) = recomputeAssetsForRelease(preview, current.installedApp)
+        val installedApp = resolveInitialInstalledApp(allInstalledApps)
+        val sections = resolveReleaseSections(previewList, allInstalledApps, installedApp)
+        // The newest release can hold another app of the repo; then only the full list shows the right one.
+        if (installedApp != null && !sections.belongsTo(installedApp, allInstalledApps)) return
         _state.update { state ->
             if (state.repository?.id != repoId || state.allReleases.isNotEmpty() || hasUserPickedRelease) {
                 state
             } else {
                 state.copy(
                     selectedRelease = preview,
-                    selectedReleaseCategory =
-                        if (preview.isEffectivelyPreRelease()) ReleaseCategory.PRE_RELEASE else ReleaseCategory.STABLE,
+                    selectedReleaseCategory = sections.selectedReleaseCategory,
                     releasePlatforms = platformsByRelease(previewList),
-                    deviceBuildReleaseIds = deviceBuildIds,
-                    installableAssets = installable,
-                    primaryAsset = primary,
+                    deviceBuildReleaseIds = sections.deviceBuildReleaseIds,
+                    installableAssets = sections.installableAssets,
+                    primaryAsset = sections.primaryAsset,
+                    installedApp = installedApp,
+                    installedApps = allInstalledApps,
                 )
             }
         }
+    }
+
+    private fun ResolvedReleaseSections.belongsTo(
+        app: InstalledApp,
+        repoApps: List<InstalledApp>,
+    ): Boolean {
+        val fileName = primaryAsset?.name ?: return true
+        val owner =
+            pickPrimaryInstalledApp(
+                repoApps,
+                fileName,
+                installableAssets,
+                listOfNotNull(selectedRelease),
+                selectedRelease?.tagName,
+            )
+        return owner?.packageName == app.packageName
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -4242,7 +4266,12 @@ class DetailsViewModel(
                     null
                 }
             if (autoLoad && cachedReleases == null) {
-                launchLatestReleasePreview(repo = repo, pageGen = pageGen, windowToken = lease.windowToken)
+                launchLatestReleasePreview(
+                    repo = repo,
+                    installedApps = installedAppsDeferred,
+                    pageGen = pageGen,
+                    windowToken = lease.windowToken,
+                )
             }
 
             val allReleasesDeferred =

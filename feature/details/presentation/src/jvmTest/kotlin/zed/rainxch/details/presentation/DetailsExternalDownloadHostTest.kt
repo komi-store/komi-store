@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -285,6 +286,56 @@ class DetailsExternalDownloadHostTest {
             }
         }
 
+    @Test
+    fun installFromThePreviewWarnsAboutADowngradeLikeTheFullPage() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    existingInstalledApp = sampleInstalledApp().copy(installedVersion = "v2.0.0", latestVersion = "v2.0.0"),
+                    detailsRepository = previewOnlyDetailsRepo(sampleRelease()),
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.primaryAsset != null } }
+                assertTrue(vm.state.value.areSectionsPending)
+
+                vm.onAction(DetailsAction.InstallPrimary)
+
+                val warned = withTimeout(5_000L) { vm.state.first { it.downgradeWarning != null } }
+                assertEquals("com.acme.app", warned.installedApp?.packageName)
+                assertFalse(orchestrator.enqueuedSignal.isCompleted)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
+    private fun previewOnlyDetailsRepo(release: GithubRelease): DetailsRepository =
+        object : DetailsRepository by stubDetailsRepo(sampleRepo(), release) {
+            override suspend fun getLatestPublishedRelease(
+                owner: String,
+                repo: String,
+                defaultBranch: String,
+                sourceHost: String?,
+            ): GithubRelease = release
+
+            override suspend fun getAllReleases(
+                owner: String,
+                repo: String,
+                defaultBranch: String,
+                sourceHost: String?,
+                bypassCache: Boolean,
+                allowStale: Boolean,
+                preferDirectSource: Boolean,
+            ): List<GithubRelease> = awaitCancellation()
+        }
+
     private fun createDetailsViewModel(
         orchestrator: DownloadOrchestrator,
         appScope: CoroutineScope,
@@ -292,6 +343,7 @@ class DetailsExternalDownloadHostTest {
         installationManager: InstallationManager = proxyStub(InstallationManager::class.java),
         existingInstalledApp: InstalledApp? = null,
         release: GithubRelease = sampleRelease(),
+        detailsRepository: DetailsRepository = stubDetailsRepo(sampleRepo(), release),
     ): DetailsViewModel {
         val installedRepo = stubInstalledAppsRepo(existingInstalledApp)
         val packageMonitor = stubPackageMonitor()
@@ -301,7 +353,7 @@ class DetailsExternalDownloadHostTest {
             ownerParam = "acme",
             repoParam = "app",
             sourceHostParam = null,
-            detailsRepository = stubDetailsRepo(sampleRepo(), release),
+            detailsRepository = detailsRepository,
             installer = installer,
             platform = Platform.ANDROID,
             helper = proxyStub(BrowserHelper::class.java),
