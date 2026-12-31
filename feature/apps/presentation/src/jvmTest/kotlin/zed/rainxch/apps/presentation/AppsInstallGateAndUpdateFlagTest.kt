@@ -80,6 +80,23 @@ class AppsInstallGateAndUpdateFlagTest {
     }
 
     @Test
+    fun aNewerReleaseIsOfferedInsteadOfTheWaitingFile() {
+        val waiting =
+            sampleDomainApp().copy(
+                latestVersion = "v3.14.0",
+                isPendingInstall = true,
+                pendingInstallFilePath = "/tmp/app.apk",
+                pendingInstallVersion = "v3.14.0",
+            )
+        assertFalse(waiting.toUi().hasActualUpdate)
+        assertTrue(waiting.toUi().isReadyToInstall)
+
+        val newerOnOffer = waiting.copy(latestVersion = "v3.15.0").toUi()
+        assertTrue(newerOnOffer.hasActualUpdate)
+        assertFalse(newerOnOffer.isReadyToInstall)
+    }
+
+    @Test
     fun libraryUpdateBlocksPackageMismatchWithoutDirtyingStoredRow() =
         runBlocking {
             val tempApk = File.createTempFile("komi-mismatched-", ".apk")

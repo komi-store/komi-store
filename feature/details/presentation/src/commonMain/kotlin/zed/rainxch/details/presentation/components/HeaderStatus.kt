@@ -101,8 +101,8 @@ internal fun headerStatusOf(
 ): HeaderStatus? =
     when {
         app == null -> null
-        app.isPendingInstall -> HeaderStatus.Pending
         app.hasActualUpdate() -> HeaderStatus.Update
+        app.isPendingInstall -> HeaderStatus.Pending
         showAppSwitcher -> null
         else -> HeaderStatus.Installed
     }

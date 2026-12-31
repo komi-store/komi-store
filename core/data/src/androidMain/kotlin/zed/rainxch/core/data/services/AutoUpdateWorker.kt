@@ -51,6 +51,7 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.DownloadOrchestrator
+import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
@@ -422,6 +423,7 @@ class AutoUpdateWorker(
         )
         stagedByThisRun = true
         deleteSupersededParkedFile(previousParkedPath, verified.filePath)
+        dismissEntryWithoutFile(app.packageName)
         val staged = installedAppsRepository.getAppByPackage(app.packageName) ?: currentApp
         if (staged != null) {
             installedAppsRepository.updateApp(
@@ -503,6 +505,14 @@ class AutoUpdateWorker(
             runCatching { File(previousPath).takeIf { it.exists() }?.delete() }
                 .onFailure { Logger.w(it) { "AutoUpdateWorker: could not delete superseded parked file $previousPath" } }
         }
+    }
+
+    // An entry that still waits for the replaced file would hand a missing file to the next install.
+    private fun dismissEntryWithoutFile(packageName: String) {
+        val orchestrator = getKoin().getOrNull<DownloadOrchestrator>() ?: return
+        val waiting = orchestrator.downloads.value[packageName]?.takeIf { it.stage == DownloadStage.AwaitingInstall }
+        val waitingPath = waiting?.filePath
+        if (waitingPath != null && !File(waitingPath).exists()) orchestrator.dismiss(packageName)
     }
 
     private suspend fun downloadWithRefetch(

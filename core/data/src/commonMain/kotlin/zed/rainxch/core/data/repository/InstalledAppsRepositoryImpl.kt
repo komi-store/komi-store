@@ -27,6 +27,7 @@ import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.confirmInstall
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.settleInstallFromSystem
 import zed.rainxch.core.domain.model.installation.stageInstall
@@ -73,9 +74,9 @@ class InstalledAppsRepositoryImpl internal constructor(
     override fun getAppsWithUpdates(): Flow<List<InstalledApp>> =
         installedAppsDao
             .getAppsWithUpdates()
-            .map { it.map { app -> app.toDomain() } }
+            .map { it.map { app -> app.toDomain() }.filter { app -> app.hasActualUpdate() } }
 
-    override fun getUpdateCount(): Flow<Int> = installedAppsDao.getUpdateCount()
+    override fun getUpdateCount(): Flow<Int> = getAppsWithUpdates().map { it.size }
 
     override suspend fun getAppByPackage(packageName: String): InstalledApp? =
         installedAppsDao

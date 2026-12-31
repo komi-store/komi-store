@@ -3,6 +3,7 @@ package zed.rainxch.details.presentation
 import kotlinx.collections.immutable.toImmutableList
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
+import zed.rainxch.core.domain.model.installation.isParkedBuildRepublished
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.newestReleasePerPlatform
 import zed.rainxch.core.presentation.components.reviews.toUi
@@ -178,7 +179,7 @@ private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease
 
 private fun RawDetailsState.computeIsPendingInstallReady(): Boolean {
     val app = installedApp ?: return false
-    if (!app.isPendingInstall) return false
+    if (!app.isPendingInstall || app.isParkedBuildRepublished) return false
     val parkedVersion = app.pendingInstallVersion ?: return false
     val parkedAsset = app.pendingInstallAssetName ?: return false
     if (app.pendingInstallFilePath.isNullOrBlank()) return false

@@ -33,27 +33,28 @@ suspend fun InstalledAppUi.toAppItem(
     val canSkipVersion =
         isUpdateAvailable &&
             !(latestVersion ?: latestVersionName).isNullOrBlank()
+    val targetsWaitingFile = isPendingInstall && !hasActualUpdate
 
     val versionLine =
         resolveVersionLine(
             installedVersion = installedVersion,
-            isPendingInstall = isPendingInstall,
+            isPendingInstall = targetsWaitingFile,
             pendingInstallVersion = pendingInstallVersion,
             latestVersion = latestVersion.takeIf { isUpdateAvailable },
             installedPublishedAt = installedReleasePublishedAt,
-            targetPublishedAt = if (isPendingInstall || !isUpdateAvailable) null else latestReleasePublishedAt,
+            targetPublishedAt = if (targetsWaitingFile || !isUpdateAvailable) null else latestReleasePublishedAt,
         )
     val idleLine =
         resolveVersionLine(
             installedVersion = installedVersion,
-            isPendingInstall = isPendingInstall,
+            isPendingInstall = targetsWaitingFile,
             pendingInstallVersion = pendingInstallVersion,
             latestVersion = null,
             installedPublishedAt = installedReleasePublishedAt,
             targetPublishedAt = null,
         )
     val effectiveIsDowngrade =
-        if (isPendingInstall) {
+        if (targetsWaitingFile) {
             versionLine.isDowngrade
         } else {
             advisory == UpdateAdvisory.DOWNGRADE_REQUIRED
@@ -90,7 +91,7 @@ private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(targetVersion: Str
         buildVersionLabel(
             installedVersion = installedVersion,
             targetVersion = targetVersion,
-            targetPublishedAt = if (isPendingInstall) null else latestReleasePublishedAt,
+            targetPublishedAt = if (isPendingInstall && !hasActualUpdate) null else latestReleasePublishedAt,
             lastUpdatedAt = lastUpdatedAt,
         )
     }

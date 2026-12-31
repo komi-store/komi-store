@@ -51,6 +51,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.isParkedBuildRepublished
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
@@ -2679,7 +2680,7 @@ class DetailsViewModel(
         assetName: String,
     ): String? {
         val installedApp = _state.value.installedApp ?: return null
-        if (!installedApp.isPendingInstall) return null
+        if (!installedApp.isPendingInstall || installedApp.isParkedBuildRepublished) return null
         val parkedPath = installedApp.pendingInstallFilePath ?: return null
         val parkedVersion = installedApp.pendingInstallVersion ?: return null
         val parkedAsset = installedApp.pendingInstallAssetName ?: return null
