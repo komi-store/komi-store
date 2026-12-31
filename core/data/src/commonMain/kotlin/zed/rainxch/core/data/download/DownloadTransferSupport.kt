@@ -171,6 +171,8 @@ internal class RetryBudgetState {
         furthestPosition = position
         movedForwardInAttempt = true
         errorAttempts = 0
+        exemptNetworkReconnects = 0
+        configReconnects = 0
     }
 
     // A host that delivered new bytes is alive, so a drop in the middle does not count towards its suspension.
