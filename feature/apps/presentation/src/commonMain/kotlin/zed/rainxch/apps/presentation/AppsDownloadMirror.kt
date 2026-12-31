@@ -90,7 +90,7 @@ internal fun hiddenRowPackages(
 private fun OrchestratedDownload.takesOverRow(takeoverStages: Set<DownloadStage>): Boolean =
     stage in takeoverStages && installFailureReason == null
 
-// Without that button the row could never get rid of the error, and a newer build has nothing to do with it.
+// A row with neither button could never lose the error, and a newer build on offer has nothing to do with it.
 private fun OrchestratedDownload.isOutlivedInstallFailure(app: InstalledAppUi): Boolean =
     installFailureReason != null &&
         if (app.hasActualUpdate) VersionMath.isVersionNewer(app.latestVersion, releaseTag) else !app.isPendingInstall

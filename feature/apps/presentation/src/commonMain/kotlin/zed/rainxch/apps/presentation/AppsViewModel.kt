@@ -1869,7 +1869,8 @@ class AppsViewModel(
                 } catch (_: RateLimitException) {
                     logger.debug("Rate limited during update for ${app.packageName}")
                     try {
-                        installedAppsRepository.updatePendingStatus(app.packageName, false)
+                        // An older file that waited before this update keeps waiting.
+                        if (!app.isPendingInstall) installedAppsRepository.updatePendingStatus(app.packageName, false)
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on rate limit: ${clearEx.message}")
                     }
@@ -1889,7 +1890,7 @@ class AppsViewModel(
                         logger.warn("Failed to discard orchestrator download on update error: ${discardEx.message}")
                     }
                     try {
-                        installedAppsRepository.updatePendingStatus(app.packageName, false)
+                        if (!app.isPendingInstall) installedAppsRepository.updatePendingStatus(app.packageName, false)
                     } catch (clearEx: Exception) {
                         logger.error("Failed to clear pending status on error: ${clearEx.message}")
                     }
