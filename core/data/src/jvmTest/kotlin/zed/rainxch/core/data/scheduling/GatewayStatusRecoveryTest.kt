@@ -177,7 +177,7 @@ class GatewayStatusRecoveryTest {
 
                 assertEquals(1, gateway.statusFlow.value.activeCooldowns)
                 val scheduledWaitMs = withTimeout(5_000L) { timerScheduled.await() }
-                assertEquals(60_000L, scheduledWaitMs)
+                assertEquals(61_000L, scheduledWaitMs)
 
                 clock.advanceMs(scheduledWaitMs)
                 timerRelease.complete(Unit)

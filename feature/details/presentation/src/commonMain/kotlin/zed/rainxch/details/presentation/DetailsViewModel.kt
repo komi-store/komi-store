@@ -50,11 +50,13 @@ import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
@@ -90,6 +92,7 @@ import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.ReleaseLines
 import zed.rainxch.core.domain.utils.VersionMath
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.domain.utils.platforms
 import zed.rainxch.core.domain.utils.toDiscoveryPlatform
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
@@ -106,6 +109,8 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.domain.system.VerificationResult
 import zed.rainxch.details.domain.util.VersionHelper
+import zed.rainxch.details.presentation.components.states.ErrorKind
+import zed.rainxch.details.presentation.components.states.toErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -118,9 +123,13 @@ import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.res.details_remove_from_library_failure
 import zed.rainxch.details.presentation.res.details_remove_from_library_success
 import zed.rainxch.details.presentation.utils.autoTranslateTargetLanguage
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.added_to_favourites
+import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
+import zed.rainxch.githubstore.core.presentation.res.archive_save_failed
+import zed.rainxch.githubstore.core.presentation.res.archive_saved
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load_details
 import zed.rainxch.githubstore.core.presentation.res.failed_to_open_app
@@ -271,6 +280,8 @@ class DetailsViewModel(
 
     private val localDownloadJob = MutableStateFlow<Job?>(null)
 
+    private var starCheckJob: Job? = null
+
     private var currentDownloadJob: Job?
         get() = localDownloadJob.value
         set(value) {
@@ -326,6 +337,7 @@ class DetailsViewModel(
                     observeCurrentUserForBadge()
                     observeShowAllPlatforms()
                     observeGatewayStatus()
+                    observeSeedColors()
 
                     hasLoadedInitialData = true
                 }
@@ -836,6 +848,10 @@ class DetailsViewModel(
                 toggleIncludeBetas()
             }
 
+            DetailsAction.ToggleDetectAssetRebuilds -> {
+                toggleDetectAssetRebuilds()
+            }
+
             DetailsAction.SwitchToStable -> {
                 switchToStable()
             }
@@ -1037,6 +1053,41 @@ class DetailsViewModel(
             }
     }
 
+    private fun toggleDetectAssetRebuilds() {
+        val app = _state.value.installedApp ?: return
+        val newValue = !app.detectAssetRebuildsInRelease
+        sceneScope.launch {
+            try {
+                installedAppsRepository.setDetectAssetRebuildsInRelease(
+                    packageName = app.packageName,
+                    enabled = newValue,
+                )
+                val releases = _state.value.allReleases
+                if (releases.isNotEmpty()) {
+                    installedAppsRepository.checkForUpdatesWithReleases(
+                        packageName = app.packageName,
+                        releases = releases,
+                    )
+                }
+                val refreshed =
+                    installedAppsRepository.getAppByPackage(app.packageName)
+                        ?: app.copy(detectAssetRebuildsInRelease = newValue)
+                _state.update { state -> state.copy(installedApp = refreshed) }
+                val result =
+                    runCatching { installedAppsRepository.getUpdateCheckResult(app.packageName) }
+                        .getOrNull()
+                if (result?.availability is UpdateAvailability.Unknown) {
+                    _events.send(DetailsEvent.OnMessage(getString(Res.string.apps_recheck_pending)))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                logger.warn("toggleDetectAssetRebuilds failed for ${app.packageName}: ${t.message}")
+                _events.send(DetailsEvent.OnMessage(getString(Res.string.apps_recheck_pending)))
+            }
+        }
+    }
+
     private suspend fun applyChannelToggleWithReleases(
         app: InstalledApp,
         includePreReleases: Boolean,
@@ -1228,6 +1279,14 @@ class DetailsViewModel(
         sceneScope.launch {
             tweaksRepository.getShowAllPlatforms().collect { enabled ->
                 _state.update { it.copy(showAllPlatforms = enabled) }
+            }
+        }
+    }
+
+    private fun observeSeedColors() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailsSeedColorsEnabled().collect { enabled ->
+                _state.update { it.copy(seedColorsEnabled = enabled) }
             }
         }
     }
@@ -1922,7 +1981,8 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp
         val selectedRelease = _state.value.selectedRelease
 
-        if (installedApp != null && selectedRelease != null && installedApp.isUpdateAvailable) {
+        val canUpdate = installedApp?.isUpdateAvailable == true || installedApp?.isRebuiltUpdate == true
+        if (installedApp != null && selectedRelease != null && canUpdate) {
             val latestAsset =
                 _state.value.primaryAsset
                     ?: _state.value.installableAssets.firstOrNull {
@@ -2014,7 +2074,7 @@ class DetailsViewModel(
     }
 
     private fun toggleStar() {
-        val repo = _state.value.repository ?: return
+        val repo = _state.value.repository?.takeIf { it.supportsGitHubStars } ?: return
         val opKey = "star:${repo.owner.login}/${repo.name}"
         if (writeRunner.isInFlight(opKey) || !starTogglePending.compareAndSet(false, true)) return
         sceneScope.launch {
@@ -2023,6 +2083,7 @@ class DetailsViewModel(
                     _events.send(DetailsEvent.OnMessage(getString(Res.string.star_sign_in_required)))
                     return@launch
                 }
+                starCheckJob?.cancel()
                 val previousStarred = _state.value.isStarred
                 val target = !previousStarred
                 starredTouched = true
@@ -2171,39 +2232,115 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp
 
         if (primary != null && release != null) {
-            val checkDowngrade =
-                platform == Platform.ANDROID && installedApp != null && !installedApp.isPendingInstall
-            if (!ignoreDowngrade && checkDowngrade) {
-                val isDowngrade =
-                    VersionHelper.isDowngradeVersion(
-                        candidate = release.tagName,
-                        current = installedApp.installedVersion,
-                        allReleases = _state.value.allReleases,
-                    )
-
-                if (isDowngrade) {
-                    _state.update {
-                        it.copy(
-                            downgradeWarning =
-                                DowngradeWarning(
-                                    packageName = installedApp.packageName,
-                                    currentVersion = installedApp.installedVersion,
-                                    targetVersion = release.tagName,
-                                ),
-                        )
-                    }
-                    return
-                }
+            if (isArchiveAsset(primary.name)) {
+                saveArchive(primary, release.tagName)
+                return
             }
+
+            if (!ignoreDowngrade && installedApp != null && isDowngrade(installedApp, release.tagName)) {
+                _state.update {
+                    it.copy(
+                        downgradeWarning =
+                            DowngradeWarning(
+                                packageName = installedApp.packageName,
+                                currentVersion = installedApp.installedVersion,
+                                targetVersion = release.tagName,
+                            ),
+                    )
+                }
+                return
+            }
+
+            // The parked download belongs to a tracked row; saving it as a new app would reset its settings.
+            val installsParkedBuild =
+                installedApp?.isPendingInstall == true &&
+                    installedApp.pendingInstallVersion == release.tagName &&
+                    installedApp.pendingInstallAssetName == primary.name
 
             installAsset(
                 downloadUrl = primary.downloadUrl,
                 assetName = primary.name,
                 sizeBytes = primary.size,
                 releaseTag = release.tagName,
+                isUpdate = installsParkedBuild,
                 allowDowngrade = ignoreDowngrade,
             )
         }
+    }
+
+    private fun isDowngrade(
+        installedApp: InstalledApp,
+        releaseTag: String,
+    ): Boolean {
+        val parkedVersion = installedApp.pendingInstallVersion
+        // An install started here records its version at once, so while it is pending that version proves nothing.
+        val installedVersionIsReal =
+            !installedApp.isPendingInstall ||
+                (parkedVersion != null && parkedVersion != installedApp.installedVersion)
+        return platform == Platform.ANDROID &&
+            installedVersionIsReal &&
+            VersionHelper.normalizeVersion(releaseTag) != VersionHelper.normalizeVersion(installedApp.installedVersion) &&
+            VersionHelper.isDowngradeVersion(
+                candidate = releaseTag,
+                current = installedApp.installedVersion,
+                allReleases = _state.value.allReleases,
+            )
+    }
+
+    private fun saveArchive(
+        archive: GithubAsset,
+        releaseTag: String,
+    ) {
+        val repository = _state.value.repository ?: return
+        val packageKey = orchestratorKey()
+        currentDownloadJob?.cancel()
+        currentAssetName = archive.name
+        appendLog(
+            assetName = archive.name,
+            size = archive.size,
+            tag = releaseTag,
+            result = LogResult.DownloadStarted,
+        )
+        viewModelScope.launch {
+            downloadOrchestrator.enqueue(
+                DownloadSpec(
+                    packageName = packageKey,
+                    repoOwner = repository.owner.login,
+                    repoName = repository.name,
+                    repoId = repository.id,
+                    sourceHost = sourceHostParam,
+                    repoOwnerAvatarUrl = repository.owner.avatarUrl,
+                    repoDescription = repository.description,
+                    asset = archive,
+                    displayAppName = repository.name,
+                    installPolicy = InstallPolicy.SaveOnly,
+                    releaseTag = releaseTag,
+                ),
+            )
+        }
+    }
+
+    private suspend fun reportSavedArchive(entry: OrchestratedDownload) {
+        val savedPath = entry.filePath.takeIf { entry.stage == OrchestratorStage.Completed }
+        if (savedPath == null && entry.stage != OrchestratorStage.Failed) return
+        // The combined flow can deliver an entry that was dismissed meanwhile, which would repeat the message.
+        if (downloadOrchestrator.downloads.value[entry.packageName]?.id != entry.id) return
+
+        downloadOrchestrator.dismiss(entry.packageName)
+        currentAssetName = null
+        appendLog(
+            assetName = entry.assetName,
+            size = entry.assetSize,
+            tag = entry.releaseTag,
+            result = if (savedPath != null) LogResult.Downloaded else Error(null),
+        )
+        val message =
+            if (savedPath != null) {
+                getString(Res.string.archive_saved, savedPath)
+            } else {
+                getString(Res.string.archive_save_failed, entry.assetName)
+            }
+        _events.send(DetailsEvent.OnMessage(message))
     }
 
     private fun overrideSigningKeyWarning() {
@@ -2486,6 +2623,7 @@ class DetailsViewModel(
                     if (packageKey == NO_ORCHESTRATOR_KEY) return@collect
                     if (job?.isActive == true) return@collect
                     mirrorOrchestratorStage(entry)
+                    if (entry != null && entry.installPolicy == InstallPolicy.SaveOnly) reportSavedArchive(entry)
                 }
         }
     }
@@ -4366,13 +4504,18 @@ class DetailsViewModel(
             selectedRelease = newSelected,
             selectedReleaseCategory = category,
             installableAssets = installable,
-            primaryAsset = primary,
+            primaryAsset = pickedArchiveIn(carried) ?: primary,
             stalledStableSinceDays = insights.stalledStableSinceDays,
             mergedChangelog = insights.mergedChangelog,
             mergedChangelogBaseTag = insights.mergedChangelogBaseTag,
             latestStableHasInstallableAsset = insights.latestStableHasInstallableAsset,
             whatsNewTranslation = if (releaseChanged) TranslationState() else whatsNewTranslation,
         )
+    }
+
+    private fun RawDetailsState.pickedArchiveIn(release: GithubRelease?): GithubAsset? {
+        val picked = primaryAsset?.name?.takeIf { isArchiveAsset(it) } ?: return null
+        return release?.assets?.firstOrNull { it.name == picked }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -4694,7 +4837,7 @@ class DetailsViewModel(
                     aboutTranslationJob =
                         translateContent(
                             text = readme,
-                            targetLanguageCode = target,
+                            targetLanguageCode = deviceTranslationTarget(target),
                             updateState = { ts -> _state.update { it.copy(aboutTranslation = ts) } },
                             getCurrentState = { _state.value.aboutTranslation },
                             notifyFailure = false,
@@ -4716,7 +4859,7 @@ class DetailsViewModel(
                     whatsNewTranslationJob =
                         translateContent(
                             text = releaseNotes,
-                            targetLanguageCode = target,
+                            targetLanguageCode = deviceTranslationTarget(target),
                             updateState = { ts -> _state.update { it.copy(whatsNewTranslation = ts) } },
                             getCurrentState = { _state.value.whatsNewTranslation },
                             notifyFailure = false,

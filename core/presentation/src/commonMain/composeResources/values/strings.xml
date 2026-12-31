@@ -335,6 +335,8 @@
     <string name="home_action_get">Get</string>
     <string name="cd_back">Back</string>
     <string name="cd_image">Image</string>
+    <string name="cd_markdown_quote">Quote</string>
+    <string name="cd_markdown_code_block">Code block</string>
     <string name="common_see_all">See all ›</string>
     <string name="home_view_all">View all</string>
     <string name="home_view_more">View more</string>
@@ -700,8 +702,9 @@
     <string name="starred_picker_cd_latest">latest %1$s</string>
 
     <string name="import_stars_title">Import starred repos by username</string>
-    <string name="import_stars_subtitle">Enter any GitHub username to browse their public starred repositories and add them to your favourites. No sign-in required.</string>
+    <string name="import_stars_subtitle">Sign in with GitHub and enter any username to browse their starred repositories that ship installable apps.</string>
     <string name="import_stars_hint">GitHub username</string>
+    <string name="import_stars_user_not_found">No GitHub user with this name.</string>
     <string name="import_stars_button">View starred repos</string>
     <string name="import_stars_header_count">@%1$s · %2$d starred repos</string>
     <string name="import_stars_search_hint">Search owner / repo / description</string>
@@ -741,6 +744,8 @@
     <string name="repo_layout_title">Repository layout</string>
     <string name="repo_layout_list">List</string>
     <string name="repo_layout_grid">Grid</string>
+    <string name="details_seed_colors_title">Colors from the app icon</string>
+    <string name="details_seed_colors_description">The details page takes its accent color from the app icon or the owner avatar</string>
     <string name="content_width_description">Controls the maximum column width of the details screen (desktop)</string>
     <string name="content_width_compact">Compact</string>
     <string name="content_width_wide">Wide</string>
@@ -847,6 +852,10 @@
     <string name="variant_picker_pinned_badge">Pinned</string>
     <string name="assets_section_available">Available</string>
     <string name="assets_section_your_app">Your app</string>
+    <string name="assets_section_archives">Archives</string>
+    <string name="archive_save_action">Save archive</string>
+    <string name="archive_saved">Saved to %1$s</string>
+    <string name="archive_save_failed">Could not save %1$s</string>
     <string name="variant_picker_open">Pick variant</string>
     <string name="variant_picker_open_filter">Adjust filter</string>
     <string name="variant_first_pin_toast">Future updates will prefer the %1$s variant. Change this anytime in app settings.</string>
@@ -938,7 +947,7 @@
     <string name="external_import_proposal_banner_review">Review</string>
     <string name="external_import_proposal_banner_dismiss">Dismiss</string>
     <string name="external_import_match_confidence_a11y">Match confidence: %1$d percent</string>
-    <string name="external_import_match_confidence_chip">%1$d%%</string>
+    <string name="external_import_match_confidence_chip">%1$d%</string>
     <string name="external_import_error_link_failed">Couldn't link this app — try again.</string>
     <string name="external_import_error_link_network">Couldn't reach GitHub. Try again later.</string>
     <string name="external_import_error_scan_failed_default">Scan failed</string>
@@ -1393,6 +1402,12 @@
     <string name="tweaks_privacy_hidden_repos_title">Hidden repositories</string>
     <string name="tweaks_privacy_hidden_repos_body">Repos you've muted from feeds and search.</string>
 
+    <string name="tweaks_storage_download_dir_title">Folder for saved archives</string>
+    <string name="tweaks_storage_download_dir_default">Downloads folder</string>
+    <string name="tweaks_storage_download_dir_pick">Change folder</string>
+    <string name="tweaks_storage_download_dir_pick_title">Choose a folder for saved archives</string>
+    <string name="tweaks_storage_download_dir_reset">Use default</string>
+    <string name="tweaks_storage_download_dir_unavailable">Cannot save to %1$s. Archives go to the Downloads folder.</string>
     <string name="tweaks_storage_downloaded_apks_title">Downloaded APKs</string>
     <string name="tweaks_storage_downloaded_apks_body">We keep installers around so updates resume fast.</string>
     <string name="tweaks_storage_using_label">Using: %1$s</string>
@@ -1536,7 +1551,7 @@
     <string name="feed_empty_subtitle">No %1$s apps for %2$s yet.</string>
     <string name="feed_empty_reset">Reset filters</string>
     <string name="feed_offline">Offline — showing a saved feed</string>
-    <string name="feed_failed_to_load">Couldn\'t load the feed</string>
+    <string name="feed_failed_to_load">Couldn't load the feed</string>
     <string name="feed_end_cap">続く · TO BE CONTINUED</string>
     <string name="feed_category_ai">AI</string>
     <string name="feed_category_privacy">Privacy</string>
@@ -1578,7 +1593,7 @@
     <string name="tweaks_diagnostics_share_body">Combines the session log, the latest crash report and device details into one text file.</string>
     <string name="tweaks_diagnostics_share_action">Share</string>
     <string name="tweaks_diagnostics_warning">Logs stay on this device and may contain app data. Nothing is uploaded automatically.</string>
-    <string name="tweaks_diagnostics_share_error">Couldn\'t prepare the diagnostic logs</string>
+    <string name="tweaks_diagnostics_share_error">Couldn't prepare the diagnostic logs</string>
 
     <!-- Reviews -->
     <string name="reviews_section_title">Ratings &amp; reviews</string>
@@ -1735,4 +1750,18 @@
     <string name="apps_local_ahead_message">The installed version on this device is newer than the latest release on the remote repository. The remote tag or package may have been removed or retracted.</string>
     <string name="apps_local_ahead_confirm">Got it</string>
     <string name="apps_local_ahead_cd">Installed version is ahead of remote</string>
+    <string name="apps_local_ahead_neutral">Newer than the latest release</string>
+    <string name="apps_detect_rebuilds_in_release">Detect rebuilt releases</string>
+    <string name="apps_rebuilt_same_version">Rebuilt, same version</string>
+    <string name="apps_recheck_pending">Recheck pending</string>
+    <string name="mirror_pinned_only_this_mirror">Only this mirror</string>
+    <string name="mirror_pinned_only_this_mirror_desc">Never fall back to direct GitHub when this mirror fails.</string>
+    <string name="tweaks_auto_update_default_title">Background updates (default installer)</string>
+    <string name="tweaks_auto_update_default_desc">Install eligible updates in the background when Komi owns the app. Off by default.</string>
+    <string name="tweaks_auto_update_allow_metered_title">Allow metered networks</string>
+    <string name="tweaks_auto_update_allow_metered_desc">Allow background updates on mobile data. Off uses Wi-Fi only.</string>
+    <string name="markdown_oversized_image_title">Large image (&gt; 5 MB)</string>
+    <string name="markdown_oversized_image_title_with_size">Large image (%1$s)</string>
+    <string name="markdown_oversized_image_action">Tap to load</string>
+    <string name="markdown_oversized_image_open_link">Open link</string>
 </resources>

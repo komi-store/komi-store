@@ -8,7 +8,8 @@ fun preprocessMarkdown(
     val normalizedBaseUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
     val normalizedLinkBaseUrl = if (linkBaseUrl.endsWith("/")) linkBaseUrl else "$linkBaseUrl/"
 
-    var processed = markdown
+    val fencedCode = FencedCode()
+    var processed = fencedCode.protect(markdown)
 
     fun normalizeGitHubUrl(url: String): String =
         if (url.contains("github.com") && url.contains("/blob/")) {
@@ -214,7 +215,7 @@ fun preprocessMarkdown(
             } else {
                 val encodedSummary = encodeDetailsSummary(summary)
 
-                val longestRun = longestBacktickRun(body)
+                val longestRun = longestBacktickRun(fencedCode.restore(body))
                 val fence = "`".repeat(maxOf(4, longestRun + 1))
                 "\n\n${fence}ghs-details|$encodedSummary\n$body\n$fence\n\n"
             }
@@ -401,8 +402,7 @@ fun preprocessMarkdown(
                 setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
             ),
         ) { match ->
-            val body = match.groupValues[1].trim()
-            body.lineSequence().joinToString("\n") { "> $it" }
+            fencedCode.quote(match.groupValues[1].trim())
         }
 
     processed =
@@ -483,13 +483,13 @@ fun preprocessMarkdown(
         processed.replace(
             Regex("""<sup[^>]*>(.*?)</sup>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)),
         ) { match ->
-            match.groupValues[1].map { SUPERSCRIPTS[it] ?: it }.joinToString("")
+            mapCharacters(match.groupValues[1], SUPERSCRIPTS)
         }
     processed =
         processed.replace(
             Regex("""<sub[^>]*>(.*?)</sub>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)),
         ) { match ->
-            match.groupValues[1].map { SUBSCRIPTS[it] ?: it }.joinToString("")
+            mapCharacters(match.groupValues[1], SUBSCRIPTS)
         }
 
     processed =
@@ -564,7 +564,70 @@ fun preprocessMarkdown(
         zed.rainxch.core.domain.utils.EmojiShortcodes
             .render(processed)
 
-    return processed.trim()
+    return fencedCode.restore(processed.trim())
+}
+
+// Changing the digits of a code marker would lose the code.
+private fun mapCharacters(
+    text: String,
+    characters: Map<Char, Char>,
+): String = if (CODE_MARKER in text) text else text.map { characters[it] ?: it }.joinToString("")
+
+// Any indent and list markers are allowed, because a sample can sit inside a list item.
+private val FENCE_LINE =
+    Regex("""^[ \t]*((?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\r\n]*)""", RegexOption.MULTILINE)
+private val CODE_MARKER = Regex("\u0000code\\d+\u0000")
+
+private class FencedCode {
+    private val blocks = mutableMapOf<String, String>()
+
+    fun protect(markdown: String): String {
+        if ("```" !in markdown && "~~~" !in markdown) return markdown
+        var opening = ""
+        var start = 0
+        return buildString {
+            for (line in FENCE_LINE.findAll(markdown)) {
+                val (listMarkers, fence, info) = line.destructured
+                if (opening.isEmpty()) {
+                    if (fence.first() == '`' && '`' in info) continue
+                    append(prose(markdown.substring(start, line.range.first)))
+                    start = line.range.first
+                    opening = fence
+                } else if (listMarkers.isEmpty() && fence.startsWith(opening) && info.isBlank()) {
+                    val end = line.range.last + 1
+                    append(store(markdown.substring(start, end)))
+                    start = end
+                    opening = ""
+                }
+            }
+            val tail = markdown.substring(start)
+            append(if (opening.isEmpty()) prose(tail) else store(tail))
+        }
+    }
+
+    // A literal marker in the document must survive the same single restoration pass.
+    private fun prose(text: String): String = CODE_MARKER.replace(text) { store(it.value) }
+
+    private fun store(text: String): String {
+        val marker = "\u0000code${blocks.size}\u0000"
+        blocks[marker] = text
+        return marker
+    }
+
+    // The marker stands on one line, so the other lines of its code need the quote sign too.
+    fun quote(text: String): String {
+        for (marker in CODE_MARKER.findAll(text)) {
+            blocks[marker.value]?.let { blocks[marker.value] = it.replace("\n", "\n> ") }
+        }
+        return text.lineSequence().joinToString("\n") { "> $it" }
+    }
+
+    fun restore(text: String): String =
+        if (blocks.isEmpty()) {
+            text
+        } else {
+            CODE_MARKER.replace(text) { blocks[it.value] ?: it.value }
+        }
 }
 
 private fun longestBacktickRun(text: String): Int {
@@ -656,109 +719,3 @@ private fun convertHtmlImgTag(
 }
 
 private const val MAX_HTML_IMAGE_DIMENSION_PX = 4096
-
-private val HTML_ENTITIES: Map<String, String> =
-    mapOf(
-        "&amp;" to "&",
-        "&lt;" to "<",
-        "&gt;" to ">",
-        "&quot;" to "\"",
-        "&apos;" to "'",
-        "&#39;" to "'",
-        "&nbsp;" to " ",
-        "&ensp;" to " ",
-        "&emsp;" to " ",
-        "&thinsp;" to " ",
-        "&hellip;" to "…",
-        "&mdash;" to "—",
-        "&ndash;" to "–",
-        "&laquo;" to "«",
-        "&raquo;" to "»",
-        "&ldquo;" to "“",
-        "&rdquo;" to "”",
-        "&lsquo;" to "‘",
-        "&rsquo;" to "’",
-        "&sbquo;" to "‚",
-        "&bdquo;" to "„",
-        "&bull;" to "•",
-        "&middot;" to "·",
-        "&sect;" to "§",
-        "&para;" to "¶",
-        "&times;" to "×",
-        "&divide;" to "÷",
-        "&plusmn;" to "±",
-        "&deg;" to "°",
-        "&micro;" to "µ",
-        "&fnof;" to "ƒ",
-        "&infin;" to "∞",
-        "&asymp;" to "≈",
-        "&ne;" to "≠",
-        "&le;" to "≤",
-        "&ge;" to "≥",
-        "&larr;" to "←",
-        "&rarr;" to "→",
-        "&uarr;" to "↑",
-        "&darr;" to "↓",
-        "&harr;" to "↔",
-        "&lArr;" to "⇐",
-        "&rArr;" to "⇒",
-        "&copy;" to "©",
-        "&reg;" to "®",
-        "&trade;" to "™",
-        "&euro;" to "€",
-        "&pound;" to "£",
-        "&yen;" to "¥",
-        "&cent;" to "¢",
-    )
-
-private val SUPERSCRIPTS: Map<Char, Char> =
-    mapOf(
-        '0' to '⁰',
-        '1' to '¹',
-        '2' to '²',
-        '3' to '³',
-        '4' to '⁴',
-        '5' to '⁵',
-        '6' to '⁶',
-        '7' to '⁷',
-        '8' to '⁸',
-        '9' to '⁹',
-        '+' to '⁺',
-        '-' to '⁻',
-        '=' to '⁼',
-        '(' to '⁽',
-        ')' to '⁾',
-        'n' to 'ⁿ',
-        'i' to 'ⁱ',
-    )
-
-private val SUBSCRIPTS: Map<Char, Char> =
-    mapOf(
-        '0' to '₀',
-        '1' to '₁',
-        '2' to '₂',
-        '3' to '₃',
-        '4' to '₄',
-        '5' to '₅',
-        '6' to '₆',
-        '7' to '₇',
-        '8' to '₈',
-        '9' to '₉',
-        '+' to '₊',
-        '-' to '₋',
-        '=' to '₌',
-        '(' to '₍',
-        ')' to '₎',
-        'a' to 'ₐ',
-        'e' to 'ₑ',
-        'o' to 'ₒ',
-        'x' to 'ₓ',
-        'h' to 'ₕ',
-        'k' to 'ₖ',
-        'l' to 'ₗ',
-        'm' to 'ₘ',
-        'n' to 'ₙ',
-        'p' to 'ₚ',
-        's' to 'ₛ',
-        't' to 'ₜ',
-    )

@@ -12,11 +12,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -74,8 +77,17 @@ class IssuesViewModel(
 
     init {
         load(IssueState.OPEN)
-        sceneScope.launch {
-            _state.update { it.copy(isLoggedIn = userSessionRepository.isCurrentlyUserLoggedIn()) }
+        viewModelScope.launch {
+            userSessionRepository
+                .isUserLoggedIn()
+                .distinctUntilChanged()
+                .collect { loggedIn ->
+                    val shouldRetry = loggedIn && _state.value.isAuthRequired
+                    _state.update { it.copy(isLoggedIn = loggedIn) }
+                    if (shouldRetry) {
+                        load(_state.value.filter)
+                    }
+                }
         }
     }
 
@@ -209,6 +221,7 @@ class IssuesViewModel(
                 page = 1,
                 endReached = false,
                 errorMessage = null,
+                isAuthRequired = false,
             )
         }
         loadJob = loadPage(filter, page = 1, append = false, generation = generation)
@@ -222,7 +235,11 @@ class IssuesViewModel(
     ): Job =
         sceneScope.launch {
             _state.update {
-                if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true, errorMessage = null)
+                if (append) {
+                    it.copy(isLoadingMore = true)
+                } else {
+                    it.copy(isLoading = true, errorMessage = null, isAuthRequired = false)
+                }
             }
             val response = repository.getIssues(owner, repo, filter, page)
             response
@@ -237,16 +254,19 @@ class IssuesViewModel(
                             page = page,
                             endReached = !result.hasMore,
                             errorMessage = null,
+                            isAuthRequired = false,
                         )
                     }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (generation != requestGeneration) return@onFailure
+                    val authRequired = e is GatewayAccessDeniedException && e.notice == GatewayAccessNotice.AuthRequired
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
                             errorMessage = e.toUserMessage(Res.string.failed_to_load),
+                            isAuthRequired = authRequired,
                         )
                     }
                 }

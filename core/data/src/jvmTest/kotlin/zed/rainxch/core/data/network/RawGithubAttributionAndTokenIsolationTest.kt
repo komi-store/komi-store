@@ -75,13 +75,14 @@ class RawGithubAttributionAndTokenIsolationTest {
                     RoutePlanSnapshot(
                         preference = MirrorPreference.AutoPool(setOf("bad_mirror", MirrorConfig.DIRECT_ID)),
                         catalog = catalog,
+                        measuredLatencies = mapOf("bad_mirror" to 5, MirrorConfig.DIRECT_ID to 50),
                     ),
                 )
                 val runner = GatewayNetworkRunner(gateway)
 
                 // Drive enough 502 failures on bad-mirror.example to trip its ChannelGate to Suspended.
                 repeat(ChannelGate.HARD_FAIL_TRIP_THRESHOLD) { idx ->
-                    ProxyManager.clearStickyRoute(TrafficKind.RAW_FILE)
+                    ProxyManager.clearAllStickyRoutes()
                     val body =
                         runner.runRawGithubHttp(
                             rawUrl = "https://raw.githubusercontent.com/acme/repo/main/README.md",

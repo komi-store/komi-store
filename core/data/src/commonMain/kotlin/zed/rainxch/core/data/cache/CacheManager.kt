@@ -40,7 +40,7 @@ class CacheManager(
     internal val memoryCacheMutex = Mutex()
 
     @PublishedApi
-    internal var mutationEpoch: Long = 0L
+    internal var invalidationEpoch: Long = 0L
 
     init {
         appScope?.launch {
@@ -56,7 +56,12 @@ class CacheManager(
     suspend inline fun <reified T> get(key: String): T? {
         val currentTime = now()
 
-        val cached = memoryCacheMutex.withLock { memoryCache[key] }
+        val readEpoch: Long
+        val cached =
+            memoryCacheMutex.withLock {
+                readEpoch = invalidationEpoch
+                memoryCache[key]
+            }
         if (cached != null) {
             val (expiresAt, jsonData) = cached
             if (expiresAt > currentTime) {
@@ -77,11 +82,13 @@ class CacheManager(
             }
         }
 
-        val epochBeforeRead = memoryCacheMutex.withLock { mutationEpoch }
         val entry = readRow(key) { cacheDao.getValid(key, currentTime) } ?: return null
         val snapshot = entry.expiresAt to entry.jsonData
         memoryCacheMutex.withLock {
-            if (mutationEpoch == epochBeforeRead) putMemoryLocked(key, snapshot)
+            // A refresh, invalidation or sign-out can finish while the DAO read is suspended.
+            if (readEpoch == invalidationEpoch && key !in memoryCache) {
+                putMemoryLocked(key, snapshot)
+            }
         }
 
         return try {
@@ -118,23 +125,22 @@ class CacheManager(
         val expiresAt = currentTime + ttlMillis
 
         memoryCacheMutex.withLock {
-            mutationEpoch += 1L
+            invalidationEpoch += 1L
             putMemoryLocked(key, expiresAt to jsonData)
-        }
+            if (jsonData.length > MAX_DISK_CHARS) {
+                cacheDao.delete(key)
+                return
+            }
 
-        if (jsonData.length > MAX_DISK_CHARS) {
-            cacheDao.delete(key)
-            return
+            cacheDao.put(
+                CacheEntryEntity(
+                    key = key,
+                    jsonData = jsonData,
+                    cachedAt = currentTime,
+                    expiresAt = expiresAt,
+                ),
+            )
         }
-
-        cacheDao.put(
-            CacheEntryEntity(
-                key = key,
-                jsonData = jsonData,
-                cachedAt = currentTime,
-                expiresAt = expiresAt,
-            ),
-        )
     }
 
     suspend fun getCachedAt(key: String): Long? = readRow(key) { cacheDao.getValid(key, now()) }?.cachedAt
@@ -157,18 +163,18 @@ class CacheManager(
 
     suspend fun invalidate(key: String) {
         memoryCacheMutex.withLock {
+            invalidationEpoch += 1L
             memoryCache.remove(key)
-            mutationEpoch += 1L
+            cacheDao.delete(key)
         }
-        cacheDao.delete(key)
     }
 
     suspend fun clearAll() {
         memoryCacheMutex.withLock {
+            invalidationEpoch += 1L
             memoryCache.clear()
-            mutationEpoch += 1L
+            cacheDao.deleteAll()
         }
-        cacheDao.deleteAll()
     }
 
     suspend fun cleanupExpired() {

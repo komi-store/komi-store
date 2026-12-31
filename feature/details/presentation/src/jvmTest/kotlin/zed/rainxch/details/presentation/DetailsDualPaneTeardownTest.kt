@@ -435,6 +435,11 @@ class DetailsDualPaneTeardownTest {
 
                     override suspend fun isStarred(repoId: Long): Boolean = false
 
+                    override suspend fun verifyStarred(
+                        owner: String,
+                        repo: String,
+                    ): Boolean? = null
+
                     override suspend fun setStarred(
                         owner: String,
                         repo: String,
@@ -682,6 +687,11 @@ class DetailsDualPaneTeardownTest {
                     override fun getAllStarred(): Flow<List<StarredRepoModel>> = flowOf(emptyList())
 
                     override suspend fun isStarred(repoId: Long): Boolean = false
+
+                    override suspend fun verifyStarred(
+                        owner: String,
+                        repo: String,
+                    ): Boolean? = null
 
                     override suspend fun setStarred(
                         owner: String,

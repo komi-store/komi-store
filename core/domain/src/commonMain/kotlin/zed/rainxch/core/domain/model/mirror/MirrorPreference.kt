@@ -9,5 +9,6 @@ sealed interface MirrorPreference {
 
     data class PinnedSingle(
         val id: String,
+        val onlyThisMirror: Boolean = false,
     ) : MirrorPreference
 }

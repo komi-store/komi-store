@@ -3,10 +3,15 @@ package zed.rainxch.core.data.scheduling
 import io.ktor.http.fromHttpToGmtDate
 
 // Resolves upstream rate-limit cooldowns using strict priority:
-// relative Retry-After seconds > X-RateLimit-Reset minus HTTP Date > local wall clock,
-// and always clamps into [60s, maxCap] so skewed clocks or missing headers stay bounded.
+// relative Retry-After seconds (+1s padding; 0 -> 1s) > HTTP-date Retry-After (+1s) >
+// X-RateLimit-Reset (only when x-ratelimit-remaining == 0, +1s) > headerless fallback
+// (15s for own backend/mirrors; GitHub starts at 60s and doubles, stopping auto-retry after cap).
 internal object RateLimitDurationResolver {
-    const val MIN_COOLDOWN_MS = 60_000L
+    const val MIN_COOLDOWN_MS = 1_000L
+    const val SAFETY_PADDING_MS = 1_000L
+    const val MISSING_HEADERS_OTHER_FALLBACK_MS = 15_000L
+    const val MISSING_HEADERS_GITHUB_BASE_MS = 60_000L
+    const val MAX_GITHUB_HEADERLESS_AUTO_ATTEMPTS = 4
     const val GITHUB_MAX_COOLDOWN_MS = 65 * 60_000L
     const val OTHER_MAX_COOLDOWN_MS = 15 * 60_000L
 
@@ -26,9 +31,10 @@ internal object RateLimitDurationResolver {
         val source: Source,
         val wasClamped: Boolean,
         val clampReason: String?,
+        val stopAutoRetry: Boolean = false,
     )
 
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "LongParameterList")
     fun resolve(
         retryAfterHeader: String? = null,
         retryAfterSeconds: Long? = null,
@@ -36,14 +42,18 @@ internal object RateLimitDurationResolver {
         httpDateHeader: String? = null,
         localWallNowMs: Long,
         maxCooldownMs: Long,
+        remaining: Int? = null,
+        isGithub: Boolean = maxCooldownMs >= GITHUB_MAX_COOLDOWN_MS,
+        consecutiveHeaderlessAttempts: Int = 1,
     ): ResolvedCooldown {
         val parsedServerDateMs = httpDateHeader?.let(::parseHttpDateEpochMs)
         val trimmedRetryAfter = retryAfterHeader?.trim()?.takeIf { it.isNotEmpty() }
         val numericRetryAfter = retryAfterSeconds ?: trimmedRetryAfter?.toLongOrNull()
 
         if (numericRetryAfter != null) {
+            val paddedMs = numericRetryAfter.coerceAtLeast(0L) * MILLIS_PER_SECOND + SAFETY_PADDING_MS
             return clamp(
-                rawDurationMs = numericRetryAfter * MILLIS_PER_SECOND,
+                rawDurationMs = paddedMs,
                 source = Source.RetryAfterSeconds,
                 maxCooldownMs = maxCooldownMs,
             )
@@ -54,36 +64,64 @@ internal object RateLimitDurationResolver {
             if (retryAfterDateMs != null) {
                 val baseMs = parsedServerDateMs ?: localWallNowMs
                 return clamp(
-                    rawDurationMs = retryAfterDateMs - baseMs,
+                    rawDurationMs = (retryAfterDateMs - baseMs).coerceAtLeast(0L) + SAFETY_PADDING_MS,
                     source = Source.RetryAfterHttpDate,
                     maxCooldownMs = maxCooldownMs,
                 )
             }
         }
 
-        if (resetEpochSeconds != null && resetEpochSeconds > 0L) {
+        // Only consult X-RateLimit-Reset when the primary quota is actually exhausted (remaining == 0).
+        val quotaExhausted = remaining == null || remaining == 0
+        if (quotaExhausted && resetEpochSeconds != null && resetEpochSeconds > 0L) {
             val resetMs = resetEpochSeconds * MILLIS_PER_SECOND
             return if (parsedServerDateMs != null) {
                 clamp(
-                    rawDurationMs = resetMs - parsedServerDateMs,
+                    rawDurationMs = (resetMs - parsedServerDateMs).coerceAtLeast(0L) + SAFETY_PADDING_MS,
                     source = Source.ResetMinusServerDate,
                     maxCooldownMs = maxCooldownMs,
                 )
             } else {
                 clamp(
-                    rawDurationMs = resetMs - localWallNowMs,
+                    rawDurationMs = (resetMs - localWallNowMs).coerceAtLeast(0L) + SAFETY_PADDING_MS,
                     source = Source.ResetMinusLocalClock,
                     maxCooldownMs = maxCooldownMs,
                 )
             }
         }
 
+        return resolveHeaderlessFallback(
+            isGithub = isGithub,
+            consecutiveAttempts = consecutiveHeaderlessAttempts,
+            maxCooldownMs = maxCooldownMs,
+        )
+    }
+
+    private fun resolveHeaderlessFallback(
+        isGithub: Boolean,
+        consecutiveAttempts: Int,
+        maxCooldownMs: Long,
+    ): ResolvedCooldown {
+        if (!isGithub) {
+            return ResolvedCooldown(
+                durationMs = MISSING_HEADERS_OTHER_FALLBACK_MS.coerceAtMost(maxCooldownMs),
+                rawDurationMs = null,
+                source = Source.MissingHeadersFallback,
+                wasClamped = true,
+                clampReason = "missingHeaders",
+                stopAutoRetry = false,
+            )
+        }
+        val attempt = consecutiveAttempts.coerceAtLeast(1)
+        val shift = (attempt - 1).coerceAtMost(MAX_GITHUB_HEADERLESS_AUTO_ATTEMPTS)
+        val backedOffMs = (MISSING_HEADERS_GITHUB_BASE_MS shl shift).coerceAtMost(maxCooldownMs)
         return ResolvedCooldown(
-            durationMs = MIN_COOLDOWN_MS,
+            durationMs = backedOffMs,
             rawDurationMs = null,
             source = Source.MissingHeadersFallback,
             wasClamped = true,
             clampReason = "missingHeaders",
+            stopAutoRetry = attempt >= MAX_GITHUB_HEADERLESS_AUTO_ATTEMPTS,
         )
     }
 

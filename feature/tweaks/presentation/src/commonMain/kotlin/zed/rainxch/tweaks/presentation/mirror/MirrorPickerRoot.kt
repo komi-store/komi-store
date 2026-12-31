@@ -36,6 +36,7 @@ import zed.rainxch.core.presentation.components.buttons.KomiSegmented
 import zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem
 import zed.rainxch.core.presentation.components.inputs.KomiCheckbox
 import zed.rainxch.core.presentation.components.inputs.KomiRadioButton
+import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -59,7 +60,11 @@ import zed.rainxch.githubstore.core.presentation.res.mirror_mode_direct_only_des
 import zed.rainxch.githubstore.core.presentation.res.mirror_mode_pinned_single
 import zed.rainxch.githubstore.core.presentation.res.mirror_mode_pinned_single_desc
 import zed.rainxch.githubstore.core.presentation.res.mirror_open_connectivity_settings
+import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest
+import zed.rainxch.githubstore.core.presentation.res.mirror_pick_fastest_sub
 import zed.rainxch.githubstore.core.presentation.res.mirror_picker_title
+import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_only_this_mirror
+import zed.rainxch.githubstore.core.presentation.res.mirror_pinned_only_this_mirror_desc
 import zed.rainxch.githubstore.core.presentation.res.mirror_pool_min_release_hint
 import zed.rainxch.githubstore.core.presentation.res.mirror_raw_only_badge
 import zed.rainxch.githubstore.core.presentation.res.mirror_raw_only_pinned_hint
@@ -177,6 +182,30 @@ fun MirrorPickerRoot(
                 color = colors.onSurfaceVariant,
             )
 
+            val pinnedPref = state.preference as? MirrorPreference.PinnedSingle
+            if (pinnedPref != null && pinnedPref.id != MirrorConfig.DIRECT_ID) {
+                SettingsGroup {
+                    SettingsRow(
+                        title = stringResource(Res.string.mirror_pinned_only_this_mirror),
+                        subtitle = stringResource(Res.string.mirror_pinned_only_this_mirror_desc),
+                        last = true,
+                        onClick = {
+                            viewModel.onAction(
+                                MirrorPickerAction.OnSetPinnedOnlyThisMirror(!pinnedPref.onlyThisMirror),
+                            )
+                        },
+                        trailing = {
+                            KomiSwitch(
+                                checked = pinnedPref.onlyThisMirror,
+                                onCheckedChange = {
+                                    viewModel.onAction(MirrorPickerAction.OnSetPinnedOnlyThisMirror(it))
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+
             if (onOpenConnectivitySettings != null) {
                 KomiButton(
                     onClick = onOpenConnectivitySettings,
@@ -201,7 +230,7 @@ fun MirrorPickerRoot(
                                 Res.string.mirror_measure_active_sub
                             },
                         ),
-                    last = official.isEmpty(),
+                    last = false,
                     onClick = { viewModel.onAction(MirrorPickerAction.OnMeasureLatencies) },
                     trailing = {
                         KomiIconButton(
@@ -209,6 +238,21 @@ fun MirrorPickerRoot(
                             contentDescription = stringResource(Res.string.mirror_measure_latency),
                             enabled = !state.isMeasuringLatencies,
                             onClick = { viewModel.onAction(MirrorPickerAction.OnMeasureLatencies) },
+                        )
+                    },
+                )
+                SettingsRow(
+                    title = stringResource(Res.string.mirror_pick_fastest),
+                    subtitle = stringResource(Res.string.mirror_pick_fastest_sub),
+                    last = official.isEmpty(),
+                    onClick = { viewModel.onAction(MirrorPickerAction.OnPickFastest) },
+                    trailing = {
+                        KomiButton(
+                            onClick = { viewModel.onAction(MirrorPickerAction.OnPickFastest) },
+                            label = stringResource(Res.string.mirror_pick_fastest),
+                            variant = KomiButtonVariant.Tonal,
+                            enabled = !state.isMeasuringLatencies,
+                            loading = state.isPickingFastest,
                         )
                     },
                 )

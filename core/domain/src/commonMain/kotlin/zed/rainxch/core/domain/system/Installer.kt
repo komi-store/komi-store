@@ -42,4 +42,6 @@ interface Installer {
     fun openApp(packageName: String): Boolean
 
     fun openWithExternalInstaller(filePath: String)
+
+    fun hasActiveInstallSession(packageName: String): Boolean = false
 }

@@ -56,6 +56,8 @@ import zed.rainxch.githubstore.core.presentation.res.import_stars_search_hint
 import zed.rainxch.githubstore.core.presentation.res.import_stars_subtitle
 import zed.rainxch.githubstore.core.presentation.res.import_stars_title
 import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.githubstore.core.presentation.res.sign_in_with_github
+import zed.rainxch.githubstore.core.presentation.res.starred_picker_rate_limited
 import zed.rainxch.favourites.presentation.res.Res as FavouritesRes
 import zed.rainxch.favourites.presentation.res.import_stars_load_more
 import zed.rainxch.githubstore.core.presentation.res.import_stars_try_another
@@ -64,6 +66,7 @@ import zed.rainxch.githubstore.core.presentation.res.import_stars_try_another
 fun ImportStarsRoot(
     viewModel: ImportStarsViewModel = koinViewModel(),
     onNavigateBack: () -> Unit,
+    onNavigateToAuthentication: () -> Unit = {},
     onNavigateToDetails: (repoId: Long, owner: String, repo: String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -71,6 +74,7 @@ fun ImportStarsRoot(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             ImportStarsEvent.NavigateBack -> onNavigateBack()
+            ImportStarsEvent.NavigateToAuthentication -> onNavigateToAuthentication()
             is ImportStarsEvent.NavigateToDetails -> {
                 onNavigateToDetails(event.repoId, event.owner, event.repo)
             }
@@ -131,6 +135,17 @@ private fun UsernameInputPanel(
             role = KomiTextRole.Body,
             color = colors.onSurfaceVariant,
         )
+
+        if (!state.isAuthenticated) {
+            KomiButton(
+                onClick = { onAction(ImportStarsAction.OnSignInClick) },
+                label = stringResource(Res.string.sign_in_with_github),
+                variant = KomiButtonVariant.Primary,
+                size = KomiButtonSize.Md,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return
+        }
 
         KomiTextField(
             value = state.usernameQuery,
@@ -216,11 +231,21 @@ private fun ResultsPanel(
             )
         }
 
+        if (state.rateLimited || state.uncheckedCount > 0) {
+            Spacer(Modifier.height(6.dp))
+            KomiText(
+                text = stringResource(Res.string.starred_picker_rate_limited),
+                role = KomiTextRole.Caption,
+                color = colors.error,
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         if (state.filteredCandidates.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 KomiText(
                     text = if (state.candidates.isEmpty()) {
@@ -234,6 +259,19 @@ private fun ResultsPanel(
                     role = KomiTextRole.Body,
                     color = colors.onSurfaceVariant,
                 )
+                if (state.hasMore) {
+                    Spacer(Modifier.height(12.dp))
+                    if (state.isLoadingMore) {
+                        KomiCircularProgress(modifier = Modifier.size(24.dp))
+                    } else {
+                        KomiButton(
+                            onClick = { onAction(ImportStarsAction.OnLoadMore) },
+                            label = stringResource(FavouritesRes.string.import_stars_load_more),
+                            variant = KomiButtonVariant.Tonal,
+                            size = KomiButtonSize.Sm,
+                        )
+                    }
+                }
             }
         } else {
             LazyColumn(

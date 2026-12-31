@@ -345,7 +345,7 @@ class CoilMediaGatewayInterceptorTest {
                 }
                 assertEquals(
                     listOf(
-                        "https://avatars.githubusercontent.com/u/1?s=160",
+                        "https://avatars.githubusercontent.com/u/1?s=320",
                         "https://avatars.githubusercontent.com/u/1?s=80",
                         "https://avatars.githubusercontent.com/u/1?size=64",
                     ),

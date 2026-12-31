@@ -96,7 +96,7 @@ class StarredRepositoryStreamingTest {
                         .associateBy { it.repoId }
                 assertEquals(3, beforeValidation.size)
                 assertEquals("v1", beforeValidation.getValue(1L).latestVersion)
-                assertNull(beforeValidation.getValue(3L).latestVersion)
+                assertEquals("v3", beforeValidation.getValue(3L).latestVersion)
                 assertNull(beforeValidation.getValue(2L).latestVersion)
 
                 releaseGate.complete(Unit)
@@ -107,14 +107,15 @@ class StarredRepositoryStreamingTest {
                         .getAllStarred()
                         .first()
                         .associateBy { it.repoId }
-                assertEquals("v1", afterValidation.getValue(1L).latestVersion)
+                assertEquals("v9", afterValidation.getValue(1L).latestVersion)
                 assertEquals("v9", afterValidation.getValue(2L).latestVersion)
                 assertEquals("v9", afterValidation.getValue(3L).latestVersion)
-                assertEquals(2, harness.github.releaseCalls.get(), "only stale page rows are validated")
+                assertEquals(3, harness.github.releaseCalls.get(), "repo.updated_at does not change on release publish; validate all rows")
                 assertEquals(
-                    2,
+                    3,
                     harness.backend.requests.count {
-                        it.path.endsWith("/releases/acme/fresh") ||
+                        it.path.endsWith("/releases/acme/cached") ||
+                            it.path.endsWith("/releases/acme/fresh") ||
                             it.path.endsWith("/releases/acme/changed")
                     },
                 )
@@ -461,24 +462,154 @@ class StarredRepositoryStreamingTest {
         }
 
     @Test
-    fun legacy_fetch_starred_for_username_returns_all_pages_without_persisting_or_release_fanout() =
+    fun username_import_requires_sign_in_and_uses_graphql_filtering_and_rate_limit_markers() =
         runBlocking {
-            val gateway = RecordingGateway()
-            val harness = Harness(gateway = gateway)
+            val signedOutHarness = Harness(token = null)
             try {
-                harness.github.pages = { _, page ->
-                    when (page) {
-                        1 -> (1..50).map { RepoFixture(800L + it, "user$it") }
-                        2 -> listOf(RepoFixture(900L, "last"))
-                        else -> emptyList()
+                val denied = signedOutHarness.repository.fetchStarredPageByCursorForUsername("alice", null, 1)
+                assertTrue(denied.isFailure, "GraphQL user star import requires a signed-in account")
+            } finally {
+                signedOutHarness.close()
+            }
+
+            val gateway = RecordingGateway()
+            val harness = Harness(token = "gho_token", gateway = gateway)
+            try {
+                harness.github.graphqlPages = { cursor ->
+                    when (cursor) {
+                        null -> {
+                            """
+                            {
+                              "data": {
+                                "user": {
+                                  "starredRepositories": {
+                                    "totalCount": 3,
+                                    "pageInfo": { "hasNextPage": true, "endCursor": "CUR_1" },
+                                    "edges": [
+                                      {
+                                        "starredAt": "2026-01-01T00:00:00Z",
+                                        "node": {
+                                          "databaseId": 801,
+                                          "name": "android-app",
+                                          "owner": { "login": "acme", "avatarUrl": "https://example.com/a.png" },
+                                          "description": "apk app",
+                                          "primaryLanguage": { "name": "Kotlin" },
+                                          "url": "https://github.com/acme/android-app",
+                                          "stargazerCount": 12,
+                                          "forkCount": 1,
+                                          "issues": { "totalCount": 0 },
+                                          "latestRelease": {
+                                            "tagName": "v1.0.0",
+                                            "url": "https://github.com/acme/android-app/releases/tag/v1.0.0",
+                                            "isDraft": false,
+                                            "isPrerelease": false,
+                                            "releaseAssets": { "nodes": [ { "name": "app-release.apk" } ] }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "starredAt": "2026-01-02T00:00:00Z",
+                                        "node": {
+                                          "databaseId": 802,
+                                          "name": "library-only",
+                                          "owner": { "login": "acme", "avatarUrl": "https://example.com/a.png" },
+                                          "description": "no installers",
+                                          "primaryLanguage": { "name": "Kotlin" },
+                                          "url": "https://github.com/acme/library-only",
+                                          "stargazerCount": 99,
+                                          "forkCount": 3,
+                                          "issues": { "totalCount": 0 },
+                                          "latestRelease": {
+                                            "tagName": "v1.0.0",
+                                            "url": "https://github.com/acme/library-only/releases/tag/v1.0.0",
+                                            "isDraft": false,
+                                            "isPrerelease": false,
+                                            "releaseAssets": { "nodes": [ { "name": "lib-1.0.0.src.rpm" } ] }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                            """.trimIndent()
+                        }
+
+                        "CUR_1" -> {
+                            """
+                            {
+                              "data": {
+                                "user": {
+                                  "starredRepositories": {
+                                    "totalCount": 3,
+                                    "pageInfo": { "hasNextPage": false, "endCursor": "CUR_2" },
+                                    "edges": [
+                                      {
+                                        "starredAt": "2026-01-03T00:00:00Z",
+                                        "node": {
+                                          "databaseId": 803,
+                                          "name": "msix-app",
+                                          "owner": { "login": "acme", "avatarUrl": "https://example.com/a.png" },
+                                          "description": "windows msix",
+                                          "primaryLanguage": { "name": "C#" },
+                                          "url": "https://github.com/acme/msix-app",
+                                          "stargazerCount": 20,
+                                          "forkCount": 2,
+                                          "issues": { "totalCount": 0 },
+                                          "latestRelease": {
+                                            "tagName": "v2.0.0",
+                                            "url": "https://github.com/acme/msix-app/releases/tag/v2.0.0",
+                                            "isDraft": false,
+                                            "isPrerelease": false,
+                                            "releaseAssets": { "nodes": [ { "name": "installer.msixbundle" } ] }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "starredAt": "2026-01-04T00:00:00Z",
+                                        "node": {
+                                          "databaseId": 804,
+                                          "name": "rate-limited-node",
+                                          "owner": { "login": "acme", "avatarUrl": "https://example.com/a.png" },
+                                          "description": "partial graphql error",
+                                          "primaryLanguage": { "name": "Rust" },
+                                          "url": "https://github.com/acme/rate-limited-node",
+                                          "stargazerCount": 5,
+                                          "forkCount": 0,
+                                          "issues": { "totalCount": 0 },
+                                          "latestRelease": null
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "errors": [ { "type": "RATE_LIMITED", "message": "API rate limit exceeded" } ]
+                            }
+                            """.trimIndent()
+                        }
+
+                        else -> {
+                            """{"data":{"user":{"starredRepositories":{"totalCount":0,""" +
+                                """"pageInfo":{"hasNextPage":false,"endCursor":null},"edges":[]}}}}"""
+                        }
                     }
                 }
-                harness.github.releases = { ReleaseFixture("v2", "app.apk") }
-                harness.backend.releases = { null }
 
-                val result = harness.repository.fetchStarredForUsername(" @alice ").getOrThrow()
+                val pageOne = harness.repository.fetchStarredPageByCursorForUsername(" @alice ", null, 1).getOrThrow()
+                assertEquals(listOf(801L), pageOne.repositories.map { it.repoId }, "repos with only .src.rpm must be hidden")
+                assertEquals(2, pageOne.scannedCount)
+                assertEquals(3, pageOne.totalCount)
+                assertTrue(pageOne.hasMore)
+                assertEquals("CUR_1", pageOne.nextCursor)
+                assertFalse(pageOne.rateLimited)
 
-                assertEquals(51, result.size)
+                val pageTwo = harness.repository.fetchStarredPageByCursorForUsername("alice", pageOne.nextCursor, 2).getOrThrow()
+                assertEquals(listOf(803L), pageTwo.repositories.map { it.repoId }, "MSIX bundles count as installable apps")
+                assertEquals(1, pageTwo.uncheckedCount, "HTTP 200 GraphQL rate-limit error marks null release as unchecked")
+                assertTrue(pageTwo.rateLimited)
+                assertFalse(pageTwo.hasMore)
                 assertEquals(
                     0,
                     harness.repository
@@ -486,42 +617,11 @@ class StarredRepositoryStreamingTest {
                         .first()
                         .size,
                 )
-                assertEquals(1, harness.github.userPageRequests(1))
-                assertEquals(1, harness.github.userPageRequests(2))
                 assertEquals(0, harness.github.releaseCalls.get())
                 assertTrue(harness.backend.requests.isEmpty())
-                assertTrue(
-                    gateway.admitted
-                        .filter { it.second.operationId.startsWith("starred-user:") }
-                        .all { !it.second.userInitiated },
-                )
-                assertTrue(
-                    harness.github.requests
-                        .filter { it.path.startsWith("/users/") }
-                        .all { it.accept?.contains("application/vnd.github.star+json") == true },
-                )
-                assertTrue(
-                    harness.github.requests
-                        .filter { it.path.startsWith("/users/") }
-                        .all { it.perPage == 50 },
-                )
-
-                val pageTwo = harness.repository.fetchStarredPageForUsername("alice", 2).getOrThrow()
-                assertEquals(1, pageTwo.repositories.size)
-                assertFalse(pageTwo.hasMore)
-                assertEquals(2, harness.github.userPageRequests(2))
-                assertEquals(
-                    0,
-                    harness.repository
-                        .getAllStarred()
-                        .first()
-                        .size,
-                )
-                assertEquals(0, harness.github.releaseCalls.get())
 
                 val empty = harness.repository.fetchStarredForUsername("  ")
                 assertTrue(empty.isFailure)
-                assertEquals(2, harness.github.userPageRequests(2))
             } finally {
                 harness.close()
             }
@@ -601,6 +701,10 @@ private class GitHubMock {
     val releaseCalls = AtomicInteger(0)
     var pages: suspend (String, Int) -> List<RepoFixture> = { _, _ -> emptyList() }
     var releases: suspend (RecordedRequest) -> ReleaseFixture? = { null }
+    var graphqlPages: suspend (String?) -> String = {
+        """{"data":{"user":{"starredRepositories":{"totalCount":0,""" +
+            """"pageInfo":{"hasNextPage":false,"endCursor":null},"edges":[]}}}}"""
+    }
     var pageStatus: HttpStatusCode? = null
 
     val client =
@@ -609,6 +713,16 @@ private class GitHubMock {
                 val recorded = record(request)
                 requests += recorded
                 when {
+                    recorded.path == "/graphql" -> {
+                        val bodyText = (request.body as? io.ktor.http.content.TextContent)?.text.orEmpty()
+                        val cursor = Regex(""""cursor"\s*:\s*"([^"]+)"""").find(bodyText)?.groupValues?.get(1)
+                        respond(
+                            content = graphqlPages(cursor),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+
                     recorded.path == "/user/starred" -> {
                         val errorStatus = pageStatus
                         if (errorStatus != null) {

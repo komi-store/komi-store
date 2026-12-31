@@ -21,7 +21,9 @@ import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.AnnouncementsResponseDto
 import zed.rainxch.core.data.dto.BackendExploreResponse
+import zed.rainxch.core.data.dto.BackendFeedCandidatesResponse
 import zed.rainxch.core.data.dto.BackendFeedResponse
+import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
 import zed.rainxch.core.data.dto.BackendRepoResponse
 import zed.rainxch.core.data.dto.BackendSearchResponse
 import zed.rainxch.core.data.dto.ExternalMatchRequest
@@ -40,14 +42,17 @@ class BackendApiClient private constructor(
     private val tokenStore: TokenStore,
 ) {
     constructor(
-        proxyConfigFlow: StateFlow<ProxyConfig>,
+        proxyConfigFlow: StateFlow<ProxyConfig?>,
         tokenStore: TokenStore,
         clientFactory: (ProxyConfig) -> HttpClient = { config ->
             createPlatformHttpClient(config)
         },
     ) : this(
         boundClient =
-            ProxyBoundHttpClient(proxyConfigFlow = proxyConfigFlow) { config ->
+            ProxyBoundHttpClient(
+                proxyConfigFlow = proxyConfigFlow,
+                buildPendingClient = { configureBackendClient(createPlatformHttpClient(proxyConfigFlow)) },
+            ) { config ->
                 configureBackendClient(clientFactory(config))
             },
         tokenStore = tokenStore,
@@ -128,6 +133,31 @@ class BackendApiClient private constructor(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
+            }
+        }
+
+    suspend fun getFeedCandidates(platform: String?): Result<BackendFeedCandidatesResponse> = getFeedFile("feed/candidates", platform)
+
+    suspend fun getFeedTopics(platform: String?): Result<BackendFeedTopicsResponse> = getFeedFile("feed/topics", platform)
+
+    // A few hundred kilobytes, too much for the usual 5 seconds on a weak connection.
+    private suspend inline fun <reified T> getFeedFile(
+        path: String,
+        platform: String?,
+    ): Result<T> =
+        safeCall {
+            val response =
+                httpClient.get(path) {
+                    if (platform != null) parameter("platform", platform)
+                    timeout {
+                        requestTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
+                        socketTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
+                    }
+                }
+            when {
+                response.status.isSuccess() -> Result.success(response.body<T>())
                 response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
                 else -> discardedFailure(response, BackendException(response.status.value))
             }
@@ -475,6 +505,7 @@ class BackendApiClient private constructor(
         private const val REQUEST_TIMEOUT_MS = 5_000L
         private const val CONNECT_TIMEOUT_MS = 3_000L
         private const val SOCKET_TIMEOUT_MS = 5_000L
+        private const val FEED_FILE_TIMEOUT_MILLIS = 10_000L
 
         fun fixed(
             client: HttpClient,

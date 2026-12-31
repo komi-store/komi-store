@@ -13,6 +13,7 @@ internal class GatewayCooldownAndFreezeTracker(
     private val reporter: DiagnosticReporter,
 ) {
     private val adapterCooldowns = mutableMapOf<CooldownKey, AdapterCooldown>()
+    private val headerlessGithubStrikes = mutableMapOf<CooldownKey, Int>()
     private val activeFreezes = mutableMapOf<Long, FreezeRecord>()
 
     @Volatile
@@ -76,7 +77,12 @@ internal class GatewayCooldownAndFreezeTracker(
 
     fun clearNonAccountCooldowns() {
         adapterCooldowns.entries.removeAll { !it.value.isAccountScoped }
+        headerlessGithubStrikes.clear()
         publishAdapterCooldownSnapshot()
+    }
+
+    fun clearHeaderlessStrikes(egress: NetworkEgress) {
+        headerlessGithubStrikes.remove(cooldownKey(egress))
     }
 
     fun syncExpired(nowMs: Long): Pair<Boolean, Boolean> = expireTimedOutFreezes(nowMs) to pruneExpiredAdapterCooldowns(nowMs)
@@ -258,45 +264,88 @@ internal class GatewayCooldownAndFreezeTracker(
         channelGate: ChannelGate,
         affectsSharedHost: Boolean = true,
     ) {
+        val isGithub = egress.host == GITHUB_API_HOST
+        val key = cooldownKey(egress)
+        val strikes = nextHeaderlessGithubStrikes(key, isGithub, signal)
+        val resolved = resolveRateLimitDuration(isGithub, signal, strikes)
+        if (resolved.wasClamped) {
+            reportClampedRateLimit(egress, context, resolved)
+        }
+        val isAuthControl = egress.trafficClass == NetworkTrafficClass.AuthControl
+        val isGithubSearch = isGithub && egress.source == NetworkSource.Search
+        val accountScoped =
+            isAuthControl ||
+                egress.credentialGroup.contains(AUTH_MARKER) ||
+                (isGithub && (signal.remaining == 0 || resolved.stopAutoRetry))
+        adapterCooldowns[key] =
+            AdapterCooldown(
+                untilMonotonicMs = nowMs + resolved.durationMs,
+                isAccountScoped = accountScoped,
+            )
+        publishAdapterCooldownSnapshot()
+        if (affectsSharedHost && !isAuthControl && !isGithubSearch) {
+            connectivity.markRateLimitedHost(egress.host)
+            channelGate.onRateLimited(egress.host)
+        }
+    }
+
+    private fun nextHeaderlessGithubStrikes(
+        key: CooldownKey,
+        isGithub: Boolean,
+        signal: AdapterSignal.RateLimited,
+    ): Int {
+        val hasExplicitHeader =
+            !signal.retryAfterHeader.isNullOrBlank() ||
+                signal.retryAfterSeconds != null ||
+                ((signal.remaining == null || signal.remaining == 0) && (signal.resetEpochSeconds ?: 0L) > 0L)
+        return if (isGithub && !hasExplicitHeader) {
+            ((headerlessGithubStrikes[key] ?: 0) + 1).also { headerlessGithubStrikes[key] = it }
+        } else {
+            headerlessGithubStrikes.remove(key)
+            1
+        }
+    }
+
+    private fun resolveRateLimitDuration(
+        isGithub: Boolean,
+        signal: AdapterSignal.RateLimited,
+        strikes: Int,
+    ): RateLimitDurationResolver.ResolvedCooldown {
         val maxCap =
-            if (egress.host == GITHUB_API_HOST) {
+            if (isGithub) {
                 RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS
             } else {
                 RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS
             }
-        val resolved =
-            RateLimitDurationResolver.resolve(
-                retryAfterHeader = signal.retryAfterHeader,
-                retryAfterSeconds = signal.retryAfterSeconds,
-                resetEpochSeconds = signal.resetEpochSeconds,
-                httpDateHeader = signal.httpDateHeader,
-                localWallNowMs = monotonicClock.wallNowMs(),
-                maxCooldownMs = maxCap,
-            )
-        if (resolved.wasClamped) {
-            NetworkGatewayDiagnostics.reportFallback(
-                reporter = reporter,
-                fallbackKind = "RateLimitClamped",
-                severity = DiagnosticSeverity.WARN,
-                host = egress.host,
-                detailCode = resolved.clampReason,
-                operationId = context?.operationId,
-                parentOperationId = context?.parentOperationId,
-                stage = "network-signal",
-                extraData = mapOf("effectiveMs" to resolved.durationMs.toString()),
-            )
-        }
-        val isAuthControl = egress.trafficClass == NetworkTrafficClass.AuthControl
-        adapterCooldowns[cooldownKey(egress)] =
-            AdapterCooldown(
-                untilMonotonicMs = nowMs + resolved.durationMs,
-                isAccountScoped = isAuthControl || egress.credentialGroup.contains(AUTH_MARKER),
-            )
-        publishAdapterCooldownSnapshot()
-        if (affectsSharedHost && !isAuthControl) {
-            connectivity.markRateLimitedHost(egress.host)
-            channelGate.onRateLimited(egress.host)
-        }
+        return RateLimitDurationResolver.resolve(
+            retryAfterHeader = signal.retryAfterHeader,
+            retryAfterSeconds = signal.retryAfterSeconds,
+            resetEpochSeconds = signal.resetEpochSeconds,
+            httpDateHeader = signal.httpDateHeader,
+            localWallNowMs = monotonicClock.wallNowMs(),
+            maxCooldownMs = maxCap,
+            remaining = signal.remaining,
+            isGithub = isGithub,
+            consecutiveHeaderlessAttempts = strikes,
+        )
+    }
+
+    private fun reportClampedRateLimit(
+        egress: NetworkEgress,
+        context: NetworkAttemptContext?,
+        resolved: RateLimitDurationResolver.ResolvedCooldown,
+    ) {
+        NetworkGatewayDiagnostics.reportFallback(
+            reporter = reporter,
+            fallbackKind = "RateLimitClamped",
+            severity = DiagnosticSeverity.WARN,
+            host = egress.host,
+            detailCode = resolved.clampReason,
+            operationId = context?.operationId,
+            parentOperationId = context?.parentOperationId,
+            stage = "network-signal",
+            extraData = mapOf("effectiveMs" to resolved.durationMs.toString()),
+        )
     }
 
     private fun publishAdapterCooldownSnapshot() {
@@ -320,10 +369,18 @@ internal class GatewayCooldownAndFreezeTracker(
     }
 
     private fun cooldownKey(egress: NetworkEgress): CooldownKey =
-        if (egress.trafficClass == NetworkTrafficClass.AuthControl) {
-            CooldownKey(egress.host, "auth:${egress.host}")
-        } else {
-            CooldownKey(egress.host, egress.credentialGroup)
+        when {
+            egress.trafficClass == NetworkTrafficClass.AuthControl -> {
+                CooldownKey(egress.host, "auth:${egress.host}")
+            }
+
+            egress.host == GITHUB_API_HOST && egress.source == NetworkSource.Search -> {
+                CooldownKey(egress.host, "search:${egress.credentialGroup}")
+            }
+
+            else -> {
+                CooldownKey(egress.host, egress.credentialGroup)
+            }
         }
 
     // Media/mirror probe/auth groups must never collapse onto the shared host snapshot: a 429 on
@@ -364,6 +421,6 @@ internal class GatewayCooldownAndFreezeTracker(
     private companion object {
         const val GITHUB_API_HOST = "api.github.com"
         const val AUTH_MARKER = ":auth#"
-        val NON_SHARED_HOST_GROUP_PREFIXES = listOf("media:", "mirror-probe:", "auth:")
+        val NON_SHARED_HOST_GROUP_PREFIXES = listOf("media:", "mirror-probe:", "auth:", "search:")
     }
 }

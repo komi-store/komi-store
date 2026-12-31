@@ -100,27 +100,12 @@ fun installSectionContent(
             ThirdPartyInstallerRows(state, onAction)
         }
 
-        val silentReady =
-            (state.installerType == InstallerType.SHIZUKU && state.shizukuAvailability == ShizukuAvailability.READY) ||
-                (state.installerType == InstallerType.DHIZUKU && state.dhizukuAvailability == DhizukuAvailability.READY) ||
-                (state.installerType == InstallerType.ROOT && state.rootAvailability == RootAvailability.READY)
-        val showAutoUpdateToggle =
-            silentReady || (state.installerType == InstallerType.DEFAULT && state.supportsUnattendedDefaultUpdates)
-        if (showAutoUpdateToggle) {
-            SettingsGroup {
-                SettingsRow(
-                    title = stringResource(Res.string.auto_update_title),
-                    subtitle = stringResource(Res.string.auto_update_description),
-                    last = true,
-                    trailing = {
-                        KomiSwitch(
-                            checked = state.autoUpdateEnabled,
-                            onCheckedChange = { onAction(TweaksAction.OnAutoUpdateToggled(it)) },
-                        )
-                    },
-                )
-            }
-        }
+        val silentReady = isSilentInstallerReady(state)
+        AutoUpdateSettingsGroup(
+            state = state,
+            silentReady = silentReady,
+            onAction = onAction,
+        )
         if (silentReady) {
             SettingsGroup {
                 AttributionRows(state, onAction)
@@ -129,6 +114,69 @@ fun installSectionContent(
     }
 
     ExternalInstallerPickerSheet(state, onAction)
+}
+
+private fun isSilentInstallerReady(state: TweaksState): Boolean =
+    (state.installerType == InstallerType.SHIZUKU && state.shizukuAvailability == ShizukuAvailability.READY) ||
+        (state.installerType == InstallerType.DHIZUKU && state.dhizukuAvailability == DhizukuAvailability.READY) ||
+        (state.installerType == InstallerType.ROOT && state.rootAvailability == RootAvailability.READY)
+
+@Composable
+private fun AutoUpdateSettingsGroup(
+    state: TweaksState,
+    silentReady: Boolean,
+    onAction: (TweaksAction) -> Unit,
+) {
+    val showDefaultAutoUpdateToggle = state.installerType == InstallerType.DEFAULT
+    val showAllowMeteredToggle =
+        (silentReady && state.autoUpdateEnabled) ||
+            (showDefaultAutoUpdateToggle && state.defaultInstallerAutoUpdateEnabled)
+    if (!silentReady && !showDefaultAutoUpdateToggle) return
+    SettingsGroup {
+        if (silentReady) {
+            SettingsRow(
+                title = stringResource(Res.string.auto_update_title),
+                subtitle = stringResource(Res.string.auto_update_description),
+                last = !showDefaultAutoUpdateToggle && !showAllowMeteredToggle,
+                trailing = {
+                    KomiSwitch(
+                        checked = state.autoUpdateEnabled,
+                        onCheckedChange = { onAction(TweaksAction.OnAutoUpdateToggled(it)) },
+                    )
+                },
+            )
+        }
+        if (showDefaultAutoUpdateToggle) {
+            SettingsRow(
+                title = stringResource(Res.string.tweaks_auto_update_default_title),
+                subtitle = stringResource(Res.string.tweaks_auto_update_default_desc),
+                last = !showAllowMeteredToggle,
+                trailing = {
+                    KomiSwitch(
+                        checked = state.defaultInstallerAutoUpdateEnabled,
+                        onCheckedChange = {
+                            onAction(TweaksAction.OnDefaultInstallerAutoUpdateToggled(it))
+                        },
+                    )
+                },
+            )
+        }
+        if (showAllowMeteredToggle) {
+            SettingsRow(
+                title = stringResource(Res.string.tweaks_auto_update_allow_metered_title),
+                subtitle = stringResource(Res.string.tweaks_auto_update_allow_metered_desc),
+                last = true,
+                trailing = {
+                    KomiSwitch(
+                        checked = state.autoUpdateAllowMetered,
+                        onCheckedChange = {
+                            onAction(TweaksAction.OnAutoUpdateAllowMeteredToggled(it))
+                        },
+                    )
+                },
+            )
+        }
+    }
 }
 
 @Composable

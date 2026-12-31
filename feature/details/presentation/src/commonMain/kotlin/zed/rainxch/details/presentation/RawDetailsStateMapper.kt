@@ -74,6 +74,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         refreshCooldownUntilEpochMs = refreshCooldownUntilEpochMs,
         errorMessage = errorMessage,
         accessNotice = accessNotice,
+        errorKind = errorKind,
         userProfile = userProfile,
         repository = repository,
         primaryAsset = primaryAsset,
@@ -111,6 +112,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         aboutMeasuredHeightPx = aboutMeasuredHeightPx,
         whatsNewMeasuredHeightPx = whatsNewMeasuredHeightPx,
         aboutTranslation = aboutTranslation,
+        readmeTranslationTarget = aboutTranslation.targetLanguageCode ?: deviceLanguageCode,
         whatsNewTranslation = whatsNewTranslation,
         isLanguagePickerVisible = isLanguagePickerVisible,
         languagePickerTarget = languagePickerTarget,
@@ -149,6 +151,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         selectedAppLabel = selectedLine?.let { releaseLineLabel(it, repository?.name.orEmpty()) },
         reviewSummary = reviewSummary?.toUi(),
         topReviews = topReviews.map { it.toUi(viewerId = null, votes = emptyMap()) }.toImmutableList(),
+        seedColorsEnabled = seedColorsEnabled,
     )
 }
 

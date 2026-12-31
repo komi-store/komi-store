@@ -46,6 +46,8 @@ import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.utils.isLinuxInstaller
+import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.home.data.data_source.CachedRepositoriesDataSource
 import zed.rainxch.home.data.dto.CachedRepoResponse
 import zed.rainxch.home.data.mappers.toGithubRepoSummary
@@ -319,7 +321,7 @@ class HomeRepositoryImpl(
             )
         }.flowOn(Dispatchers.IO)
 
-    @Suppress("ThrowsCount")
+    @Suppress("ThrowsCount", "TooGenericExceptionCaught", "ReturnCount")
     private suspend fun FlowCollector<PaginatedDiscoveryRepositories>.emitSearchWithStaleFallback(
         searchFlow: Flow<PaginatedDiscoveryRepositories>,
         staleKey: String,
@@ -334,6 +336,9 @@ class HomeRepositoryImpl(
             if (emitted) return
             if (!emitStaleSearchOrNull(staleKey, label)) throw e
         } catch (e: GatewayAccessDeniedException) {
+            if (emitted) return
+            if (!emitStaleSearchOrNull(staleKey, label)) throw e
+        } catch (e: Exception) {
             if (emitted) return
             if (!emitStaleSearchOrNull(staleKey, label)) throw e
         }
@@ -426,6 +431,7 @@ class HomeRepositoryImpl(
         return lastEmitted
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun fetchSearchPage(
         spec: SearchReposSpec,
         query: String,
@@ -476,10 +482,10 @@ class HomeRepositoryImpl(
                 return null
             }
             logger.error("Search failed: ${e.message}")
-            null
+            if (canDegrade) null else throw e
         } catch (e: Exception) {
             logger.error("Search failed: ${e.message}")
-            null
+            if (canDegrade) null else throw e
         }
 
     private fun selectPlatformCandidates(items: List<GithubRepoNetworkModel>): List<GithubRepoNetworkModel> =
@@ -655,7 +661,7 @@ class HomeRepositoryImpl(
                         }
 
                         Platform.WINDOWS -> {
-                            name.endsWith(".msi") || name.endsWith(".exe")
+                            isWindowsInstaller(name)
                         }
 
                         Platform.MACOS -> {
@@ -663,8 +669,7 @@ class HomeRepositoryImpl(
                         }
 
                         Platform.LINUX -> {
-                            name.endsWith(".appimage") || name.endsWith(".deb") ||
-                                name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                            isLinuxInstaller(name)
                         }
                     }
                 }

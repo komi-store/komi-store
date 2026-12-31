@@ -2,6 +2,7 @@ package zed.rainxch.core.data.network
 
 import okhttp3.Call
 import okhttp3.Credentials
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -56,20 +57,16 @@ internal object OkHttpClientSupport {
             }
 
             is ProxyConfig.Socks -> {
-                val username = config.username
-                if (!username.isNullOrEmpty()) {
-                    builder.proxy(Proxy.NO_PROXY)
-                    builder.socketFactory(
-                        Socks5AuthSocketFactory(
-                            proxyHost = config.host,
-                            proxyPort = config.port,
-                            username = username,
-                            password = config.password,
-                        ),
-                    )
-                } else {
-                    builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(config.host, config.port)))
-                }
+                builder.proxy(Proxy.NO_PROXY)
+                builder.dns(Dns(Socks5RemoteDns::lookup))
+                builder.socketFactory(
+                    Socks5AuthSocketFactory(
+                        proxyHost = config.host,
+                        proxyPort = config.port,
+                        username = config.username,
+                        password = config.password,
+                    ),
+                )
             }
         }
     }

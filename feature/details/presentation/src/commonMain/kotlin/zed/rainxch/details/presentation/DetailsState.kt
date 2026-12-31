@@ -21,6 +21,7 @@ import zed.rainxch.core.presentation.components.reviews.RatingSummaryUi
 import zed.rainxch.core.presentation.components.reviews.ReviewUi
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.presentation.components.states.ErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -38,6 +39,7 @@ data class DetailsState(
     val refreshCooldownUntilEpochMs: Long? = null,
     val errorMessage: String? = null,
     val accessNotice: GatewayAccessNotice? = null,
+    val errorKind: ErrorKind = ErrorKind.GENERIC,
     val userProfile: GithubUserProfile? = null,
     val repository: GithubRepoSummary? = null,
     val primaryAsset: GithubAsset? = null,
@@ -75,6 +77,7 @@ data class DetailsState(
     val aboutMeasuredHeightPx: Float? = null,
     val whatsNewMeasuredHeightPx: Float? = null,
     val aboutTranslation: TranslationState = TranslationState(),
+    val readmeTranslationTarget: String = "en",
     val whatsNewTranslation: TranslationState = TranslationState(),
     val isLanguagePickerVisible: Boolean = false,
     val languagePickerTarget: TranslationTarget? = null,
@@ -113,6 +116,7 @@ data class DetailsState(
     val selectedAppLabel: String? = null,
     val reviewSummary: RatingSummaryUi? = null,
     val topReviews: ImmutableList<ReviewUi> = persistentListOf(),
+    val seedColorsEnabled: Boolean = true,
 ) {
     val isDownloading: Boolean
         get() = downloadStage == DownloadStage.DOWNLOADING

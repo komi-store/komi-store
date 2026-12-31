@@ -7,6 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -34,15 +35,21 @@ object ProxyManager {
     const val REASON_MIRROR_CHANGED = "mirrorChanged"
     const val REASON_PROXY_BOOTSTRAP = "proxyBootstrap"
     private const val DEFAULT_ROUTE_PLAN_READY_TIMEOUT_MS = 3_000L
+    private const val DEGRADED_ROUTE_TTL_MS = 60_000L
+    private const val NANOS_PER_MILLI = 1_000_000L
+    private const val MIN_DEGRADED_TTL_MS = 1_000L
 
-    private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig>> =
-        ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig>(ProxyConfig.System) }
+    // Null until the saved proxy has loaded. Nothing saved loads as System.
+    private val flows: Map<ProxyScope, MutableStateFlow<ProxyConfig?>> =
+        ProxyScope.entries.associateWith { MutableStateFlow<ProxyConfig?>(null) }
 
     private val _routePlanFlow = MutableStateFlow(RoutePlanSnapshot())
     val routePlanFlow: StateFlow<RoutePlanSnapshot> = _routePlanFlow.asStateFlow()
     private val routePlanSeededState = MutableStateFlow(false)
 
+    // Process-memory only (zero persistence): evicted on structured network changes or route failure.
     private val stickyRouteByKind = ConcurrentHashMap<TrafficKind, String>()
+    private val degradedRoutesByKind = ConcurrentHashMap<TrafficKind, ConcurrentHashMap<String, Long>>()
 
     private val networkChangeSignalState = MutableStateFlow(0L)
     internal val networkChangeSignal: StateFlow<Long> = networkChangeSignalState.asStateFlow()
@@ -59,11 +66,13 @@ object ProxyManager {
     @Volatile private var seedJob: Job? = null
 
     data class TestSnapshot(
-        val proxyConfigs: Map<ProxyScope, ProxyConfig>,
+        val proxyConfigs: Map<ProxyScope, ProxyConfig?>,
         val routePlan: RoutePlanSnapshot,
     )
 
-    fun configFlow(scope: ProxyScope): StateFlow<ProxyConfig> = flows.getValue(scope).asStateFlow()
+    fun configFlow(scope: ProxyScope): StateFlow<ProxyConfig?> = flows.getValue(scope).asStateFlow()
+
+    fun currentConfig(scope: ProxyScope): ProxyConfig = flows.getValue(scope).value ?: ProxyConfig.System
 
     fun bootstrap(
         repository: ProxyRepository,
@@ -75,17 +84,20 @@ object ProxyManager {
                 if (seedJob != null) return@withLock
                 val job =
                     launch {
-                        val persisted =
-                            ProxyScope.entries.associateWith { scope ->
-                                runCatching { repository.getProxyConfig(scope).first() }.getOrNull()
-                            }
                         var changed = false
                         ProxyScope.entries.forEach { scope ->
-                            val cfg = persisted[scope] ?: return@forEach
+                            val cfg =
+                                repository
+                                    .getProxyConfig(scope)
+                                    .catch { emit(ProxyConfig.System) }
+                                    .first()
                             val flow = flows.getValue(scope)
-                            if (flow.value != cfg) {
+                            val previous = flow.value
+                            if (previous != cfg) {
                                 flow.value = cfg
-                                changed = true
+                                if (previous != null || cfg != ProxyConfig.System) {
+                                    changed = true
+                                }
                             }
                         }
                         if (changed) bumpNetworkChangeSignal(REASON_PROXY_BOOTSTRAP)
@@ -95,8 +107,6 @@ object ProxyManager {
             }
         }
     }
-
-    fun currentConfig(scope: ProxyScope): ProxyConfig = flows.getValue(scope).value
 
     fun setConfig(
         scope: ProxyScope,
@@ -119,6 +129,7 @@ object ProxyManager {
             kind = kind,
             gateway = gateway,
             stickyRouteId = stickyRouteByKind[kind],
+            degradedRouteIds = activeDegradedRouteIds(kind),
         )
 
     fun isDirectAllowed(
@@ -136,6 +147,17 @@ object ProxyManager {
         routeId: String,
     ) {
         stickyRouteByKind[kind] = routeId
+        degradedRoutesByKind[kind]?.remove(routeId)
+    }
+
+    fun markRouteDegraded(
+        kind: TrafficKind,
+        routeId: String,
+        ttlMs: Long = DEGRADED_ROUTE_TTL_MS,
+    ) {
+        stickyRouteByKind.remove(kind, routeId)
+        val untilMs = System.nanoTime() / NANOS_PER_MILLI + ttlMs.coerceAtLeast(MIN_DEGRADED_TTL_MS)
+        degradedRoutesByKind.computeIfAbsent(kind) { ConcurrentHashMap() }[routeId] = untilMs
     }
 
     fun clearStickyRoute(
@@ -147,6 +169,27 @@ object ProxyManager {
         } else {
             stickyRouteByKind.remove(kind, expectedRouteId)
         }
+    }
+
+    fun clearAllStickyRoutes() {
+        stickyRouteByKind.clear()
+        degradedRoutesByKind.clear()
+    }
+
+    private fun activeDegradedRouteIds(kind: TrafficKind): Set<String> {
+        val bucket = degradedRoutesByKind[kind]?.takeIf { it.isNotEmpty() } ?: return emptySet()
+        val nowMs = System.nanoTime() / NANOS_PER_MILLI
+        val active = LinkedHashSet<String>()
+        val iterator = bucket.entries.iterator()
+        while (iterator.hasNext()) {
+            val (routeId, untilMs) = iterator.next()
+            if (nowMs < untilMs) {
+                active.add(routeId)
+            } else {
+                iterator.remove()
+            }
+        }
+        return active
     }
 
     internal fun stickyRouteId(kind: TrafficKind): String? = stickyRouteByKind[kind]
@@ -167,7 +210,7 @@ object ProxyManager {
         val routingChanged = previous.routingSignature() != snapshot.routingSignature()
         _routePlanFlow.value = snapshot
         if (routingChanged) {
-            stickyRouteByKind.clear()
+            clearAllStickyRoutes()
         }
         routePlanSeededState.value = true
         if (routingChanged) {
@@ -177,7 +220,7 @@ object ProxyManager {
 
     internal fun captureTestSnapshot(): TestSnapshot =
         TestSnapshot(
-            proxyConfigs = ProxyScope.entries.associateWith { currentConfig(it) },
+            proxyConfigs = ProxyScope.entries.associateWith { flows.getValue(it).value },
             routePlan = _routePlanFlow.value,
         )
 
@@ -186,11 +229,10 @@ object ProxyManager {
         mirrorCollectorJob = null
         routePlanSeededState.value = false
         ProxyScope.entries.forEach { scope ->
-            val target = snapshot.proxyConfigs[scope] ?: ProxyConfig.System
-            flows.getValue(scope).value = target
+            flows.getValue(scope).value = snapshot.proxyConfigs[scope]
         }
         _routePlanFlow.value = snapshot.routePlan
-        stickyRouteByKind.clear()
+        clearAllStickyRoutes()
     }
 
     private fun bumpNetworkChangeSignal(reason: String) {
@@ -223,12 +265,14 @@ object ProxyManager {
                     repository.observeCatalog(),
                     repository.observeCustomTemplate(),
                     repository.observeMeasuredLatencies(),
-                ) { pref, catalog, customTemplate, measuredLatencies ->
+                    repository.observePreferredFirstId(),
+                ) { pref, catalog, customTemplate, measuredLatencies, preferredFirstId ->
                     RoutePlanSnapshot(
                         preference = pref,
                         catalog = catalog.ifEmpty { BundledMirrors.ALL },
                         customTemplate = customTemplate,
                         measuredLatencies = measuredLatencies,
+                        preferredFirstId = preferredFirstId,
                     )
                 }.collect { plan ->
                     if (currentCoroutineContext().isActive) {

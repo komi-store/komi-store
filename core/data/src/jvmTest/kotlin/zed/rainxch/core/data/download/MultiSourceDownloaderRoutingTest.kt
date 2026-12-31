@@ -62,7 +62,9 @@ class MultiSourceDownloaderRoutingTest {
             val dir = Files.createTempDirectory("multi-pinned-test").toFile()
             val saved = ProxyManager.captureTestSnapshot()
             try {
-                ProxyManager.setRoutePlan(RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top")))
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true)),
+                )
                 val attemptedUrls = mutableListOf<String>()
                 val reporter = RecordingDiagnosticReporter()
                 val executor =
@@ -366,6 +368,7 @@ private class ExecutorBackedRoutedDownloader(
         isMirrorAttempt: Boolean,
         forceCloseConnection: Boolean,
         attemptSink: DownloadAttemptSink?,
+        hasNextRoute: Boolean,
     ): Flow<DownloadProgress> =
         channelFlow {
             executor.executeDownload(
@@ -380,6 +383,7 @@ private class ExecutorBackedRoutedDownloader(
                         forceCloseConnection = forceCloseConnection,
                         identity = identity,
                         attemptSink = attemptSink,
+                        hasNextRoute = hasNextRoute,
                     ),
                 isCancelled = { false },
                 registerCall = {},

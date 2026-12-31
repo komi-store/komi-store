@@ -1,11 +1,15 @@
 package zed.rainxch.core.presentation.components.markdown
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -16,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.network.NetworkHeaders
@@ -28,6 +33,8 @@ import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.model.ImageWidth
 import com.mikepenz.markdown.model.PlaceholderConfig
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.domain.network.ALLOW_OVERSIZE_IMAGE_HEADER
+import zed.rainxch.core.domain.network.DEFAULT_MAX_MEDIA_IMAGE_BYTES
 import zed.rainxch.core.domain.scheduling.SCENE_TICKET_HEADER
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.locals.LocalSceneTicket
@@ -49,36 +56,45 @@ class MarkdownImageTransformer : ImageTransformer {
         val context = LocalPlatformContext.current
         val density = LocalDensity.current
         val sceneTicket = LocalSceneTicket.current
+        val knownOversizedUrls by OversizedMarkdownImageRegistry.knownOversizedUrls.collectAsState()
+        val approvedUrls by OversizedMarkdownImageRegistry.approvedUrls.collectAsState()
+        val allowOversize = parsed.cleanUrl in approvedUrls
+        val blockUnapprovedOversize = parsed.cleanUrl in knownOversizedUrls && !allowOversize
         val widthPx = parsed.widthDp?.let { with(density) { it.dp.roundToPx() } }
         val heightPx = parsed.heightDp?.let { with(density) { it.dp.roundToPx() } }
         val isCompact =
             parsed.isAvatarHost ||
                 (parsed.widthDp != null && parsed.widthDp <= COMPACT_IMAGE_MAX_DP)
         val request =
-            remember(parsed.cleanUrl, widthPx, heightPx, isCompact, sceneTicket, context) {
-                ImageRequest
-                    .Builder(context)
-                    .data(parsed.cleanUrl)
-                    .httpHeaders(buildMarkdownImageHeaders(sceneTicket))
-                    .apply {
-                        if (widthPx != null && heightPx != null) {
-                            size(widthPx, heightPx)
-                        } else if (widthPx != null) {
-                            size(widthPx, MAX_BITMAP_DIMENSION_PX)
-                        } else if (heightPx != null) {
-                            size(MAX_BITMAP_DIMENSION_PX, heightPx)
-                        } else {
-                            size(MAX_BITMAP_DIMENSION_PX)
-                        }
-                        if (isCompact) crossfade(false) else crossfade(DEFAULT_CROSSFADE_MS)
-                    }.memoryCacheKey(parsed.cleanUrl)
-                    .diskCacheKey(parsed.cleanUrl)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .build()
+            remember(
+                parsed.cleanUrl,
+                widthPx,
+                heightPx,
+                isCompact,
+                sceneTicket,
+                context,
+                allowOversize,
+                blockUnapprovedOversize,
+            ) {
+                buildMarkdownImageRequest(
+                    context = context,
+                    cleanUrl = parsed.cleanUrl,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    isCompact = isCompact,
+                    sceneTicket = sceneTicket,
+                    allowOversize = allowOversize,
+                    blockUnapprovedOversize = blockUnapprovedOversize,
+                )
             }
 
         val painter = rememberAsyncImagePainter(model = request)
+        val painterState by painter.state.collectAsState()
+        LaunchedEffect(painterState, parsed.cleanUrl) {
+            val errorState = painterState as? AsyncImagePainter.State.Error ?: return@LaunchedEffect
+            val oversize = findOversizeException(errorState.result.throwable) ?: return@LaunchedEffect
+            OversizedMarkdownImageRegistry.markOversized(parsed.cleanUrl, oversize.bytesObserved)
+        }
         val inlineModifier = modifierForParsedImage(parsed)
         return ImageData(
             painter = painter,
@@ -137,7 +153,7 @@ class MarkdownImageTransformer : ImageTransformer {
             "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 
         const val MAX_BITMAP_DIMENSION_PX = 2048
-        const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
+        const val MAX_IMAGE_BYTES = DEFAULT_MAX_MEDIA_IMAGE_BYTES
 
         private const val DEFAULT_CROSSFADE_MS = 150
         private const val COMPACT_IMAGE_MAX_DP = 128
@@ -145,8 +161,6 @@ class MarkdownImageTransformer : ImageTransformer {
         private const val BADGE_DEFAULT_HEIGHT_SP = 32f
         private const val BADGE_MAX_HEIGHT_DP = 40
         private const val BADGE_MAX_WIDTH_DP = 220
-        private const val RASTER_MAX_HEIGHT_DP = 320
-        private const val RASTER_MAX_WIDTH_DP = 480
         private const val AVATAR_HOST = "avatars.githubusercontent.com"
         private const val MAX_DIMENSION_DP = 4096
 
@@ -161,7 +175,10 @@ class MarkdownImageTransformer : ImageTransformer {
                 "badge.fury.io",
             )
 
-        internal fun buildMarkdownImageHeaders(sceneTicket: SceneTicket?): NetworkHeaders =
+        internal fun buildMarkdownImageHeaders(
+            sceneTicket: SceneTicket?,
+            allowOversize: Boolean = false,
+        ): NetworkHeaders =
             NetworkHeaders
                 .Builder()
                 .add("User-Agent", BROWSER_UA)
@@ -170,7 +187,42 @@ class MarkdownImageTransformer : ImageTransformer {
                     if (sceneTicket != null) {
                         set(SCENE_TICKET_HEADER, sceneTicket.toHeaderValue())
                     }
+                    if (allowOversize) {
+                        set(ALLOW_OVERSIZE_IMAGE_HEADER, "1")
+                    }
                 }.build()
+
+        @Suppress("LongParameterList")
+        private fun buildMarkdownImageRequest(
+            context: coil3.PlatformContext,
+            cleanUrl: String,
+            widthPx: Int?,
+            heightPx: Int?,
+            isCompact: Boolean,
+            sceneTicket: SceneTicket?,
+            allowOversize: Boolean,
+            blockUnapprovedOversize: Boolean,
+        ): ImageRequest =
+            ImageRequest
+                .Builder(context)
+                .data(cleanUrl)
+                .httpHeaders(buildMarkdownImageHeaders(sceneTicket, allowOversize = allowOversize))
+                .apply {
+                    when {
+                        widthPx != null && heightPx != null -> size(widthPx, heightPx)
+                        widthPx != null -> size(widthPx, MAX_BITMAP_DIMENSION_PX)
+                        heightPx != null -> size(MAX_BITMAP_DIMENSION_PX, heightPx)
+                        else -> size(MAX_BITMAP_DIMENSION_PX)
+                    }
+                    if (isCompact) crossfade(false) else crossfade(DEFAULT_CROSSFADE_MS)
+                    if (blockUnapprovedOversize) {
+                        networkCachePolicy(CachePolicy.DISABLED)
+                    }
+                }.memoryCacheKey(cleanUrl)
+                .diskCacheKey(cleanUrl)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
 
         private const val GROUP_WH_WIDTH = 2
         private const val GROUP_WH_HEIGHT = 3
@@ -245,22 +297,18 @@ class MarkdownImageTransformer : ImageTransformer {
                 "/bestpractices/" in pathOnly
         }
 
-        private fun modifierForParsedImage(parsed: ParsedMarkdownImageUrl): Modifier =
+        internal fun modifierForParsedImage(parsed: ParsedMarkdownImageUrl): Modifier =
             when {
                 parsed.widthDp != null && parsed.heightDp != null -> {
                     Modifier.size(parsed.widthDp.dp, parsed.heightDp.dp)
                 }
 
                 parsed.widthDp != null -> {
-                    Modifier
-                        .width(parsed.widthDp.dp)
-                        .heightIn(max = RASTER_MAX_HEIGHT_DP.dp)
+                    Modifier.width(parsed.widthDp.dp)
                 }
 
                 parsed.heightDp != null -> {
-                    Modifier
-                        .height(parsed.heightDp.dp)
-                        .widthIn(max = RASTER_MAX_WIDTH_DP.dp)
+                    Modifier.height(parsed.heightDp.dp)
                 }
 
                 parsed.isBadgeLike -> {
@@ -270,13 +318,11 @@ class MarkdownImageTransformer : ImageTransformer {
                 }
 
                 else -> {
-                    Modifier
-                        .heightIn(max = RASTER_MAX_HEIGHT_DP.dp)
-                        .widthIn(max = RASTER_MAX_WIDTH_DP.dp)
+                    Modifier.fillMaxWidth()
                 }
             }
 
-        private fun computeScaledPlaceholderSp(
+        internal fun computeScaledPlaceholderSp(
             density: Density,
             containerSize: Size,
             imageSize: Size,
@@ -287,17 +333,9 @@ class MarkdownImageTransformer : ImageTransformer {
                         containerSize.isUnspecified || containerSize.width <= 0f -> imageSize.width
                         else -> containerSize.width
                     }
-                val initialWidth = minOf(imageSize.width, containerWidthPx)
+                val targetWidth = minOf(imageSize.width, containerWidthPx)
                 val ratio = imageSize.height / imageSize.width.coerceAtLeast(1f)
-                val rawHeight = initialWidth * ratio
-                val maxHeightPx = RASTER_MAX_HEIGHT_DP.dp.toPx()
-                val targetHeight = rawHeight.coerceAtMost(maxHeightPx)
-                val targetWidth =
-                    if (rawHeight > maxHeightPx && ratio > 0f) {
-                        targetHeight / ratio
-                    } else {
-                        initialWidth
-                    }
+                val targetHeight = targetWidth * ratio
                 targetWidth.toSp().value to targetHeight.toSp().value
             }
     }

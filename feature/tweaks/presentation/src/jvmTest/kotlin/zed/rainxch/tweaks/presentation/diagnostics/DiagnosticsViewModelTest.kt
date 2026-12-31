@@ -210,6 +210,8 @@ class DiagnosticsViewModelTest {
     }
 
     private object NoopShareManager : ShareManager {
+        override val canPickDirectory: Boolean = false
+
         override fun shareText(text: String) = Unit
 
         override fun shareFile(
@@ -222,9 +224,16 @@ class DiagnosticsViewModelTest {
             mimeType: String,
             onResult: (String?) -> Unit,
         ) = Unit
+
+        override fun pickDirectory(
+            title: String,
+            onResult: (String?) -> Unit,
+        ) = onResult(null)
     }
 
     private class RecordingShareManager : ShareManager {
+        override val canPickDirectory: Boolean = false
+
         @Volatile var sharedContent: String? = null
 
         override fun shareText(text: String) = Unit
@@ -241,5 +250,10 @@ class DiagnosticsViewModelTest {
             mimeType: String,
             onResult: (String?) -> Unit,
         ) = Unit
+
+        override fun pickDirectory(
+            title: String,
+            onResult: (String?) -> Unit,
+        ) = onResult(null)
     }
 }

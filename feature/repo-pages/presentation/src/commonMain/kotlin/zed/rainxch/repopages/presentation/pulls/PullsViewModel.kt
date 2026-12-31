@@ -11,8 +11,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -27,6 +31,7 @@ import zed.rainxch.repopages.domain.repository.RepoPagesRepository
 class PullsViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: RepoPagesRepository,
+    private val userSessionRepository: UserSessionRepository? = null,
 ) : ViewModel() {
     internal constructor(
         owner: String,
@@ -53,6 +58,18 @@ class PullsViewModel(
 
     init {
         load(IssueState.OPEN)
+        userSessionRepository?.let { session ->
+            viewModelScope.launch {
+                session
+                    .isUserLoggedIn()
+                    .distinctUntilChanged()
+                    .collect { loggedIn ->
+                        if (loggedIn && _state.value.isAuthRequired) {
+                            load(_state.value.filter)
+                        }
+                    }
+            }
+        }
     }
 
     fun onAction(action: PullsAction) {
@@ -89,6 +106,7 @@ class PullsViewModel(
                 page = 1,
                 endReached = false,
                 errorMessage = null,
+                isAuthRequired = false,
             )
         }
         loadJob = loadPage(filter, page = 1, append = false, generation = generation)
@@ -102,7 +120,11 @@ class PullsViewModel(
     ): Job =
         sceneScope.launch {
             _state.update {
-                if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true, errorMessage = null)
+                if (append) {
+                    it.copy(isLoadingMore = true)
+                } else {
+                    it.copy(isLoading = true, errorMessage = null, isAuthRequired = false)
+                }
             }
             val response = repository.getPullRequests(owner, repo, filter, page)
             response
@@ -117,16 +139,19 @@ class PullsViewModel(
                             page = page,
                             endReached = newPulls.size < PER_PAGE,
                             errorMessage = null,
+                            isAuthRequired = false,
                         )
                     }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (generation != requestGeneration) return@onFailure
+                    val authRequired = e is GatewayAccessDeniedException && e.notice == GatewayAccessNotice.AuthRequired
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
                             errorMessage = e.toUserMessage(Res.string.failed_to_load),
+                            isAuthRequired = authRequired,
                         )
                     }
                 }

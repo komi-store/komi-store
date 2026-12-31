@@ -50,6 +50,7 @@ internal class FakeInstalledAppsRepository(
     val discardedParks = mutableListOf<String>()
     val parked = CompletableDeferred<Unit>()
     var pendingPathVersion: String? = null
+    var pendingAssetName: String? = null
     var failAwaitingInstall: Exception? = null
 
     override suspend fun resolveTrackedRelease(packageName: String): ResolvedRelease? {
@@ -82,6 +83,7 @@ internal class FakeInstalledAppsRepository(
                 versionCode = versionCode,
             )
         pendingPathVersion = version
+        pendingAssetName = assetName
         parked.complete(Unit)
     }
 
@@ -93,6 +95,7 @@ internal class FakeInstalledAppsRepository(
     ) {
         pendingInstallFilePathWrites += path
         pendingPathVersion = version
+        pendingAssetName = assetName
     }
 
     override suspend fun discardParkedInstall(

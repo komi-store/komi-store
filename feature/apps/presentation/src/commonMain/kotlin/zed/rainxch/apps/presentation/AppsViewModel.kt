@@ -57,16 +57,20 @@ import zed.rainxch.apps.presentation.res.apps_remove_from_library_success
 import zed.rainxch.core.domain.helpers.ShareManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.model.installation.ApkInstallGate
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
+import zed.rainxch.core.domain.model.installation.UpdateMismatch
 import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
+import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
@@ -209,6 +213,7 @@ class AppsViewModel(
     }
 
     private val initialSyncInFlight = MutableStateFlow(true)
+    private val recheckPendingPackages = MutableStateFlow<Set<String>>(emptySet())
 
     private val _state = MutableStateFlow(AppsState(isLoading = true))
 
@@ -393,9 +398,14 @@ class AppsViewModel(
                     tweaksRepository.getAppsSortRule(),
                     initialSyncInFlight,
                     TimeZoneChangeSignal.revision,
-                ) { apps, sortStored, syncInFlight, _ ->
-                    Triple(apps, AppSortRule.fromName(sortStored), syncInFlight)
-                }.collect { (apps, sortRule, syncInFlight) ->
+                    recheckPendingPackages,
+                ) { apps, sortStored, syncInFlight, _, pendingRechecks ->
+                    AppsFeedSnapshot(apps, AppSortRule.fromName(sortStored), syncInFlight, pendingRechecks)
+                }.collect { snapshot ->
+                    val apps = snapshot.apps
+                    val sortRule = snapshot.sortRule
+                    val syncInFlight = snapshot.syncInFlight
+                    val pendingRechecks = snapshot.pendingRechecks
                     val existingByPkg = _state.value.apps.associateBy { it.installedApp.packageName }
                     val appItems =
                         apps
@@ -406,6 +416,7 @@ class AppsViewModel(
                                     updateState = existing?.updateState ?: UpdateState.Idle,
                                     downloadProgress = existing?.downloadProgress,
                                     error = existing?.error,
+                                    isRecheckPending = app.packageName in pendingRechecks,
                                 )
                             }.toImmutableList()
 
@@ -415,6 +426,7 @@ class AppsViewModel(
                             sortRule = sortRule,
                             isLoading = apps.isEmpty() && syncInFlight,
                             updateAllButtonEnabled = appItems.any { item -> item.installedApp.hasActualUpdate },
+                            recheckPendingPackages = pendingRechecks.toImmutableSet(),
                         )
                     }
 
@@ -500,6 +512,9 @@ class AppsViewModel(
                 when (outcome) {
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
+                        if (summary.failed == 0) {
+                            recheckPendingPackages.value = emptySet()
+                        }
                         logger.info(
                             "Library update check: ${summary.total} checked, ${summary.updated} updates, " +
                                 "${summary.failed} failed, ${summary.cancelled} cancelled",
@@ -542,6 +557,9 @@ class AppsViewModel(
                 when (outcome) {
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
+                        if (summary.failed == 0) {
+                            recheckPendingPackages.value = emptySet()
+                        }
                         logger.info(
                             "Library refresh: ${summary.total} checked, ${summary.updated} updates, " +
                                 "${summary.failed} failed, ${summary.cancelled} cancelled",
@@ -870,6 +888,10 @@ class AppsViewModel(
                 togglePreReleases(action.packageName, action.enabled)
             }
 
+            is AppsAction.OnToggleDetectRebuilds -> {
+                toggleDetectRebuilds(action.packageName, action.enabled)
+            }
+
             is AppsAction.OnToggleUpdateCheck -> {
                 toggleUpdateCheck(action.packageName, action.enabled)
             }
@@ -1040,12 +1062,50 @@ class AppsViewModel(
                     demand = TaskDemand.ForegroundNeeded,
                     userInitiated = true,
                 )
+                syncRecheckPendingFromLastResult(packageName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                markRecheckPending(packageName)
                 logger.error("Failed to toggle pre-releases for $packageName: ${e.message}")
             }
         }
+    }
+
+    private fun toggleDetectRebuilds(
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        viewModelScope.launch {
+            try {
+                installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
+                syncRecheckPendingFromLastResult(packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                markRecheckPending(packageName)
+                logger.error("Failed to toggle rebuild detection for $packageName: ${e.message}")
+            }
+        }
+    }
+
+    private suspend fun syncRecheckPendingFromLastResult(packageName: String) {
+        val result =
+            runCatching { installedAppsRepository.getUpdateCheckResult(packageName) }
+                .getOrNull()
+        when {
+            result == null -> Unit
+            result.availability is UpdateAvailability.Unknown -> markRecheckPending(packageName)
+            else -> clearRecheckPending(packageName)
+        }
+    }
+
+    private fun markRecheckPending(packageName: String) {
+        recheckPendingPackages.update { it + packageName }
+    }
+
+    private fun clearRecheckPending(packageName: String) {
+        recheckPendingPackages.update { it - packageName }
     }
 
     private fun toggleUpdateCheck(
@@ -1288,6 +1348,7 @@ class AppsViewModel(
                     packageName = app.packageName,
                     variant = variant,
                 )
+                syncRecheckPendingFromLastResult(app.packageName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1338,6 +1399,7 @@ class AppsViewModel(
                     regex = draftFilter.takeIf { it.isNotEmpty() },
                     fallbackToOlderReleases = draftFallback,
                 )
+                syncRecheckPendingFromLastResult(app.packageName)
                 _state.update {
                     it.copy(
                         advancedSettingsApp = null,
@@ -1420,6 +1482,13 @@ class AppsViewModel(
     private class NoReleaseFoundException(
         appName: String,
     ) : IllegalStateException("No release found for $appName")
+
+    private data class AppsFeedSnapshot(
+        val apps: List<InstalledApp>,
+        val sortRule: AppSortRule,
+        val syncInFlight: Boolean,
+        val pendingRechecks: Set<String>,
+    )
 
     private data class UpdateTarget(
         val tag: String,
@@ -2206,11 +2275,40 @@ class AppsViewModel(
 
     private suspend fun installParked(app: InstalledAppUi) {
         updateAppState(app.packageName, UpdateState.Installing)
+        val filePath =
+            downloadOrchestrator.downloads.value[app.packageName]?.filePath
+                ?: app.pendingInstallFilePath
+        if (filePath != null) {
+            val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(filePath)
+            if (blockIfMismatched(app, filePath, apkInfo)) return
+        }
         val outcome = downloadOrchestrator.installPending(app.packageName)
         updateAppState(
             app.packageName,
             if (outcome == null) UpdateState.Error("Install failed") else UpdateState.Idle,
         )
+    }
+
+    private suspend fun blockIfMismatched(
+        app: InstalledAppUi,
+        filePath: String,
+        apkInfo: ApkPackageInfo?,
+    ): Boolean {
+        val tracked = installedAppsRepository.getAppByPackage(app.packageName) ?: app.toDomain()
+        val mismatch = apkInfo?.let { tracked.mismatchWith(it) } ?: return false
+        val message =
+            when (mismatch) {
+                is UpdateMismatch.PackageName -> getString(Res.string.update_package_mismatch, mismatch.found, app.packageName)
+                UpdateMismatch.SigningKey -> getString(Res.string.update_signing_key_mismatch)
+            }
+        logger.warn("Update blocked for ${app.packageName}: $mismatch")
+        downloadOrchestrator.discard(app.packageName)
+        installedAppsRepository.discardParkedInstall(app.packageName, filePath)
+        installedAppsRepository.updatePendingStatus(app.packageName, false)
+        // Last, because dropping the orchestrator entry resets the row to Idle.
+        updateAppState(app.packageName, UpdateState.Error(message))
+        _events.send(AppsEvent.ShowError(message))
+        return true
     }
 
     private fun redownloadPendingApp(app: InstalledAppUi) {
@@ -2499,6 +2597,7 @@ class AppsViewModel(
                         repoUrl = "",
                         repoValidationError = null,
                         fetchedRepoInfo = null,
+                        linkSelectedAsset = null,
                         linkSuggestions = persistentListOf(),
                         linkSearchError = null,
                         linkSearchLoading = false,
@@ -2633,7 +2732,7 @@ class AppsViewModel(
                     zed.rainxch.core.domain.utils.RepositoryUrlParser
                         .parse(url, customHosts)
                 if (parsedRef == null) {
-                    _state.update { it.copy(repoValidationError = getString(Res.string.invalid_github_url)) }
+                    _state.update { it.linkValidationFailed(getString(Res.string.invalid_github_url)) }
                     return@launch
                 }
 
@@ -2657,13 +2756,7 @@ class AppsViewModel(
 
                     val repoInfo = appsRepository.fetchRepoInfo(owner, repo, sourceHost)
                     if (repoInfo == null) {
-                        _state.update {
-                            it.copy(
-                                isValidatingRepo = false,
-                                linkValidationStatus = null,
-                                repoValidationError = getString(Res.string.repo_not_found, owner, repo),
-                            )
-                        }
+                        _state.update { it.linkValidationFailed(getString(Res.string.repo_not_found, owner, repo)) }
                         return@launch
                     }
 
@@ -2684,6 +2777,7 @@ class AppsViewModel(
                             throw e
                         } catch (e: Exception) {
                             logger.debug("Could not fetch release for validation: ${e.message}")
+                            _state.update { it.linkValidationFailed(getString(Res.string.external_import_error_link_failed)) }
                             return@launch
                         }
 
@@ -2757,24 +2851,12 @@ class AppsViewModel(
                         )
                     }
                 } catch (_: RateLimitException) {
-                    _state.update {
-                        it.copy(
-                            isValidatingRepo = false,
-                            linkValidationStatus = null,
-                            repoValidationError = getString(Res.string.rate_limit_try_again),
-                        )
-                    }
+                    _state.update { it.linkValidationFailed(getString(Res.string.rate_limit_try_again)) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    logger.error("Failed to link app: ${e.message}")
-                    _state.update {
-                        it.copy(
-                            isValidatingRepo = false,
-                            linkValidationStatus = null,
-                            repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),
-                        )
-                    }
+                    logger.error("Failed to link app", e)
+                    _state.update { it.linkValidationFailed(getString(Res.string.external_import_error_link_failed)) }
                 }
             }
     }
@@ -2835,6 +2917,7 @@ class AppsViewModel(
                 logger.error("Failed to link app: ${e.message}")
                 _state.update {
                     it.copy(
+                        linkSelectedAsset = null,
                         linkDownloadProgress = null,
                         linkValidationStatus = null,
                         repoValidationError = getString(Res.string.failed_to_link, e.message ?: ""),

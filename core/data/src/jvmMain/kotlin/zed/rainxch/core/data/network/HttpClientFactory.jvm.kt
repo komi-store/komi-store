@@ -16,6 +16,7 @@ actual fun createPlatformHttpClient(
     proxyConfig: ProxyConfig,
     maxRequests: Int?,
     maxRequestsPerHost: Int?,
+    @Suppress("UNUSED_PARAMETER") trustUserCertificates: Boolean,
 ): HttpClient =
     HttpClient(OkHttp) {
         engine {

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.repository.CacheRepository
@@ -30,4 +31,7 @@ class CacheRepositoryImpl(
         refresh.emit(Unit)
         logger.debug("Cache cleared successfully")
     }
+
+    override suspend fun canSaveArchivesTo(path: String): Boolean =
+        withContext(Dispatchers.IO) { fileLocationsProvider.archivesDir(path) == path }
 }

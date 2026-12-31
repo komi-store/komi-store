@@ -57,6 +57,7 @@ fun IssuesRoot(
     onNavigateBack: () -> Unit,
     onOpenIssue: (issueNumber: Int) -> Unit,
     viewModel: IssuesViewModel,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
@@ -90,6 +91,7 @@ fun IssuesRoot(
     IssuesScreen(
         state = state,
         toastState = toastState,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 IssuesAction.OnBackClick -> onNavigateBack()
@@ -105,6 +107,7 @@ private fun IssuesScreen(
     state: IssuesUiState,
     toastState: KomiToastState,
     onAction: (IssuesAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -172,6 +175,8 @@ private fun IssuesScreen(
                         onRetry = {
                             onAction(IssuesAction.OnRetry)
                         },
+                        isAuthRequired = state.isAuthRequired,
+                        onSignIn = onNavigateToAuthentication,
                     )
                 }
 

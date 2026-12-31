@@ -132,6 +132,11 @@ sealed interface AppsAction {
         val enabled: Boolean,
     ) : AppsAction
 
+    data class OnToggleDetectRebuilds(
+        val packageName: String,
+        val enabled: Boolean,
+    ) : AppsAction
+
     data class OnToggleUpdateCheck(
         val packageName: String,
         val enabled: Boolean,

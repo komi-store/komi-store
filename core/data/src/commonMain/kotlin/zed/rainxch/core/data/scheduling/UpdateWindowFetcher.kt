@@ -22,6 +22,7 @@ internal data class RepoWindowTarget(
     val owner: String,
     val repo: String,
     val allowAnonGithubDirect: Boolean = false,
+    val directGithubOnly: Boolean = false,
 ) {
     companion object {
         fun fromApp(app: InstalledAppEntity): RepoWindowTarget =
@@ -52,13 +53,21 @@ internal sealed interface WindowFetchResult {
 // released before the loop advances to the next hop.
 internal interface UpdateWindowFetcher {
     fun routeFor(target: RepoWindowTarget): List<UpdateHop> =
-        if (target.sourceHost != null) {
-            listOf(UpdateHop(UpdateHopKind.Forgejo, target.sourceHost.trim().lowercase()))
-        } else {
-            listOf(
-                UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
-                UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST),
-            )
+        when {
+            target.sourceHost != null -> {
+                listOf(UpdateHop(UpdateHopKind.Forgejo, target.sourceHost.trim().lowercase()))
+            }
+
+            target.directGithubOnly -> {
+                listOf(UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST))
+            }
+
+            else -> {
+                listOf(
+                    UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
+                    UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST),
+                )
+            }
         }
 
     fun routeFor(app: InstalledAppEntity): List<UpdateHop> = routeFor(RepoWindowTarget.fromApp(app))

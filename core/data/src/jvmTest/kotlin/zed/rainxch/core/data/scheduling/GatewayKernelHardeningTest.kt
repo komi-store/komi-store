@@ -625,9 +625,9 @@ class GatewayKernelHardeningTest {
                     }
                 withTimeout(5_000L) { queued.await() }
 
-                // A 5s Retry-After clamps up to the 60s floor and must still warn on the real admission.
+                // An oversized Retry-After clamps down to the 15m cap and must still warn on the real admission.
                 rateLimit.updateRateLimit(
-                    RateLimitInfo(60, 0, 0L, "backend", retryAfterSeconds = 5L),
+                    RateLimitInfo(60, 0, 0L, "backend", retryAfterSeconds = 9_999L),
                 )
                 gateway.reevaluateWaiters()
 
@@ -638,7 +638,7 @@ class GatewayKernelHardeningTest {
                         .filterIsInstance<SchedulingFallbackEvent>()
                         .filter { it.fallbackKind == "RateLimitClamped" && it.stage == "network-admission" }
                 assertEquals(1, clamped.size)
-                assertEquals("belowMinFloor", clamped.single().detailCode)
+                assertEquals("aboveMaxCap", clamped.single().detailCode)
                 gateway.release(holder.lease)
             } finally {
                 scope.cancel()

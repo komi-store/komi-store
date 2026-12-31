@@ -172,9 +172,9 @@ class DownloadHostAndZombieLockTest {
                 delay(50L)
                 assertEquals(3, maxObserved.get(), "Orchestrator Semaphore must cap concurrent downloads at 3")
 
-                // Downgrade must preserve ExternalHandoff rather than mutating to Deferred.
+                // Downgrade parks an ExternalHandoff when the user leaves the screen instead of losing it.
                 orchestrator.downgradeToDeferred("pkg.0")
-                assertEquals(InstallPolicy.ExternalHandoff, orchestrator.downloads.value["pkg.0"]?.installPolicy)
+                assertEquals(InstallPolicy.DeferUntilUserAction, orchestrator.downloads.value["pkg.0"]?.installPolicy)
 
                 releaseGate.complete(Unit)
                 withTimeout(5_000L) {

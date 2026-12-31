@@ -568,6 +568,10 @@
     <string name="variant_picker_pinned_badge">固定中</string>
     <string name="assets_section_available">利用可能</string>
     <string name="assets_section_your_app">お使いのアプリ</string>
+    <string name="assets_section_archives">アーカイブ</string>
+    <string name="archive_save_action">アーカイブを保存</string>
+    <string name="archive_saved">%1$s に保存しました</string>
+    <string name="archive_save_failed">%1$s を保存できませんでした</string>
     <string name="variant_picker_open">バリアントを選択</string>
     <string name="variant_picker_open_filter">フィルターを調整</string>
     <string name="variant_first_pin_toast">今後のアップデートでは %1$s バリアントが優先されます。アプリ設定からいつでも変更できます。</string>
@@ -978,8 +982,9 @@
     <string name="starred_picker_cd_already_tracked">すでに追跡中</string>
     <string name="starred_picker_cd_latest">最新 %1$s</string>
     <string name="import_stars_title">ユーザー名でスター付きリポジトリをインポート</string>
-    <string name="import_stars_subtitle">任意のGitHubユーザー名を入力して、公開スター付きリポジトリを見てお気に入りに追加できます。サインイン不要。</string>
+    <string name="import_stars_subtitle">GitHub にサインインし、ユーザー名を入力してインストール可能なアプリがあるスター付きリポジトリを閲覧します。</string>
     <string name="import_stars_hint">GitHubユーザー名</string>
+    <string name="import_stars_user_not_found">この名前のGitHubユーザーは見つかりません。</string>
     <string name="import_stars_button">スター付きリポジトリを見る</string>
     <string name="import_stars_header_count">@%1$s · スター付きリポジトリ %2$d 件</string>
     <string name="import_stars_search_hint">オーナー / リポ / 説明を検索</string>
@@ -1052,6 +1057,8 @@
     <string name="apps_updates_banner_title_other">%1$d 件の更新があります</string>
     <string name="cd_back">戻る</string>
     <string name="cd_image">画像</string>
+    <string name="cd_markdown_quote">引用</string>
+    <string name="cd_markdown_code_block">コードブロック</string>
     <string name="common_see_all">すべて見る ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d 件のホスト</item>
@@ -1265,6 +1272,12 @@
     <string name="tweaks_sources_mirror_default">デフォルト（github.com）</string>
     <string name="tweaks_storage_downloaded_apks_body">更新を素早く再開できるよう、インストーラーを保持しています。</string>
     <string name="tweaks_storage_downloaded_apks_clear">消去</string>
+    <string name="tweaks_storage_download_dir_title">アーカイブの保存先フォルダー</string>
+    <string name="tweaks_storage_download_dir_default">ダウンロードフォルダー</string>
+    <string name="tweaks_storage_download_dir_pick">フォルダーを変更</string>
+    <string name="tweaks_storage_download_dir_pick_title">アーカイブの保存先フォルダーを選択</string>
+    <string name="tweaks_storage_download_dir_reset">デフォルトに戻す</string>
+    <string name="tweaks_storage_download_dir_unavailable">%1$s には保存できません。アーカイブはダウンロードフォルダーに保存されます。</string>
     <string name="tweaks_storage_downloaded_apks_title">ダウンロード済み APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">使用中: %1$s</string>
@@ -1468,6 +1481,8 @@
     <string name="repo_layout_title">リポジトリのレイアウト</string>
     <string name="repo_layout_list">リスト</string>
     <string name="repo_layout_grid">グリッド</string>
+    <string name="details_seed_colors_title">アプリアイコンの色を使う</string>
+    <string name="details_seed_colors_description">詳細ページのアクセントカラーをアプリアイコンまたは所有者のアバターから取得します</string>
     <string name="apps_tag_updates_ignored">更新を無視</string>
     <string name="apps_tag_skipped">%1$s をスキップ</string>
     <string name="apps_tag_asset_filter">アセットフィルター</string>
@@ -1629,4 +1644,18 @@
     <string name="mirror_measure_active_sub">現在のモードで許可された経路のみ計測します</string>
 
     <string name="gateway_escape_connection_settings">経路と接続設定</string>
+    <string name="apps_local_ahead_neutral">最新リリースより新しいバージョン</string>
+    <string name="apps_detect_rebuilds_in_release">同一バージョンの再ビルドを検出</string>
+    <string name="apps_rebuilt_same_version">再ビルド済み・同じバージョン</string>
+    <string name="apps_recheck_pending">再確認待ち</string>
+    <string name="mirror_pinned_only_this_mirror">このミラーのみ</string>
+    <string name="mirror_pinned_only_this_mirror_desc">このミラーが失敗しても GitHub 直接接続に切り替えません。</string>
+    <string name="tweaks_auto_update_default_title">バックグラウンド更新（既定のインストーラー）</string>
+    <string name="tweaks_auto_update_default_desc">Komi が管理するアプリの対象更新をバックグラウンドでインストールします。既定ではオフです。</string>
+    <string name="tweaks_auto_update_allow_metered_title">従量制ネットワークを許可</string>
+    <string name="tweaks_auto_update_allow_metered_desc">モバイルデータでのバックグラウンド更新を許可します。オフの場合は Wi-Fi のみです。</string>
+    <string name="markdown_oversized_image_title">大きな画像 (5 MB 超)</string>
+    <string name="markdown_oversized_image_title_with_size">大きな画像 (%1$s)</string>
+    <string name="markdown_oversized_image_action">タップして読み込む</string>
+    <string name="markdown_oversized_image_open_link">リンクを開く</string>
 </resources>

@@ -339,25 +339,19 @@ private object SameSlotJudge {
         if (isSameBoundAsset(bound, matched.asset, localProbe)) {
             return JudgeSignal.Veto(VetoKind.IDENTICAL_BYTES)
         }
-        val idsMonotonic = narrowed.batch.sourceProfile.idsAreMonotonic
         val sameRelease = bound.releaseId != null && matched.release.id == bound.releaseId
-        val bytesDiffer =
-            localProbe?.isSplitApk != true &&
-                JudgeEvidence.hasProvenDifferentBytes(narrowed, matched, bound, localProbe)
-        val sameReleaseAdvanced =
-            sameRelease && isSameReleaseTrackedRebuild(narrowed, matched, state, bound, localProbe, idsMonotonic)
-        val recreatedAdvanced =
-            !sameRelease &&
-                (
-                    isRecreatedReleaseRebuild(narrowed, matched, bound, localProbe, idsMonotonic) ||
-                        isFilenameRebuildAdvanced(matched, state, bound)
-                )
+        val earlierDifferentRelease =
+            !sameRelease && VersionMath.isPublishedAtAfter(bound.releasePublishedAt, matched.effectiveSortTimeIso)
         return when {
+            earlierDifferentRelease -> {
+                JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
+            }
+
             sameRelease && isSurvivingSiblingWithoutVersionAdvance(matched, state, bound) -> {
                 JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
             }
 
-            bytesDiffer || sameReleaseAdvanced || recreatedAdvanced -> {
+            hasBoundRollingAdvance(narrowed, matched, state, bound, localProbe, sameRelease) -> {
                 JudgeSignal.ProveUpdate(UpdateReason.VERSION_ADVANCED)
             }
 
@@ -369,6 +363,30 @@ private object SameSlotJudge {
                 JudgeSignal.Abstain
             }
         }
+    }
+
+    @Suppress("LongParameterList")
+    private fun hasBoundRollingAdvance(
+        narrowed: NarrowedContext,
+        matched: SelectedAssetMatch,
+        state: UpdateEvaluationInput,
+        bound: InstallBindingState.VerifiedBound,
+        localProbe: LocalProbeResult?,
+        sameRelease: Boolean,
+    ): Boolean {
+        val idsMonotonic = narrowed.batch.sourceProfile.idsAreMonotonic
+        val bytesDiffer =
+            localProbe?.isSplitApk != true &&
+                JudgeEvidence.hasProvenDifferentBytes(narrowed, matched, bound, localProbe)
+        val sameReleaseAdvanced =
+            sameRelease && isSameReleaseTrackedRebuild(narrowed, matched, state, bound, localProbe, idsMonotonic)
+        val recreatedAdvanced =
+            !sameRelease &&
+                (
+                    isRecreatedReleaseRebuild(narrowed, matched, bound, localProbe, idsMonotonic) ||
+                        isFilenameRebuildAdvanced(matched, state, bound)
+                )
+        return bytesDiffer || sameReleaseAdvanced || recreatedAdvanced
     }
 
     private fun shouldRequestLocalProbe(
@@ -442,20 +460,6 @@ private object SameSlotJudge {
         }
     }
 
-    private fun isSameBoundAsset(
-        bound: InstallBindingState.VerifiedBound,
-        asset: AssetCandidate,
-        localProbe: LocalProbeResult?,
-    ): Boolean {
-        if (localProbe?.bytesProvenDifferent == true) return false
-        val boundDigest = ArtifactDigest.canonical(bound.assetDigest)
-        val matchedDigest = asset.artifactDigest
-        return when {
-            boundDigest != null && matchedDigest != null -> boundDigest == matchedDigest
-            else -> bound.assetId != null && asset.id != null && bound.assetId == asset.id
-        }
-    }
-
     @Suppress("LongParameterList")
     private fun isSameReleaseTrackedRebuild(
         narrowed: NarrowedContext,
@@ -498,7 +502,8 @@ private object SameSlotJudge {
         localProbe: LocalProbeResult?,
         idsMonotonic: Boolean,
     ): Boolean {
-        if (!JudgeEvidence.hasProvenDifferentBytes(narrowed, matched, bound, localProbe)) return false
+        val timeRegressed = VersionMath.isPublishedAtAfter(bound.releasePublishedAt, matched.effectiveSortTimeIso)
+        if (timeRegressed || !JudgeEvidence.hasProvenDifferentBytes(narrowed, matched, bound, localProbe)) return false
         val releaseIdAdvanced =
             idsMonotonic &&
                 matched.release.id != null &&
@@ -528,6 +533,20 @@ private object SameSlotJudge {
                 storedSize = null,
             )
         return (order != null && order > 0) || (order != -1 && timeAdvanced && buildDiffers)
+    }
+}
+
+private fun isSameBoundAsset(
+    bound: InstallBindingState.VerifiedBound,
+    asset: AssetCandidate,
+    localProbe: LocalProbeResult?,
+): Boolean {
+    if (localProbe?.bytesProvenDifferent == true) return false
+    val boundDigest = ArtifactDigest.canonical(bound.assetDigest)
+    val matchedDigest = asset.artifactDigest
+    return when {
+        boundDigest != null && matchedDigest != null -> boundDigest == matchedDigest
+        else -> bound.assetId != null && asset.id != null && bound.assetId == asset.id
     }
 }
 

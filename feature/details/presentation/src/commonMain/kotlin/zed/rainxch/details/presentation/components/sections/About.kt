@@ -1,9 +1,9 @@
 package zed.rainxch.details.presentation.components.sections
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +27,9 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.MarkdownParser
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.buttons.KomiButton
+import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
+import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageWall
 import zed.rainxch.core.presentation.components.markdown.MarkdownRenderBlock
@@ -35,47 +39,28 @@ import zed.rainxch.core.presentation.components.markdown.rememberMarkdownTypogra
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.icons.outlined.Translate
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.utils.ProvideLanguageLinkInterceptor
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.about_this_app
+import zed.rainxch.githubstore.core.presentation.res.translation_card_title
 
 fun LazyListScope.about(
     readmeBlocks: ImmutableList<MarkdownRenderBlock>?,
     readmeLanguage: String?,
     readmeKey: String = "",
+    targetLanguageCode: String = "en",
     onTranslateLanguage: ((String) -> Unit)? = null,
     onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     item(key = "about_header") {
-        val colors = LocalPersonality.current.colors
         Spacer(Modifier.height(20.dp))
-
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                KomiText(
-                    text = stringResource(Res.string.about_this_app),
-                    role = KomiTextRole.SectionTitle,
-                    color = colors.onBackground,
-                )
-                readmeLanguage?.let {
-                    KomiText(
-                        text = it,
-                        role = KomiTextRole.Caption,
-                        color = colors.outline,
-                    )
-                }
-            }
-        }
+        AboutHeader(
+            readmeLanguage = readmeLanguage,
+            showTranslateButton = onTranslateLanguage != null && !readmeBlocks.isNullOrEmpty(),
+            onTranslateClick = { onTranslateLanguage?.invoke(targetLanguageCode) },
+        )
         Spacer(Modifier.height(8.dp))
     }
 
@@ -136,7 +121,7 @@ private fun RenderAboutBlock(block: MarkdownRenderBlock) {
         }
 
         is MarkdownRenderBlock.MarkdownText -> {
-            val isDark = isSystemInDarkTheme()
+            val isDark = LocalPersonality.current.colors.isDark
             val imageTransformer = remember { MarkdownImageTransformer() }
             val colors = rememberMarkdownColors()
             val typography = rememberMarkdownTypography()
@@ -157,6 +142,53 @@ private fun RenderAboutBlock(block: MarkdownRenderBlock) {
                 imageTransformer = imageTransformer,
                 components = components,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutHeader(
+    readmeLanguage: String?,
+    showTranslateButton: Boolean,
+    onTranslateClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalPersonality.current.colors
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            KomiText(
+                text = stringResource(Res.string.about_this_app),
+                role = KomiTextRole.SectionTitle,
+                color = colors.onBackground,
+            )
+            readmeLanguage?.let {
+                KomiText(
+                    text = it,
+                    role = KomiTextRole.Caption,
+                    color = colors.outline,
+                )
+            }
+        }
+        if (showTranslateButton) {
+            KomiButton(
+                onClick = onTranslateClick,
+                label = stringResource(Res.string.translation_card_title),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+                leadingIcon = Icons.Outlined.Translate,
             )
         }
     }

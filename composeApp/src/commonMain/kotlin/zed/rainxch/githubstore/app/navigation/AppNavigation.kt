@@ -159,6 +159,7 @@ fun AppNavigation(
                         },
                         rail = rail,
                         unreadAnnouncementsCount = announcementsUnreadCount,
+                        appsUpdateBadgeCount = appsState.apps.count { it.installedApp.hasActualUpdate },
                     )
                 }
 
@@ -277,7 +278,13 @@ fun AppNavigation(
                                                 args = args,
                                                 navController = navController,
                                                 onCrossNavToRepo = paneActions::selectDetail,
-                                                onClearPane = paneActions::clearDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -318,7 +325,13 @@ fun AppNavigation(
                                                 args = args,
                                                 navController = navController,
                                                 onCrossNavToRepo = paneActions::selectDetail,
-                                                onClearPane = paneActions::clearDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -421,7 +434,13 @@ fun AppNavigation(
                                                 args = detailArgs,
                                                 navController = navController,
                                                 onCrossNavToRepo = paneActions::selectDetail,
-                                                onClearPane = paneActions::clearDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -701,6 +720,9 @@ fun AppNavigation(
                                                 ),
                                             )
                                         },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                        },
                                         viewModel = issuesViewModel,
                                     )
                                 }
@@ -711,6 +733,9 @@ fun AppNavigation(
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = issueDetailViewModel.sceneTicket) {
                                     IssueDetailRoot(
                                         onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                        },
                                         viewModel = issueDetailViewModel,
                                     )
                                 }
@@ -721,6 +746,9 @@ fun AppNavigation(
                                 ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = securityViewModel.sceneTicket) {
                                     SecurityRoot(
                                         onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                        },
                                         viewModel = securityViewModel,
                                     )
                                 }
@@ -741,6 +769,9 @@ fun AppNavigation(
                                                     issueNumber = number,
                                                 ),
                                             )
+                                        },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
                                         },
                                         viewModel = pullsViewModel,
                                     )
@@ -791,13 +822,22 @@ fun AppNavigation(
                             composable<GithubStoreGraph.AuthenticationScreen> {
                                 AuthenticationRoot(
                                     onNavigateToHome = {
-                                        // Signing in to write a review goes back to it; the Reviews screen
-                                        // picks the session up and opens the composer it was asked for.
-                                        val fromReviews =
-                                            navController.previousBackStackEntry
-                                                ?.destination
-                                                ?.hasRoute<GithubStoreGraph.ReviewsScreen>() == true
-                                        if (fromReviews) {
+                                        val previous = navController.previousBackStackEntry?.destination
+                                        val returnToOrigin =
+                                            previous != null &&
+                                                (
+                                                    previous.hasRoute<GithubStoreGraph.ReviewsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.ImportStarsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.StarredReposScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.SearchScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.DetailsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.DeveloperProfileScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoIssuesScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoIssueDetailScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoPullsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoSecurityScreen>()
+                                                )
+                                        if (returnToOrigin) {
                                             navController.navigateUp()
                                         } else {
                                             navController.navigate(GithubStoreGraph.ExploreScreen) {
@@ -898,6 +938,9 @@ fun AppNavigation(
                                     ImportStarsRoot(
                                         viewModel = importStarsViewModel,
                                         onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                        },
                                         onNavigateToDetails = { repoId, owner, repo ->
                                             navController.navigate(
                                                 GithubStoreGraph.DetailsScreen(
@@ -1092,7 +1135,13 @@ fun AppNavigation(
                                                 args = detailArgs,
                                                 navController = navController,
                                                 onCrossNavToRepo = paneActions::selectDetail,
-                                                onClearPane = paneActions::clearDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )

@@ -37,6 +37,11 @@ interface Downloader {
         targetDirSnapshot: String?,
     ): String? = getDownloadedFilePath(fileName)
 
+    suspend fun moveToArchivesDir(
+        filePath: String,
+        originalName: String,
+    ): String = filePath
+
     suspend fun cancelDownload(fileName: String): Boolean
 
     suspend fun discardPartial(fileName: String): Boolean

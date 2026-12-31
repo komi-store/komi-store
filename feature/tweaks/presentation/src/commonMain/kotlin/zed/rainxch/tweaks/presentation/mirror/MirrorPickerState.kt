@@ -14,6 +14,7 @@ data class MirrorPickerState(
     val mirrors: List<MirrorConfig> = emptyList(),
     val measuredLatencies: Map<String, Int> = emptyMap(),
     val isMeasuringLatencies: Boolean = false,
+    val isPickingFastest: Boolean = false,
     val preference: MirrorPreference = MirrorPreference.DirectOnly,
     val customTemplate: String = "",
     val isCustomDialogVisible: Boolean = false,

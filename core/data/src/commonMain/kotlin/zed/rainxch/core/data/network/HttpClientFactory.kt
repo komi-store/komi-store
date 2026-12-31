@@ -10,6 +10,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.network.interceptor.HostTokenInterceptor
@@ -26,6 +27,7 @@ expect fun createPlatformHttpClient(
     proxyConfig: ProxyConfig,
     maxRequests: Int? = null,
     maxRequestsPerHost: Int? = null,
+    trustUserCertificates: Boolean = false,
 ): HttpClient
 
 internal const val DEFAULT_USER_AGENT = "GithubStore/1.0 (KMP)"
@@ -49,9 +51,9 @@ fun createGitHubHttpClient(
     rateLimitRepository: RateLimitRepository,
     userSessionRepository: UserSessionRepository? = null,
     hostTokenRepository: HostTokenRepository? = null,
-    proxyConfig: ProxyConfig = ProxyConfig.System,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
 ): HttpClient =
-    createPlatformHttpClient(proxyConfig)
+    createPlatformHttpClient(proxyConfigFlow)
         .config {
             configureGitHubClient(
                 tokenStore = tokenStore,

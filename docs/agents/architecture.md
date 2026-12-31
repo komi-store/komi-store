@@ -10,7 +10,7 @@ composeApp/            shared app code, navigation, DI wiring, Desktop entry poi
 core/domain            interfaces, models, use cases (no framework deps)
 core/data              repositories, Ktor, Room, Koin, platform implementations
 core/data-aidl         the Shizuku and Dhizuku installer AIDL interfaces (Android only)
-core/presentation      Personality design system (Classic / Manga), Komi* components, 14-locale strings
+core/presentation      Personality design system (Classic / Manga), Komi* components, 16-locale strings
 feature/               apps auth details dev-profile favourites feed home profile recently-viewed repo-pages search starred tweaks
 konsist-test/          architecture rules
 build-logic/convention convention plugins

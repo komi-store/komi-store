@@ -17,6 +17,7 @@ import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_action
 import zed.rainxch.githubstore.core.presentation.res.retry
 
 @Composable
@@ -24,8 +25,11 @@ fun RepoPagesError(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    isAuthRequired: Boolean = false,
+    onSignIn: (() -> Unit)? = null,
 ) {
     val colors = LocalPersonality.current.colors
+    val useSignIn = isAuthRequired && onSignIn != null
     Box(
         modifier = modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -41,9 +45,9 @@ fun RepoPagesError(
                 textAlign = TextAlign.Center,
             )
             KomiButton(
-                onClick = onRetry,
-                label = stringResource(Res.string.retry),
-                variant = KomiButtonVariant.Tonal,
+                onClick = if (useSignIn) onSignIn else onRetry,
+                label = stringResource(if (useSignIn) Res.string.gateway_auth_required_action else Res.string.retry),
+                variant = if (useSignIn) KomiButtonVariant.Primary else KomiButtonVariant.Tonal,
             )
         }
     }

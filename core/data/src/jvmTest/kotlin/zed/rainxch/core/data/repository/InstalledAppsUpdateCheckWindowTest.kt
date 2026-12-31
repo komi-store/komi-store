@@ -3,13 +3,18 @@ package zed.rainxch.core.data.repository
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.DatabaseTestFixtures.inMemoryDatabase
+import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toDomain
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.update.RefreshedReleaseResult
 import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.network.DigestVerifier
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,9 +22,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
-// Every client points at a discard port, so a path that fetched instead of judging the fed list
-// would fail loudly instead of reaching the network.
+// Every client points at a discard port, so no request leaves the machine. A fed list older than
+// the stored latest asks GitHub and gets no answer here, after a few seconds of retries.
+@Suppress("LargeClass")
 class InstalledAppsUpdateCheckWindowTest {
     @Test
     fun resolve_tracked_release_propagates_a_network_failure_instead_of_reporting_no_release() =
@@ -216,6 +227,55 @@ class InstalledAppsUpdateCheckWindowTest {
             val row = assertNotNull(db.installedAppDao.getAppByPackage(PKG))
             assertFalse(row.isUpdateAvailable)
             assertNull(row.latestVersion)
+        }
+
+    @Test
+    fun a_disabled_check_still_settles_a_park_the_device_runs() =
+        runBlocking {
+            val parked = Files.createTempFile("komi-parked", ".apk").toFile()
+            val installed = Files.createTempFile("komi-installed", ".apk").toFile()
+            try {
+                parked.writeText("build")
+                installed.writeText("build")
+                withRepo(
+                    packageMonitor =
+                        FakePackageMonitor(
+                            testPackageInfo(
+                                packageName = PKG,
+                                versionName = "2.0.0",
+                                versionCode = 200L,
+                                apkPath = installed.path,
+                            ),
+                        ),
+                    digestVerifier = StreamDigestVerifier,
+                ) { repo, db ->
+                    db.installedAppDao.insertApp(
+                        testApp(packageName = PKG, installed = "1.0.0", installedCode = 100L)
+                            .copy(
+                                updateCheckEnabled = false,
+                                isPendingInstall = true,
+                                pendingInstallFilePath = parked.path,
+                                pendingInstallVersion = "2.0.0",
+                                pendingInstallAssetName = "app.apk",
+                            ),
+                    )
+
+                    val updated = repo.checkForUpdates(PKG)
+
+                    assertFalse(updated)
+                    val row = db.installedAppDao.getAppByPackage(PKG)!!
+                    assertFalse(row.isPendingInstall)
+                    assertNull(row.pendingInstallFilePath)
+                    assertEquals("2.0.0", row.installedVersion)
+                    assertEquals(200L, row.installedVersionCode)
+                    assertFalse(row.updateCheckEnabled)
+                    assertNull(row.latestVersion)
+                    assertFalse(parked.exists())
+                }
+            } finally {
+                parked.delete()
+                installed.delete()
+            }
         }
 
     @Test
@@ -684,9 +744,112 @@ class InstalledAppsUpdateCheckWindowTest {
             ),
         )
 
+    // A window from a lagging backend copy matches the installed release again while a
+    // newer latest is already stored. The stored update must survive the check untouched.
+    @Test
+    fun a_lagging_window_does_not_move_the_stored_latest_backwards() =
+        withRepo { repo, db ->
+            db.installedAppDao.insertApp(
+                testApp(packageName = PKG, installed = "2.11.0", installedCode = 211L)
+                    .copy(
+                        latestVersion = "2.12.0",
+                        latestAssetUrl = "https://example.test/2.12.0/app.apk",
+                        latestReleaseId = 212L,
+                        latestReleasePublishedAt = publishedAgo(10.minutes),
+                        isUpdateAvailable = true,
+                        lastCheckedAt = 7L,
+                    ),
+            )
+
+            val updated =
+                repo.checkForUpdatesWithReleases(
+                    PKG,
+                    listOf(testRelease(id = 211L, tag = "2.11.0", publishedAt = publishedAgo(20.days))),
+                )
+
+            assertTrue(updated)
+            val row = db.installedAppDao.getAppByPackage(PKG)!!
+            assertTrue(row.isUpdateAvailable)
+            assertEquals("2.12.0", row.latestVersion)
+            assertEquals("https://example.test/2.12.0/app.apk", row.latestAssetUrl)
+            assertEquals(212L, row.latestReleaseId)
+            assertEquals(7L, row.lastCheckedAt)
+        }
+
+    // The list still holds the stored release, so an older match comes from the filter, not from
+    // a lagging copy.
+    @Test
+    fun a_filter_that_matches_an_older_release_moves_the_stored_latest_back() =
+        withRepo { repo, db ->
+            val full =
+                testRelease(
+                    id = 212L,
+                    tag = "2.12.0",
+                    publishedAt = publishedAgo(1.hours),
+                    assets = listOf(testAsset(id = 2120L, tag = "2.12.0", name = "app-full.apk")),
+                )
+            val lite =
+                testRelease(
+                    id = 211L,
+                    tag = "2.11.0",
+                    publishedAt = publishedAgo(5.hours),
+                    assets = listOf(testAsset(id = 2110L, tag = "2.11.0", name = "app-lite.apk")),
+                )
+            db.installedAppDao.insertApp(
+                testApp(packageName = PKG, installed = "2.10.0", installedCode = 210L)
+                    .withStoredLatest(full)
+                    .copy(assetFilterRegex = "lite", fallbackToOlderReleases = true),
+            )
+
+            val updated = repo.checkForUpdatesWithReleases(PKG, listOf(full, lite))
+
+            assertTrue(updated)
+            val row = db.installedAppDao.getAppByPackage(PKG)!!
+            assertEquals("2.11.0", row.latestVersion)
+            assertEquals(211L, row.latestReleaseId)
+            assertEquals("app-lite.apk", row.latestAssetName)
+            assertEquals("https://example.test/2.11.0/app-lite.apk", row.latestAssetUrl)
+        }
+
+    @Test
+    fun turning_pre_releases_off_moves_the_stored_beta_back_to_the_stable_release() =
+        withRepo { repo, db ->
+            val beta = testRelease(id = 212L, tag = "2.12.0-beta1", publishedAt = publishedAgo(1.hours), isPrerelease = true)
+            val stable = testRelease(id = 211L, tag = "2.11.0", publishedAt = publishedAgo(5.hours))
+            db.installedAppDao.insertApp(
+                testApp(packageName = PKG, installed = "2.10.0", installedCode = 210L)
+                    .withStoredLatest(beta)
+                    .copy(includePreReleases = false),
+            )
+
+            val updated = repo.checkForUpdatesWithReleases(PKG, listOf(beta, stable))
+
+            assertTrue(updated)
+            val row = db.installedAppDao.getAppByPackage(PKG)!!
+            assertEquals("2.11.0", row.latestVersion)
+            assertEquals(211L, row.latestReleaseId)
+            assertEquals("https://example.test/2.11.0/app.apk", row.latestAssetUrl)
+        }
+
+    private fun publishedAgo(age: Duration): String = (Clock.System.now() - age).toString()
+
+    private fun InstalledAppEntity.withStoredLatest(release: GithubRelease): InstalledAppEntity {
+        val asset = release.assets.single()
+        return copy(
+            latestVersion = release.tagName,
+            latestAssetName = asset.name,
+            latestAssetUrl = asset.downloadUrl,
+            latestAssetSize = asset.size,
+            latestReleaseId = release.id,
+            latestAssetId = asset.id,
+            latestReleasePublishedAt = release.publishedAt,
+            isUpdateAvailable = true,
+        )
+    }
+
     private fun withRepo(
         packageMonitor: FakePackageMonitor = FakePackageMonitor(),
-        digestVerifier: FakeDigestVerifier = FakeDigestVerifier(),
+        digestVerifier: DigestVerifier = FakeDigestVerifier(),
         logger: KomiStoreLogger = NoopLogger,
         block: suspend (InstalledAppsRepositoryImpl, AppDatabase) -> Unit,
     ) = runBlocking {

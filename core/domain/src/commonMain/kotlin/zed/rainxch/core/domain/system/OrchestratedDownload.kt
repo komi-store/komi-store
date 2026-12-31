@@ -1,5 +1,7 @@
 package zed.rainxch.core.domain.system
 
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
+
 data class OrchestratedDownload(
     val id: String,
     val packageName: String,
@@ -24,6 +26,11 @@ data class OrchestratedDownload(
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long? = null,
     val errorMessage: String? = null,
+    val installFailureReason: InstallFailureReason? = null,
     val installOutcome: InstallOutcome? = null,
     val targetDirSnapshot: String? = null,
+    val enforceTargetPackage: Boolean = false,
+    val allowDowngrade: Boolean = false,
+    val allowSignerOverride: Boolean = false,
+    val gateConflict: ApkInstallDecision? = null,
 )

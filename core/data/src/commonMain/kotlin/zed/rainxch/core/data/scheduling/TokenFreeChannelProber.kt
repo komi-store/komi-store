@@ -19,7 +19,7 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 // Token-free health probe for the channel gate: HEAD only over the Discovery proxy config, no
 // credentials beyond the shared User-Agent, any HTTP status counts as reachable.
 internal class TokenFreeChannelProber(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
     appScope: CoroutineScope,
     clientFactory: (ProxyConfig) -> HttpClient = ::buildProbeClient,
 ) : ChannelGate.Prober {
@@ -28,6 +28,9 @@ internal class TokenFreeChannelProber(
             proxyConfigFlow = proxyConfigFlow,
             externalScope = appScope,
             lazy = true,
+            buildPendingClient = {
+                createPlatformHttpClient(proxyConfigFlow).config { configureTokenFreeProbe() }
+            },
             buildClient = clientFactory,
         )
 

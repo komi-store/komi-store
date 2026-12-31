@@ -37,7 +37,11 @@ class AndroidInstallerInfoExtractor(
 
                 val appName = appInfo?.let { packageManager.getApplicationLabel(it) }.toString()
                 val versionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
-                val fingerprint = SigningFingerprint.fromPackageInfo(packageInfo)
+                val fingerprint =
+                    SigningFingerprint.fromPackageInfo(packageInfo)
+                        ?: packageManager
+                            .getPackageArchiveInfoCompat(filePath, signingFlagsCompat())
+                            ?.let(SigningFingerprint::fromPackageInfo)
 
                 ApkPackageInfo(
                     appName = appName,

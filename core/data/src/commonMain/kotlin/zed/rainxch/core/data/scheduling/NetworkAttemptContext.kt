@@ -10,6 +10,7 @@ data class NetworkAttemptContext(
     val parentOperationId: String? = null,
     val demand: TaskDemand = TaskDemand.NormalProgress,
     val userInitiated: Boolean = false,
+    val userTappedRetry: Boolean = false,
     val hasNextHop: Boolean = false,
     val demandProvider: (() -> TaskDemand)? = null,
     val userInitiatedProvider: (() -> Boolean)? = null,
@@ -22,6 +23,8 @@ data class NetworkAttemptContext(
     fun effectiveDemand(): TaskDemand = demandProvider?.invoke() ?: demand
 
     fun effectiveUserInitiated(): Boolean = userInitiatedProvider?.invoke() ?: userInitiated
+
+    fun effectiveUserTappedRetry(): Boolean = userTappedRetry
 
     fun effectiveResidency(): RequestResidency = residencyProvider?.invoke() ?: residency
 }

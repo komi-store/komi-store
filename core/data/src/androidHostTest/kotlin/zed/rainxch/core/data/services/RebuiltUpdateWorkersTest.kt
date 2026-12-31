@@ -248,6 +248,10 @@ class RebuiltUpdateWorkersTest {
     ) : TweaksRepository by workerUnsupported(TweaksRepository::class.java) {
         override fun getAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
 
+        override fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
+
+        override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(true)
+
         override fun getInstallerType(): Flow<InstallerType> = flowOf(installerType)
     }
 

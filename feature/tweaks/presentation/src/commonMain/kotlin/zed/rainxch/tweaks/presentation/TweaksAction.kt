@@ -39,6 +39,10 @@ sealed interface TweaksAction {
         val grid: Boolean,
     ) : TweaksAction
 
+    data class OnDetailsSeedColorsToggled(
+        val enabled: Boolean,
+    ) : TweaksAction
+
     data class OnDarkThemeChange(
         val isDarkTheme: Boolean?,
     ) : TweaksAction
@@ -137,6 +141,14 @@ sealed interface TweaksAction {
     data object OnInstallerAttributionCustomSave : TweaksAction
 
     data class OnAutoUpdateToggled(
+        val enabled: Boolean,
+    ) : TweaksAction
+
+    data class OnDefaultInstallerAutoUpdateToggled(
+        val enabled: Boolean,
+    ) : TweaksAction
+
+    data class OnAutoUpdateAllowMeteredToggled(
         val enabled: Boolean,
     ) : TweaksAction
 
@@ -358,4 +370,6 @@ sealed interface TweaksAction {
     data object OnClearArchiveDestination : TweaksAction
 
     data object OnExportCompletedDownloads : TweaksAction
+
+    data object OnPickDownloadDirectory : TweaksAction
 }

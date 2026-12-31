@@ -30,5 +30,6 @@ feature/favourites/presentation/
 - Favourites are added from Details, Dev Profile, Starred and Import stars. This screen lists and un-favourites (`OnToggleFavorite`).
 - `FavoriteRepo` stores no `sourceHost`; the Details link recovers it with `RepoIdCodec.sourceHostOf(repoId, repoUrl)`.
 - Inline search bar when the list is non-empty; filters name / owner / description / language client-side.
+- Search on both screens: `state` is `_state` itself, so the field never waits for the filter. The filter runs on `Dispatchers.Default` (`FavouritesFilter`, `ImportStarsFilter`) and `applyFilterResult` drops a result whose query or list has changed since.
 - `FavouriteRepository.isCurrentUserOwner` set when the signed-in user owns the repo.
 - Import stars: `fetchStarredForUsername` pages through `/users/{name}/starred` and keeps only repos whose latest stable release has an installer asset for any platform (`.apk`, `.exe`, `.dmg`, `.deb`, ...). Candidates already favourited are marked; "Add all" favourites the rest.

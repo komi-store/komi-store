@@ -48,6 +48,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.home_failed_to_load_repositories
@@ -347,7 +348,7 @@ class HomeViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage =
-                            it.errorMessage ?: getString(Res.string.home_failed_to_load_repositories),
+                            it.errorMessage ?: t.toLoadErrorMessage(Res.string.home_failed_to_load_repositories),
                     )
                 }
             }

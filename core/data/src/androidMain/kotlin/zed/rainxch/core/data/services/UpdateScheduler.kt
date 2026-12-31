@@ -52,11 +52,15 @@ object UpdateScheduler {
         Logger.i { "UpdateScheduler: Rescheduled periodic update check to every ${intervalHours}h" }
     }
 
-    fun scheduleAutoUpdate(context: Context) {
+    fun scheduleAutoUpdate(
+        context: Context,
+        allowMetered: Boolean = false,
+    ) {
+        val networkType = if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
         val constraints =
             Constraints
                 .Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiredNetworkType(networkType)
                 .build()
 
         val request =
@@ -76,7 +80,7 @@ object UpdateScheduler {
                 request,
             )
 
-        Logger.i { "UpdateScheduler: Scheduled auto-update worker" }
+        Logger.i { "UpdateScheduler: Scheduled auto-update worker (networkType=$networkType)" }
     }
 
     fun cancel(context: Context) {

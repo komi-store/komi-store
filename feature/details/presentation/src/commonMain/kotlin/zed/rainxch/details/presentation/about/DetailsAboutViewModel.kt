@@ -20,10 +20,12 @@ import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.translation_failed
 
+@Suppress("TooManyFunctions")
 class DetailsAboutViewModel(
     args: GithubStoreGraph.DetailsAboutScreen,
     private val detailsRepository: DetailsRepository,
@@ -62,12 +64,13 @@ class DetailsAboutViewModel(
         get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state =
         MutableStateFlow(
-            DetailsAboutState(deviceLanguageCode = translationRepository.getDeviceLanguageCode()),
+            DetailsAboutState(deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode())),
         )
     val state = _state.asStateFlow()
 
     private var loadJob: Job? = null
     private var translateJob: Job? = null
+    private var translatedOpeningId: Long? = null
 
     init {
         retry()
@@ -111,6 +114,17 @@ class DetailsAboutViewModel(
         }
     }
 
+    // Once per opening: after a rotation the user may have cancelled. Next to Details in the
+    // two-pane layout this view model outlives the page, so a flag alone would block the next one.
+    fun translateOnOpen(
+        openingId: Long,
+        targetLanguageCode: String,
+    ) {
+        if (openingId == translatedOpeningId || _state.value.readmeMarkdown.isBlank()) return
+        translatedOpeningId = openingId
+        translate(targetLanguageCode)
+    }
+
     fun translate(targetLanguageCode: String) {
         val markdown = _state.value.readmeMarkdown
         if (markdown.isBlank()) return
@@ -146,7 +160,7 @@ class DetailsAboutViewModel(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     _state.update {
                         it.copy(
                             translation =

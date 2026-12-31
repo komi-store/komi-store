@@ -2,6 +2,7 @@ package zed.rainxch.core.data.repository
 
 import eu.anifantakis.lib.ksafe.KSafe
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -259,6 +260,7 @@ class HostTokenRepositoryImpl(
     }
 }
 
+private const val VALIDATE_TIMEOUT_MS = 5_000L
 private const val GITHUB_API_HOST = "api.github.com"
 
 @Serializable
@@ -323,6 +325,11 @@ private suspend fun fetchAndMapValidation(
         }
     val response =
         httpClientProvider().get(url) {
+            timeout {
+                requestTimeoutMillis = VALIDATE_TIMEOUT_MS
+                connectTimeoutMillis = VALIDATE_TIMEOUT_MS
+                socketTimeoutMillis = VALIDATE_TIMEOUT_MS
+            }
             accept(ContentType.Application.Json)
             header(HttpHeaders.Authorization, "token $token")
             header(HttpHeaders.UserAgent, "GithubStore/1.0 (host-token-validate)")

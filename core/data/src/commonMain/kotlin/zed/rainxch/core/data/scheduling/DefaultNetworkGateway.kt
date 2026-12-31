@@ -216,6 +216,9 @@ internal class DefaultNetworkGateway(
                 }
                 refreshStatusLocked(nowMs)
             } else {
+                if (signal is AdapterSignal.Ok) {
+                    cooldownAndFreeze.clearHeaderlessStrikes(egress)
+                }
                 val fx =
                     channelGate.applyBusinessSignal(egress, signal, context, nowMs, networkGen, connectivity, cooldownAndFreeze, reporter)
                 if (fx.clearAnonRestricted) anonymousDirectRestricted = false
@@ -265,6 +268,7 @@ internal class DefaultNetworkGateway(
             val nowMs = syncClockAndFencesLocked().first
             advanceNetworkGenerationLocked()
             if (reason != ProxyManager.REASON_MIRROR_CHANGED) {
+                ProxyManager.clearAllStickyRoutes()
                 cooldownSource.clearNonAccountCooldowns()
             }
             waitQueue.clearDeferredReadinessLocked()

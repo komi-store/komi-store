@@ -1,5 +1,10 @@
 package zed.rainxch.core.data.services
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AtomicFileFinalizer
@@ -22,7 +27,9 @@ import zed.rainxch.core.domain.network.DownloadTargetSnapshot
 import zed.rainxch.core.domain.network.TargetDirectoryStatus
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.FileLocationsProvider
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
+import java.nio.file.Files
 
 @Suppress("LongParameterList")
 class DesktopDownloader(
@@ -37,10 +44,12 @@ class DesktopDownloader(
     private val targetResolver: DownloadTargetResolver? = null,
     storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
     atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(diagnosticReporter),
+    proxyConfigFlow: StateFlow<ProxyConfig?>? = null,
     proxyConfigProvider: () -> ProxyConfig = {
         ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
     },
     downloadClientFactory: ((ProxyConfig) -> OkHttpClient)? = null,
+    private val pickedArchivesDir: suspend () -> String? = { null },
 ) : BaseOkHttpDownloader(
         tokenStore = tokenStore,
         digestVerifier = digestVerifier,
@@ -51,9 +60,12 @@ class DesktopDownloader(
         activeTransferTracker = shutdownFlushRegistry ?: NoOpActiveTransferTracker,
         storagePreflight = storagePreflight,
         atomicFileFinalizer = atomicFileFinalizer,
+        proxyConfigFlow = proxyConfigFlow,
         proxyConfigProvider = proxyConfigProvider,
         downloadClientFactory = downloadClientFactory,
     ) {
+    private val archiveMoveLock = Mutex()
+
     override suspend fun resolveAttemptTargetDir(
         targetDirSnapshot: String?,
         downloadId: String,
@@ -101,4 +113,22 @@ class DesktopDownloader(
         listOf(File(targetDirSnapshot ?: files.userDownloadsDir()))
 
     override fun defaultSaveDirectory(): File = File(files.userDownloadsDir())
+
+    override suspend fun moveToArchivesDir(
+        filePath: String,
+        originalName: String,
+    ): String =
+        withContext(Dispatchers.IO) {
+            val dir = File(files.archivesDir(pickedArchivesDir()))
+            if (!dir.exists()) dir.mkdirs()
+            // Different repo-scoped downloads can share a release name once saved.
+            archiveMoveLock.withLock {
+                val target =
+                    generateSequence(0) { it + 1 }
+                        .map { copy -> File(dir, AssetFileName.readable(originalName, copy)) }
+                        .first { !it.exists() }
+                Files.move(File(filePath).toPath(), target.toPath())
+                target.absolutePath
+            }
+        }
 }

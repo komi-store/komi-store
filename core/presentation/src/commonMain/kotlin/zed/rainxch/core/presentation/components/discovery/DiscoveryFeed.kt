@@ -107,6 +107,7 @@ fun DiscoveryFeed(
             bottomInset = bottomInset,
             onSelectChip = onSelectChip,
             onRetry = onRetry,
+            onLoadMore = onLoadMore,
             empty = empty,
             cards = cards,
             modifier = gridModifier,
@@ -135,6 +136,7 @@ private fun DiscoveryGrid(
     bottomInset: Dp,
     onSelectChip: (String) -> Unit,
     onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     empty: @Composable () -> Unit,
     cards: LazyStaggeredGridScope.() -> Unit,
     modifier: Modifier = Modifier,
@@ -167,7 +169,7 @@ private fun DiscoveryGrid(
                 }
 
                 else -> {
-                    feedItems(status = status, empty = empty, cards = cards)
+                    feedItems(status = status, onLoadMore = onLoadMore, empty = empty, cards = cards)
                 }
             }
         }
@@ -176,6 +178,7 @@ private fun DiscoveryGrid(
 
 private fun LazyStaggeredGridScope.feedItems(
     status: DiscoveryFeedStatus,
+    onLoadMore: () -> Unit,
     empty: @Composable () -> Unit,
     cards: LazyStaggeredGridScope.() -> Unit,
 ) {
@@ -194,6 +197,26 @@ private fun LazyStaggeredGridScope.feedItems(
                 contentAlignment = Alignment.Center,
             ) {
                 KomiCircularProgress(modifier = Modifier.size(28.dp))
+            }
+        }
+    } else if (status.errorMessage != null) {
+        item(key = "discovery_load_more_error", span = StaggeredGridItemSpan.FullLine) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KomiText(
+                    text = status.errorMessage,
+                    role = KomiTextRole.Body,
+                    color = LocalPersonality.current.colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                KomiButton(
+                    onClick = onLoadMore,
+                    label = stringResource(Res.string.home_retry),
+                    variant = KomiButtonVariant.Outline,
+                )
             }
         }
     } else if (!status.hasMore) {

@@ -303,6 +303,71 @@ class AndroidDownloadDirectoryFallbackTest {
         }
 
     @Test
+    fun android_downloader_switches_to_internal_when_external_dir_deleted_mid_download() =
+        runBlocking {
+            val root =
+                java.nio.file.Files
+                    .createTempDirectory("komi-coloros-mid-delete")
+                    .toFile()
+            val external = File(root, "external").apply { mkdirs() }
+            val internal = File(root, "internal").apply { mkdirs() }
+            try {
+                val files = TwoDirectoryFileLocations(external, internal)
+                val reporter = RecordingFallbackReporter()
+                var attempts = 0
+                val client =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor { chain ->
+                            attempts += 1
+                            if (attempts == 1) {
+                                // Simulate ColorOS deleting the external app download directory during transfer.
+                                external.deleteRecursively()
+                                // Replace with a regular file so recreate cannot silently mask the broken external root.
+                                external.writeText("removed-by-os")
+                            }
+                            Response
+                                .Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .header("Content-Length", "9")
+                                .body("123456789".toResponseBody())
+                                .build()
+                        }.build()
+                val downloader =
+                    AndroidDownloader(
+                        files = files,
+                        tokenStore = NoOpTokenStore,
+                        digestVerifier = NoOpDigestVerifier,
+                        diagnosticReporter = reporter,
+                        proxyConfigProvider = { ProxyConfig.None },
+                        downloadClientFactory = { client },
+                    )
+                val fileName = "owner_repo_coloros.apk"
+
+                downloader
+                    .download(
+                        url = "https://objects.githubusercontent.com/owner/repo/releases/download/v1/app.apk",
+                        suggestedFileName = fileName,
+                        bypassMirror = true,
+                        identity = AssetIdentity(assetId = 2L, digest = null, size = 9L),
+                    ).collect {}
+
+                assertTrue(attempts in 1..2, "download must recover in internal storage within 1-2 attempts (got $attempts)")
+                assertTrue(files.fallbackActive)
+                val destination = File(files.internalDownloadsDir(), fileName)
+                assertTrue(destination.exists())
+                assertEquals(9, destination.length().toInt())
+                val events = reporter.events.filterIsInstance<SchedulingFallbackEvent>()
+                assertTrue(events.any { it.fallbackKind == DownloadDirectoryFallbackKinds.EXTERNAL_DIR_FALLBACK })
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
+    @Test
     fun android_custom_directory_only_accepts_registered_app_controlled_roots() {
         val provider = AndroidFileLocationsProvider(context, ksafe)
         val externalRoot = File(provider.externalDownloadsDir()).apply { mkdirs() }

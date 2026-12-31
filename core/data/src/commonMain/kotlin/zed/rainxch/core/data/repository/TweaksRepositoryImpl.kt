@@ -199,6 +199,20 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_AUTO_UPDATE, enabled)
     }
 
+    override fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = gatedGetFlow(K_AUTO_UPDATE_DEFAULT_INSTALLER, false)
+
+    override suspend fun setDefaultInstallerAutoUpdateEnabled(enabled: Boolean) {
+        migrationGate.await()
+        ksafe.safePut(K_AUTO_UPDATE_DEFAULT_INSTALLER, enabled)
+    }
+
+    override fun getAutoUpdateAllowMetered(): Flow<Boolean> = gatedGetFlow(K_AUTO_UPDATE_ALLOW_METERED, false)
+
+    override suspend fun setAutoUpdateAllowMetered(enabled: Boolean) {
+        migrationGate.await()
+        ksafe.safePut(K_AUTO_UPDATE_ALLOW_METERED, enabled)
+    }
+
     override fun getUpdateCheckEnabled(): Flow<Boolean> = gatedGetFlow(K_UPDATE_CHECK_ENABLED, true)
 
     override suspend fun setUpdateCheckEnabled(enabled: Boolean) {
@@ -655,6 +669,28 @@ class TweaksRepositoryImpl(
             stored.mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
         }
 
+    override fun getDownloadDirectory(): Flow<String?> =
+        gatedGetFlow<String?>(K_DOWNLOAD_DIRECTORY, null).map { stored ->
+            stored?.trim()?.takeIf(String::isNotEmpty)
+        }
+
+    override suspend fun setDownloadDirectory(path: String?) {
+        migrationGate.await()
+        val normalized = path?.trim()?.takeIf(String::isNotEmpty)
+        if (normalized == null) {
+            ksafe.safeDelete(K_DOWNLOAD_DIRECTORY)
+        } else {
+            ksafe.safePut(K_DOWNLOAD_DIRECTORY, normalized)
+        }
+    }
+
+    override fun getDetailsSeedColorsEnabled(): Flow<Boolean> = gatedGetFlow(K_DETAILS_SEED_COLORS, true)
+
+    override suspend fun setDetailsSeedColorsEnabled(enabled: Boolean) {
+        migrationGate.await()
+        ksafe.safePut(K_DETAILS_SEED_COLORS, enabled)
+    }
+
     override suspend fun addCustomForgeHost(host: String) {
         migrationGate.await()
         val normalized = host.trim().lowercase()
@@ -680,6 +716,8 @@ class TweaksRepositoryImpl(
         private const val DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 12L
         private const val MIGRATION_MARKER = "__migrated_from_datastore_v1__"
 
+        private const val K_DOWNLOAD_DIRECTORY = "custom_download_directory"
+        private const val K_DETAILS_SEED_COLORS = "details_seed_colors"
         private const val K_THEME = "app_theme"
         private const val K_AMOLED = "amoled_theme"
         private const val K_IS_DARK = "is_dark_theme"
@@ -692,6 +730,8 @@ class TweaksRepositoryImpl(
         private const val K_EXTERNAL_INSTALLER = "external_installer_package"
         private const val K_INSTALLER_ATTRIBUTION = "installer_attribution"
         private const val K_AUTO_UPDATE = "auto_update_enabled"
+        private const val K_AUTO_UPDATE_DEFAULT_INSTALLER = "auto_update_default_installer_enabled"
+        private const val K_AUTO_UPDATE_ALLOW_METERED = "auto_update_allow_metered"
         private const val K_UPDATE_CHECK_ENABLED = "update_check_enabled"
         private const val K_UPDATE_CHECK_INTERVAL = "update_check_interval_hours"
         private const val K_INCLUDE_PRE_RELEASES = "include_pre_releases"

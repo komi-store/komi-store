@@ -15,14 +15,15 @@ class DiscoveryAuxClientProvider private constructor(
     private val boundClient: ProxyBoundHttpClient,
 ) {
     constructor(
-        proxyConfigFlow: StateFlow<ProxyConfig>,
+        proxyConfigFlow: StateFlow<ProxyConfig?>,
         appScope: CoroutineScope? = null,
     ) : this(
         boundClient =
             ProxyBoundHttpClient(
                 proxyConfigFlow = proxyConfigFlow,
                 externalScope = appScope,
-                buildClient = ::buildClient,
+                buildPendingClient = { configureClient(createPlatformHttpClient(proxyConfigFlow)) },
+                buildClient = { config -> configureClient(createPlatformHttpClient(config)) },
             ),
     )
 
@@ -40,8 +41,8 @@ class DiscoveryAuxClientProvider private constructor(
         fun fixed(client: HttpClient): DiscoveryAuxClientProvider =
             DiscoveryAuxClientProvider(boundClient = ProxyBoundHttpClient.fixed(client))
 
-        private fun buildClient(config: ProxyConfig): HttpClient =
-            createPlatformHttpClient(config).config {
+        private fun configureClient(baseClient: HttpClient): HttpClient =
+            baseClient.config {
                 install(HttpTimeout) {
                     requestTimeoutMillis = REQUEST_TIMEOUT_MS
                     connectTimeoutMillis = CONNECT_TIMEOUT_MS

@@ -68,6 +68,7 @@ import zed.rainxch.core.presentation.spacing.Spacing
 import zed.rainxch.core.presentation.utils.formatReleasedAgo
 import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
+import zed.rainxch.core.presentation.utils.versionLabel
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -529,7 +530,7 @@ private fun NewReleaseStamp(
         }
         if (version != null) {
             KomiText(
-                text = "v$version",
+                text = versionLabel(version),
                 role = KomiTextRole.Mono,
                 color = colors.onSurface,
                 modifier = Modifier.padding(top = 4.dp),

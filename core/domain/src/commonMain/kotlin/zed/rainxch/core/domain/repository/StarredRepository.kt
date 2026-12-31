@@ -5,10 +5,16 @@ import kotlinx.coroutines.flow.first
 import zed.rainxch.core.domain.model.repository.StarredPage
 import zed.rainxch.core.domain.model.repository.StarredRepository
 
+@Suppress("TooManyFunctions")
 interface StarredRepository {
     fun getAllStarred(): Flow<List<StarredRepository>>
 
     suspend fun isStarred(repoId: Long): Boolean
+
+    suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean?
 
     suspend fun setStarred(
         owner: String,
@@ -45,6 +51,19 @@ interface StarredRepository {
                 hasMore = false,
             )
         }
+
+    suspend fun fetchStarredPageByCursorForUsername(
+        username: String,
+        cursor: String? = null,
+        page: Int = 1,
+    ): Result<StarredPage> = fetchStarredPageForUsername(username = username, page = page)
+
+    fun startBackgroundFullSync() {}
+
+    suspend fun probeHasInstallableRelease(
+        owner: String,
+        repo: String,
+    ): Boolean? = null
 
     suspend fun getLastSyncTime(): Long?
 

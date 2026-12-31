@@ -34,6 +34,16 @@ public fun zed.rainxch.githubstore.app.components.SessionExpiredDialog(onDismiss
     - onSignIn: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.githubstore.app.navigation.AdaptiveDetailPaneBody(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - args: STABLE (marked @Stable or @Immutable)
+    - navController: UNSTABLE (cross-module type without @Stable/@Immutable)
+    - onCrossNavToRepo: STABLE (function type)
+    - onClearPane: STABLE (function type)
+
+@Composable
 public fun zed.rainxch.githubstore.app.navigation.AdaptiveDetailPaneContent(args: zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, navController: androidx.navigation.NavHostController, onCrossNavToRepo: kotlin.Function1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, onClearPane: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -78,7 +88,7 @@ private fun zed.rainxch.githubstore.app.navigation.ClassicNavRow(label: kotlin.S
     - onClick: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.githubstore.app.navigation.DesktopSidebar(currentScreen: zed.rainxch.core.presentation.navigation.GithubStoreGraph?, onNavigate: kotlin.Function1<zed.rainxch.core.presentation.navigation.GithubStoreGraph, kotlin.Unit>, rail: kotlin.Boolean, unreadAnnouncementsCount: kotlin.Int, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+public fun zed.rainxch.githubstore.app.navigation.DesktopSidebar(currentScreen: zed.rainxch.core.presentation.navigation.GithubStoreGraph?, onNavigate: kotlin.Function1<zed.rainxch.core.presentation.navigation.GithubStoreGraph, kotlin.Unit>, rail: kotlin.Boolean, unreadAnnouncementsCount: kotlin.Int, modifier: androidx.compose.ui.Modifier, appsUpdateBadgeCount: kotlin.Int): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -87,6 +97,7 @@ public fun zed.rainxch.githubstore.app.navigation.DesktopSidebar(currentScreen: 
     - rail: STABLE (primitive type)
     - unreadAnnouncementsCount: STABLE (primitive type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - appsUpdateBadgeCount: STABLE (primitive type)
 
 @Composable
 private fun zed.rainxch.githubstore.app.navigation.InkCheckbox(checked: kotlin.Boolean): kotlin.Unit
@@ -134,6 +145,16 @@ private fun zed.rainxch.githubstore.app.navigation.SidebarCategoryRow(category: 
     - onClick: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.githubstore.app.navigation.SidebarCategorySection(visible: kotlin.Boolean, rail: kotlin.Boolean, category: zed.rainxch.core.domain.model.repository.FeedCategory, onSelectCategory: kotlin.Function1<zed.rainxch.core.domain.model.repository.FeedCategory, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - visible: STABLE (primitive type)
+    - rail: STABLE (primitive type)
+    - category: STABLE (class with no mutable properties)
+    - onSelectCategory: STABLE (function type)
+
+@Composable
 private fun zed.rainxch.githubstore.app.navigation.SidebarNavRow(label: kotlin.String, kicker: kotlin.String?, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: kotlin.Boolean, rail: kotlin.Boolean, badgeCount: kotlin.Int, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -155,6 +176,16 @@ private fun zed.rainxch.githubstore.app.navigation.SidebarPlatformRow(platform: 
     - selected: STABLE (primitive type)
     - rail: STABLE (primitive type)
     - onClick: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.githubstore.app.navigation.SidebarPlatformSection(visible: kotlin.Boolean, rail: kotlin.Boolean, platform: zed.rainxch.core.domain.model.repository.DiscoveryPlatform, onSelectPlatform: kotlin.Function1<zed.rainxch.core.domain.model.repository.DiscoveryPlatform, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - visible: STABLE (primitive type)
+    - rail: STABLE (primitive type)
+    - platform: STABLE (class with no mutable properties)
+    - onSelectPlatform: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.githubstore.app.navigation.SidebarSideHeading(title: kotlin.String, jp: kotlin.String, rail: kotlin.Boolean): kotlin.Unit

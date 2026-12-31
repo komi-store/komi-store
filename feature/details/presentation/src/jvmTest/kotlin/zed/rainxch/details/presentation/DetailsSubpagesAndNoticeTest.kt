@@ -66,6 +66,7 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
+import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewAction
 import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
@@ -301,12 +302,12 @@ class DetailsSubpagesAndNoticeTest {
             val mdStore = attachToStore(mdVm)
             try {
                 withTimeout(5_000L) { whatsNewEntered.await() }
-                whatsNewVm.retry()
+                whatsNewVm.onAction(DetailsWhatsNewAction.Retry)
                 assertTrue(withTimeout(5_000L) { whatsNewCancelled.await() })
                 withTimeout(5_000L) {
                     while (whatsNewVm.state.value.isLoading) delay(10L)
                 }
-                assertNull(whatsNewVm.state.value.errorMessage)
+                assertNull(whatsNewVm.state.value.loadError)
                 assertEquals(1, whatsNewVm.state.value.releases.size)
 
                 withTimeout(5_000L) { mdEntered.await() }

@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
+import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
@@ -31,7 +31,7 @@ import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
-import zed.rainxch.core.presentation.utils.toUserMessage
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.devprofile.domain.model.RepoFilterType
 import zed.rainxch.devprofile.domain.model.RepoSortType
 import zed.rainxch.devprofile.domain.repository.DeveloperProfileRepository
@@ -44,6 +44,7 @@ class DeveloperProfileViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: DeveloperProfileRepository,
     private val favouritesRepository: FavouritesRepository,
+    private val logger: KomiStoreLogger? = null,
     private val sceneRegistry: SceneRegistry? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
@@ -220,11 +221,12 @@ class DeveloperProfileViewModel(
             }
             return
         }
+        logger?.error("Developer profile load failed", error)
         _state.update {
             it.copy(
                 isLoading = false,
                 isLoadingRepos = false,
-                errorMessage = error.toUserMessage(fallbackRes),
+                errorMessage = error.toLoadErrorMessage(fallbackRes),
             )
         }
     }

@@ -1,5 +1,6 @@
 package zed.rainxch.core.domain.model.installation
 
+import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.time.Clock
@@ -435,7 +436,9 @@ private fun InstalledApp.isInstallTargetReached(systemInfo: SystemPackageInfo): 
     val handedOff = pendingInstallStartedAt != null
     val installedSinceHandoff = isInstalledAfterPark(systemInfo)
     val versionCode = systemInfo.versionCode
+    val versionName = systemInfo.versionName
     return when {
+        recordedButNotInstalled(versionName, versionCode) -> false
         parkedBuildAlreadyOnDevice(versionCode) -> true
         targetCode > 0L -> isCodeTargetReached(targetCode, versionCode, handedOff, installedSinceHandoff)
         else -> isCodeLessTargetReached(systemInfo, handedOff, installedSinceHandoff)
@@ -471,27 +474,68 @@ private fun InstalledApp.isCodeLessTargetReached(
     installedSinceHandoff: Boolean,
 ): Boolean =
     when {
+        systemInfo.versionCode < installedVersionCode ||
+            isBelowParkedTarget(systemInfo.versionName, systemInfo.versionCode) -> false
+
         parkedTagIsAmbiguous() -> handedOff && installedSinceHandoff
+
         handedOff && installedSinceHandoff -> true
-        else -> matchesObservedVersionName(systemInfo.versionName)
+
+        else -> matchesObservedVersionName(systemInfo.versionName, systemInfo.versionCode)
     }
 
-private fun InstalledApp.matchesObservedVersionName(versionName: String): Boolean {
+private fun InstalledApp.matchesObservedVersionName(
+    versionName: String,
+    versionCode: Long,
+): Boolean {
     val validSysName =
         versionName.isNotBlank() && versionName != SystemPackageInfo.UNKNOWN_VERSION_NAME
     val matchedExact = matchesParkedTargetName(versionName) && !hasParkedAssetConflict()
     val targetTag = pendingInstallVersion ?: latestVersion
     val nameChangedFromBaseline =
         installedVersionName == null || versionName != installedVersionName
-    val changedUnreconcilable =
-        nameChangedFromBaseline &&
+    val codeAdvancedBeyondRecorded =
+        installedVersionCode > 0L && versionCode > installedVersionCode
+    val newerOrUnreconcilable =
+        (nameChangedFromBaseline || codeAdvancedBeyondRecorded) &&
             (
                 targetTag == null ||
                     !VersionMath.versionsReconcilable(targetTag, versionName) ||
-                    matchesParkedTargetName(versionName)
+                    matchesParkedTargetName(versionName) ||
+                    VersionMath.isVersionNewer(versionName, targetTag) ||
+                    codeAdvancedBeyondRecorded
             )
-    return validSysName && (matchedExact || changedUnreconcilable)
+    return validSysName && (matchedExact || newerOrUnreconcilable)
 }
+
+// Details records the download as installed before the system has it. A device build older than
+// that record means the install was cancelled, even when both share one version code.
+private fun InstalledApp.recordedButNotInstalled(
+    versionName: String,
+    versionCode: Long,
+): Boolean =
+    installedVersion == pendingInstallVersion &&
+        versionName != installedVersionName &&
+        isBelowParkedTarget(versionName, versionCode)
+
+private fun InstalledApp.isBelowParkedTarget(
+    versionName: String,
+    versionCode: Long,
+): Boolean {
+    val parkIsRecorded = installedVersion == pendingInstallVersion
+    // A higher code than the recorded one is a newer build even when its name sorts lower: 2.0.0-foss after 2.0.0.
+    if (parkIsRecorded && versionCode > installedVersionCode) return false
+    // A tag can be numbered differently from the APK, so the recorded APK name goes first.
+    val recordedName = installedVersionName.takeIf { parkIsRecorded && VersionMath.versionsReconcilable(versionName, it) }
+    return isOlderVersion(versionName, recordedName ?: pendingInstallVersion ?: latestVersion)
+}
+
+private fun isOlderVersion(
+    versionName: String,
+    reference: String?,
+): Boolean =
+    VersionMath.versionsReconcilable(versionName, reference) &&
+        VersionMath.isVersionNewer(reference, versionName)
 
 private fun InstalledApp.parkedTagIsAmbiguous(): Boolean {
     val parkedTag = pendingInstallVersion ?: latestVersion ?: return false
@@ -545,7 +589,7 @@ private fun InstalledApp.matchesParkedTargetName(systemName: String): Boolean {
     return VersionMath.isExactSameVersion(systemName, target) || VersionMath.isSameVersion(systemName, target)
 }
 
-private fun InstalledApp.updateFlagAgainstSnapshot(
+internal fun InstalledApp.updateFlagAgainstSnapshot(
     installedCode: Long,
     installedVersion: String?,
 ): Boolean {
@@ -590,25 +634,60 @@ fun InstalledApp.tagForObservedBuild(
     versionName: String?,
     versionCode: Long,
 ): String {
-    val snapshotTag = latestVersion?.takeIf { it.isNotBlank() }
-    val rollingSnapshot = snapshotTag != null && VersionCoordinate.classify(snapshotTag) is VersionCoordinate.OpaqueOrRolling
-    val digestContradicts = ArtifactDigest.contradicts(installedAssetDigest, latestAssetDigest)
+    val rawSnapshotTag = latestVersion?.takeIf { it.isNotBlank() }
+    if (shouldKeepInstalledTagOnObserve(rawSnapshotTag)) return installedVersion
+    // A row saved from Details has no snapshot until its first check.
+    val snapshotTag = rawSnapshotTag ?: installedVersion
     val codeProvesSnapshot =
         latestVersionCode != null && latestVersionCode > 0L && versionCode == latestVersionCode
-    val nameProvesSnapshot =
-        snapshotTag != null &&
-            versionName != null &&
-            VersionMath.versionsReconcilable(versionName, snapshotTag) &&
-            VersionMath.isSameVersion(versionName, snapshotTag)
+    val comparable = VersionMath.versionsReconcilable(versionName, snapshotTag)
+    val nameProvesSnapshot = comparable && namesSameVersion(versionName, snapshotTag)
+    // Some repos tag v5.0.1 and ship 19.16.39: a name counts only if the last build was named like its tag.
+    val namesFollowTags =
+        comparable &&
+            VersionMath.detectScheme(installedVersion) != VersionMath.Scheme.CommitHash &&
+            namesSameVersion(installedVersionName, installedVersion)
     return when {
-        snapshotTag == null || rollingSnapshot || digestContradicts -> installedVersion
         codeProvesSnapshot || nameProvesSnapshot -> snapshotTag
+        versionName != null && namesFollowTags && !namesSameVersion(versionName, installedVersion) -> tagOrName(versionName, versionCode)
         else -> installedVersion
     }
 }
 
+private fun InstalledApp.shouldKeepInstalledTagOnObserve(rawSnapshotTag: String?): Boolean {
+    val rollingSlot =
+        VersionCoordinate.classify(installedVersion).isMutableRollingSlot ||
+            (rawSnapshotTag != null && VersionCoordinate.classify(rawSnapshotTag).isMutableRollingSlot)
+    return rollingSlot || ArtifactDigest.contradicts(installedAssetDigest, latestAssetDigest)
+}
+
+// A higher version code is a newer build even when its name sorts lower: 2.0.0-dev after 2.0.0.
+private fun InstalledApp.tagOrName(
+    versionName: String,
+    versionCode: Long,
+): String {
+    val snapshotCode = latestVersionCode ?: 0L
+    val reachedTag =
+        when {
+            snapshotCode > 0L && versionCode > snapshotCode -> latestVersion
+            versionCode > installedVersionCode -> installedVersion
+            else -> null
+        }
+    return if (reachedTag != null && VersionMath.isVersionNewer(reachedTag, versionName)) reachedTag else versionName
+}
+
+// A suffix such as -foss or -1001-gbb40a7307 sorts below the plain version, but is not an older build.
+private fun namesSameVersion(
+    versionName: String?,
+    tag: String,
+): Boolean {
+    if (VersionMath.isSameVersion(versionName, tag)) return true
+    return !VersionMath.isPreReleaseTag(versionName) &&
+        VersionMath.isSameVersion(versionName?.substringBefore('-'), tag)
+}
+
 fun InstalledApp.deviceChangeAgainst(local: SystemPackageInfo): DeviceChange {
-    val signerDrifted = signerDiffersFrom(local)
+    val signerDrifted = signerDiffersFrom(local.signingFingerprint)
     val versionMatches =
         local.versionCode == installedVersionCode && local.versionName == installedVersionName
     return when {
@@ -638,131 +717,14 @@ fun InstalledApp.bindingStatusAgainst(local: SystemPackageInfo): BindingStatus {
         return BindingStatus.Broken(BindingStatus.BreakReason.VERSION_NAME)
     }
 
-    if (signerDiffersFrom(local)) {
+    if (signerDiffersFrom(local.signingFingerprint)) {
         return BindingStatus.Broken(BindingStatus.BreakReason.SIGNING_FINGERPRINT)
     }
 
     return BindingStatus.Intact
 }
 
-private fun InstalledApp.signerDiffersFrom(local: SystemPackageInfo): Boolean {
-    val localSign = local.signingFingerprint
-    return !localSign.isNullOrBlank() &&
+internal fun InstalledApp.signerDiffersFrom(fingerprint: String?): Boolean =
+    !fingerprint.isNullOrBlank() &&
         !signingFingerprint.isNullOrBlank() &&
-        !localSign.equals(signingFingerprint, ignoreCase = true)
-}
-
-fun InstalledApp.observeExternalInstall(
-    versionName: String?,
-    versionCode: Long,
-    signingFingerprint: String? = null,
-    installedAt: Long? = null,
-): InstalledApp {
-    val unbound =
-        copy(
-            installedReleaseId = null,
-            installedAssetId = null,
-            installedAssetDigest = null,
-            installedReleasePublishedAt = null,
-            installedAssetName = null,
-            installedAssetUrl = null,
-            boundAt = installedAt,
-        )
-    val isRolling =
-        VersionCoordinate.classify(installedVersion).isMutableRollingSlot ||
-            latestVersion?.let { VersionCoordinate.classify(it).isMutableRollingSlot } == true
-    val adoptedTag = unbound.tagForObservedBuild(versionName, versionCode)
-    return unbound.copy(
-        installedVersion = adoptedTag,
-        installedVersionName = versionName,
-        installedVersionCode = versionCode,
-        signingFingerprint = signingFingerprint ?: this.signingFingerprint,
-        isUpdateAvailable = if (isRolling) false else unbound.updateFlagAgainstSnapshot(versionCode, versionName ?: adoptedTag),
-        advisory = null,
-    )
-}
-
-fun InstalledApp.stageInstall(
-    releaseId: Long?,
-    assetId: Long?,
-    assetDigest: String?,
-    releasePublishedAt: String? = null,
-    startedAt: Long? = null,
-    pendingInstallVersionCode: Long? = null,
-): InstalledApp =
-    copy(
-        isPendingInstall = true,
-        pendingInstallReleaseId = releaseId,
-        pendingInstallAssetId = assetId,
-        pendingInstallAssetDigest = ArtifactDigest.canonical(assetDigest),
-        pendingInstallReleasePublishedAt = releasePublishedAt,
-        pendingInstallStartedAt = startedAt,
-        pendingInstallVersionCode = pendingInstallVersionCode,
-    )
-
-fun InstalledApp.clearInstall(): InstalledApp =
-    copy(
-        isPendingInstall = false,
-        pendingInstallReleaseId = null,
-        pendingInstallAssetId = null,
-        pendingInstallAssetDigest = null,
-        pendingInstallReleasePublishedAt = null,
-        pendingInstallStartedAt = null,
-        pendingInstallVersionCode = null,
-    )
-
-fun InstalledApp.stageDownloadedArtifact(artifact: DownloadedArtifact): InstalledApp {
-    val relId = artifact.releaseId?.takeIf { it > 0L }
-    val assetId = artifact.assetId?.takeIf { it > 0L }
-    val digest = resolveDownloadedDigest(artifact)
-    val sameRelease = matchesExistingLatestRelease(relId, artifact.releaseTag)
-    val publishedAt = artifact.releasePublishedAt ?: latestReleasePublishedAt.takeIf { sameRelease }
-    val validCode = artifact.versionCode?.takeIf { it > 0L }
-    return stageInstall(relId, assetId, digest, publishedAt, artifact.startedAt, validCode ?: pendingInstallVersionCode)
-        .copy(
-            pendingInstallFilePath = artifact.filePath,
-            pendingInstallVersion = artifact.releaseTag,
-            pendingInstallAssetName = artifact.assetName,
-            latestVersion = artifact.releaseTag,
-            latestAssetName = artifact.assetName ?: latestAssetName,
-            latestAssetUrl = artifact.assetUrl ?: latestAssetUrl,
-            latestAssetSize = artifact.assetSize?.takeIf { it > 0L } ?: latestAssetSize,
-            latestVersionName = artifact.versionName ?: artifact.releaseTag,
-            latestVersionCode = validCode ?: latestVersionCode,
-            latestReleasePublishedAt = publishedAt,
-        ).applyDownloadedLatestIds(sameRelease, relId, assetId, digest)
-}
-
-private fun InstalledApp.resolveDownloadedDigest(artifact: DownloadedArtifact): String? =
-    ArtifactDigest.canonical(artifact.assetDigest)
-        ?: ArtifactDigest.canonical(pendingInstallAssetDigest).takeIf {
-            artifact.filePath != null && pendingInstallFilePath == artifact.filePath
-        }
-
-private fun InstalledApp.matchesExistingLatestRelease(
-    resolvedReleaseId: Long?,
-    releaseTag: String,
-): Boolean =
-    (resolvedReleaseId != null && latestReleaseId == resolvedReleaseId) ||
-        (resolvedReleaseId == null && latestReleaseId == null && VersionMath.isExactSameVersion(releaseTag, latestVersion))
-
-private fun InstalledApp.applyDownloadedLatestIds(
-    matchedExistingRelease: Boolean,
-    resolvedReleaseId: Long?,
-    resolvedAssetId: Long?,
-    resolvedDigest: String?,
-): InstalledApp {
-    val canUpdate =
-        !matchedExistingRelease ||
-            latestAssetId == null ||
-            (resolvedAssetId != null && resolvedAssetId >= latestAssetId)
-    return if (canUpdate) {
-        copy(
-            latestReleaseId = resolvedReleaseId ?: latestReleaseId.takeIf { matchedExistingRelease },
-            latestAssetId = resolvedAssetId ?: latestAssetId.takeIf { matchedExistingRelease },
-            latestAssetDigest = resolvedDigest ?: latestAssetDigest.takeIf { matchedExistingRelease },
-        )
-    } else {
-        this
-    }
-}
+        !fingerprint.equals(signingFingerprint, ignoreCase = true)

@@ -387,7 +387,7 @@ private fun matchesDeviceVersionTag(
     deviceVer: String,
     tagName: String,
 ): Boolean {
-    if (VersionMath.isExactSameVersion(deviceVer, tagName) || VersionMath.isSameVersion(deviceVer, tagName)) {
+    if (VersionMath.isExactSameVersion(deviceVer, tagName)) {
         return true
     }
     val devCoord = VersionCoordinate.classify(deviceVer)

@@ -16,16 +16,16 @@ class GitHubClientProvider private constructor(
         rateLimitRepository: RateLimitRepository,
         userSessionRepository: UserSessionRepository,
         hostTokenRepository: HostTokenRepository,
-        proxyConfigFlow: StateFlow<ProxyConfig>,
+        proxyConfigFlow: StateFlow<ProxyConfig?>,
     ) : this(
         boundClient =
-            ProxyBoundHttpClient(proxyConfigFlow = proxyConfigFlow) { proxyConfig ->
+            ProxyBoundHttpClient(proxyConfigFlow = proxyConfigFlow) { _ ->
                 createGitHubHttpClient(
                     tokenStore = tokenStore,
                     rateLimitRepository = rateLimitRepository,
                     userSessionRepository = userSessionRepository,
                     hostTokenRepository = hostTokenRepository,
-                    proxyConfig = proxyConfig,
+                    proxyConfigFlow = proxyConfigFlow,
                 )
             },
     )

@@ -603,6 +603,10 @@
     <string name="variant_picker_pinned_badge">Bloccata</string>
     <string name="assets_section_available">Disponibili</string>
     <string name="assets_section_your_app">La tua app</string>
+    <string name="assets_section_archives">Archivi</string>
+    <string name="archive_save_action">Salva archivio</string>
+    <string name="archive_saved">Salvato in %1$s</string>
+    <string name="archive_save_failed">Impossibile salvare %1$s</string>
     <string name="variant_picker_open">Scegli variante</string>
     <string name="variant_picker_open_filter">Modifica filtro</string>
     <string name="variant_first_pin_toast">I prossimi aggiornamenti preferiranno la variante %1$s. Puoi modificarlo in qualsiasi momento dalle impostazioni dell'app.</string>
@@ -1019,8 +1023,9 @@
     <string name="starred_picker_cd_already_tracked">già tracciato</string>
     <string name="starred_picker_cd_latest">ultima versione %1$s</string>
     <string name="import_stars_title">Importa repository con stella per nome utente</string>
-    <string name="import_stars_subtitle">Inserisci un qualsiasi nome utente GitHub per sfogliare i suoi repository con stella pubblici e aggiungerli ai tuoi preferiti. Nessun accesso richiesto.</string>
+    <string name="import_stars_subtitle">Accedi a GitHub e inserisci un nome utente per sfogliare i repository con stella che offrono app installabili.</string>
     <string name="import_stars_hint">Nome utente GitHub</string>
+    <string name="import_stars_user_not_found">Nessun utente GitHub con questo nome.</string>
     <string name="import_stars_button">Visualizza repository con stella</string>
     <string name="import_stars_header_count">@%1$s · %2$d repository con stella</string>
     <string name="import_stars_search_hint">Cerca proprietario / repo / descrizione</string>
@@ -1094,6 +1099,8 @@
     <string name="apps_updates_banner_title_other">%1$d aggiornamenti disponibili</string>
     <string name="cd_back">Indietro</string>
     <string name="cd_image">Immagine</string>
+    <string name="cd_markdown_quote">Citazione</string>
+    <string name="cd_markdown_code_block">Blocco di codice</string>
     <string name="common_see_all">Vedi tutto ›</string>
     <plurals name="custom_forges_count">
         <item quantity="one">%1$d host</item>
@@ -1310,6 +1317,12 @@
     <string name="tweaks_sources_mirror_default">Predefinito (github.com)</string>
     <string name="tweaks_storage_downloaded_apks_body">Conserviamo gli installer per riprendere gli aggiornamenti rapidamente.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Cancella</string>
+    <string name="tweaks_storage_download_dir_title">Cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_default">Cartella Download</string>
+    <string name="tweaks_storage_download_dir_pick">Cambia cartella</string>
+    <string name="tweaks_storage_download_dir_pick_title">Scegli una cartella per gli archivi salvati</string>
+    <string name="tweaks_storage_download_dir_reset">Usa predefinita</string>
+    <string name="tweaks_storage_download_dir_unavailable">Impossibile salvare in %1$s. Gli archivi vanno nella cartella Download.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK scaricati</string>
     <string name="tweaks_storage_empty_size">0 B</string>
     <string name="tweaks_storage_using_label">In uso: %1$s</string>
@@ -1513,6 +1526,8 @@
     <string name="repo_layout_title">Layout del repository</string>
     <string name="repo_layout_list">Elenco</string>
     <string name="repo_layout_grid">Griglia</string>
+    <string name="details_seed_colors_title">Colori dall'icona dell'app</string>
+    <string name="details_seed_colors_description">La pagina dei dettagli prende il colore principale dall'icona dell'app o dall'avatar del proprietario</string>
     <string name="apps_tag_updates_ignored">Aggiornamenti ignorati</string>
     <string name="apps_tag_skipped">Saltato %1$s</string>
     <string name="apps_tag_asset_filter">Filtro asset</string>
@@ -1664,7 +1679,7 @@
     <string name="mirror_mode_auto_pool">Pool auto</string>
     <string name="mirror_mode_pinned_single">Fisso</string>
     <string name="mirror_mode_direct_only_desc">Connessione diretta a GitHub. Nessuna richiesta viene inviata a mirror di terze parti.</string>
-    <string name="mirror_mode_auto_pool_desc">Scegli le rotte consentite. La rotta attiva resta invariata finche funziona e cambia solo in caso di errore. Le rotte deselezionate non vengono mai contattate.</string>
+    <string name="mirror_mode_auto_pool_desc">Scegli le rotte consentite. La rotta attiva resta invariata finché funziona e cambia solo in caso di errore. Le rotte deselezionate non vengono mai contattate.</string>
     <string name="mirror_mode_pinned_single_desc">Blocca i trasferimenti su una sola rotta senza fallback automatico.</string>
     <string name="mirror_pool_min_release_hint">Mantieni attiva almeno una rotta per i download dei rilasci.</string>
     <string name="mirror_raw_only_badge">Solo file (non per pacchetti)</string>
@@ -1675,7 +1690,21 @@
     <string name="mirror_custom_clear">Cancella</string>
     <string name="mirror_open_connectivity_settings">Proxy e impostazioni di connessione</string>
     <string name="mirror_measure_active">Misura rotte attive</string>
-    <string name="mirror_measure_active_sub">Verifica solo le rotte consentite dalla modalita corrente</string>
+    <string name="mirror_measure_active_sub">Verifica solo le rotte consentite dalla modalità corrente</string>
 
     <string name="gateway_escape_connection_settings">Rotte e connessione</string>
+    <string name="apps_local_ahead_neutral">Più recente dell'ultimo rilascio</string>
+    <string name="apps_detect_rebuilds_in_release">Rileva rilasci ricompilati</string>
+    <string name="apps_rebuilt_same_version">Ricompilato, stessa versione</string>
+    <string name="apps_recheck_pending">Ricontrollo in attesa</string>
+    <string name="mirror_pinned_only_this_mirror">Solo questo mirror</string>
+    <string name="mirror_pinned_only_this_mirror_desc">Non passare mai a GitHub diretto se questo mirror fallisce.</string>
+    <string name="tweaks_auto_update_default_title">Aggiornamenti in background (installer predefinito)</string>
+    <string name="tweaks_auto_update_default_desc">Installa in background gli aggiornamenti idonei gestiti da Komi. Disattivato per impostazione predefinita.</string>
+    <string name="tweaks_auto_update_allow_metered_title">Consenti reti a consumo</string>
+    <string name="tweaks_auto_update_allow_metered_desc">Consenti aggiornamenti in background su rete mobile. Se disattivato usa solo Wi-Fi.</string>
+    <string name="markdown_oversized_image_title">Immagine grande (&gt; 5 MB)</string>
+    <string name="markdown_oversized_image_title_with_size">Immagine grande (%1$s)</string>
+    <string name="markdown_oversized_image_action">Tocca per caricare</string>
+    <string name="markdown_oversized_image_open_link">Apri collegamento</string>
 </resources>

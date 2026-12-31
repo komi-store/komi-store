@@ -3,9 +3,7 @@ package zed.rainxch.apps.presentation.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -15,7 +13,6 @@ import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
 import zed.rainxch.apps.presentation.res.apps_remove_from_library_menu
-import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -27,14 +24,12 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuTone
 import zed.rainxch.core.presentation.icons.automirrored.rounded.OpenInNew
 import zed.rainxch.core.presentation.icons.rounded.DeleteOutline
 import zed.rainxch.core.presentation.icons.rounded.LinkOff
-import zed.rainxch.core.presentation.icons.rounded.WarningAmber
-import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.advanced_settings_open
 import zed.rainxch.githubstore.core.presentation.res.apps_compact_more_actions
+import zed.rainxch.githubstore.core.presentation.res.apps_detect_rebuilds_in_release
 import zed.rainxch.githubstore.core.presentation.res.apps_ignore_updates
-import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_cd
 import zed.rainxch.githubstore.core.presentation.res.apps_menu_item_active
 import zed.rainxch.githubstore.core.presentation.res.apps_skip_version
 import zed.rainxch.githubstore.core.presentation.res.apps_skip_version_unskip
@@ -91,17 +86,6 @@ fun LibraryAppRow(
         progress = LibraryProgress.Working.takeIf { appItem.isWorking },
         framed = framed,
     ) {
-        if (appItem.showsAheadWarning) {
-            CompositionLocalProvider(LocalContentColor provides LocalPersonality.current.colors.error) {
-                KomiIconButton(
-                    icon = Icons.Rounded.WarningAmber,
-                    contentDescription = stringResource(Res.string.apps_local_ahead_cd),
-                    onClick = { onAction(AppsAction.OnShowAheadWarning(app)) },
-                    variant = KomiButtonVariant.Text,
-                    size = KomiIconButtonSize.Sm,
-                )
-            }
-        }
         MainAction(appItem = appItem, onAction = onAction)
         AppMenu(appItem = appItem, onAction = onAction)
     }
@@ -113,15 +97,6 @@ private val AppItem.isWorking: Boolean
         updateState is UpdateState.CheckingUpdate ||
             updateState is UpdateState.Downloading ||
             updateState is UpdateState.Installing
-
-private val AppItem.showsAheadWarning: Boolean
-    get() {
-        val app = installedApp
-        return app.advisory == UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE &&
-            !isWorking &&
-            app.updateCheckEnabled &&
-            !app.isPendingInstall
-    }
 
 @Composable
 private fun AppItem.status(): Pair<String, LibraryStatusTone> {
@@ -281,11 +256,21 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
     val uninstall = stringResource(Res.string.uninstall)
     val removeFromLibrary = stringResource(AppsRes.string.apps_remove_from_library_menu)
     val preReleaseOn = stringResource(Res.string.apps_menu_item_active, preRelease)
+    val detectRebuilds = stringResource(Res.string.apps_detect_rebuilds_in_release)
+    val detectRebuildsOn = stringResource(Res.string.apps_menu_item_active, detectRebuilds)
     val ignoreUpdatesOn = stringResource(Res.string.apps_menu_item_active, ignoreUpdates)
     return buildList {
         add(KomiMenuItem(id = MENU_ADVANCED, label = advanced))
         add(KomiMenuItem(id = MENU_VARIANT, label = variant))
         add(KomiMenuItem(id = MENU_PRE_RELEASE, label = if (app.includePreReleases) preReleaseOn else preRelease))
+        if (!app.isMutableRollingSlot) {
+            add(
+                KomiMenuItem(
+                    id = MENU_DETECT_REBUILDS,
+                    label = if (app.detectAssetRebuildsInRelease) detectRebuildsOn else detectRebuilds,
+                ),
+            )
+        }
         add(KomiMenuItem(id = MENU_IGNORE, label = if (app.updateCheckEnabled) ignoreUpdates else ignoreUpdatesOn))
         when {
             app.skippedReleaseTag != null -> add(KomiMenuItem(id = MENU_UNSKIP, label = unskip))
@@ -324,6 +309,7 @@ private fun menuAction(
         MENU_ADVANCED -> AppsAction.OnOpenAdvancedSettings(app)
         MENU_VARIANT -> AppsAction.OnOpenVariantPicker(app = app, resumeUpdateAfterPick = false)
         MENU_PRE_RELEASE -> AppsAction.OnTogglePreReleases(app.packageName, !app.includePreReleases)
+        MENU_DETECT_REBUILDS -> AppsAction.OnToggleDetectRebuilds(app.packageName, !app.detectAssetRebuildsInRelease)
         MENU_IGNORE -> AppsAction.OnToggleUpdateCheck(app.packageName, !app.updateCheckEnabled)
         MENU_SKIP -> app.skipTag()?.let { AppsAction.OnSkipReleaseTag(app.packageName, it) }
         MENU_UNSKIP -> AppsAction.OnUnskipReleaseTag(app.packageName)
@@ -339,6 +325,7 @@ private fun InstalledAppUi.skipTag(): String? = (latestVersion ?: latestVersionN
 private const val MENU_ADVANCED = "advanced_settings"
 private const val MENU_VARIANT = "variant_picker"
 private const val MENU_PRE_RELEASE = "toggle_pre_releases"
+private const val MENU_DETECT_REBUILDS = "toggle_detect_rebuilds"
 private const val MENU_IGNORE = "toggle_update_check"
 private const val MENU_SKIP = "skip_version"
 private const val MENU_UNSKIP = "unskip_version"

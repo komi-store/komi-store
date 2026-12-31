@@ -189,9 +189,11 @@ internal class DefaultEgressCooldownSource(
         syncRepoProjectionLocked(current, nowMonotonicMs)
         // Logging in or rotating a token changes the credential generation, isolating old cooldowns.
         if (githubRepoSlot.originGroup != credentialGroup) return null
+        // GitHub's own quota exhaustion always waits and shows reset time even on manual Retry.
+        val isGithubQuotaExhausted = current?.isExhausted == true && current.remaining <= 0
         return githubRepoSlot.toActiveCooldown(
             nowMonotonicMs = nowMonotonicMs,
-            isAccountScoped = credentialGroup.contains(AUTH_MARKER),
+            isAccountScoped = credentialGroup.contains(AUTH_MARKER) || isGithubQuotaExhausted,
             consumeClampReport = consumeClampReport,
         )
     }
@@ -269,6 +271,7 @@ internal class DefaultEgressCooldownSource(
             slot.clampReason = null
             return
         }
+        val isGithub = maxCooldownMs >= RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS
         val resolved =
             RateLimitDurationResolver.resolve(
                 retryAfterHeader = current.retryAfterHeader,
@@ -277,6 +280,8 @@ internal class DefaultEgressCooldownSource(
                 httpDateHeader = current.serverDateHeader,
                 localWallNowMs = monotonicClock.wallNowMs(),
                 maxCooldownMs = maxCooldownMs,
+                remaining = current.remaining,
+                isGithub = isGithub,
             )
         slot.untilMonotonicMs = nowMonotonicMs + resolved.durationMs
         slot.wasClamped = resolved.wasClamped
@@ -306,6 +311,8 @@ internal class DefaultEgressCooldownSource(
                 httpDateHeader = snapshot.httpDateHeader,
                 localWallNowMs = recordedWall,
                 maxCooldownMs = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
+                remaining = snapshot.remaining,
+                isGithub = false,
             )
         val elapsedSinceRecord = (wallNow - recordedWall).coerceAtLeast(0L)
         val remaining = (resolved.durationMs - elapsedSinceRecord).coerceAtLeast(0L)

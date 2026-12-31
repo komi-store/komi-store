@@ -13,7 +13,6 @@ import kotlin.concurrent.Volatile
 internal class GatewayConnectivityTracker {
     private val failures = ArrayDeque<FailureRecord>()
     private val rateLimitedHosts = mutableSetOf<String>()
-    private val parentIceBreakKeys = LinkedHashMap<String, MutableSet<String>>()
     private var probeInFlightToken: Long? = null
     private var nextProbeToken = 1L
     private var probeEpoch = 0L
@@ -48,34 +47,24 @@ internal class GatewayConnectivityTracker {
 
     fun currentEpoch(): Long = probeEpoch
 
+    // Only explicit manual Retry taps may break soft offline/host cooldown gates; never reuse userInitiated.
     fun canIceBreak(
         context: NetworkAttemptContext,
-        key: String,
-    ): Boolean =
-        when {
-            !context.effectiveUserInitiated() -> false
-            else -> key !in (parentIceBreakKeys[scopeKey(context)] ?: emptySet())
-        }
+        @Suppress("UnusedParameter") key: String = "",
+    ): Boolean = context.effectiveUserTappedRetry()
 
     fun markIceBreakUsed(
-        context: NetworkAttemptContext,
-        key: String,
-    ) {
-        if (!context.effectiveUserInitiated()) return
-        parentIceBreakKeys.getOrPut(scopeKey(context)) { mutableSetOf() }.add(key)
-        while (parentIceBreakKeys.size > MAX_TRACKED_PARENTS) {
-            val oldest = parentIceBreakKeys.keys.firstOrNull() ?: break
-            parentIceBreakKeys.remove(oldest)
-        }
-    }
+        @Suppress("UnusedParameter") context: NetworkAttemptContext,
+        @Suppress("UnusedParameter") key: String,
+    ) = Unit
 
     fun markRateLimitedHost(host: String) {
         rateLimitedHosts.add(host)
     }
 
-    fun clearIceBreakScope(scopeKey: String) {
-        parentIceBreakKeys.remove(scopeKey)
-    }
+    fun clearIceBreakScope(
+        @Suppress("UnusedParameter") scopeKey: String,
+    ) = Unit
 
     fun consumeOfflineIceBreak(
         context: NetworkAttemptContext,
@@ -301,17 +290,10 @@ internal class GatewayConnectivityTracker {
         nextOfflineRejudgeAtMs = null
         failures.clear()
         rateLimitedHosts.clear()
-        parentIceBreakKeys.clear()
     }
 
     private data class FailureRecord(
         val host: String,
         val atMs: Long,
     )
-
-    private fun scopeKey(context: NetworkAttemptContext): String = context.parentOperationId ?: context.operationId
-
-    private companion object {
-        const val MAX_TRACKED_PARENTS = 64
-    }
 }

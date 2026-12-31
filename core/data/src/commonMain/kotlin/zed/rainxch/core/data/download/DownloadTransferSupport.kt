@@ -67,6 +67,7 @@ data class DownloadTransferRequest(
     val directoryFallback: DownloadDirectoryFallback? = null,
     val forceCloseConnection: Boolean = false,
     val attemptSink: DownloadAttemptSink? = null,
+    val hasNextRoute: Boolean = false,
 )
 
 internal interface RoutedAssetDownloader {
@@ -80,6 +81,7 @@ internal interface RoutedAssetDownloader {
         isMirrorAttempt: Boolean = false,
         forceCloseConnection: Boolean = false,
         attemptSink: DownloadAttemptSink? = null,
+        hasNextRoute: Boolean = false,
     ): Flow<DownloadProgress>
 }
 
@@ -573,10 +575,12 @@ internal object DownloadHopPolicy {
         hop: HopSpec,
         files: TransferFiles,
         stored: PartialIdentity?,
+        expectedSize: Long? = null,
     ): ValidatedHeaders {
-        val failure = checkHeaderFailure(response, hop, files, stored)
+        val resolvedExpected = expectedSize?.takeIf { it > 0L } ?: stored?.size?.takeIf { it > 0L }
+        val failure = checkHeaderFailure(response, hop, files, stored, resolvedExpected)
         if (failure != null) throw failure
-        val contentRange = ContentRange.parse(response.header("Content-Range"))
+        val contentRange = ContentRange.parse(response.header("Content-Range"), resolvedExpected)
         val decision = RangeRequest.decide(response.statusCode, hop.resumeFrom, contentRange)
         val total = DownloadTransferSupport.resolveTotalBytes(response, hop.resumeFrom, contentRange)
         return ValidatedHeaders(decision = decision, totalBytes = total)
@@ -588,6 +592,7 @@ internal object DownloadHopPolicy {
         hop: HopSpec,
         files: TransferFiles,
         stored: PartialIdentity?,
+        expectedSize: Long?,
     ): HopClassifiedFailure? {
         if (DownloadTransferSupport.isRateLimited(response)) {
             val signal =
@@ -601,7 +606,7 @@ internal object DownloadHopPolicy {
                 DownloadFailureException(FailureCode.CooldownActive, message = "HTTP ${response.statusCode} from ${hop.host}"),
             )
         }
-        val contentRange = ContentRange.parse(response.header("Content-Range"))
+        val contentRange = ContentRange.parse(response.header("Content-Range"), expectedSize)
         val decision = RangeRequest.decide(response.statusCode, hop.resumeFrom, contentRange)
         if (decision == RangeDecision.RESTART) {
             DownloadTransferSupport.deletePartialFiles(files)

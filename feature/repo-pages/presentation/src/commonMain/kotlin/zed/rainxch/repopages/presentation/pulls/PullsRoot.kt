@@ -53,11 +53,13 @@ fun PullsRoot(
     onNavigateBack: () -> Unit,
     onOpenPull: (pullNumber: Int) -> Unit,
     viewModel: PullsViewModel,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     PullsScreen(
         state = state,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 PullsAction.OnBackClick -> onNavigateBack()
@@ -72,6 +74,7 @@ fun PullsRoot(
 private fun PullsScreen(
     state: PullsUiState,
     onAction: (PullsAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -118,6 +121,8 @@ private fun PullsScreen(
                     RepoPagesError(
                         message = state.errorMessage,
                         onRetry = { onAction(PullsAction.OnRetry) },
+                        isAuthRequired = state.isAuthRequired,
+                        onSignIn = onNavigateToAuthentication,
                     )
                 }
 

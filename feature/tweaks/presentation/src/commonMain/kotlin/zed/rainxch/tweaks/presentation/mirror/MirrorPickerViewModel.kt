@@ -44,10 +44,12 @@ class MirrorPickerViewModel(
     val events = _events.receiveAsFlow()
 
     private var measureJob: Job? = null
+    private var pickFastestJob: Job? = null
     private var testConnectionJob: Job? = null
     private var refreshCatalogJob: Job? = null
     private var lastAutoPoolIds: Set<String>? = null
     private var lastPinnedId: String? = null
+    private var lastPinnedOnlyThisMirror: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -71,6 +73,7 @@ class MirrorPickerViewModel(
 
                     is MirrorPreference.PinnedSingle -> {
                         lastPinnedId = pref.id
+                        lastPinnedOnlyThisMirror = pref.onlyThisMirror
                     }
 
                     MirrorPreference.DirectOnly -> {}
@@ -110,6 +113,10 @@ class MirrorPickerViewModel(
                 pinMirror(action.mirrorId)
             }
 
+            is MirrorPickerAction.OnSetPinnedOnlyThisMirror -> {
+                setPinnedOnlyThisMirror(action.onlyThisMirror)
+            }
+
             MirrorPickerAction.OnCustomMirrorClicked -> {
                 val existing = state.value.customTemplate
                 _state.update {
@@ -139,6 +146,10 @@ class MirrorPickerViewModel(
 
             MirrorPickerAction.OnMeasureLatencies -> {
                 measureLatencies()
+            }
+
+            MirrorPickerAction.OnPickFastest -> {
+                pickFastest()
             }
 
             MirrorPickerAction.OnTestConnection -> {
@@ -181,7 +192,7 @@ class MirrorPickerViewModel(
 
                 MirrorRoutingMode.PINNED_SINGLE -> {
                     val targetId = resolveDefaultPinnedId(current)
-                    MirrorPreference.PinnedSingle(targetId)
+                    MirrorPreference.PinnedSingle(targetId, onlyThisMirror = lastPinnedOnlyThisMirror)
                 }
             }
         viewModelScope.launch {
@@ -233,10 +244,21 @@ class MirrorPickerViewModel(
 
     private fun pinMirror(mirrorId: String) {
         val current = state.value
-        val next = MirrorPreference.PinnedSingle(mirrorId)
+        val onlyThisMirror =
+            (current.preference as? MirrorPreference.PinnedSingle)?.onlyThisMirror
+                ?: lastPinnedOnlyThisMirror
+        val next = MirrorPreference.PinnedSingle(mirrorId, onlyThisMirror = onlyThisMirror)
         if (!RouteSelector.hasValidReleaseAssetRoute(next, current.mirrors, current.customTemplate)) return
         viewModelScope.launch {
             mirrorRepository.setPreference(next)
+        }
+    }
+
+    private fun setPinnedOnlyThisMirror(onlyThisMirror: Boolean) {
+        val current = state.value.preference as? MirrorPreference.PinnedSingle ?: return
+        lastPinnedOnlyThisMirror = onlyThisMirror
+        viewModelScope.launch {
+            mirrorRepository.setPreference(current.copy(onlyThisMirror = onlyThisMirror))
         }
     }
 
@@ -257,10 +279,33 @@ class MirrorPickerViewModel(
         val draft = state.value.customDraft.trim()
         if (draft.isBlank() || MirrorRewriter.validateCustomTemplate(draft) != null) return
         val currentPref = state.value.preference
+        val supportsReleaseAsset = TrafficKind.RELEASE_ASSET in MirrorRewriter.supportedTrafficKinds(draft)
         viewModelScope.launch {
             mirrorRepository.setCustomTemplate(draft)
-            if (currentPref is MirrorPreference.AutoPool && MirrorConfig.CUSTOM_ID !in currentPref.enabledIds) {
-                mirrorRepository.setPreference(MirrorPreference.AutoPool(currentPref.enabledIds + MirrorConfig.CUSTOM_ID))
+            when (currentPref) {
+                is MirrorPreference.AutoPool -> {
+                    if (supportsReleaseAsset && MirrorConfig.CUSTOM_ID !in currentPref.enabledIds) {
+                        mirrorRepository.setPreference(
+                            MirrorPreference.AutoPool(currentPref.enabledIds + MirrorConfig.CUSTOM_ID),
+                        )
+                    }
+                }
+
+                is MirrorPreference.PinnedSingle -> {
+                    if (supportsReleaseAsset && currentPref.id != MirrorConfig.CUSTOM_ID) {
+                        mirrorRepository.setPreference(
+                            MirrorPreference.PinnedSingle(id = MirrorConfig.CUSTOM_ID, onlyThisMirror = false),
+                        )
+                    }
+                }
+
+                MirrorPreference.DirectOnly -> {
+                    if (supportsReleaseAsset) {
+                        mirrorRepository.setPreference(
+                            MirrorPreference.PinnedSingle(id = MirrorConfig.CUSTOM_ID, onlyThisMirror = false),
+                        )
+                    }
+                }
             }
             _state.update {
                 it.copy(
@@ -294,6 +339,38 @@ class MirrorPickerViewModel(
                     mirrorRepository.measureLatencies(userInitiated = true)
                 } finally {
                     _state.update { it.copy(isMeasuringLatencies = false) }
+                }
+            }
+    }
+
+    private fun pickFastest() {
+        if (pickFastestJob?.isActive == true) return
+        pickFastestJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isPickingFastest = true, isMeasuringLatencies = true) }
+                try {
+                    val measured =
+                        mirrorRepository
+                            .measureLatencies(userInitiated = true)
+                            .getOrNull()
+                            ?: state.value.measuredLatencies
+                    val eligibleIds =
+                        state.value.mirrors
+                            .filter { TrafficKind.RELEASE_ASSET in it.trafficKinds }
+                            .mapTo(HashSet()) { it.id }
+                    val fastestId =
+                        measured
+                            .entries
+                            .filter { (id, latency) -> id in eligibleIds && latency >= 0 }
+                            .minByOrNull { it.value }
+                            ?.key
+                    if (fastestId != null) {
+                        mirrorRepository.setPreference(
+                            MirrorPreference.PinnedSingle(id = fastestId, onlyThisMirror = false),
+                        )
+                    }
+                } finally {
+                    _state.update { it.copy(isPickingFastest = false, isMeasuringLatencies = false) }
                 }
             }
     }
@@ -371,6 +448,7 @@ class MirrorPickerViewModel(
     override fun onCleared() {
         super.onCleared()
         measureJob?.cancel()
+        pickFastestJob?.cancel()
         testConnectionJob?.cancel()
         refreshCatalogJob?.cancel()
     }

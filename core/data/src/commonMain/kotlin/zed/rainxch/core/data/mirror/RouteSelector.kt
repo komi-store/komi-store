@@ -5,7 +5,11 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorRewriter
 import zed.rainxch.core.data.network.ProxyManager
@@ -39,6 +43,7 @@ data class RoutePlanSnapshot(
     val catalog: List<MirrorConfig> = BundledMirrors.ALL,
     val customTemplate: String = "",
     val measuredLatencies: Map<String, Int> = emptyMap(),
+    val preferredFirstId: String? = null,
 ) {
     fun routingModeWireName(): String =
         when (preference) {
@@ -60,6 +65,7 @@ data class RoutePlanSnapshot(
             preference = preference,
             customTemplate = customTemplate.trim(),
             catalogRoutes = activeCatalog,
+            preferredFirstId = preferredFirstId,
         )
     }
 
@@ -67,6 +73,7 @@ data class RoutePlanSnapshot(
         val preference: MirrorPreference,
         val customTemplate: String,
         val catalogRoutes: List<Triple<String, String?, Set<TrafficKind>>>,
+        val preferredFirstId: String? = null,
     )
 }
 
@@ -78,6 +85,20 @@ object RouteSelector {
     private const val CUSTOM_DISPLAY_NAME = "Custom mirror"
     private const val HTTP_NOT_FOUND = 404
     private const val HTTP_GONE = 410
+    const val INTERMEDIATE_HOP_TTFB_MS = 5_000L
+    const val FINAL_README_HOP_TTFB_MS = 10_000L
+    private const val SLOW_HOP_HINT_MS = 2_500L
+
+    fun directRouteForUrl(url: String): ResolvedRoute {
+        val host = MirrorRewriter.extractHost(url, GITHUB_HOST)
+        return ResolvedRoute(
+            id = MirrorConfig.DIRECT_ID,
+            displayName = "Direct",
+            urlTemplate = null,
+            primaryHost = host,
+            healthHosts = listOf(host),
+        )
+    }
 
     fun directRoute(kind: TrafficKind): ResolvedRoute =
         when (kind) {
@@ -135,7 +156,15 @@ object RouteSelector {
     fun defaultAutoPoolIds(
         catalog: List<MirrorConfig>,
         customTemplate: String,
-    ): Set<String> = effectiveCatalog(catalog, customTemplate).mapTo(LinkedHashSet()) { it.id }
+        previousMirrorId: String? = null,
+    ): Set<String> {
+        val validIds = effectiveCatalog(catalog, customTemplate).mapTo(HashSet()) { it.id }
+        return buildSet {
+            val prev = previousMirrorId?.trim()?.takeIf { it.isNotEmpty() && it != MirrorConfig.DIRECT_ID && it in validIds }
+            if (prev != null) add(prev)
+            add(MirrorConfig.DIRECT_ID)
+        }
+    }
 
     fun hasValidReleaseAssetRoute(
         preference: MirrorPreference,
@@ -158,24 +187,19 @@ object RouteSelector {
         }
     }
 
+    @Suppress("UnusedParameter")
     fun effectiveProbeIds(
         preference: MirrorPreference,
         catalog: List<MirrorConfig>,
         customTemplate: String,
-    ): Set<String> {
-        val validIds = effectiveCatalog(catalog, customTemplate).mapTo(HashSet()) { it.id }
-        return when (preference) {
-            MirrorPreference.DirectOnly -> setOf(MirrorConfig.DIRECT_ID)
-            is MirrorPreference.PinnedSingle -> setOf(preference.id).filterTo(LinkedHashSet()) { it in validIds }
-            is MirrorPreference.AutoPool -> preference.enabledIds.filterTo(LinkedHashSet()) { it in validIds }
-        }
-    }
+    ): Set<String> = effectiveCatalog(catalog, customTemplate).mapTo(LinkedHashSet()) { it.id }
 
     fun compileAllowedRoutes(
         snapshot: RoutePlanSnapshot,
         kind: TrafficKind,
         gateway: NetworkGateway? = null,
         stickyRouteId: String? = null,
+        degradedRouteIds: Set<String> = emptySet(),
     ): List<ResolvedRoute> {
         val effective = effectiveCatalog(snapshot.catalog, snapshot.customTemplate)
         return when (val pref = snapshot.preference) {
@@ -184,25 +208,43 @@ object RouteSelector {
             }
 
             is MirrorPreference.PinnedSingle -> {
-                compilePinnedRoute(effective, pref.id, kind)
+                compilePinnedRoute(effective, pref, kind, degradedRouteIds)
             }
 
             is MirrorPreference.AutoPool -> {
-                compileAutoPoolRoutes(effective, snapshot, pref.enabledIds, kind, gateway, stickyRouteId)
+                compileAutoPoolRoutes(effective, snapshot, pref.enabledIds, kind, gateway, stickyRouteId, degradedRouteIds)
             }
         }
     }
 
     private fun compilePinnedRoute(
         effective: List<MirrorConfig>,
-        pinnedId: String,
+        pref: MirrorPreference.PinnedSingle,
         kind: TrafficKind,
+        degradedRouteIds: Set<String>,
     ): List<ResolvedRoute> {
-        val resolved = effective.firstOrNull { it.id == pinnedId }?.let { toResolvedRoute(it, kind) }
+        val resolved = effective.firstOrNull { it.id == pref.id }?.let { toResolvedRoute(it, kind) }
+        val direct = directRoute(kind)
         return when {
-            resolved != null -> listOf(resolved)
-            kind == TrafficKind.RELEASE_ASSET -> listOf(directRoute(kind))
-            else -> emptyList()
+            resolved == null && kind == TrafficKind.RELEASE_ASSET && !pref.onlyThisMirror -> {
+                listOf(direct)
+            }
+
+            resolved == null -> {
+                emptyList()
+            }
+
+            pref.onlyThisMirror || resolved.isDirect -> {
+                listOf(resolved)
+            }
+
+            resolved.id in degradedRouteIds && direct.id !in degradedRouteIds -> {
+                listOf(direct, resolved)
+            }
+
+            else -> {
+                listOf(resolved, direct)
+            }
         }
     }
 
@@ -214,7 +256,9 @@ object RouteSelector {
         kind: TrafficKind,
         gateway: NetworkGateway?,
         stickyRouteId: String?,
+        degradedRouteIds: Set<String>,
     ): List<ResolvedRoute> {
+        val hasMeasuredLatencies = snapshot.measuredLatencies.isNotEmpty()
         val ranked =
             effective
                 .asSequence()
@@ -222,12 +266,25 @@ object RouteSelector {
                 .filter { (_, cfg) -> cfg.id in enabledIds }
                 .mapNotNull { (idx, cfg) ->
                     toResolvedRoute(cfg, kind)?.let { route ->
-                        val healthy = isRouteHealthy(route, gateway)
+                        val healthy = isRouteHealthy(route, gateway) && route.id !in degradedRouteIds
                         val tier = routeTier(route.id, stickyRouteId, healthy)
-                        val latency = snapshot.measuredLatencies[route.id] ?: cfg.latencyMs ?: Int.MAX_VALUE
-                        RankedRoute(route = route, tier = tier, latency = latency, order = idx)
+                        val unmeasuredPriority =
+                            if (hasMeasuredLatencies) {
+                                0
+                            } else {
+                                unmeasuredRoutePriority(route, snapshot.preferredFirstId)
+                            }
+                        // Ignore server-side remote latency measurements; rank only by local probes.
+                        val latency = snapshot.measuredLatencies[route.id] ?: Int.MAX_VALUE
+                        RankedRoute(
+                            route = route,
+                            tier = tier,
+                            unmeasuredPriority = unmeasuredPriority,
+                            latency = latency,
+                            order = idx,
+                        )
                     }
-                }.sortedWith(compareBy<RankedRoute>({ it.tier }, { it.latency }, { it.order }))
+                }.sortedWith(compareBy<RankedRoute>({ it.tier }, { it.unmeasuredPriority }, { it.latency }, { it.order }))
                 .map { it.route }
                 .toList()
         return when {
@@ -236,6 +293,16 @@ object RouteSelector {
             else -> emptyList()
         }
     }
+
+    private fun unmeasuredRoutePriority(
+        route: ResolvedRoute,
+        preferredFirstId: String?,
+    ): Int =
+        when {
+            preferredFirstId != null && route.id == preferredFirstId -> 0
+            route.isDirect -> 1
+            else -> 2
+        }
 
     private fun routeTier(
         routeId: String,
@@ -262,39 +329,41 @@ object RouteSelector {
         userInitiated: Boolean,
         request: suspend (String) -> HttpResponse,
         decode: suspend (HttpResponse) -> T,
+        finalHopTimeoutMs: Long = FINAL_README_HOP_TTFB_MS,
+        requestWithTimeout: (suspend (String, Long) -> HttpResponse)? = null,
     ): T {
         if (MirrorRewriter.classify(rawUrl) != TrafficKind.RAW_FILE) {
-            val host = MirrorRewriter.extractHost(rawUrl, RAW_GITHUB_HOST)
-            return runner.runHostHttp(
-                host = host,
-                credentialGroup = "$sourcePrefix:$host",
-                sourceKey = "$sourcePrefix:$host",
-                owner = owner,
-                operationId = operationId,
-                source = source,
-                trafficClass = trafficClass,
-                demand = demand,
-                userInitiated = userInitiated,
-                request = { request(rawUrl) },
-                decode = decode,
+            return executeNonRawHostHttp(
+                runner,
+                rawUrl,
+                sourcePrefix,
+                owner,
+                operationId,
+                source,
+                trafficClass,
+                demand,
+                userInitiated,
+                finalHopTimeoutMs,
+                requestWithTimeout,
+                request,
+                decode,
             )
         }
         ProxyManager.awaitRoutePlanReady()
         val routes = ProxyManager.allowedRoutes(TrafficKind.RAW_FILE, gateway)
-        if (routes.isEmpty()) {
-            throw IOException("No allowed RAW_FILE route for $rawUrl")
-        }
+        if (routes.isEmpty()) throw IOException("No allowed RAW_FILE route for $rawUrl")
         var lastError: Throwable? = null
         for (hopIndex in routes.indices) {
-            val route = routes[hopIndex]
             val hasNext = hopIndex < routes.lastIndex
+            val hopTimeoutMs = if (hasNext) INTERMEDIATE_HOP_TTFB_MS else finalHopTimeoutMs
             val hopResult =
                 runRawRouteAttempt(
                     runner = runner,
                     rawUrl = rawUrl,
-                    route = route,
+                    route = routes[hopIndex],
                     hopIndex = hopIndex,
                     hasNext = hasNext,
+                    hopTimeoutMs = hopTimeoutMs,
                     sourcePrefix = sourcePrefix,
                     owner = owner,
                     operationId = operationId,
@@ -302,22 +371,49 @@ object RouteSelector {
                     trafficClass = trafficClass,
                     demand = demand,
                     userInitiated = userInitiated,
-                    request = request,
+                    request = { targetUrl -> requestWithTimeout?.invoke(targetUrl, hopTimeoutMs) ?: request(targetUrl) },
                     decode = decode,
                 )
             when (hopResult) {
-                is RawHopOutcome.Completed -> {
-                    return hopResult.value
-                }
-
-                is RawHopOutcome.Failed -> {
-                    lastError = hopResult.error
-                }
-
-                RawHopOutcome.Failover -> {}
+                is RawHopOutcome.Completed -> return hopResult.value
+                is RawHopOutcome.Failed -> lastError = hopResult.error
+                RawHopOutcome.Failover -> Unit
             }
         }
         throw lastError ?: IOException("RAW_FILE routes exhausted for $rawUrl")
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun <T> executeNonRawHostHttp(
+        runner: GatewayNetworkRunner,
+        rawUrl: String,
+        sourcePrefix: String,
+        owner: String,
+        operationId: String,
+        source: NetworkSource,
+        trafficClass: NetworkTrafficClass,
+        demand: TaskDemand,
+        userInitiated: Boolean,
+        finalHopTimeoutMs: Long,
+        requestWithTimeout: (suspend (String, Long) -> HttpResponse)?,
+        request: suspend (String) -> HttpResponse,
+        decode: suspend (HttpResponse) -> T,
+    ): T {
+        val host = MirrorRewriter.extractHost(rawUrl, RAW_GITHUB_HOST)
+        val directTimeout = finalHopTimeoutMs.coerceAtLeast(INTERMEDIATE_HOP_TTFB_MS)
+        return runner.runHostHttp(
+            host = host,
+            credentialGroup = "$sourcePrefix:$host",
+            sourceKey = "$sourcePrefix:$host",
+            owner = owner,
+            operationId = operationId,
+            source = source,
+            trafficClass = trafficClass,
+            demand = demand,
+            userInitiated = userInitiated,
+            request = { requestWithTimeout?.invoke(rawUrl, directTimeout) ?: request(rawUrl) },
+            decode = decode,
+        )
     }
 
     @Suppress("LongParameterList", "TooGenericExceptionCaught")
@@ -327,6 +423,7 @@ object RouteSelector {
         route: ResolvedRoute,
         hopIndex: Int,
         hasNext: Boolean,
+        hopTimeoutMs: Long,
         sourcePrefix: String,
         owner: String,
         operationId: String,
@@ -356,11 +453,11 @@ object RouteSelector {
                 hasNextHop = hasNext,
             )
         return try {
-            executeSingleRawHop(runner, route, hasNext, egress, context, targetUrl, request, decode)
+            executeSingleRawHop(runner, route, hasNext, hopTimeoutMs, egress, context, targetUrl, request, decode)
         } catch (e: CancellationException) {
             throw e
         } catch (error: Throwable) {
-            ProxyManager.clearStickyRoute(TrafficKind.RAW_FILE, route.id)
+            ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
             if (!hasNext) throw error
             RawHopOutcome.Failed(error)
         }
@@ -371,6 +468,7 @@ object RouteSelector {
         runner: GatewayNetworkRunner,
         route: ResolvedRoute,
         hasNext: Boolean,
+        hopTimeoutMs: Long,
         egress: NetworkEgress,
         context: NetworkAttemptContext,
         targetUrl: String,
@@ -383,7 +481,23 @@ object RouteSelector {
             context = context,
             classifyResult = { capturedSignal },
         ) {
-            val response = request(targetUrl)
+            val response =
+                coroutineScope {
+                    val slowHint =
+                        if (hasNext) {
+                            launch {
+                                delay(SLOW_HOP_HINT_MS)
+                                ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
+                            }
+                        } else {
+                            null
+                        }
+                    try {
+                        withTimeout(hopTimeoutMs) { request(targetUrl) }
+                    } finally {
+                        slowHint?.cancel()
+                    }
+                }
             val status = response.status.value
             capturedSignal = classifyRawHopSignal(response, route)
             try {
@@ -399,12 +513,12 @@ object RouteSelector {
                     }
 
                     hasNext -> {
-                        ProxyManager.clearStickyRoute(TrafficKind.RAW_FILE, route.id)
+                        ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
                         RawHopOutcome.Failover
                     }
 
                     else -> {
-                        ProxyManager.clearStickyRoute(TrafficKind.RAW_FILE, route.id)
+                        ProxyManager.markRouteDegraded(TrafficKind.RAW_FILE, route.id)
                         RawHopOutcome.Completed(decode(response))
                     }
                 }
@@ -476,6 +590,7 @@ object RouteSelector {
     private data class RankedRoute(
         val route: ResolvedRoute,
         val tier: Int,
+        val unmeasuredPriority: Int,
         val latency: Int,
         val order: Int,
     )

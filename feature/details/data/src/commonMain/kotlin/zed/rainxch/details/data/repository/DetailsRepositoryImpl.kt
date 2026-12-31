@@ -2,6 +2,7 @@ package zed.rainxch.details.data.repository
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -583,7 +584,7 @@ class DetailsRepositoryImpl internal constructor(
         allowStale: Boolean,
         preferDirectSource: Boolean,
     ): List<GithubRelease> {
-        if (sourceHost != null) return getForgejoAllReleases(owner, repo, sourceHost)
+        if (sourceHost != null) return getForgejoAllReleases(owner, repo, sourceHost, bypassCache, allowStale)
         val cacheKey = "details:releases:$owner/$repo"
         val cached =
             if (!bypassCache) {
@@ -879,9 +880,14 @@ class DetailsRepositoryImpl internal constructor(
                 gw.raw(
                     url = "$baseUrl$path",
                     operationId = "details-readme-raw:$owner/$repo",
-                    request = { targetUrl ->
+                    request = { targetUrl, ttfbTimeoutMs ->
                         httpClient.get(targetUrl) {
                             attributes.put(NO_MIRROR_REWRITE, true)
+                            timeout {
+                                connectTimeoutMillis = ttfbTimeoutMs
+                                socketTimeoutMillis = ttfbTimeoutMs
+                                requestTimeoutMillis = ttfbTimeoutMs * 2L
+                            }
                         }
                     },
                     decode = { response ->
@@ -1066,19 +1072,24 @@ class DetailsRepositoryImpl internal constructor(
         }
     }
 
+    @Suppress("ReturnCount")
     private suspend fun getForgejoAllReleases(
         owner: String,
         repo: String,
         sourceHost: String,
+        bypassCache: Boolean = false,
+        allowStale: Boolean = true,
     ): List<GithubRelease> {
         val cacheKey = "details:releases:forgejo:v2:$sourceHost:$owner/$repo"
-        cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (!bypassCache) {
+            cacheManager.get<List<GithubRelease>>(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
         val flight = CompletableDeferred<List<GithubRelease>>()
         var inFlight: CompletableDeferred<List<GithubRelease>>? = null
         val leader =
             forgejoReleasesMutex.withLock {
                 val existing = forgejoReleasesInFlight[cacheKey]
-                if (existing != null) {
+                if (!bypassCache && existing != null) {
                     inFlight = existing
                     false
                 } else {
@@ -1088,7 +1099,7 @@ class DetailsRepositoryImpl internal constructor(
             }
         if (!leader) return inFlight!!.await()
         try {
-            val result = loadForgejoAllReleases(owner, repo, sourceHost, cacheKey)
+            val result = loadForgejoAllReleases(owner, repo, sourceHost, cacheKey, allowStale)
             flight.complete(result)
             return result
         } catch (e: CancellationException) {
@@ -1111,6 +1122,7 @@ class DetailsRepositoryImpl internal constructor(
         repo: String,
         sourceHost: String,
         cacheKey: String,
+        allowStale: Boolean,
     ): List<GithubRelease> {
         val client = requireForgejoRegistry().clientFor(sourceHost)
         return try {
@@ -1134,7 +1146,9 @@ class DetailsRepositoryImpl internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { return it }
+            if (allowStale) {
+                cacheManager.getStale<List<GithubRelease>>(cacheKey)?.let { return it }
+            }
             throw e
         }
     }
@@ -1354,9 +1368,14 @@ class DetailsRepositoryImpl internal constructor(
                 gw.raw(
                     url = fetchUrl,
                     operationId = "details-raw-md:$fetchUrl",
-                    request = { targetUrl ->
+                    request = { targetUrl, ttfbTimeoutMs ->
                         httpClient.get(targetUrl) {
                             attributes.put(NO_MIRROR_REWRITE, true)
+                            timeout {
+                                connectTimeoutMillis = ttfbTimeoutMs
+                                socketTimeoutMillis = ttfbTimeoutMs
+                                requestTimeoutMillis = ttfbTimeoutMs * 2L
+                            }
                         }
                     },
                     decode = { response ->
@@ -1367,7 +1386,7 @@ class DetailsRepositoryImpl internal constructor(
             if (rawMarkdown != null) {
                 val match =
                     Regex(
-                        """https://(?:raw\.githubusercontent\.com|github\.com)/([^/]+)/([^/]+)/(?:blob/)?([^/]+)/(.*)""",
+                        """https://(?:raw\.githubusercontent\.com|github\.com)/([^/]+)/([^/]+)/(?:(?:blob|raw)/)?([^/]+)/(.*)""",
                     ).find(url)
                 if (match != null) {
                     val owner = match.groupValues[1]

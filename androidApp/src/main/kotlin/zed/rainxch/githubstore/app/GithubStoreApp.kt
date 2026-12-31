@@ -18,6 +18,7 @@ import org.koin.android.ext.koin.androidContext
 import zed.rainxch.core.data.local.db.dao.ExternalLinkDao
 import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.services.AndroidInstaller
 import zed.rainxch.core.data.services.CrashLogs
 import zed.rainxch.core.data.services.DownloadNotificationObserver
 import zed.rainxch.core.data.services.PackageEventReceiver
@@ -99,7 +100,31 @@ class GithubStoreApp : Application() {
         registerSelfAsInstalledApp()
         scheduleInitialExternalScan()
         scheduleSigningSeedSync()
+        scheduleOrphanedSessionCleanup()
         bootstrapProxy()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun scheduleOrphanedSessionCleanup() {
+        appScope.launch {
+            try {
+                val pendingPackages =
+                    get<InstalledAppsRepository>()
+                        .getAllInstalledApps()
+                        .first()
+                        .filter { it.isPendingInstall }
+                        .map { it.packageName }
+                        .toSet()
+                AndroidInstaller.cleanupOrphanedSessions(
+                    context = this@GithubStoreApp,
+                    pendingPackages = pendingPackages,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("$e - Orphaned PackageInstaller session cleanup failed")
+            }
+        }
     }
 
     private fun bootstrapProxy() {

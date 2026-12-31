@@ -584,7 +584,7 @@ private object CoordinateOrdering {
         return lower in SINGLE_CHAR_VARIANT_LITERALS ||
             lower in MULTI_CHAR_VARIANT_LITERALS ||
             lower in NON_PRE_KNOWN_SUFFIXES ||
-            KNOWN_PRE_PREFIXES.any { lower.startsWith(it) } ||
+            matchesPrePrefixToken(lower, KNOWN_PRE_PREFIXES) ||
             M_DIGIT_PRE.matches(lower) ||
             SHORT_AB_PRE.matches(lower)
     }
@@ -678,7 +678,7 @@ private object CoordinateOrdering {
 
     private fun isPreReleaseSuffix(lowerTail: String): Boolean {
         val firstSegment = lowerTail.substringBefore('.').substringBefore('-')
-        return KNOWN_PRE_PREFIXES.any { firstSegment.startsWith(it) } ||
+        return matchesPrePrefixToken(firstSegment, KNOWN_PRE_PREFIXES) ||
             M_DIGIT_PRE.matches(firstSegment) ||
             SHORT_AB_PRE.matches(firstSegment)
     }
@@ -753,6 +753,15 @@ private object CoordinateOrdering {
                     .ifEmpty { listOf(segment) }
             }
 }
+
+private fun matchesPrePrefixToken(
+    segment: String,
+    prefixes: List<String>,
+): Boolean =
+    prefixes.any { prefix ->
+        segment.startsWith(prefix) &&
+            segment.substring(prefix.length).all { it.isDigit() }
+    }
 
 private val LABELED_NUMERIC_SUFFIX_PATTERN = Regex("""^([a-z]+)[.-]?(\d+(?:\.\d+)*)$""")
 

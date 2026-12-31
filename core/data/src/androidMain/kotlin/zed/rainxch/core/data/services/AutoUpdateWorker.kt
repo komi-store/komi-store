@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -36,9 +37,6 @@ import zed.rainxch.core.data.services.shizuku.ShizukuServiceManager
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
 import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
-import zed.rainxch.core.domain.model.account.github.GithubAsset
-import zed.rainxch.core.domain.model.installation.ApkInstallDecision
-import zed.rainxch.core.domain.model.installation.ApkInstallGate
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.DownloadedArtifact
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -47,23 +45,19 @@ import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.model.mirror.TrafficKind
-import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.system.DownloadOrchestrator
-import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.InstallOutcome
-import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
-import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
-import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 
 @Suppress("TooManyFunctions")
@@ -81,6 +75,7 @@ class AutoUpdateWorker(
     private val dhizukuServiceManager: DhizukuServiceManager by inject()
     private val rootServiceManager: RootServiceManager by inject()
     private val systemInstallSerializer: SystemInstallSerializer by inject()
+    private var stagedByThisRun = false
 
     override suspend fun doWork(): Result =
         withContext(BackgroundRequest()) {
@@ -112,13 +107,20 @@ class AutoUpdateWorker(
         return try {
             Logger.i { "AutoUpdateWorker: Starting auto-update" }
             val diagnostics = diagnosticReporter()
+            cleanupOrphanedSessionsSafely()
 
-            val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
             val installerType = tweaksRepository.getInstallerType().first()
             val silentBackend =
                 installerType == InstallerType.SHIZUKU ||
                     installerType == InstallerType.DHIZUKU ||
                     installerType == InstallerType.ROOT
+            val autoUpdateEnabled =
+                if (installerType == InstallerType.DEFAULT) {
+                    tweaksRepository.getDefaultInstallerAutoUpdateEnabled().first()
+                } else {
+                    tweaksRepository.getAutoUpdateEnabled().first()
+                }
+            val allowMetered = tweaksRepository.getAutoUpdateAllowMetered().first()
             val silentReady = if (silentBackend) isSilentInstallerReady(installerType) else false
             val unattendedDefaultReady =
                 installerType == InstallerType.DEFAULT &&
@@ -129,11 +131,16 @@ class AutoUpdateWorker(
                     Logger.w { "AutoUpdateWorker: pre-run sync failed: ${it.message}" }
                 }
             }
+            val packageMonitor = runCatching { getKoin().getOrNull<PackageMonitor>() }.getOrNull()
             val appsWithUpdates =
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { it.hasActualUpdate() && !it.isRebuiltUpdate }
+                    .filter { app ->
+                        app.hasActualUpdate() &&
+                            !app.isRebuiltUpdate &&
+                            !isPackageArchived(packageMonitor, app.packageName)
+                    }
 
             if (!autoUpdateEnabled || (!silentReady && !unattendedDefaultReady)) {
                 if (autoUpdateEnabled && silentBackend && appsWithUpdates.isNotEmpty()) {
@@ -169,9 +176,26 @@ class AutoUpdateWorker(
                 return Result.success()
             }
 
+            if (!allowMetered && isActiveNetworkMetered()) {
+                Logger.i { "AutoUpdateWorker: Active network is metered and metered updates are disabled; retrying later" }
+                return Result.retry()
+            }
+
             val targetApps =
                 if (unattendedDefaultReady && !silentReady) {
-                    appsWithUpdates.filter { app -> applicationContext.ownsUnattendedUpdateFor(app.packageName) }
+                    val (owned, unowned) =
+                        appsWithUpdates.partition { app ->
+                            applicationContext.ownsUnattendedUpdateFor(app.packageName)
+                        }
+                    if (unowned.isNotEmpty()) {
+                        val _ =
+                            UpdateNotificationHelper.showUpdatesAvailable(
+                                context = applicationContext,
+                                appsWithUpdates = unowned,
+                                tag = "AutoUpdateWorker",
+                            )
+                    }
+                    owned
                 } else {
                     appsWithUpdates
                 }
@@ -194,6 +218,7 @@ class AutoUpdateWorker(
                     apps = targetApps,
                     appNameOf = { it.appName },
                     onBeforeApp = { index, app ->
+                        stagedByThisRun = false
                         setForegroundIfAllowed(
                             createForegroundInfo(
                                 "Updating ${app.appName}...",
@@ -209,7 +234,9 @@ class AutoUpdateWorker(
                     },
                     onAppFailed = { app, e ->
                         Logger.e { "AutoUpdateWorker: Failed to update ${app.appName}: ${e.message}" }
-                        clearPendingSafely(app.packageName)
+                        if (stagedByThisRun) {
+                            clearPendingSafely(app.packageName)
+                        }
                     },
                 )
 
@@ -241,6 +268,45 @@ class AutoUpdateWorker(
             }
         }
     }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun cleanupOrphanedSessionsSafely() {
+        try {
+            val pendingPackages =
+                installedAppsRepository
+                    .getAllInstalledApps()
+                    .first()
+                    .filter { it.isPendingInstall }
+                    .map { it.packageName }
+                    .toSet()
+            AndroidInstaller.cleanupOrphanedSessions(
+                context = applicationContext,
+                pendingPackages = pendingPackages,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w { "AutoUpdateWorker: Orphaned session cleanup failed: ${e.message}" }
+        }
+    }
+
+    private suspend fun isPackageArchived(
+        monitor: PackageMonitor?,
+        packageName: String,
+    ): Boolean =
+        try {
+            monitor?.getInstalledPackageInfo(packageName)?.isArchived == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
+    private fun isActiveNetworkMetered(): Boolean =
+        runCatching {
+            val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
+            cm?.isActiveNetworkMetered == true
+        }.getOrDefault(false)
 
     private suspend fun isSilentInstallerReady(installerType: InstallerType): Boolean =
         when (installerType) {
@@ -337,6 +403,7 @@ class AutoUpdateWorker(
         apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo?,
     ) {
         val finalAsset = verified.asset
+        val previousParkedPath = currentApp?.pendingInstallFilePath
         val releasePublishedAt =
             currentApp?.latestReleasePublishedAt?.takeIf {
                 currentApp.latestReleaseId == finalAsset.releaseId
@@ -353,6 +420,8 @@ class AutoUpdateWorker(
             assetDigest = finalAsset.identity.digest,
             versionCode = apkInfo?.versionCode,
         )
+        stagedByThisRun = true
+        deleteSupersededParkedFile(previousParkedPath, verified.filePath)
         val staged = installedAppsRepository.getAppByPackage(app.packageName) ?: currentApp
         if (staged != null) {
             installedAppsRepository.updateApp(
@@ -420,6 +489,19 @@ class AutoUpdateWorker(
                 Logger.d { "AutoUpdateWorker: Install delegated to system for ${app.appName}" }
                 AutoUpdateItemOutcome.PENDING_USER_ACTION
             }
+        }
+    }
+
+    private fun deleteSupersededParkedFile(
+        previousPath: String?,
+        newPath: String,
+    ) {
+        if (previousPath.isNullOrBlank()) return
+        val previousCanonical = runCatching { File(previousPath).canonicalPath }.getOrElse { previousPath }
+        val newCanonical = runCatching { File(newPath).canonicalPath }.getOrElse { newPath }
+        if (previousCanonical != newCanonical) {
+            runCatching { File(previousPath).takeIf { it.exists() }?.delete() }
+                .onFailure { Logger.w(it) { "AutoUpdateWorker: could not delete superseded parked file $previousPath" } }
         }
     }
 
@@ -582,181 +664,3 @@ class AutoUpdateWorker(
         private const val SILENT_READY_WAIT_MS = 5_000L
     }
 }
-
-private data class ResolvedAutoUpdateAsset(
-    val url: String,
-    val name: String,
-    val downloadName: String,
-    val version: String,
-    val releaseId: Long?,
-    val identity: AssetIdentity,
-)
-
-private data class DownloadedAutoUpdateAsset(
-    val asset: ResolvedAutoUpdateAsset,
-    val usedMirror: Boolean,
-)
-
-private data class VerifiedAssetFile(
-    val filePath: String,
-    val asset: ResolvedAutoUpdateAsset,
-)
-
-private fun buildInitialAutoUpdateAsset(
-    app: InstalledApp,
-    assetName: String,
-): ResolvedAutoUpdateAsset {
-    val assetUrl = app.latestAssetUrl ?: error("No asset URL for ${app.appName}")
-    val latestVersion = app.latestVersion ?: error("No latest version for ${app.appName}")
-    return ResolvedAutoUpdateAsset(
-        url = assetUrl,
-        name = assetName,
-        downloadName = AssetFileName.scoped(app.repoOwner, app.repoName, assetName),
-        version = latestVersion,
-        releaseId = app.latestReleaseId,
-        identity =
-            AssetIdentity(
-                assetId = app.latestAssetId ?: 0L,
-                digest = app.latestAssetDigest,
-                size = app.latestAssetSize ?: -1L,
-            ),
-    )
-}
-
-private suspend fun passesApkInstallGate(
-    app: InstalledApp,
-    currentApp: InstalledApp?,
-    filePath: String,
-    apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo?,
-    installedAppsRepository: InstalledAppsRepository,
-): Boolean =
-    when (
-        val gateDecision =
-            ApkInstallGate.evaluate(
-                expectedPackageName = app.packageName,
-                existingTarget = currentApp,
-                apkInfo = apkInfo,
-                allowDowngrade = false,
-                allowSignerOverride = false,
-            )
-    ) {
-        ApkInstallDecision.Proceed -> {
-            if (apkInfo == null) {
-                Logger.w { "AutoUpdateWorker: APK info extraction failed for ${app.appName}, installing without validation" }
-            }
-            true
-        }
-
-        is ApkInstallDecision.PackageMismatch -> {
-            Logger.e {
-                "AutoUpdateWorker: Package name mismatch for ${app.appName}! " +
-                    "Expected: ${gateDecision.expectedPackageName}, got: ${gateDecision.actualPackageName}. " +
-                    "Skipping auto-update."
-            }
-            val _ = File(filePath).delete()
-            error(
-                "Package name mismatch for ${app.appName}: " +
-                    "expected ${gateDecision.expectedPackageName}, got ${gateDecision.actualPackageName}",
-            )
-        }
-
-        is ApkInstallDecision.SignerConflict -> {
-            Logger.e {
-                "AutoUpdateWorker: Signing key mismatch for ${app.appName}! " +
-                    "Expected: ${gateDecision.expectedFingerprint}, got: ${gateDecision.actualFingerprint}. " +
-                    "Skipping auto-update."
-            }
-            val _ = File(filePath).delete()
-            error("Signing fingerprint verification failed for ${app.appName}, blocking auto-update")
-        }
-
-        is ApkInstallDecision.VersionCodeDowngrade -> {
-            Logger.w {
-                "AutoUpdateWorker: Blocking downgrade for ${app.appName}: " +
-                    "downloaded versionCode=${gateDecision.candidateVersionCode} < " +
-                    "installed=${gateDecision.installedVersionCode}"
-            }
-            val _ = File(filePath).delete()
-            if (currentApp != null) {
-                installedAppsRepository.updateApp(
-                    currentApp.copy(
-                        isUpdateAvailable = false,
-                        advisory = UpdateAdvisory.DOWNGRADE_REQUIRED,
-                    ),
-                )
-            }
-            false
-        }
-    }
-
-private fun notifyPendingUserAction(
-    context: Context,
-    pendingNotifier: PendingInstallNotifier?,
-    app: InstalledApp,
-    versionTag: String,
-) {
-    if (pendingNotifier != null) {
-        val _ =
-            runCatching {
-                pendingNotifier.notifyPending(
-                    packageName = app.packageName,
-                    repoOwner = app.repoOwner,
-                    repoName = app.repoName,
-                    appName = app.appName,
-                    versionTag = versionTag,
-                )
-            }
-    } else {
-        val _ =
-            runCatching {
-                UpdateNotificationHelper.showUpdatesAvailable(
-                    context = context,
-                    appsWithUpdates = listOf(app),
-                    tag = "AutoUpdateWorker",
-                )
-            }
-    }
-}
-
-private fun toAutoUpdateDownloadSpec(
-    app: InstalledApp,
-    asset: ResolvedAutoUpdateAsset,
-): DownloadSpec =
-    DownloadSpec(
-        packageName = app.packageName,
-        repoOwner = app.repoOwner,
-        repoName = app.repoName,
-        repoId = app.repoId,
-        sourceHost = app.sourceHost,
-        asset =
-            GithubAsset(
-                id = asset.identity.assetId,
-                name = asset.name,
-                contentType = "",
-                size = asset.identity.size,
-                downloadUrl = asset.url,
-                digest = asset.identity.digest,
-            ),
-        displayAppName = app.appName,
-        installPolicy = InstallPolicy.AlwaysInstall,
-        releaseTag = asset.version,
-        releaseId = asset.releaseId ?: app.latestReleaseId,
-    )
-
-private fun toResolvedAutoUpdateAsset(
-    spec: DownloadSpec,
-    downloadName: String,
-): ResolvedAutoUpdateAsset =
-    ResolvedAutoUpdateAsset(
-        url = spec.asset.downloadUrl,
-        name = spec.asset.name,
-        downloadName = downloadName,
-        version = spec.releaseTag,
-        releaseId = spec.releaseId,
-        identity =
-            AssetIdentity(
-                assetId = spec.asset.id,
-                digest = spec.asset.digest,
-                size = spec.asset.size,
-            ),
-    )

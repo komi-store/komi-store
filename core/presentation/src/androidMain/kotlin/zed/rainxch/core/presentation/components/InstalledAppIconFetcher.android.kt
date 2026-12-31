@@ -17,9 +17,8 @@ import coil3.size.Dimension
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import zed.rainxch.core.domain.system.InstalledAppIconGeneration
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "InstalledAppIcon"
 private const val MIN_ICON_PX = 24
@@ -29,17 +28,6 @@ private const val DEFAULT_ICON_PX = 96
 internal actual fun ComponentRegistry.Builder.addPlatformCoilComponents() {
     add(InstalledAppIconKeyer())
     add(InstalledAppIconFetcher.Factory())
-}
-
-// Pure in-memory invalidation counter so Keyer never performs PackageManager IPC or File.stat() on the main thread.
-internal object InstalledAppIconGeneration {
-    private val generations = ConcurrentHashMap<String, AtomicLong>()
-
-    fun current(packageName: String): Long = generations[packageName]?.get() ?: 0L
-
-    fun bump(packageName: String) {
-        generations.computeIfAbsent(packageName) { AtomicLong(0L) }.incrementAndGet()
-    }
 }
 
 internal class InstalledAppIconKeyer : Keyer<InstalledAppIconRequest> {

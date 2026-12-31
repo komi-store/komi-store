@@ -150,7 +150,7 @@ class DownloadGatewayExecutor(
                 }
 
                 else -> {
-                    scheduleControlledRetry(error, state, isCancelled)
+                    scheduleControlledRetry(request, error, state, isCancelled)
                 }
             }
         if (fatal != null) {
@@ -187,12 +187,14 @@ class DownloadGatewayExecutor(
     }
 
     private suspend fun scheduleControlledRetry(
+        request: DownloadTransferRequest,
         error: Exception,
         state: RetryBudgetState,
         isCancelled: () -> Boolean,
     ): Exception? {
         currentCoroutineContext().ensureActive()
-        if (isCancelled() || state.errorAttempts + 1 >= MAX_CONTROLLED_ATTEMPTS) {
+        val maxAttempts = if (request.hasNextRoute) 1 else MAX_CONTROLLED_ATTEMPTS
+        if (isCancelled() || state.errorAttempts + 1 >= maxAttempts) {
             Logger.e(error) { "Download failed after ${state.errorAttempts + 1} controlled attempt(s)" }
             return error
         }
@@ -245,6 +247,13 @@ class DownloadGatewayExecutor(
             )
 
         // Gateway lease is already released before final verification and atomic rename.
+        val parentDir = files.partFile.parentFile ?: targetDir
+        if (!files.partFile.exists() || !DownloadDirectorySupport.ensureWritableDirectory(parentDir)) {
+            throw LocalIoFailure(
+                "Download target directory disappeared during transfer: ${parentDir.absolutePath}",
+                IOException("Part file missing or directory unwritable: ${files.partFile.absolutePath}"),
+            )
+        }
         val finalLength = files.partFile.length()
         if (finalLength <= 0L) {
             error("Download produced empty file: ${files.partFile.absolutePath}")
@@ -365,8 +374,14 @@ class DownloadGatewayExecutor(
             activeCall = call
             registerCall(call)
             if (isCancelled()) call.cancel()
+            val ttfbTimeoutMs =
+                if (request.hasNextRoute) DownloadStallWatchdog.DEFAULT_INTERMEDIATE_TTFB_TIMEOUT_MS else null
             val watchdogSession =
-                stallWatchdog?.startSession(watchMirror = !request.bypassMirror, onCancelCall = call::cancel)
+                stallWatchdog?.startSession(
+                    watchMirror = !request.bypassMirror,
+                    ttfbTimeoutMs = ttfbTimeoutMs,
+                    onCancelCall = call::cancel,
+                )
             activeWatchdog = watchdogSession
             var hopFinished = false
             return coroutineScope {
@@ -510,7 +525,14 @@ class DownloadGatewayExecutor(
             val location = DownloadHopPolicy.requireRedirectLocation(response, code)
             return AdapterSignal.Ok to HopOutcome.Redirect(location)
         }
-        val header = DownloadHopPolicy.validateDownloadHeaders(response, hop, files, stored)
+        val header =
+            DownloadHopPolicy.validateDownloadHeaders(
+                response = response,
+                hop = hop,
+                files = files,
+                stored = stored,
+                expectedSize = request.identity?.size,
+            )
         state.lastHttpStatus = null
         val append = header.decision == RangeDecision.APPEND
         val reusableBytes = if (append) hop.resumeFrom else 0L

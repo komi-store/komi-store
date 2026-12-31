@@ -1,6 +1,7 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.mirror.MirrorRemoved
@@ -13,7 +14,11 @@ interface MirrorRepository {
 
     suspend fun refreshCatalog(userInitiated: Boolean): Result<Unit> = refreshCatalog()
 
+    fun notifyMirrorFailureRefreshIfDue() {}
+
     fun observePreference(): Flow<MirrorPreference>
+
+    fun observePreferredFirstId(): Flow<String?> = flowOf(null)
 
     suspend fun setPreference(pref: MirrorPreference)
 

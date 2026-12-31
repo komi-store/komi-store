@@ -73,6 +73,7 @@ class UpdateCheckWorker(
     private suspend fun runCheck(): Result =
         try {
             Logger.i { "UpdateCheckWorker: Starting periodic update check" }
+            cleanupOrphanedSessionsSafely()
 
             val syncResult = syncInstalledAppsUseCase()
             if (syncResult.isFailure) {
@@ -91,7 +92,7 @@ class UpdateCheckWorker(
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { it.hasActualUpdate() }
+                    .filter { it.hasActualUpdate() && !isPackageArchived(it.packageName) }
             val needsRetry =
                 outcome == null ||
                     shouldRetryUpdateCheck(outcome)
@@ -199,15 +200,47 @@ class UpdateCheckWorker(
             }
         }
 
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun cleanupOrphanedSessionsSafely() {
+        try {
+            val pendingPackages =
+                installedAppsRepository
+                    .getAllInstalledApps()
+                    .first()
+                    .filter { it.isPendingInstall }
+                    .map { it.packageName }
+                    .toSet()
+            AndroidInstaller.cleanupOrphanedSessions(
+                context = applicationContext,
+                pendingPackages = pendingPackages,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w { "UpdateCheckWorker: Orphaned session cleanup failed: ${e.message}" }
+        }
+    }
+
+    private suspend fun isPackageArchived(packageName: String): Boolean =
+        try {
+            packageMonitor.getInstalledPackageInfo(packageName)?.isArchived == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
     private suspend fun dispatchDetectedUpdates(appsWithUpdates: List<zed.rainxch.core.domain.model.installation.InstalledApp>) {
-        val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
         val installerType = tweaksRepository.getInstallerType().first()
         val isSilentBackend =
             installerType == InstallerType.SHIZUKU ||
                 installerType == InstallerType.DHIZUKU ||
                 installerType == InstallerType.ROOT
+        val silentAutoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
+        val defaultAutoUpdateEnabled = tweaksRepository.getDefaultInstallerAutoUpdateEnabled().first()
+        val allowMetered = tweaksRepository.getAutoUpdateAllowMetered().first()
         when {
-            autoUpdateEnabled && isSilentBackend -> {
+            silentAutoUpdateEnabled && isSilentBackend -> {
                 val (rebuiltUpdates, autoUpdatable) = appsWithUpdates.partition { it.isRebuiltUpdate }
                 if (rebuiltUpdates.isNotEmpty()) {
                     showUpdateNotification(rebuiltUpdates)
@@ -217,11 +250,11 @@ class UpdateCheckWorker(
                         "UpdateCheckWorker: Auto-update enabled with $installerType, " +
                             "scheduling AutoUpdateWorker for ${autoUpdatable.size} apps"
                     }
-                    UpdateScheduler.scheduleAutoUpdate(applicationContext)
+                    UpdateScheduler.scheduleAutoUpdate(applicationContext, allowMetered = allowMetered)
                 }
             }
 
-            autoUpdateEnabled && installerType == InstallerType.DEFAULT -> {
+            defaultAutoUpdateEnabled && installerType == InstallerType.DEFAULT -> {
                 val (ownedAutoUpdatable, notifyUpdates) =
                     appsWithUpdates.partition { app ->
                         !app.isRebuiltUpdate &&
@@ -235,7 +268,7 @@ class UpdateCheckWorker(
                         "UpdateCheckWorker: Auto-update enabled with DEFAULT, " +
                             "scheduling AutoUpdateWorker for ${ownedAutoUpdatable.size} owned app(s)"
                     }
-                    UpdateScheduler.scheduleAutoUpdate(applicationContext)
+                    UpdateScheduler.scheduleAutoUpdate(applicationContext, allowMetered = allowMetered)
                 }
             }
 

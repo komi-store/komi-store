@@ -63,6 +63,14 @@ interface TweaksRepository {
 
     suspend fun setAutoUpdateEnabled(enabled: Boolean)
 
+    fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setDefaultInstallerAutoUpdateEnabled(enabled: Boolean) = Unit
+
+    fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setAutoUpdateAllowMetered(enabled: Boolean) = Unit
+
     fun getUpdateCheckEnabled(): Flow<Boolean>
 
     suspend fun setUpdateCheckEnabled(enabled: Boolean)
@@ -231,7 +239,7 @@ interface TweaksRepository {
 
     suspend fun setInternalDownloadFallbackActive(active: Boolean) = Unit
 
-    // Custom download directory (Issue #881). The value is a platform-selected descriptor:
+    // Custom live download directory (Issue #881). The value is a platform-selected descriptor:
     // on Desktop it is an absolute local directory path; on Android only app-controlled File
     // directories registered in the FileProvider roots are accepted, and SAF content:// URIs
     // are handled separately through DownloadArchiveExporter.
@@ -246,6 +254,15 @@ interface TweaksRepository {
     fun getMaxConcurrentRequests(): Flow<Int> = flowOf(DEFAULT_MAX_CONCURRENT_REQUESTS)
 
     suspend fun setMaxConcurrentRequests(count: Int) = Unit
+
+    // Desktop release-archive directory (#1400), kept distinct from live download staging above.
+    fun getDownloadDirectory(): Flow<String?> = flowOf(null)
+
+    suspend fun setDownloadDirectory(path: String?) = Unit
+
+    fun getDetailsSeedColorsEnabled(): Flow<Boolean> = flowOf(true)
+
+    suspend fun setDetailsSeedColorsEnabled(enabled: Boolean) = Unit
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.

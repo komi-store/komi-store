@@ -120,7 +120,7 @@ class MonotonicClockAndCooldownTest {
                 localWallNowMs = 0L,
                 maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
             )
-        assertEquals(120_000L, retryAfterWins.durationMs)
+        assertEquals(121_000L, retryAfterWins.durationMs)
         assertEquals(RateLimitDurationResolver.Source.RetryAfterSeconds, retryAfterWins.source)
         assertFalse(retryAfterWins.wasClamped)
 
@@ -131,22 +131,30 @@ class MonotonicClockAndCooldownTest {
                 localWallNowMs = 1_000_000_000L,
                 maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
             )
-        assertEquals(300_000L, serverDateWins.durationMs)
+        assertEquals(301_000L, serverDateWins.durationMs)
         assertEquals(RateLimitDurationResolver.Source.ResetMinusServerDate, serverDateWins.source)
         assertFalse(serverDateWins.wasClamped)
     }
 
     @Test
     fun rate_limit_duration_resolver_enforces_min_and_max_clamps_and_missing_header_fallback() {
-        val floorClamped =
+        val zeroRetryAfter =
+            RateLimitDurationResolver.resolve(
+                retryAfterSeconds = 0L,
+                localWallNowMs = 1_760_000_000_000L,
+                maxCooldownMs = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
+            )
+        assertEquals(1_000L, zeroRetryAfter.durationMs)
+        assertFalse(zeroRetryAfter.wasClamped)
+
+        val fiveSecondsPadded =
             RateLimitDurationResolver.resolve(
                 retryAfterSeconds = 5L,
                 localWallNowMs = 1_760_000_000_000L,
                 maxCooldownMs = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
             )
-        assertEquals(RateLimitDurationResolver.MIN_COOLDOWN_MS, floorClamped.durationMs)
-        assertTrue(floorClamped.wasClamped)
-        assertEquals("belowMinFloor", floorClamped.clampReason)
+        assertEquals(6_000L, fiveSecondsPadded.durationMs)
+        assertFalse(fiveSecondsPadded.wasClamped)
 
         val githubCap =
             RateLimitDurationResolver.resolve(
@@ -166,13 +174,38 @@ class MonotonicClockAndCooldownTest {
         assertEquals(RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS, backendCap.durationMs)
         assertTrue(backendCap.wasClamped)
 
-        val missing =
+        val missingOther =
             RateLimitDurationResolver.resolve(
                 localWallNowMs = 1_760_000_000_000L,
                 maxCooldownMs = RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS,
+                isGithub = false,
             )
-        assertEquals(RateLimitDurationResolver.MIN_COOLDOWN_MS, missing.durationMs)
-        assertEquals("missingHeaders", missing.clampReason)
+        assertEquals(RateLimitDurationResolver.MISSING_HEADERS_OTHER_FALLBACK_MS, missingOther.durationMs)
+        assertEquals("missingHeaders", missingOther.clampReason)
+        assertFalse(missingOther.stopAutoRetry)
+    }
+
+    @Test
+    fun rate_limit_duration_resolver_backs_off_headerless_github_429_and_stops_auto_retry() {
+        val githubHeaderless1 =
+            RateLimitDurationResolver.resolve(
+                localWallNowMs = 1_760_000_000_000L,
+                maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
+                isGithub = true,
+                consecutiveHeaderlessAttempts = 1,
+            )
+        assertEquals(60_000L, githubHeaderless1.durationMs)
+        assertFalse(githubHeaderless1.stopAutoRetry)
+
+        val githubHeaderless4 =
+            RateLimitDurationResolver.resolve(
+                localWallNowMs = 1_760_000_000_000L,
+                maxCooldownMs = RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS,
+                isGithub = true,
+                consecutiveHeaderlessAttempts = 4,
+            )
+        assertEquals(480_000L, githubHeaderless4.durationMs)
+        assertTrue(githubHeaderless4.stopAutoRetry)
     }
 
     @Test
@@ -225,10 +258,10 @@ class MonotonicClockAndCooldownTest {
                 val gateway = DefaultNetworkGateway(cooldownSource, clock, reporter)
                 val egressFactory = UpdateEgress(tracker)
 
-                rateLimitRepo.updateRateLimit(RateLimitInfo(60, 0, 0L, "core", retryAfterSeconds = 5L))
+                rateLimitRepo.updateRateLimit(RateLimitInfo(60, 0, 0L, "core", retryAfterSeconds = 9_999L))
                 val anonRefused = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(egressFactory.github(), CONTEXT))
                 assertEquals(FailureCode.CooldownActive, anonRefused.code)
-                assertEquals(RateLimitDurationResolver.MIN_COOLDOWN_MS, anonRefused.retryAfterMs)
+                assertEquals(RateLimitDurationResolver.GITHUB_MAX_COOLDOWN_MS, anonRefused.retryAfterMs)
                 assertTrue(
                     reporter.events
                         .filterIsInstance<SchedulingFallbackEvent>()
@@ -328,24 +361,24 @@ class MonotonicClockAndCooldownTest {
                 val source = DefaultEgressCooldownSource(rateLimitRepo, tracker, clock, scope = scope)
                 val backendEgress = UpdateEgress(tracker).backend()
 
-                // Retry-After = 5s gets clamped to 60s floor -> deadline must lock at 1_000 + 60_000 = 61_000.
-                rateLimitRepo.updateRateLimit(RateLimitInfo(60, 0, 0L, "backend", retryAfterSeconds = 5L))
+                // Oversized Retry-After gets clamped to OTHER_MAX_COOLDOWN_MS (15m) -> deadline locks at 1_000 + 900_000.
+                rateLimitRepo.updateRateLimit(RateLimitInfo(60, 0, 0L, "backend", retryAfterSeconds = 9_999L))
 
                 val first = assertNotNull(source.activeCooldownFor(backendEgress, clock.nowMs()))
-                assertEquals(61_000L, first.untilMonotonicMs)
-                assertEquals(60_000L, first.remainingMs)
+                assertEquals(1_000L + RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS, first.untilMonotonicMs)
+                assertEquals(RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS, first.remainingMs)
                 assertTrue(first.wasClamped)
                 assertTrue(first.newlyObservedClamp)
 
                 // Subsequent reads must shrink remainingMs against the cached deadline and never re-report clamp.
                 clock.advanceMs(10_000L)
                 val second = assertNotNull(source.activeCooldownFor(backendEgress, clock.nowMs()))
-                assertEquals(61_000L, second.untilMonotonicMs)
-                assertEquals(50_000L, second.remainingMs)
+                assertEquals(1_000L + RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS, second.untilMonotonicMs)
+                assertEquals(RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS - 10_000L, second.remainingMs)
                 assertFalse(second.newlyObservedClamp)
 
-                // Once expired, the same RateLimitInfo must return null instead of re-arming 60s endlessly.
-                clock.advanceMs(50_000L)
+                // Once expired, the same RateLimitInfo must return null instead of re-arming endlessly.
+                clock.advanceMs(RateLimitDurationResolver.OTHER_MAX_COOLDOWN_MS - 10_000L)
                 assertNull(source.activeCooldownFor(backendEgress, clock.nowMs()))
 
                 // Concurrent state updates and reads across threads must stay free of data races.

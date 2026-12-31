@@ -37,7 +37,8 @@ object ApkInstallGate {
         val signerMismatch =
             !allowSignerOverride &&
                 expectedSigner != null &&
-                (actualSigner == null || !expectedSigner.equals(actualSigner, ignoreCase = true))
+                actualSigner != null &&
+                !expectedSigner.equals(actualSigner, ignoreCase = true)
         val installedCode = existingTarget?.installedVersionCode ?: 0L
         val candidateCode = apkInfo.versionCode
         val codeDowngrade =

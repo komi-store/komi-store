@@ -43,7 +43,7 @@ internal fun localNetworkHosts(
                     when (config) {
                         is ProxyConfig.Http -> config.host
                         is ProxyConfig.Socks -> config.host
-                        ProxyConfig.None, ProxyConfig.System -> null
+                        ProxyConfig.None, ProxyConfig.System, null -> null
                     }
                 }
             val usesSystemProxy = configs.any { it == ProxyConfig.System }

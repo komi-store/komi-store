@@ -1,6 +1,7 @@
 package zed.rainxch.core.presentation.components.adaptive
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -41,10 +42,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
 import zed.rainxch.core.presentation.icons.outlined.OpenInBrowser
 import zed.rainxch.core.presentation.locals.LocalPersonality
@@ -65,7 +71,11 @@ private val DefaultPaneExpansionAnchors =
 
 @Stable
 interface KomiListDetailActions {
+    val isDetailFullScreen: Boolean
+
     fun selectDetail(args: AdaptiveDetailArgs)
+
+    fun navigateBack()
 
     fun clearDetail()
 }
@@ -112,18 +122,36 @@ fun KomiListDetailScaffold(
         onDispose { currentOnDetailFullScreenChange(false) }
     }
 
-    PlatformBackHandler(enabled = isDetailFullScreen) {
-        scope.launch {
-            navigator.navigateBack(BackNavigationBehavior.PopUntilScaffoldValueChange)
+    PlatformPredictiveBackHandler(enabled = isDetailFullScreen) { progress ->
+        try {
+            progress.collect { fraction ->
+                navigator.seekBack(BackNavigationBehavior.PopUntilContentChange, fraction)
+            }
+            val _ = navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange)
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) {
+                navigator.seekBack(BackNavigationBehavior.PopUntilContentChange, 0f)
+            }
+            throw ce
         }
     }
 
+    val currentIsDetailFullScreen by rememberUpdatedState(isDetailFullScreen)
     val actions =
         remember(navigator, scope) {
             object : KomiListDetailActions {
+                override val isDetailFullScreen: Boolean
+                    get() = currentIsDetailFullScreen
+
                 override fun selectDetail(args: AdaptiveDetailArgs) {
                     scope.launch {
                         navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, args.encodeToRouteKey())
+                    }
+                }
+
+                override fun navigateBack() {
+                    scope.launch {
+                        val _ = navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange)
                     }
                 }
 
@@ -133,12 +161,17 @@ fun KomiListDetailScaffold(
                             navigator.currentDestination?.contentKey != null &&
                             navigator.canNavigateBack(BackNavigationBehavior.PopLatest)
                         ) {
-                            navigator.navigateBack(BackNavigationBehavior.PopLatest)
+                            val _ = navigator.navigateBack(BackNavigationBehavior.PopLatest)
                         }
                     }
                 }
             }
         }
+
+    val listPaneFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        val _ = runCatching { listPaneFocus.requestFocus() }
+    }
 
     ListDetailPaneScaffold(
         directive = navigator.scaffoldDirective,
@@ -147,7 +180,15 @@ fun KomiListDetailScaffold(
         paneExpansionState = expansionState,
         listPane = {
             AnimatedPane(modifier = Modifier.fillMaxSize()) {
-                list(actions)
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .focusRequester(listPaneFocus)
+                            .focusable(),
+                ) {
+                    list(actions)
+                }
             }
         },
         detailPane = {

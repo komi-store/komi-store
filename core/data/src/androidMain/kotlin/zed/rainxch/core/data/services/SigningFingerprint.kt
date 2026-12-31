@@ -23,14 +23,20 @@ internal object SigningFingerprint {
 
     fun fromPackageInfo(info: PackageInfo): String? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val sigInfo = info.signingInfo ?: return null
+            val sigInfo = info.signingInfo
             val cert =
-                selectActiveSignerBytes(
-                    hasMultipleSigners = sigInfo.hasMultipleSigners(),
-                    apkContentsSigners = sigInfo.apkContentsSigners?.map { it.toByteArray() },
-                    signingCertificateHistory = sigInfo.signingCertificateHistory?.map { it.toByteArray() },
-                )
-            return cert?.let(::sha256)
+                if (sigInfo != null) {
+                    selectActiveSignerBytes(
+                        hasMultipleSigners = sigInfo.hasMultipleSigners(),
+                        apkContentsSigners = sigInfo.apkContentsSigners?.map { it.toByteArray() },
+                        signingCertificateHistory = sigInfo.signingCertificateHistory?.map { it.toByteArray() },
+                    )
+                } else {
+                    null
+                }
+            if (cert != null) {
+                return sha256(cert)
+            }
         }
         @Suppress("DEPRECATION")
         return info.signatures

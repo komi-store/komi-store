@@ -3,6 +3,8 @@ package zed.rainxch.favourites.presentation.import
 sealed interface ImportStarsAction {
     data object OnNavigateBack : ImportStarsAction
 
+    data object OnSignInClick : ImportStarsAction
+
     data class OnUsernameQueryChange(
         val query: String,
     ) : ImportStarsAction

@@ -111,22 +111,6 @@ public fun zed.rainxch.core.presentation.components.ScrollbarContainer(gridState
     - content: STABLE (composable function type)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.adaptive.AdaptiveListDetailScaffold(state: zed.rainxch.core.presentation.components.adaptive.AdaptiveListDetailState, list: @[Composable] androidx.compose.runtime.internal.ComposableFunction1<@[ParameterName(name = \, detail: @[Composable] androidx.compose.runtime.internal.ComposableFunction1<zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs, kotlin.Unit>, emptyPaneTitle: kotlin.String, emptyPaneSubtitle: kotlin.String, modifier: androidx.compose.ui.Modifier, initialListFraction: kotlin.Float, minListWidthDp: kotlin.Int, minDetailWidthDp: kotlin.Int, expandedBreakpointDp: kotlin.Int): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - state: STABLE (marked @Stable or @Immutable)
-    - list: STABLE (composable function type)
-    - detail: STABLE (composable function type)
-    - emptyPaneTitle: STABLE (String is immutable)
-    - emptyPaneSubtitle: STABLE (String is immutable)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - initialListFraction: STABLE (primitive type)
-    - minListWidthDp: STABLE (primitive type)
-    - minDetailWidthDp: STABLE (primitive type)
-    - expandedBreakpointDp: STABLE (primitive type)
-
-@Composable
 private fun zed.rainxch.core.presentation.components.adaptive.EmptyDetailPlaceholder(title: kotlin.String, subtitle: kotlin.String): kotlin.Unit
   skippable: true
   restartable: true
@@ -135,17 +119,40 @@ private fun zed.rainxch.core.presentation.components.adaptive.EmptyDetailPlaceho
     - subtitle: STABLE (String is immutable)
 
 @Composable
-private fun zed.rainxch.core.presentation.components.adaptive.PaneResizeHandle(onDrag: kotlin.Function1<kotlin.Float, kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.core.presentation.components.adaptive.KomiListDetailScaffold(emptyPaneTitle: kotlin.String, emptyPaneSubtitle: kotlin.String, onDetailFullScreenChange: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, list: @[Composable] androidx.compose.runtime.internal.ComposableFunction1<@[ParameterName(name = \, detail: @[Composable] androidx.compose.runtime.internal.ComposableFunction2<@[ParameterName(name = \, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - onDrag: STABLE (function type)
+    - emptyPaneTitle: STABLE (String is immutable)
+    - emptyPaneSubtitle: STABLE (String is immutable)
+    - onDetailFullScreenChange: STABLE (function type)
+    - list: STABLE (composable function type)
+    - detail: STABLE (composable function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.adaptive.rememberAdaptiveListDetailState(): zed.rainxch.core.presentation.components.adaptive.AdaptiveListDetailState
-  skippable: false
-  restartable: false
+private fun zed.rainxch.core.presentation.components.adaptive.PaneResizeHandle(active: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
   params:
+    - active: STABLE (primitive type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.adaptive.PlatformBackHandler(enabled: kotlin.Boolean, onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - enabled: STABLE (primitive type)
+    - onBack: STABLE (function type)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.adaptive.PlatformPredictiveBackHandler(enabled: kotlin.Boolean, onProgress: kotlin.coroutines.SuspendFunction1<kotlinx.coroutines.flow.Flow<kotlin.Float>, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - enabled: STABLE (primitive type)
+    - onProgress: UNKNOWN (interface or non-final class; concrete implementation unknown)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.badge.KomiBadge(modifier: androidx.compose.ui.Modifier, count: kotlin.Int?, dot: kotlin.Boolean, tone: zed.rainxch.core.presentation.components.badge.KomiBadgeTone, size: zed.rainxch.core.presentation.components.badge.KomiBadgeSize, max: kotlin.Int, tilt: kotlin.Boolean, animate: kotlin.Boolean, contentDescription: kotlin.String?): kotlin.Unit
@@ -469,6 +476,18 @@ private fun zed.rainxch.core.presentation.components.buttons.ClassicIconButton(i
     - size: STABLE (class with no mutable properties)
     - enabled: STABLE (primitive type)
     - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.buttons.ClassicSegmentCell(item: zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem<T of zed.rainxch.core.presentation.components.buttons.ClassicSegmentCell>, active: kotlin.Boolean, shape: androidx.compose.ui.graphics.Shape, colors: zed.rainxch.core.presentation.personality.model.PersonalityColors, metrics: zed.rainxch.core.presentation.components.buttons.KomiIconButtonMetrics, onSelect: kotlin.Function1<T of zed.rainxch.core.presentation.components.buttons.ClassicSegmentCell, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - item: STABLE (marked @Stable or @Immutable)
+    - active: STABLE (primitive type)
+    - shape: STABLE (marked @Stable or @Immutable)
+    - colors: STABLE (marked @Stable or @Immutable)
+    - metrics: STABLE (class with no mutable properties)
+    - onSelect: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.core.presentation.components.buttons.ClassicSegmented(selected: T of zed.rainxch.core.presentation.components.buttons.ClassicSegmented, items: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.presentation.components.buttons.KomiSegmentedItem<T of zed.rainxch.core.presentation.components.buttons.ClassicSegmented>>, onSelect: kotlin.Function1<T of zed.rainxch.core.presentation.components.buttons.ClassicSegmented, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, size: zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize): kotlin.Unit
@@ -998,7 +1017,7 @@ public fun zed.rainxch.core.presentation.components.discovery.DiscoveryFeed(chip
     - cards: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.core.presentation.components.discovery.DiscoveryGrid(chips: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.presentation.components.discovery.DiscoveryChip>, selectedChip: kotlin.String, status: zed.rainxch.core.presentation.components.discovery.DiscoveryFeedStatus, listState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState, gridLayout: kotlin.Boolean, bottomInset: androidx.compose.ui.unit.Dp, onSelectChip: kotlin.Function1<kotlin.String, kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>, empty: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>, cards: @[ExtensionFunctionType] kotlin.Function1<androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+private fun zed.rainxch.core.presentation.components.discovery.DiscoveryGrid(chips: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.presentation.components.discovery.DiscoveryChip>, selectedChip: kotlin.String, status: zed.rainxch.core.presentation.components.discovery.DiscoveryFeedStatus, listState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState, gridLayout: kotlin.Boolean, bottomInset: androidx.compose.ui.unit.Dp, onSelectChip: kotlin.Function1<kotlin.String, kotlin.Unit>, onRetry: kotlin.Function0<kotlin.Unit>, onLoadMore: kotlin.Function0<kotlin.Unit>, empty: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>, cards: @[ExtensionFunctionType] kotlin.Function1<androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1010,6 +1029,7 @@ private fun zed.rainxch.core.presentation.components.discovery.DiscoveryGrid(chi
     - bottomInset: STABLE (marked @Stable or @Immutable)
     - onSelectChip: STABLE (function type)
     - onRetry: STABLE (function type)
+    - onLoadMore: STABLE (function type)
     - empty: STABLE (composable function type)
     - cards: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
@@ -1312,7 +1332,7 @@ public fun zed.rainxch.core.presentation.components.lists.KomiListContainer(modi
     - content: STABLE (composable function type)
 
 @Composable
-public fun zed.rainxch.core.presentation.components.lists.KomiListRow(title: kotlin.String, modifier: androidx.compose.ui.Modifier, subtitle: kotlin.String?, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: kotlin.Function0<kotlin.Unit>?, onLongClick: kotlin.Function0<kotlin.Unit>?, strong: kotlin.Boolean, destructive: kotlin.Boolean, selected: kotlin.Boolean, enabled: kotlin.Boolean, showDivider: kotlin.Boolean, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?): kotlin.Unit
+public fun zed.rainxch.core.presentation.components.lists.KomiListRow(title: kotlin.String, modifier: androidx.compose.ui.Modifier, subtitle: kotlin.String?, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: kotlin.Function0<kotlin.Unit>?, onLongClick: kotlin.Function0<kotlin.Unit>?, strong: kotlin.Boolean, destructive: kotlin.Boolean, selected: kotlin.Boolean, enabled: kotlin.Boolean, showDivider: kotlin.Boolean, titleMaxLines: kotlin.Int, subtitleMaxLines: kotlin.Int, trailing: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -1327,6 +1347,8 @@ public fun zed.rainxch.core.presentation.components.lists.KomiListRow(title: kot
     - selected: STABLE (primitive type)
     - enabled: STABLE (primitive type)
     - showDivider: STABLE (primitive type)
+    - titleMaxLines: STABLE (primitive type)
+    - subtitleMaxLines: STABLE (primitive type)
     - trailing: STABLE (composable function type)
 
 @Composable
@@ -1353,6 +1375,35 @@ private fun zed.rainxch.core.presentation.components.lists.RowTrailing(trailing:
   restartable: true
   params:
     - trailing: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.lists.rowClickModifier(onClick: kotlin.Function0<kotlin.Unit>?, onLongClick: kotlin.Function0<kotlin.Unit>?, enabled: kotlin.Boolean, isManga: kotlin.Boolean, interaction: androidx.compose.foundation.interaction.MutableInteractionSource): androidx.compose.ui.Modifier
+  skippable: false
+  restartable: false
+  params:
+    - onClick: STABLE (function type)
+    - onLongClick: STABLE (function type)
+    - enabled: STABLE (primitive type)
+    - isManga: STABLE (primitive type)
+    - interaction: STABLE (marked @Stable or @Immutable)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.markdown.AlertBlockQuote(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, imageTransformer: com.mikepenz.markdown.model.ImageTransformer, modifier: androidx.compose.ui.Modifier, isDark: kotlin.Boolean, fallback: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - model: STABLE (marked @Stable or @Immutable)
+    - imageTransformer: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - modifier: STABLE (marked @Stable or @Immutable)
+    - isDark: STABLE (primitive type)
+    - fallback: STABLE (composable function type)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.markdown.DefaultBlockQuoteFallback(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - model: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.markdown.ExpandableDetails(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, encodedSummary: kotlin.String, imageTransformer: com.mikepenz.markdown.model.ImageTransformer): kotlin.Unit
@@ -1401,6 +1452,38 @@ private fun zed.rainxch.core.presentation.components.markdown.MarkdownWallTile(i
   params:
     - item: STABLE (marked @Stable or @Immutable)
     - uriHandler: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.markdown.OversizedMarkdownImageTile(bytesObserved: kotlin.Long?, outerHref: kotlin.String?, onLoadImage: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - bytesObserved: STABLE (class with no mutable properties)
+    - outerHref: STABLE (class with no mutable properties)
+    - onLoadImage: STABLE (function type)
+
+@Composable
+public fun zed.rainxch.core.presentation.components.markdown.SyntaxHighlightedCode(model: com.mikepenz.markdown.compose.components.MarkdownComponentModel, isDark: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - model: STABLE (marked @Stable or @Immutable)
+    - isDark: STABLE (primitive type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.markdown.labelFor(kind: zed.rainxch.core.presentation.components.markdown.GithubAlertKind): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+    - kind: STABLE (class with no mutable properties)
+
+@Composable
+private fun zed.rainxch.core.presentation.components.markdown.paletteFor(kind: zed.rainxch.core.presentation.components.markdown.GithubAlertKind): zed.rainxch.core.presentation.components.markdown.AlertPalette
+  skippable: false
+  restartable: false
+  params:
+    - kind: STABLE (class with no mutable properties)
 
 @Composable
 public fun zed.rainxch.core.presentation.components.markdown.rememberMarkdownAlertColors(): com.mikepenz.markdown.model.MarkdownAlertColors

@@ -2138,6 +2138,7 @@ class UpdateTasksTest {
             parentOperationId = request.parentOperationId,
             demand = request.demand,
             userInitiated = request.userInitiated,
+            userTappedRetry = request.userInitiated,
             demandProvider = request.demandProvider,
             userInitiatedProvider = request.userInitiatedProvider,
         )

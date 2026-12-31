@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.di
 
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,7 @@ import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.BackendExternalMatchApi
 import zed.rainxch.core.data.network.BackendReviewsApi
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
+import zed.rainxch.core.data.network.DiscoveryClientProvider
 import zed.rainxch.core.data.network.ExternalMatchApi
 import zed.rainxch.core.data.network.ExternalMatchApiSelector
 import zed.rainxch.core.data.network.ForgejoClientRegistry
@@ -150,6 +152,7 @@ val coreModule =
                 gateway = get(),
                 tokenStore = get(),
                 validationScope = get(),
+                ksafe = get(qualifier = named("prefs")),
             )
         }
 
@@ -206,6 +209,7 @@ val coreModule =
                     latencyProbe = get(),
                     appScope = get(),
                     gateway = get(),
+                    monotonicClock = get(),
                 )
             ProxyManager.bootstrapMirror(
                 repository = repo,
@@ -314,6 +318,7 @@ val coreModule =
                 downloader = get(),
                 gateway = get(),
                 diagnosticReporter = get(),
+                mirrorRepository = get(),
             )
         }
 
@@ -398,6 +403,17 @@ val networkModule =
                 httpClientProvider = { get<DiscoveryAuxClientProvider>().client },
                 gatewayProvider = { get<NetworkGateway>() },
             )
+        }
+
+        single<DiscoveryClientProvider> {
+            DiscoveryClientProvider(
+                proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
+            )
+        }
+
+        // A factory, because the client changes with the proxy. Singletons take the provider instead.
+        factory<HttpClient>(qualifier = named("test")) {
+            get<DiscoveryClientProvider>().client
         }
     }
 

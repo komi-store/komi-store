@@ -5,6 +5,7 @@ package zed.rainxch.core.data.repository
 import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -32,6 +33,7 @@ private const val HTTP_NOT_FOUND = 404
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR_START = 500
 private const val HTTP_SERVER_ERROR_END = 599
+private const val GITHUB_WINDOW_TIMEOUT_MS = 15_000L
 
 internal sealed interface GithubWindowResponse {
     data class Success(
@@ -119,6 +121,10 @@ private suspend fun executeGithubWindowGet(
             client.get("/repos/$owner/$repo/releases") {
                 header(HttpHeaders.Accept, "application/vnd.github+json")
                 parameter("per_page", perPage)
+                timeout {
+                    requestTimeoutMillis = GITHUB_WINDOW_TIMEOUT_MS
+                    socketTimeoutMillis = GITHUB_WINDOW_TIMEOUT_MS
+                }
             }
         FetchAttempt(response = response)
     } catch (e: CancellationException) {

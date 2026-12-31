@@ -17,6 +17,7 @@ sealed interface AdapterSignal {
         val retryAfterSeconds: Long? = null,
         val resetEpochSeconds: Long? = null,
         val httpDateHeader: String? = null,
+        val remaining: Int? = null,
     ) : AdapterSignal
 
     data class TargetTerminal(

@@ -168,6 +168,7 @@ internal class InstalledAppsWindowCheckRunner(
                         recordUnmatched = true,
                         operationId = request.operationId,
                         userInitiated = request.userInitiated,
+                        directGitHubFallback = buildDirectGitHubFallback(snapshot, request, recheckEnabled),
                     ),
                 )
             }
@@ -186,11 +187,45 @@ internal class InstalledAppsWindowCheckRunner(
         }
     }
 
+    private fun buildDirectGitHubFallback(
+        snapshot: UpdateSnapshot,
+        request: WindowCheckRequest,
+        recheckEnabled: suspend () -> Boolean,
+    ): (suspend () -> zed.rainxch.core.domain.update.ObservationBatch?)? {
+        if (!snapshot.app.sourceHost.isNullOrBlank()) return null
+        return {
+            val directOutcome =
+                observationIngress.fetchWindowWithContext(
+                    target =
+                        RepoObservationTarget(
+                            sourceHost = null,
+                            owner = snapshot.app.repoOwner,
+                            repo = snapshot.app.repoName,
+                            allowAnonGithubDirect = true,
+                            directGithubOnly = true,
+                        ),
+                    options =
+                        ObservationFetchOptions(
+                            demand = request.demand,
+                            userInitiated = request.userInitiated,
+                            residency = RequestResidency.BackgroundResident,
+                            bypassCache = true,
+                            beforeNetwork = { request.beforeNetwork() && recheckEnabled() },
+                        ),
+                    operationId = "${request.operationId}:direct-gh",
+                    parentOperationId = request.parentOperationId,
+                    demandProvider = request.demandProvider,
+                    userInitiatedProvider = request.userInitiatedProvider,
+                )
+            (directOutcome as? ObservationFetchOutcome.Success)?.batch
+        }
+    }
+
     @Suppress("ReturnCount")
     private suspend fun prepareWindowCheck(request: WindowCheckRequest): WindowCheckPreparation {
         val stored = installedAppsDao.getAppByPackage(request.packageName) ?: return WindowCheckPreparation.PackageNotTracked
-        if (!stored.updateCheckEnabled) return WindowCheckPreparation.CheckDisabled
         val snapshot = settleSnapshot(stored) ?: return WindowCheckPreparation.PackageNotTracked
+        if (!snapshot.app.updateCheckEnabled) return WindowCheckPreparation.CheckDisabled
         return WindowCheckPreparation.Ready(snapshot)
     }
 

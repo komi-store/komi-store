@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
@@ -13,6 +14,7 @@ import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -30,8 +32,10 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -59,14 +63,17 @@ class DefaultDownloadOrchestratorParkTest {
             releaseTag = "v3.4.1",
         )
 
+    private fun archiveSpec() = spec(InstallPolicy.SaveOnly).let { it.copy(asset = it.asset.copy(name = "joplin-3.4.1.zip")) }
+
     private fun orchestrator(
         repository: InstalledAppsRepository,
         scope: CoroutineScope,
         notifier: PendingInstallNotifier = RecordingPendingInstallNotifier(),
         installer: Installer = FakeInstaller,
         serializer: SystemInstallSerializer = FakeSystemInstallSerializer,
+        downloadedPath: String = parkedPath,
     ) = DefaultDownloadOrchestrator(
-        downloader = FakeDownloader(parkedPath),
+        downloader = FakeDownloader(downloadedPath),
         multiSourceDownloader = FakeMultiSourceDownloader,
         assetSourceRefetcher = StubAssetSourceRefetcher,
         digestVerifier = FakeDigestVerifier,
@@ -77,6 +84,11 @@ class DefaultDownloadOrchestratorParkTest {
         systemInstallSerializer = serializer,
         tokenStore = FakeTokenStore,
     )
+
+    private suspend fun DefaultDownloadOrchestrator.awaitStage(stage: DownloadStage): OrchestratedDownload =
+        withTimeout(AWAIT_PARK_MS) {
+            downloads.mapNotNull { it["net.cozic.joplin"] }.first { it.stage == stage }
+        }
 
     @Test
     fun parking_a_finished_download_goes_through_the_combined_write_only() =
@@ -321,7 +333,78 @@ class DefaultDownloadOrchestratorParkTest {
             )
         }
 
-    private fun trackedRow() =
+    @Test
+    fun a_silent_update_with_another_package_is_handed_back() = assertHandedBack(ForeignApkExtractor)
+
+    @Test
+    fun a_silent_update_signed_by_another_key_is_handed_back() = assertHandedBack(DifferentlySignedJoplinExtractor)
+
+    @Test
+    fun a_silent_update_that_matches_the_tracked_app_installs() =
+        assertInstalledSilently(tracked = trackedRow(signingFingerprint = "BB"), extractor = DifferentlySignedJoplinExtractor)
+
+    @Test
+    fun a_silent_install_without_a_tracked_row_still_runs() = assertInstalledSilently(tracked = null, extractor = ForeignApkExtractor)
+
+    // Foreground conflict is held in memory for Details to prompt an override instead of silently parking.
+    @Test
+    fun a_foreground_update_signed_by_another_key_still_parks() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked = trackedRow(signingFingerprint = "AA")
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor = DifferentlySignedJoplinExtractor)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+            val entry = orchestrator.settle(InstallPolicy.InstallWhileForeground)
+
+            assertEquals(DownloadStage.AwaitingInstall, entry.stage)
+            assertEquals(parkedPath, entry.filePath)
+            assertTrue(entry.gateConflict is ApkInstallDecision.SignerConflict)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+            assertEquals(0, installer.installCalls)
+        }
+
+    private fun assertHandedBack(extractor: InstallerInfoExtractor) =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked = trackedRow(signingFingerprint = "AA")
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor)
+            val orchestrator = orchestrator(repository, this, notifier, installer, SettledSystemInstallSerializer)
+
+            val entry = orchestrator.settle(InstallPolicy.AlwaysInstall)
+
+            assertEquals(DownloadStage.AwaitingInstall, entry.stage)
+            assertEquals(parkedPath, entry.filePath)
+            assertEquals(0, installer.installCalls)
+            assertTrue(repository.awaitingInstallWrites.isEmpty(), "must not park, got " + repository.awaitingInstallWrites)
+            assertTrue(notifier.notified.isEmpty(), "must not notify, got " + notifier.notified)
+        }
+
+    private fun assertInstalledSilently(
+        tracked: InstalledApp?,
+        extractor: InstallerInfoExtractor,
+    ) = runBlocking {
+        val repository = FakeInstalledAppsRepository()
+        repository.tracked = tracked
+        val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor)
+        val orchestrator =
+            orchestrator(repository, scope = this, installer = installer, serializer = SettledSystemInstallSerializer)
+
+        val entry = orchestrator.settle(InstallPolicy.AlwaysInstall)
+
+        assertEquals(DownloadStage.Completed, entry.stage)
+        assertEquals(1, installer.installCalls)
+    }
+
+    private suspend fun DefaultDownloadOrchestrator.settle(policy: InstallPolicy): OrchestratedDownload {
+        enqueue(spec(policy))
+        return withTimeout(AWAIT_PARK_MS) {
+            downloads.mapNotNull { it["net.cozic.joplin"] }.first { it.stage in SETTLED_STAGES }
+        }
+    }
+
+    private fun trackedRow(signingFingerprint: String? = null) =
         InstalledApp(
             packageName = "net.cozic.joplin",
             repoId = 4242L,
@@ -344,7 +427,7 @@ class DefaultDownloadOrchestratorParkTest {
             lastCheckedAt = 0L,
             lastUpdatedAt = 0L,
             isUpdateAvailable = false,
-            signingFingerprint = null,
+            signingFingerprint = signingFingerprint,
             systemArchitecture = "UNKNOWN",
             fileExtension = "apk",
         )
@@ -355,6 +438,7 @@ class DefaultDownloadOrchestratorParkTest {
 
     private companion object {
         const val AWAIT_PARK_MS = 10_000L
+        val SETTLED_STAGES = setOf(DownloadStage.AwaitingInstall, DownloadStage.Completed, DownloadStage.Failed)
     }
 
     private fun trackedApp(
@@ -428,6 +512,80 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals(null, write.releasePublishedAt)
         }
 
+    @Test
+    fun a_saved_archive_is_moved_and_never_parked() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(archiveSpec())
+            val entry = orchestrator.awaitStage(DownloadStage.Completed)
+
+            assertEquals("/archives/joplin-3.4.1.zip", entry.filePath)
+            assertTrue(repository.awaitingInstallWrites.isEmpty(), "an archive must not wait for an install")
+            assertTrue(notifier.notified.isEmpty(), "an archive must not notify, got " + notifier.notified)
+        }
+
+    @Test
+    fun leaving_the_page_does_not_turn_a_save_into_a_parked_install() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(archiveSpec())
+            orchestrator.downgradeToDeferred("net.cozic.joplin")
+
+            assertEquals(InstallPolicy.SaveOnly, orchestrator.awaitStage(DownloadStage.Completed).installPolicy)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+        }
+
+    @Test
+    fun a_save_replaces_an_installer_that_is_still_parked() =
+        runBlocking {
+            val installer = File.createTempFile("komi-parked", ".exe")
+            try {
+                val orchestrator =
+                    orchestrator(
+                        FakeInstalledAppsRepository(),
+                        scope = this,
+                        downloadedPath = installer.absolutePath,
+                    )
+                orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+                orchestrator.awaitStage(DownloadStage.AwaitingInstall)
+
+                orchestrator.enqueue(archiveSpec())
+
+                assertEquals("joplin-3.4.1.zip", orchestrator.awaitStage(DownloadStage.Completed).assetName)
+                assertTrue(installer.exists(), "the parked installer stays on disk for a later install")
+            } finally {
+                installer.delete()
+            }
+        }
+
+    @Test
+    fun a_save_does_not_take_over_an_installer_that_is_still_downloading() =
+        runBlocking {
+            val orchestrator = orchestrator(FakeInstalledAppsRepository(), scope = this)
+
+            val installId = orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            val saveId = orchestrator.enqueue(archiveSpec())
+
+            assertEquals(installId, saveId)
+            assertEquals("joplin-3.4.1.apk", orchestrator.awaitStage(DownloadStage.AwaitingInstall).assetName)
+        }
+
+    @Test
+    fun an_install_request_does_not_run_an_archive_that_is_being_saved() =
+        runBlocking {
+            val orchestrator = orchestrator(FakeInstalledAppsRepository(), scope = this)
+
+            orchestrator.enqueue(archiveSpec())
+            orchestrator.enqueue(spec(InstallPolicy.AlwaysInstall))
+
+            assertEquals("joplin-3.4.1.zip", orchestrator.awaitStage(DownloadStage.Completed).assetName)
+        }
+
     private class FakeDownloader(
         private val filePath: String,
     ) : Downloader {
@@ -444,6 +602,11 @@ class DefaultDownloadOrchestratorParkTest {
         ): String = error("saveToFile is not part of the park path")
 
         override suspend fun getDownloadedFilePath(fileName: String): String? = filePath
+
+        override suspend fun moveToArchivesDir(
+            filePath: String,
+            originalName: String,
+        ): String = "/archives/$originalName"
 
         override suspend fun cancelDownload(fileName: String): Boolean = false
 
@@ -515,16 +678,44 @@ class DefaultDownloadOrchestratorParkTest {
 
     private class SettlingInstaller(
         private val outcome: InstallOutcome,
+        private val extractor: InstallerInfoExtractor = JoplinApkExtractor,
     ) : Installer by FakeInstaller {
+        var installCalls = 0
+
         override suspend fun ensurePermissionsOrThrow(extOrMime: String) = Unit
 
         override suspend fun install(
             filePath: String,
             extOrMime: String,
             allowUserActionPrompt: Boolean,
-        ): InstallOutcome = outcome
+        ): InstallOutcome {
+            installCalls++
+            return outcome
+        }
 
-        override fun getApkInfoExtractor(): InstallerInfoExtractor = JoplinApkExtractor
+        override fun getApkInfoExtractor(): InstallerInfoExtractor = extractor
+    }
+
+    private object ForeignApkExtractor : InstallerInfoExtractor {
+        override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+            ApkPackageInfo(
+                packageName = "dev.bikram.filepipe.gh",
+                versionName = "3.14.0",
+                versionCode = 3140L,
+                appName = "FilePipe",
+                signingFingerprint = null,
+            )
+    }
+
+    private object DifferentlySignedJoplinExtractor : InstallerInfoExtractor {
+        override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo =
+            ApkPackageInfo(
+                packageName = "net.cozic.joplin",
+                versionName = "3.4.1",
+                versionCode = 3041L,
+                appName = "Joplin",
+                signingFingerprint = "BB",
+            )
     }
 
     private object JoplinApkExtractor : InstallerInfoExtractor {

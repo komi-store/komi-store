@@ -193,7 +193,7 @@ internal class DetailsGatewayHelper(
     suspend fun <T> raw(
         url: String,
         operationId: String,
-        request: suspend (String) -> HttpResponse,
+        request: suspend (String, Long) -> HttpResponse,
         decode: suspend (HttpResponse) -> T,
     ): T =
         runner.runRawGithubHttp(
@@ -204,7 +204,8 @@ internal class DetailsGatewayHelper(
             source = NetworkSource.Details,
             trafficClass = NetworkTrafficClass.InteractiveUi,
             demand = TaskDemand.NormalProgress,
-            request = request,
+            finalHopTimeoutMs = zed.rainxch.core.data.mirror.RouteSelector.FINAL_README_HOP_TTFB_MS,
+            requestWithTimeout = request,
             decode = decode,
         )
 

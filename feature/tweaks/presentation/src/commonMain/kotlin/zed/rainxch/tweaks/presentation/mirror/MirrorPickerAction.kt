@@ -15,6 +15,10 @@ sealed interface MirrorPickerAction {
         val mirrorId: String,
     ) : MirrorPickerAction
 
+    data class OnSetPinnedOnlyThisMirror(
+        val onlyThisMirror: Boolean,
+    ) : MirrorPickerAction
+
     data object OnCustomMirrorClicked : MirrorPickerAction
 
     data class OnCustomDraftChanged(
@@ -28,6 +32,8 @@ sealed interface MirrorPickerAction {
     data object OnCustomMirrorDismiss : MirrorPickerAction
 
     data object OnMeasureLatencies : MirrorPickerAction
+
+    data object OnPickFastest : MirrorPickerAction
 
     data object OnTestConnection : MirrorPickerAction
 

@@ -3,6 +3,7 @@ package zed.rainxch.core.data.scheduling
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 
 // Turns a real Android default-network switch, internet/validation recovery, or physical
@@ -45,14 +47,18 @@ internal class AndroidNetworkGenerationBridge(
         object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val capabilities = connectivityManager?.getNetworkCapabilities(network)
+                val iface = connectivityManager?.getLinkProperties(network)?.interfaceName
                 val advanced =
                     if (capabilities == null) {
-                        state.onAvailable(network)
+                        state.onAvailable(network, interfaceName = iface)
                     } else {
                         state.onAvailable(
                             network = network,
                             hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
                             isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                            isVpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                            physicalTransportMask = physicalTransportMaskOf(capabilities),
+                            interfaceName = iface,
                         )
                     }
                 if (advanced) notifyGateway()
@@ -68,8 +74,19 @@ internal class AndroidNetworkGenerationBridge(
                         hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
                         isValidated =
                             networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                        isVpn = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                        physicalTransportMask = physicalTransportMaskOf(networkCapabilities),
                     )
                 if (advanced) notifyGateway()
+            }
+
+            override fun onLinkPropertiesChanged(
+                network: Network,
+                linkProperties: LinkProperties,
+            ) {
+                if (state.onLinkPropertiesChanged(network, linkProperties.interfaceName)) {
+                    notifyGateway()
+                }
             }
 
             override fun onLost(network: Network) {
@@ -107,10 +124,14 @@ internal class AndroidNetworkGenerationBridge(
         val manager = connectivityManager ?: return
         val network = manager.activeNetwork
         val capabilities = network?.let(manager::getNetworkCapabilities)
+        val iface = network?.let(manager::getLinkProperties)?.interfaceName
         state.seed(
             network = network,
             hasInternet = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
             isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+            isVpn = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
+            physicalTransportMask = capabilities?.let(::physicalTransportMaskOf) ?: 0,
+            interfaceName = iface,
         )
     }
 
@@ -193,6 +214,7 @@ internal class AndroidNetworkGenerationBridge(
     }
 
     private fun notifyGateway() {
+        ProxyManager.clearAllStickyRoutes()
         val nowMs = elapsedRealtimeMs()
         synchronized(notifyLock) {
             val previous = lastNotifyElapsedMs
@@ -210,7 +232,18 @@ internal class AndroidNetworkGenerationBridge(
         }
     }
 
+    private fun physicalTransportMaskOf(capabilities: NetworkCapabilities): Int {
+        var mask = 0
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or MASK_WIFI
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or MASK_CELLULAR
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or MASK_ETHERNET
+        return mask
+    }
+
     private companion object {
         const val NETWORK_CHANGE_MERGE_WINDOW_MS = 500L
+        const val MASK_WIFI = 1 shl 0
+        const val MASK_CELLULAR = 1 shl 1
+        const val MASK_ETHERNET = 1 shl 2
     }
 }

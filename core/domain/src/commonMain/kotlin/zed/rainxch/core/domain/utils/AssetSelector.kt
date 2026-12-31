@@ -16,15 +16,19 @@ object AssetSelector {
 
     private const val DEVICE_VARIANT_MOBILE = 2
     private const val DEVICE_VARIANT_DEFAULT = 1
-    private const val DEVICE_VARIANT_LEANBACK = 0
+    private const val DEVICE_VARIANT_TV = 0
+    private const val DEVICE_VARIANT_OLD_DEVICE = 0
+
+    // Brave ships this next to Bravearm64Universal.apk and recommends it only for old devices.
+    private const val BRAVE_OLD_DEVICE_APK = "bravemonoarm64.apk"
 
     private val debugRegex = boundary("debug")
     private val unstableRegex = boundary("nightly", "canary", "snapshot")
     private val preReleaseRegex =
         Regex("""(^|[^a-z0-9])(alpha|beta|rc|preview|pre)[-_.]?\d*([^a-z0-9]|$)""")
     private val mobileRegex = boundary("mobile")
-    private val tvRegex = boundary("android-tv", "leanback")
-    private val specialFormFactorRegex = boundary("android-tv", "leanback", "wear", "watch", "automotive")
+    private val tvRegex = boundary("android-tv", "androidtv", "leanback", "tv")
+    private val specialFormFactorRegex = boundary("android-tv", "androidtv", "leanback", "tv", "wear", "watch", "automotive")
 
     fun choose(
         assets: List<GithubAsset>,
@@ -94,8 +98,9 @@ object AssetSelector {
         val name = assetName.lowercase()
         if (!name.endsWith(".apk")) return DEVICE_VARIANT_DEFAULT
         return when {
+            name == BRAVE_OLD_DEVICE_APK -> DEVICE_VARIANT_OLD_DEVICE
             mobileRegex.containsMatchIn(name) -> DEVICE_VARIANT_MOBILE
-            specialFormFactorRegex.containsMatchIn(name) -> DEVICE_VARIANT_LEANBACK
+            specialFormFactorRegex.containsMatchIn(name) -> DEVICE_VARIANT_TV
             else -> DEVICE_VARIANT_DEFAULT
         }
     }
@@ -109,8 +114,9 @@ object AssetSelector {
         val name = assetName.lowercase()
         if (!name.endsWith(".apk")) return DEVICE_VARIANT_DEFAULT
         return when {
+            name == BRAVE_OLD_DEVICE_APK -> DEVICE_VARIANT_OLD_DEVICE
             tvRegex.containsMatchIn(name) -> DEVICE_VARIANT_MOBILE
-            specialFormFactorRegex.containsMatchIn(name) || mobileRegex.containsMatchIn(name) -> DEVICE_VARIANT_LEANBACK
+            specialFormFactorRegex.containsMatchIn(name) || mobileRegex.containsMatchIn(name) -> DEVICE_VARIANT_TV
             else -> DEVICE_VARIANT_DEFAULT
         }
     }

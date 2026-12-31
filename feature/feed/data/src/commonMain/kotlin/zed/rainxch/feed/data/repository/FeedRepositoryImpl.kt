@@ -1,5 +1,6 @@
 package zed.rainxch.feed.data.repository
 
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
@@ -13,6 +14,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.dto.BackendFeedResponse
+import zed.rainxch.core.data.dto.BackendOfflineFeedResponse
 import zed.rainxch.core.data.mappers.toSummary
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
@@ -25,13 +27,17 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.feed.data.mappers.toApiSlug
+import zed.rainxch.feed.data.source.PersonalFeedSource
 import zed.rainxch.feed.domain.model.FeedPage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
+@Suppress("TooManyFunctions")
 class FeedRepositoryImpl(
     private val backendApiClient: BackendApiClient,
+    private val personalFeedSource: PersonalFeedSource,
     private val cacheManager: CacheManager,
     private val auxClientProvider: DiscoveryAuxClientProvider,
     private val logger: KomiStoreLogger,
@@ -51,6 +57,10 @@ class FeedRepositoryImpl(
         forceRefresh: Boolean,
     ): Result<FeedPage> =
         withContext(Dispatchers.IO) {
+            if (page == 1) {
+                orNull { personalFeedSource.load(platform, forceRefresh) }?.let { return@withContext Result.success(it) }
+            }
+
             val slug = platform.toApiSlug()
             val token = slug ?: ALL_TOKEN
             val today = todayUtc()
@@ -87,6 +97,21 @@ class FeedRepositoryImpl(
                         Result.failure(error)
                     },
                 )
+        }
+
+    override suspend fun markShown(repoIds: List<Long>) {
+        orNull { personalFeedSource.markShown(repoIds) }
+    }
+
+    // Without the personal feed there is still the shared one.
+    private suspend fun <T> orNull(block: suspend () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Personal feed failed", e)
+            null
         }
 
     private suspend fun readCacheSafe(key: String): BackendFeedResponse? =
@@ -136,25 +161,23 @@ class FeedRepositoryImpl(
                     slugs.map { slug -> async { fetchOfflineFile(slug, forceRefresh) } }.awaitAll().filterNotNull()
                 }
             }
-        return if (responses.isEmpty()) {
-            null
-        } else {
-            val merged = responses.flatMap { it.items }.distinctBy { it.id }
-            FeedPage(
-                items = merged.map { it.toSummary(platform) },
-                page = 1,
-                hasMore = false,
-                rotation = responses.firstOrNull()?.rotation.orEmpty(),
-                fromCache = true,
-                isOffline = true,
-            )
-        }
+        if (responses.isEmpty()) return null
+
+        val merged = responses.flatMap { it.repositories }.distinctBy { it.id }
+        return FeedPage(
+            items = merged.map { it.toSummary(platform) },
+            page = 1,
+            hasMore = false,
+            rotation = responses.firstOrNull()?.rotation.orEmpty(),
+            fromCache = true,
+            isOffline = true,
+        )
     }
 
     private suspend fun fetchOfflineFile(
         slug: String,
         forceRefresh: Boolean,
-    ): BackendFeedResponse? =
+    ): BackendOfflineFeedResponse? =
         try {
             val url = "$OFFLINE_MIRROR_BASE/cached-data/feed/$slug.json"
             executeOfflineGet(url, forceRefresh)
@@ -168,7 +191,7 @@ class FeedRepositoryImpl(
     private suspend fun executeOfflineGet(
         url: String,
         forceRefresh: Boolean,
-    ): BackendFeedResponse? =
+    ): BackendOfflineFeedResponse? =
         networkRunner.runRawGithubHttp(
             rawUrl = url,
             sourcePrefix = "offline",
@@ -178,14 +201,20 @@ class FeedRepositoryImpl(
             trafficClass = NetworkTrafficClass.InteractiveUi,
             demand = TaskDemand.ForegroundNeeded,
             userInitiated = forceRefresh,
-            request = { targetUrl ->
+            finalHopTimeoutMs = OFFLINE_REQUEST_TIMEOUT_MS,
+            requestWithTimeout = { targetUrl, ttfbTimeoutMs ->
                 auxClientProvider.client.get(targetUrl) {
                     attributes.put(NO_MIRROR_REWRITE, true)
+                    timeout {
+                        requestTimeoutMillis = ttfbTimeoutMs.coerceAtLeast(OFFLINE_CONNECT_TIMEOUT_MS)
+                        connectTimeoutMillis = ttfbTimeoutMs.coerceAtMost(OFFLINE_CONNECT_TIMEOUT_MS)
+                        socketTimeoutMillis = ttfbTimeoutMs
+                    }
                 }
             },
             decode = { response ->
                 if (response.status.isSuccess()) {
-                    json.decodeFromString<BackendFeedResponse>(response.bodyAsText())
+                    json.decodeFromString<BackendOfflineFeedResponse>(response.bodyAsText())
                 } else {
                     logger.error("Feed offline fetch HTTP ${response.status.value} from $url")
                     null
@@ -214,6 +243,8 @@ class FeedRepositoryImpl(
     companion object {
         private const val ALL_TOKEN = "all"
         private const val OWNER = "FeedRepository"
+        private const val OFFLINE_REQUEST_TIMEOUT_MS = 10_000L
+        private const val OFFLINE_CONNECT_TIMEOUT_MS = 5_000L
     }
 }
 
@@ -223,13 +254,3 @@ private fun todayUtc(): String =
         .toLocalDateTime(TimeZone.UTC)
         .date
         .toString()
-
-private fun DiscoveryPlatform.toApiSlug(): String? =
-    when (this) {
-        DiscoveryPlatform.Android -> "android"
-        DiscoveryPlatform.Windows -> "windows"
-        DiscoveryPlatform.Macos -> "macos"
-        DiscoveryPlatform.Linux -> "linux"
-        DiscoveryPlatform.Ios -> "ios"
-        DiscoveryPlatform.All -> null
-    }

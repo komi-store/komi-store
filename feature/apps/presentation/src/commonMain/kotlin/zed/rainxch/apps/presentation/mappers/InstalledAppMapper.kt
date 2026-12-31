@@ -52,7 +52,9 @@ fun InstalledApp.toUi(): InstalledAppUi =
         pendingInstallAssetName = pendingInstallAssetName,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
         advisory = advisory,
+        updateReason = updateReason,
     )
 
 fun InstalledAppUi.toDomain(): InstalledApp =
@@ -104,5 +106,7 @@ fun InstalledAppUi.toDomain(): InstalledApp =
         pendingInstallAssetName = pendingInstallAssetName,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
         advisory = advisory,
+        updateReason = updateReason,
     )

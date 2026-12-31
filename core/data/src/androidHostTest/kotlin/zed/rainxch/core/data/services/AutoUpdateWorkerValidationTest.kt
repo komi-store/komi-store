@@ -619,6 +619,10 @@ private class StaticTweaksRepository(
 ) : TweaksRepository by unsupported(TweaksRepository::class.java) {
     override fun getAutoUpdateEnabled(): Flow<Boolean> = flowOf(true)
 
+    override fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(true)
+
+    override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(true)
+
     override fun getInstallerType(): Flow<InstallerType> = flowOf(installerType)
 }
 

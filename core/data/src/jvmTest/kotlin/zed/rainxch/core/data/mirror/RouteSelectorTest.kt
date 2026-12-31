@@ -73,10 +73,17 @@ class RouteSelectorTest {
         assertEquals(listOf(MirrorConfig.DIRECT_ID), directAssetRoutes.map { it.id })
         assertEquals(listOf("github.com", "objects.githubusercontent.com"), directAssetRoutes.single().healthHosts)
 
-        val pinnedSnapshot = RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top"))
+        val pinnedWithFallback = RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top"))
+        assertEquals(
+            listOf("ghfast_top", MirrorConfig.DIRECT_ID),
+            RouteSelector.compileAllowedRoutes(pinnedWithFallback, TrafficKind.RELEASE_ASSET).map { it.id },
+        )
+
+        val pinnedSnapshot =
+            RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true))
         val pinnedAssetRoutes = RouteSelector.compileAllowedRoutes(pinnedSnapshot, TrafficKind.RELEASE_ASSET)
         assertEquals(listOf("ghfast_top"), pinnedAssetRoutes.map { it.id })
-        assertFalse(pinnedAssetRoutes.any { it.isDirect }, "PinnedSingle must never append implicit Direct fallback")
+        assertFalse(pinnedAssetRoutes.any { it.isDirect }, "onlyThisMirror PinnedSingle must never append Direct fallback")
 
         assertFalse(
             RouteSelector.hasValidReleaseAssetRoute(
@@ -198,7 +205,7 @@ class RouteSelectorTest {
                     withTimeout(3_000L) { repo.observeCustomTemplate().first() },
                 )
 
-                // Switching to DirectOnly must NOT erase custom template, and measureLatencies probes ONLY direct.
+                // Switching to DirectOnly must NOT erase custom template, and measureLatencies probes all effective mirrors.
                 repo.setPreference(MirrorPreference.DirectOnly)
                 assertEquals(
                     MirrorPreference.DirectOnly,
@@ -206,9 +213,11 @@ class RouteSelectorTest {
                 )
                 assertEquals("https://my.mirror.test/{url}", repo.observeCustomTemplate().first())
                 val _ = repo.measureLatencies(userInitiated = true).getOrThrow()
-                assertEquals(listOf(MirrorConfig.DIRECT_ID), probedIds.last())
+                assertTrue(MirrorConfig.DIRECT_ID in probedIds.last())
+                assertTrue("ghfast_top" in probedIds.last())
+                assertTrue(MirrorConfig.CUSTOM_ID in probedIds.last())
 
-                // AutoPool with direct unchecked: measureLatencies must probe ONLY enabledIds, zero probes to direct/gh_proxy_com.
+                // AutoPool measureLatencies ("Pick fastest") probes all effective mirrors so the user can pick the fastest.
                 repo.setPreference(MirrorPreference.AutoPool(setOf("ghfast_top", MirrorConfig.CUSTOM_ID)))
                 assertEquals(
                     MirrorPreference.AutoPool(setOf("ghfast_top", MirrorConfig.CUSTOM_ID)),
@@ -217,7 +226,9 @@ class RouteSelectorTest {
                     },
                 )
                 val _ = repo.measureLatencies(userInitiated = true).getOrThrow()
-                assertEquals(setOf("ghfast_top", MirrorConfig.CUSTOM_ID), probedIds.last().toSet())
+                assertTrue("ghfast_top" in probedIds.last())
+                assertTrue(MirrorConfig.CUSTOM_ID in probedIds.last())
+                assertTrue(MirrorConfig.DIRECT_ID in probedIds.last())
 
                 // Attempting to remove the last RELEASE_ASSET route (keeping only RAW_FILE fastly_jsdelivr) must be rejected.
                 repo.setPreference(MirrorPreference.AutoPool(setOf("fastly_jsdelivr")))

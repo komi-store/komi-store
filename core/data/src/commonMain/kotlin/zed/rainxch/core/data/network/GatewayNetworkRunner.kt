@@ -162,6 +162,7 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
+        userTappedRetry: Boolean = false,
         hasNextHop: Boolean = false,
         block: suspend () -> Result<T>,
     ): Result<T> {
@@ -179,6 +180,7 @@ class GatewayNetworkRunner(
                 owner = owner,
                 demand = demand,
                 userInitiated = userInitiated,
+                userTappedRetry = userTappedRetry,
                 hasNextHop = hasNextHop,
             )
         val signedIn = isGithubSignedIn()
@@ -208,6 +210,7 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
+        userTappedRetry: Boolean = false,
         isSignedInOverride: Boolean? = null,
         classifyResult: (T) -> AdapterSignal = { AdapterSignal.Ok },
         block: suspend () -> T,
@@ -220,6 +223,7 @@ class GatewayNetworkRunner(
                     owner = owner,
                     demand = demand,
                     userInitiated = userInitiated,
+                    userTappedRetry = userTappedRetry,
                 ),
             classifyResult = classifyResult,
             block = block,
@@ -232,6 +236,7 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
+        userTappedRetry: Boolean = false,
         isSignedInOverride: Boolean? = null,
         block: suspend () -> Result<T>,
     ): Result<T> =
@@ -243,6 +248,7 @@ class GatewayNetworkRunner(
                     owner = owner,
                     demand = demand,
                     userInitiated = userInitiated,
+                    userTappedRetry = userTappedRetry,
                 ),
             classifyResult = ::classifyResultSignal,
             block = block,
@@ -255,6 +261,7 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
+        userTappedRetry: Boolean = false,
         isSignedInOverride: Boolean? = null,
         request: suspend () -> HttpResponse,
         decode: suspend (HttpResponse) -> T,
@@ -267,6 +274,7 @@ class GatewayNetworkRunner(
                     owner = owner,
                     demand = demand,
                     userInitiated = userInitiated,
+                    userTappedRetry = userTappedRetry,
                 ),
             request = request,
             decode = decode,
@@ -280,6 +288,7 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
+        userTappedRetry: Boolean = false,
         block: suspend () -> Result<T>,
     ): Result<T> {
         val normalized = host.trim().lowercase()
@@ -298,6 +307,7 @@ class GatewayNetworkRunner(
                 owner = owner,
                 demand = demand,
                 userInitiated = userInitiated,
+                userTappedRetry = userTappedRetry,
             )
         return try {
             execute(
@@ -327,6 +337,7 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
+        userTappedRetry: Boolean = false,
         request: suspend () -> HttpResponse,
         decode: suspend (HttpResponse) -> T,
     ): T =
@@ -345,11 +356,13 @@ class GatewayNetworkRunner(
                     owner = owner,
                     demand = demand,
                     userInitiated = userInitiated,
+                    userTappedRetry = userTappedRetry,
                 ),
             request = request,
             decode = decode,
         )
 
+    @Suppress("LongParameterList")
     suspend fun <T> runRawGithubHttp(
         rawUrl: String,
         sourcePrefix: String,
@@ -359,7 +372,11 @@ class GatewayNetworkRunner(
         trafficClass: NetworkTrafficClass = NetworkTrafficClass.InteractiveUi,
         demand: TaskDemand = defaultDemandFor(trafficClass),
         userInitiated: Boolean = false,
-        request: suspend (String) -> HttpResponse,
+        finalHopTimeoutMs: Long = RouteSelector.FINAL_README_HOP_TTFB_MS,
+        requestWithTimeout: (suspend (String, Long) -> HttpResponse)? = null,
+        request: suspend (String) -> HttpResponse = { url ->
+            requireNotNull(requestWithTimeout)(url, finalHopTimeoutMs)
+        },
         decode: suspend (HttpResponse) -> T,
     ): T =
         RouteSelector.executeRawGithubHttp(
@@ -375,6 +392,8 @@ class GatewayNetworkRunner(
             userInitiated = userInitiated,
             request = request,
             decode = decode,
+            finalHopTimeoutMs = finalHopTimeoutMs,
+            requestWithTimeout = requestWithTimeout,
         )
 
     private fun githubEgress(
@@ -574,6 +593,7 @@ class GatewayNetworkRunner(
                     retryAfterHeader = retryAfter,
                     resetEpochSeconds = resetEpoch,
                     httpDateHeader = httpDate,
+                    remaining = remaining,
                 )
             }
             return classifyHttpStatusCode(code)
@@ -594,6 +614,11 @@ class GatewayNetworkRunner(
 
                     is HttpStatusException -> {
                         classifyHttpStatusException(error)
+                    }
+
+                    is RefreshCooldownException -> {
+                        // Per-repo refresh cooldown must never put the shared backend host into global cooldown.
+                        AdapterSignal.SoftGlitch("repoRefreshCooldown")
                     }
 
                     is RepoNotFoundException, is RepoArchivedException -> {
@@ -620,10 +645,6 @@ class GatewayNetworkRunner(
                     )
                 }
 
-                is RefreshCooldownException -> {
-                    AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
-                }
-
                 is RefreshBudgetExhaustedException -> {
                     AdapterSignal.RateLimited(retryAfterSeconds = error.retryAfterSeconds)
                 }
@@ -635,6 +656,7 @@ class GatewayNetworkRunner(
                         retryAfterSeconds = info.retryAfterSeconds,
                         resetEpochSeconds = info.resetTimestamp.takeIf { it > 0L },
                         httpDateHeader = info.serverDateHeader,
+                        remaining = info.remaining,
                     )
                 }
 
@@ -719,6 +741,7 @@ class GatewayNetworkRunner(
                     retryAfterSeconds = error.retryAfterSeconds,
                     resetEpochSeconds = error.resetEpochSeconds,
                     httpDateHeader = error.httpDateHeader,
+                    remaining = error.remaining,
                 )
             } else {
                 classifyHttpStatusCode(error.statusCode)

@@ -1,7 +1,10 @@
 package zed.rainxch.core.presentation.components.adaptive
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 @Composable
 actual fun PlatformBackHandler(
@@ -9,4 +12,14 @@ actual fun PlatformBackHandler(
     onBack: () -> Unit,
 ) {
     BackHandler(enabled = enabled, onBack = onBack)
+}
+
+@Composable
+actual fun PlatformPredictiveBackHandler(
+    enabled: Boolean,
+    onProgress: suspend (Flow<Float>) -> Unit,
+) {
+    PredictiveBackHandler(enabled = enabled) { backEvents ->
+        onProgress(backEvents.map { it.progress })
+    }
 }

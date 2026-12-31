@@ -2,7 +2,6 @@ package zed.rainxch.details.presentation.components.sections
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -151,7 +150,7 @@ private fun ExpandableMarkdownContent(
     onMeasured: (Float) -> Unit,
 ) {
     val raw = release.description ?: stringResource(Res.string.no_release_notes)
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalPersonality.current.colors.isDark
 
     var renderBlocks by remember(raw, isDark) { mutableStateOf<ImmutableList<MarkdownRenderBlock>?>(null) }
     LaunchedEffect(raw, isDark) {

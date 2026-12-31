@@ -16,6 +16,7 @@ import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.local.db.compat.DatabaseBootstrap
 import zed.rainxch.core.data.local.db.createDatabaseBootstrap
 import zed.rainxch.core.data.network.AndroidLocalNetworkAccessCoordinator
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.scheduling.AndroidConnectivityJudge
 import zed.rainxch.core.data.scheduling.AndroidMonotonicClock
 import zed.rainxch.core.data.scheduling.AndroidNetworkGenerationBridge
@@ -55,6 +56,7 @@ import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.helpers.ShareManager
+import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.DownloadArchiveExporter
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.Downloader
@@ -111,6 +113,7 @@ actual val corePlatformModule =
                 targetResolver = get(),
                 storagePreflight = get(),
                 atomicFileFinalizer = get(),
+                proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DOWNLOAD),
             )
         }
 

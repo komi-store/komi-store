@@ -7,6 +7,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 
+@Suppress("TooManyFunctions")
 class DesktopFileLocationsProvider(
     private val platform: Platform,
     private val appDownloadsDirOverride: File? = null,
@@ -110,8 +111,14 @@ class DesktopFileLocationsProvider(
         return downloadsDir.absolutePath
     }
 
-    // Keep cache clearing strictly isolated from download directories so clearing app cache
-    // never deletes in-flight .part files or completed packages in userDownloadsDir/appDownloadsDir.
+    override fun archivesDir(picked: String?): String {
+        val downloads = File(userDownloadsDir())
+        // Clear empties these two, so an archive saved inside them would not last.
+        val emptiedByClear = listOf(downloads, File(appDownloadsDir())).map { it.canonicalFile }
+        val dir = picked?.let { File(it) }?.takeIf { it.isDirectory && Files.isWritable(it.toPath()) }
+        return if (dir != null && emptiedByClear.none { dir.canonicalFile.startsWith(it) }) dir.path else downloads.parent
+    }
+
     fun tempCacheDir(): File =
         tempCacheDirOverride ?: when (platform) {
             Platform.WINDOWS -> {
@@ -138,9 +145,35 @@ class DesktopFileLocationsProvider(
             }
         }
 
-    override fun getCacheSizeBytes(): Long = calculateDirSize(tempCacheDir())
+    override fun getCacheSizeBytes(): Long =
+        calculateDirSize(tempCacheDir()) + calculateClearableUserDownloadsSize(File(userDownloadsDir()))
 
-    override fun clearCacheFiles(): Boolean = deleteDirectoryContents(tempCacheDir())
+    override fun clearCacheFiles(): Boolean {
+        val userCleared = deleteClearableUserDownloads(File(userDownloadsDir()))
+        val tempCleared = deleteDirectoryContents(tempCacheDir())
+        return userCleared && tempCleared
+    }
+
+    private fun isInFlightPartialFile(file: File): Boolean =
+        file.name.endsWith(".part", ignoreCase = true) ||
+            file.name.endsWith(".part.meta", ignoreCase = true)
+
+    private fun calculateClearableUserDownloadsSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir
+            .walkTopDown()
+            .filter { it.isFile && !isInFlightPartialFile(it) }
+            .sumOf { it.length() }
+    }
+
+    private fun deleteClearableUserDownloads(dir: File): Boolean {
+        if (!dir.exists()) return true
+        return dir
+            .listFiles()
+            .orEmpty()
+            .filterNot(::isInFlightPartialFile)
+            .all { child -> child.deleteRecursively() }
+    }
 
     private fun calculateDirSize(dir: File): Long {
         if (!dir.exists()) return 0L

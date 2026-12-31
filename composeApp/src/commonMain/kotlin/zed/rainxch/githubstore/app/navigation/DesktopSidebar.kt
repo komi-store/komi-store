@@ -23,10 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -43,11 +46,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import zed.rainxch.core.domain.isAndroid
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FeedCategory
 import zed.rainxch.core.domain.repository.BrowseFilterStore
@@ -64,6 +69,7 @@ import zed.rainxch.core.presentation.utils.toIcon
 import zed.rainxch.core.presentation.utils.toLabel
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.category_all
+import zed.rainxch.githubstore.core.presentation.res.favourites
 import zed.rainxch.githubstore.core.presentation.res.feed_category_ai
 import zed.rainxch.githubstore.core.presentation.res.feed_category_media
 import zed.rainxch.githubstore.core.presentation.res.feed_category_networking
@@ -91,6 +97,14 @@ private val SidebarPlatforms =
         DiscoveryPlatform.Linux,
     )
 
+private val SidebarFavourites =
+    BottomNavigationItem(
+        titleRes = Res.string.favourites,
+        iconOutlined = Icons.Outlined.FavoriteBorder,
+        iconFilled = Icons.Filled.Favorite,
+        screen = GithubStoreGraph.FavouritesScreen,
+    )
+
 // Material's collapsed wide rail, wide enough for a label under each icon.
 private val ClassicRailWidth = 96.dp
 
@@ -101,6 +115,7 @@ fun DesktopSidebar(
     rail: Boolean,
     unreadAnnouncementsCount: Int,
     modifier: Modifier = Modifier,
+    appsUpdateBadgeCount: Int = 0,
 ) {
     val colors = LocalPersonality.current.colors
     val isManga = LocalPersonality.current is MangaPersonality
@@ -108,28 +123,15 @@ fun DesktopSidebar(
     val platform by store.platform.collectAsStateWithLifecycle()
     val category by store.category.collectAsStateWithLifecycle()
 
-    val browseItems =
-        BottomNavigationUtils.items().filterNot { it.screen == GithubStoreGraph.AppsScreen }
-    val isBrowseScreen =
-        currentScreen != null &&
-            (
-                currentScreen::class == GithubStoreGraph.ExploreScreen::class ||
-                    currentScreen::class == GithubStoreGraph.ChartsScreen::class ||
-                    currentScreen::class == GithubStoreGraph.SearchScreen()::class
-            )
-    val isHomeFeed =
-        currentScreen != null && currentScreen::class == GithubStoreGraph.ExploreScreen::class
+    val browseItems = sidebarBrowseItems()
+    val isBrowseScreen = isBrowseRoute(currentScreen)
+    val isHomeFeed = currentScreen?.let { it::class == GithubStoreGraph.ExploreScreen::class } == true
 
     Column(
         modifier =
             modifier
-                .width(
-                    when {
-                        !rail -> 216.dp
-                        isManga -> 62.dp
-                        else -> ClassicRailWidth
-                    },
-                ).fillMaxHeight()
+                .width(sidebarWidth(rail, isManga))
+                .fillMaxHeight()
                 .background(colors.surface)
                 .drawBehind {
                     val w = (if (isManga) 3.dp else 1.dp).toPx()
@@ -156,54 +158,114 @@ fun DesktopSidebar(
         )
         browseItems.forEach { item ->
             val selected = item.screen::class == currentScreen?.let { it::class }
-            val badge =
-                when (item.screen) {
-                    GithubStoreGraph.ProfileGraph.ProfileScreen -> unreadAnnouncementsCount
-                    else -> 0
-                }
             SidebarNavRow(
                 label = stringResource(item.titleRes),
                 kicker = navKicker(item.screen),
                 icon = if (selected) item.iconFilled else item.iconOutlined,
                 selected = selected,
                 rail = rail,
-                badgeCount = badge,
+                badgeCount = sidebarBadgeCount(item.screen, unreadAnnouncementsCount, appsUpdateBadgeCount),
                 onClick = { onNavigate(item.screen) },
             )
         }
 
-        if (isBrowseScreen) {
-            Spacer(Modifier.height(if (rail) 2.dp else 6.dp))
-            SidebarSideHeading(
-                stringResource(Res.string.sidebar_platform),
-                stringResource(Res.string.sidebar_platform_jp),
-                rail,
-            )
-            SidebarPlatforms.forEach { p ->
-                SidebarPlatformRow(
-                    platform = p,
-                    selected = p == platform,
-                    rail = rail,
-                    onClick = { store.setPlatform(p) },
-                )
-            }
-        }
+        SidebarPlatformSection(
+            visible = isBrowseScreen,
+            rail = rail,
+            platform = platform,
+            onSelectPlatform = store::setPlatform,
+        )
+        SidebarCategorySection(
+            visible = isHomeFeed,
+            rail = rail,
+            category = category,
+            onSelectCategory = store::setCategory,
+        )
+    }
+}
 
-        if (isHomeFeed) {
-            Spacer(Modifier.height(if (rail) 2.dp else 6.dp))
-            SidebarSideHeading(
-                stringResource(Res.string.sidebar_categories),
-                stringResource(Res.string.sidebar_categories_jp),
-                rail,
+private fun sidebarBrowseItems() =
+    BottomNavigationUtils
+        .items()
+        .filterNot { !isAndroid() && it.screen == GithubStoreGraph.AppsScreen }
+        .flatMap { if (it.screen is GithubStoreGraph.SearchScreen) listOf(it, SidebarFavourites) else listOf(it) }
+
+private fun isBrowseRoute(currentScreen: GithubStoreGraph?): Boolean =
+    currentScreen != null &&
+        (
+            currentScreen::class == GithubStoreGraph.ExploreScreen::class ||
+                currentScreen::class == GithubStoreGraph.ChartsScreen::class ||
+                currentScreen::class == GithubStoreGraph.SearchScreen()::class
+        )
+
+private fun sidebarWidth(
+    rail: Boolean,
+    isManga: Boolean,
+) = when {
+    !rail -> 216.dp
+    isManga -> 62.dp
+    else -> ClassicRailWidth
+}
+
+private fun sidebarBadgeCount(
+    screen: GithubStoreGraph,
+    unreadAnnouncementsCount: Int,
+    appsUpdateBadgeCount: Int,
+): Int =
+    when (screen) {
+        GithubStoreGraph.ProfileGraph.ProfileScreen -> unreadAnnouncementsCount
+        GithubStoreGraph.AppsScreen -> appsUpdateBadgeCount
+        else -> 0
+    }
+
+@Composable
+private fun SidebarPlatformSection(
+    visible: Boolean,
+    rail: Boolean,
+    platform: DiscoveryPlatform,
+    onSelectPlatform: (DiscoveryPlatform) -> Unit,
+) {
+    if (!visible) return
+    Column(verticalArrangement = Arrangement.spacedBy(if (rail) 6.dp else 4.dp)) {
+        Spacer(Modifier.height(if (rail) 2.dp else 6.dp))
+        SidebarSideHeading(
+            stringResource(Res.string.sidebar_platform),
+            stringResource(Res.string.sidebar_platform_jp),
+            rail,
+        )
+        SidebarPlatforms.forEach { p ->
+            SidebarPlatformRow(
+                platform = p,
+                selected = p == platform,
+                rail = rail,
+                onClick = { onSelectPlatform(p) },
             )
-            FeedCategory.entries.forEach { c ->
-                SidebarCategoryRow(
-                    category = c,
-                    selected = c == category,
-                    rail = rail,
-                    onClick = { store.setCategory(c) },
-                )
-            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarCategorySection(
+    visible: Boolean,
+    rail: Boolean,
+    category: FeedCategory,
+    onSelectCategory: (FeedCategory) -> Unit,
+) {
+    if (!visible) return
+    Column(verticalArrangement = Arrangement.spacedBy(if (rail) 6.dp else 4.dp)) {
+        Spacer(Modifier.height(if (rail) 2.dp else 6.dp))
+        SidebarSideHeading(
+            stringResource(Res.string.sidebar_categories),
+            stringResource(Res.string.sidebar_categories_jp),
+            rail,
+        )
+        FeedCategory.entries.forEach { c ->
+            SidebarCategoryRow(
+                category = c,
+                selected = c == category,
+                rail = rail,
+                onClick = { onSelectCategory(c) },
+            )
         }
     }
 }
@@ -340,21 +402,54 @@ private fun ClassicNavRow(
     badgeCount: Int,
     onClick: () -> Unit,
 ) {
-    WideNavigationRailItem(
-        selected = selected,
-        onClick = onClick,
-        icon = { NavIcon(icon, LocalContentColor.current, badgeCount) },
-        label = {
-            KomiText(
-                text = label,
-                role = if (rail) KomiTextRole.LabelSmall else KomiTextRole.Label,
-                color = LocalContentColor.current,
-                maxLines = 1,
-            )
-        },
-        railExpanded = !rail,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    val colors = LocalPersonality.current.colors
+    if (rail) {
+        WideNavigationRailItem(
+            selected = selected,
+            onClick = onClick,
+            icon = { NavIcon(icon, LocalContentColor.current, badgeCount) },
+            label = {
+                KomiText(
+                    text = label,
+                    role = KomiTextRole.LabelSmall,
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                )
+            },
+            railExpanded = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    // Expanded rail: a plain row so the icon lines up with the platform rows below, which the
+    // stock wide rail centres instead.
+    val fg = if (selected) colors.onPrimaryContainer else colors.onSurface
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall))
+                .then(
+                    if (selected) {
+                        Modifier.background(colors.primaryContainer)
+                    } else {
+                        Modifier.hoverWash(colors.onSurface)
+                    },
+                ).selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NavIcon(icon, fg, badgeCount)
+        KomiText(
+            text = label,
+            role = KomiTextRole.Label,
+            color = fg,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable

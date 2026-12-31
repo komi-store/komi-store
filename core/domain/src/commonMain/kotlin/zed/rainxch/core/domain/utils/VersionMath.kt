@@ -62,8 +62,10 @@ object VersionMath {
         val tail = s.substring(letterStart).lowercase()
 
         val isKnownMarker =
-            KNOWN_PRE_RELEASE_PREFIXES.any { tail.startsWith(it) } ||
-                M_DIGIT_TAIL_PATTERN.containsMatchIn(tail)
+            KNOWN_PRE_RELEASE_PREFIXES.any { prefix ->
+                tail.startsWith(prefix) &&
+                    tail.getOrNull(prefix.length)?.isLetter() != true
+            } || M_DIGIT_TAIL_PATTERN.containsMatchIn(tail)
         if (!isKnownMarker) return s
         return s.substring(0, letterStart) + "-" + s.substring(letterStart)
     }
@@ -72,9 +74,7 @@ object VersionMath {
         candidate: String?,
         current: String?,
     ): Boolean {
-        val candCoord = VersionCoordinate.classify(candidate)
-        val currCoord = VersionCoordinate.classify(current)
-        val cmp = VersionCoordinate.compareSameSystem(candCoord, currCoord)
+        val cmp = compareForOrdering(candidate, current)
         return cmp != null && cmp > 0
     }
 
@@ -252,11 +252,7 @@ object VersionMath {
     fun compareVersions(
         a: String?,
         b: String?,
-    ): Int =
-        VersionCoordinate.compareSameSystem(
-            VersionCoordinate.classify(a),
-            VersionCoordinate.classify(b),
-        ) ?: 0
+    ): Int = compareForOrdering(a, b) ?: 0
 
     fun isSameVersion(
         a: String?,
@@ -264,7 +260,7 @@ object VersionMath {
     ): Boolean {
         val coordA = VersionCoordinate.classify(a)
         val coordB = VersionCoordinate.classify(b)
-        val sameSystemCmp = VersionCoordinate.compareSameSystem(coordA, coordB)
+        val sameSystemCmp = compareCoordinateWithNightlyOrdering(coordA, coordB)
         return when {
             sameSystemCmp != null -> {
                 sameSystemCmp == 0
@@ -283,6 +279,60 @@ object VersionMath {
             }
         }
     }
+
+    // Ordering helper supporting #1417 nightly-prefixed semver tags against plain semver builds
+    // without changing versionsReconcilable or UpdateArbiter's publish-time update checks.
+    private fun compareForOrdering(
+        a: String?,
+        b: String?,
+    ): Int? {
+        val coordA = VersionCoordinate.classify(a)
+        val coordB = VersionCoordinate.classify(b)
+        val coordCmp = compareCoordinateWithNightlyOrdering(coordA, coordB)
+        val opaqueNightlyVsSemver =
+            coordCmp == null &&
+                coordA is VersionCoordinate.OpaqueOrRolling &&
+                coordA.orderedSubCoordinate == null &&
+                coordA.raw.startsWith("nightly-", ignoreCase = true) &&
+                coordB is VersionCoordinate.SemVerTuple
+        return when {
+            coordCmp != null -> coordCmp
+            opaqueNightlyVsSemver -> normalizeVersion(a).compareTo(normalizeVersion(b))
+            else -> null
+        }
+    }
+
+    private fun compareCoordinateWithNightlyOrdering(
+        a: VersionCoordinate,
+        b: VersionCoordinate,
+    ): Int? {
+        val direct = VersionCoordinate.compareSameSystem(a, b)
+        if (direct != null) return direct
+        val aSemver = unwrapNightlySemver(a)
+        val bSemver = unwrapNightlySemver(b)
+        val oneSidePrefixed = (a is VersionCoordinate.OpaqueOrRolling) != (b is VersionCoordinate.OpaqueOrRolling)
+        return if (oneSidePrefixed && aSemver != null && bSemver != null) {
+            VersionCoordinate.compareSameSystem(aSemver, bSemver)
+        } else {
+            null
+        }
+    }
+
+    private fun unwrapNightlySemver(coord: VersionCoordinate): VersionCoordinate.SemVerTuple? =
+        when (coord) {
+            is VersionCoordinate.SemVerTuple -> {
+                coord
+            }
+
+            is VersionCoordinate.OpaqueOrRolling -> {
+                coord.orderedSubCoordinate as? VersionCoordinate.SemVerTuple
+                    ?: null.takeIf { coord.orderedPrefix != "nightly" }
+            }
+
+            else -> {
+                null
+            }
+        }?.takeIf { coord is VersionCoordinate.SemVerTuple || (coord as? VersionCoordinate.OpaqueOrRolling)?.orderedPrefix == "nightly" }
 
     fun isExactSameVersion(
         a: String?,
@@ -368,16 +418,16 @@ object VersionMath {
             "pre",
         )
 
-    fun isPreReleaseTag(tag: String?): Boolean =
-        !tag.isNullOrBlank() &&
-            (
-                VersionCoordinate.isPreRelease(VersionCoordinate.classify(tag)) ||
-                    PRE_RELEASE_MARKER_PATTERN.containsMatchIn(insertHyphenBeforeKnownMarker(tag))
-            )
+    fun isPreReleaseTag(tag: String?): Boolean {
+        if (tag.isNullOrBlank()) return false
+        val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
+        return VersionCoordinate.isPreRelease(VersionCoordinate.classify(tag)) ||
+            PRE_RELEASE_MARKER_PATTERN.containsMatchIn(separated)
+    }
 
     fun preReleaseMarkerLabel(tag: String?): String? {
         if (tag.isNullOrBlank()) return null
-        val separated = insertHyphenBeforeKnownMarker(tag)
+        val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
         val match = PRE_RELEASE_MARKER_PATTERN.find(separated)
         if (match == null) {
             return shortAbPreLabel(VersionCoordinate.classify(tag))

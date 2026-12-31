@@ -5,11 +5,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -26,6 +33,7 @@ import zed.rainxch.details.presentation.about.AboutRoot
 import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
+import kotlin.random.Random
 
 private sealed interface DetailPaneRoute {
     data object Main : DetailPaneRoute
@@ -36,6 +44,9 @@ private sealed interface DetailPaneRoute {
         val repo: String,
         val sourceHost: String?,
         val translateTo: String? = null,
+        // Keeps AnimatedContent from giving a new opening the saved state of the previous one, which
+        // would make the page skip the translation it was opened for.
+        val openingId: Long = Random.nextLong(),
     ) : DetailPaneRoute
 
     data class WhatsNew(
@@ -55,7 +66,15 @@ private val DetailPaneRouteSaver =
                 }
 
                 is DetailPaneRoute.About -> {
-                    listOf("about", route.repositoryId, route.owner, route.repo, route.sourceHost, route.translateTo)
+                    listOf(
+                        "about",
+                        route.repositoryId,
+                        route.owner,
+                        route.repo,
+                        route.sourceHost,
+                        route.translateTo,
+                        route.openingId,
+                    )
                 }
 
                 is DetailPaneRoute.WhatsNew -> {
@@ -72,6 +91,7 @@ private val DetailPaneRouteSaver =
                         repo = (saved.getOrNull(3) as? String).orEmpty(),
                         sourceHost = saved.getOrNull(4) as? String,
                         translateTo = saved.getOrNull(5) as? String,
+                        openingId = (saved.getOrNull(6) as? Long) ?: Random.nextLong(),
                     )
                 }
 
@@ -91,8 +111,49 @@ private val DetailPaneRouteSaver =
         },
     )
 
+private class PaneViewModelStoreOwner : ViewModelStoreOwner {
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+}
+
 @Composable
 fun AdaptiveDetailPaneContent(
+    args: AdaptiveDetailArgs,
+    navController: NavHostController,
+    onCrossNavToRepo: (AdaptiveDetailArgs) -> Unit,
+    onClearPane: () -> Unit,
+) {
+    val vmKey =
+        buildString {
+            append(args.repositoryId)
+            append('|')
+            append(args.owner.orEmpty())
+            append('|')
+            append(args.repo.orEmpty())
+            append('|')
+            append(args.sourceHost.orEmpty())
+            append('|')
+            append(args.packageName.orEmpty())
+        }
+    key(vmKey) {
+        val paneOwner = remember(vmKey) { PaneViewModelStoreOwner() }
+        DisposableEffect(paneOwner) {
+            onDispose {
+                paneOwner.viewModelStore.clear()
+            }
+        }
+        CompositionLocalProvider(LocalViewModelStoreOwner provides paneOwner) {
+            AdaptiveDetailPaneBody(
+                args = args,
+                navController = navController,
+                onCrossNavToRepo = onCrossNavToRepo,
+                onClearPane = onClearPane,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveDetailPaneBody(
     args: AdaptiveDetailArgs,
     navController: NavHostController,
     onCrossNavToRepo: (AdaptiveDetailArgs) -> Unit,
@@ -159,7 +220,7 @@ fun AdaptiveDetailPaneContent(
                         translateTo = current.translateTo,
                     )
                 val aboutKey =
-                    "about|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}"
+                    "about|${current.repositoryId}|${current.owner}|${current.repo}|${current.sourceHost.orEmpty()}|${current.openingId}"
                 val aboutViewModel: DetailsAboutViewModel =
                     koinViewModel(key = aboutKey) {
                         parametersOf(routeArgs)

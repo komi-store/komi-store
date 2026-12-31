@@ -11,7 +11,9 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.url
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.dto.ForgejoRepoNetworkModel
 import zed.rainxch.core.data.dto.ForgejoSearchResponse
@@ -32,7 +34,22 @@ class ForgejoApiClient private constructor(
         hostTokenRepository: HostTokenRepository,
     ) : this(
         baseUrl = baseUrlFor(host),
-        client = buildForgejoClient(baseUrlFor(host), proxyConfig, hostTokenRepository),
+        client = buildForgejoClient(host, baseUrlFor(host), proxyConfig, hostTokenRepository),
+    )
+
+    constructor(
+        host: String,
+        proxyConfigFlow: StateFlow<ProxyConfig?>,
+        hostTokenRepository: HostTokenRepository,
+    ) : this(
+        baseUrl = baseUrlFor(host),
+        client =
+            createPlatformHttpClient(
+                proxyConfigFlow = proxyConfigFlow,
+                trustUserCertificates = CustomForgeTlsPolicy.allowsUserCa(host),
+            ).config {
+                configureForgejoClient(baseUrlFor(host), hostTokenRepository)
+            },
     )
 
     suspend fun getRepository(
@@ -48,13 +65,7 @@ class ForgejoApiClient private constructor(
         repo: String,
         perPage: Int = 50,
         page: Int = 1,
-    ): Result<List<ReleaseNetwork>> =
-        client.executeRequest {
-            get("$baseUrl/repos/$owner/$repo/releases") {
-                parameter("limit", perPage)
-                parameter("page", page)
-            }
-        }
+    ): Result<List<ReleaseNetwork>> = client.getForgejoReleases("$baseUrl/repos/$owner/$repo/releases", perPage, page)
 
     suspend fun getLatestRelease(
         owner: String,
@@ -114,11 +125,15 @@ class ForgejoApiClient private constructor(
         private fun baseUrlFor(host: String): String = "https://$host/api/v1"
 
         private fun buildForgejoClient(
+            host: String,
             baseUrl: String,
             proxyConfig: ProxyConfig,
             hostTokenRepository: HostTokenRepository,
         ): HttpClient =
-            createPlatformHttpClient(proxyConfig).config {
+            createPlatformHttpClient(
+                proxyConfig = proxyConfig,
+                trustUserCertificates = CustomForgeTlsPolicy.allowsUserCa(host),
+            ).config {
                 configureForgejoClient(baseUrl, hostTokenRepository)
             }
 
@@ -163,4 +178,21 @@ class ForgejoApiClient private constructor(
         private const val CONNECT_TIMEOUT_MS = 30_000L
         private const val SOCKET_TIMEOUT_MS = 30_000L
     }
+}
+
+// Forgejo answers 404 when a repo has its releases turned off, and also when the repo is gone or private.
+internal suspend fun HttpClient.getForgejoReleases(
+    url: String,
+    perPage: Int,
+    page: Int,
+): Result<List<ReleaseNetwork>> {
+    var isMissing = false
+    val releases =
+        executeRequest<List<ReleaseNetwork>> {
+            get(url) {
+                parameter("limit", perPage)
+                parameter("page", page)
+            }.also { isMissing = it.status == HttpStatusCode.NotFound }
+        }
+    return if (isMissing) Result.success(emptyList()) else releases
 }

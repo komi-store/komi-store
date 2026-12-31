@@ -17,6 +17,7 @@ import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.presentation.components.states.ErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
 import zed.rainxch.details.presentation.model.DowngradeWarning
 import zed.rainxch.details.presentation.model.DownloadStage
@@ -34,6 +35,7 @@ internal data class RawDetailsState(
     val refreshCooldownUntilEpochMs: Long? = null,
     val errorMessage: String? = null,
     val accessNotice: GatewayAccessNotice? = null,
+    val errorKind: ErrorKind = ErrorKind.GENERIC,
     val userProfile: GithubUserProfile? = null,
     val repository: GithubRepoSummary? = null,
     val primaryAsset: GithubAsset? = null,
@@ -100,4 +102,5 @@ internal data class RawDetailsState(
     val handoffPlatform: DiscoveryPlatform? = null,
     val reviewSummary: RatingSummary? = null,
     val topReviews: List<Review> = emptyList(),
+    val seedColorsEnabled: Boolean = true,
 )

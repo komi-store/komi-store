@@ -414,10 +414,7 @@ class ExternalImportRepositoryImpl(
                     if (candidate.packageName in starredEligible) {
                         suggestions += starredMatches(candidate, starred)
                     }
-                    val deduped =
-                        suggestions
-                            .sortedByDescending { it.confidence }
-                            .distinctBy { networkHelper.suggestionKey(it) }
+                    val deduped = mergeMatchSuggestions(candidate, suggestions)
                     RepoMatchResult(packageName = candidate.packageName, suggestions = deduped)
                 }
         }
@@ -856,10 +853,7 @@ class ExternalImportRepositoryImpl(
                     addAll(starredMatches(candidate, starred))
                 }
             }
-        val deduped =
-            suggestions
-                .sortedByDescending { it.confidence }
-                .distinctBy { networkHelper.suggestionKey(it) }
+        val deduped = mergeMatchSuggestions(candidate, suggestions)
         val result = RepoMatchResult(packageName = candidate.packageName, suggestions = deduped)
         return networkHelper.dropSuggestionsWithoutReleases(listOf(result)).firstOrNull() ?: result
     }

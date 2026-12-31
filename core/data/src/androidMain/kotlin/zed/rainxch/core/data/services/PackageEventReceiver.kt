@@ -35,6 +35,7 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.ExternalLinkState
+import zed.rainxch.core.domain.system.InstalledAppIconGeneration
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
@@ -161,9 +162,15 @@ class PackageEventReceiver() :
                 Intent.ACTION_PACKAGE_ADDED,
                 Intent.ACTION_PACKAGE_REPLACED,
                 Intent.ACTION_MY_PACKAGE_REPLACED,
-                -> onPackageInstalled(packageName)
+                -> {
+                    InstalledAppIconGeneration.bump(packageName)
+                    onPackageInstalled(packageName)
+                }
 
-                Intent.ACTION_PACKAGE_FULLY_REMOVED -> onPackageRemoved(packageName)
+                Intent.ACTION_PACKAGE_FULLY_REMOVED -> {
+                    InstalledAppIconGeneration.bump(packageName)
+                    onPackageRemoved(packageName)
+                }
             }
         }
     }
@@ -231,6 +238,23 @@ class PackageEventReceiver() :
         }
     }
 
+    // The update check compares the parked file with the installed APK, so it can settle an
+    // install that the version name and code could not prove.
+    private fun recheckKeptInstall(
+        packageName: String,
+        repo: InstalledAppsRepository,
+    ) {
+        getBackstopScope().launch {
+            try {
+                repo.checkForUpdates(packageName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Re-check of the parked install failed for $packageName" }
+            }
+        }
+    }
+
     private suspend fun shouldRescan(packageName: String): Boolean {
         val tracked =
             runCatching { getRepository().getAppByPackage(packageName) }
@@ -266,6 +290,7 @@ class PackageEventReceiver() :
 
             else -> {
                 Logger.i { "Kept parked install via broadcast (target not proven): $packageName" }
+                recheckKeptInstall(packageName, repo)
             }
         }
     }

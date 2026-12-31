@@ -5,6 +5,7 @@ import io.ktor.client.call.HttpClientCall
 import io.ktor.client.call.replaceResponse
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.HttpRequestBuilder
@@ -43,6 +44,9 @@ import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.scheduleLeaseZombieMonitor
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.network.ALLOW_OVERSIZE_IMAGE_HEADER
+import zed.rainxch.core.domain.network.APPROVED_MAX_MEDIA_IMAGE_BYTES
+import zed.rainxch.core.domain.network.DEFAULT_MAX_MEDIA_IMAGE_BYTES
 import zed.rainxch.core.domain.scheduling.BACKGROUND_RESIDENT_HEADER_VALUE
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.SCENE_TICKET_HEADER
@@ -52,9 +56,7 @@ import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
-class MediaPayloadTooLargeException(
-    val bytesObserved: Long,
-) : IOException("Media payload exceeded limit: $bytesObserved bytes")
+typealias MediaPayloadTooLargeException = zed.rainxch.core.domain.network.MediaPayloadTooLargeException
 
 // Discovery-proxy-aware HTTP client provider for Coil that routes every media request through
 // NetworkGateway's MediaProbe pool and releases its lease immediately on stream close or cancellation.
@@ -62,7 +64,7 @@ class CoilHttpClientProvider private constructor(
     private val boundClient: ProxyBoundHttpClient,
 ) {
     constructor(
-        proxyConfigFlow: StateFlow<ProxyConfig>,
+        proxyConfigFlow: StateFlow<ProxyConfig?>,
         gateway: NetworkGateway,
         appScope: CoroutineScope? = null,
     ) : this(
@@ -72,6 +74,13 @@ class CoilHttpClientProvider private constructor(
                 ProxyBoundHttpClient(
                     proxyConfigFlow = proxyConfigFlow,
                     externalScope = appScope,
+                    buildPendingClient = {
+                        configureMediaClient(
+                            createPlatformHttpClient(proxyConfigFlow),
+                            gateway,
+                            settlementScope,
+                        )
+                    },
                 ) { config ->
                     buildClient(config, gateway, settlementScope)
                 }
@@ -87,11 +96,12 @@ class CoilHttpClientProvider private constructor(
     companion object {
         const val SCENE_TICKET_HEADER_NAME = SCENE_TICKET_HEADER
         const val BACKGROUND_RESIDENT_HEADER = BACKGROUND_RESIDENT_HEADER_VALUE
-        const val MAX_IMAGE_BYTES = 5L * 1024L * 1024L
+        const val ALLOW_OVERSIZE_HEADER_NAME = ALLOW_OVERSIZE_IMAGE_HEADER
+        const val MAX_IMAGE_BYTES = DEFAULT_MAX_MEDIA_IMAGE_BYTES
+        const val MAX_APPROVED_IMAGE_BYTES = APPROVED_MAX_MEDIA_IMAGE_BYTES
         private const val MEDIA_OKHTTP_MAX_REQUESTS = 64
         private const val MEDIA_OKHTTP_MAX_REQUESTS_PER_HOST = 32
-        private const val REQUEST_TIMEOUT_MS = 15_000L
-        private const val CONNECT_TIMEOUT_MS = 5_000L
+        private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val SOCKET_TIMEOUT_MS = 15_000L
         private const val DEFAULT_MEDIA_HOST = "media"
         private const val OWNER = "CoilMedia"
@@ -141,23 +151,35 @@ class CoilHttpClientProvider private constructor(
             gateway: NetworkGateway,
             releaseScope: CoroutineScope,
         ): HttpClient =
-            createPlatformHttpClient(
-                proxyConfig = config,
-                maxRequests = MEDIA_OKHTTP_MAX_REQUESTS,
-                maxRequestsPerHost = MEDIA_OKHTTP_MAX_REQUESTS_PER_HOST,
-            ).config {
-                install(HttpTimeout) {
-                    requestTimeoutMillis = REQUEST_TIMEOUT_MS
-                    connectTimeoutMillis = CONNECT_TIMEOUT_MS
-                    socketTimeoutMillis = SOCKET_TIMEOUT_MS
+            configureMediaClient(
+                createPlatformHttpClient(
+                    proxyConfig = config,
+                    maxRequests = MEDIA_OKHTTP_MAX_REQUESTS,
+                    maxRequestsPerHost = MEDIA_OKHTTP_MAX_REQUESTS_PER_HOST,
+                ),
+                gateway,
+                releaseScope,
+            )
+
+        private fun configureMediaClient(
+            baseClient: HttpClient,
+            gateway: NetworkGateway,
+            releaseScope: CoroutineScope,
+        ): HttpClient =
+            baseClient
+                .config {
+                    install(HttpTimeout) {
+                        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                        connectTimeoutMillis = CONNECT_TIMEOUT_MS
+                        socketTimeoutMillis = SOCKET_TIMEOUT_MS
+                    }
+                    defaultRequest {
+                        header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")
+                    }
+                    expectSuccess = false
+                }.also { created ->
+                    installMediaGatewayInterceptor(created, gateway, releaseScope)
                 }
-                defaultRequest {
-                    header(HttpHeaders.UserAgent, "GithubStore/1.0 (KMP)")
-                }
-                expectSuccess = false
-            }.also { created ->
-                installMediaGatewayInterceptor(created, gateway, releaseScope)
-            }
 
         @Suppress("LongMethod", "ThrowsCount", "TooGenericExceptionCaught")
         internal fun installMediaGatewayInterceptor(
@@ -167,6 +189,7 @@ class CoilHttpClientProvider private constructor(
         ) {
             client.plugin(HttpSend).intercept { request ->
                 val residency = resolveAndStripResidency(request)
+                val maxBytes = resolveAndStripMaxPayloadBytes(request)
                 avatarSizedUrl(request.url.build())?.let { adjusted -> request.url.takeFrom(adjusted) }
                 val host =
                     request.url.host
@@ -202,7 +225,7 @@ class CoilHttpClientProvider private constructor(
                 val call = executeWithCancellationWatch(request, binding)
                 val finalResponse = call.response.status.value !in REDIRECT_STATUS_CODES
                 if (finalResponse) {
-                    finalizeMediaCall(call, binding, releaseScope)
+                    finalizeMediaCall(call, binding, releaseScope, maxBytes)
                 } else {
                     // Release the intermediate redirect lease immediately so the next hop can
                     // acquire media capacity without settling a final signal.
@@ -211,27 +234,50 @@ class CoilHttpClientProvider private constructor(
                 }
             }
         }
+
+        private fun resolveAndStripMaxPayloadBytes(request: HttpRequestBuilder): Long {
+            val rawHeader = request.headers[ALLOW_OVERSIZE_IMAGE_HEADER]
+            if (rawHeader != null) {
+                request.headers.remove(ALLOW_OVERSIZE_IMAGE_HEADER)
+            }
+            val existing = request.attributes.getOrNull(MaxPayloadBytesAttrKey)
+            if (existing != null) return existing
+            val approved =
+                rawHeader != null &&
+                    rawHeader.trim().let { value ->
+                        value == "1" || value.equals("true", ignoreCase = true)
+                    }
+            val resolved =
+                if (approved) {
+                    MAX_APPROVED_IMAGE_BYTES
+                } else {
+                    MAX_IMAGE_BYTES
+                }
+            request.attributes.put(MaxPayloadBytesAttrKey, resolved)
+            return resolved
+        }
+
+        private fun resolveAndStripResidency(request: HttpRequestBuilder): RequestResidency {
+            val rawHeader = request.headers[SCENE_TICKET_HEADER]
+            if (rawHeader != null) {
+                request.headers.remove(SCENE_TICKET_HEADER)
+            }
+            val existing = request.attributes.getOrNull(ResidencyAttrKey)
+            if (existing != null) return existing
+            val parsed = parseResidencyHeader(rawHeader)
+            if (parsed != RequestResidency.Unspecified) {
+                request.attributes.put(ResidencyAttrKey, parsed)
+            }
+            return parsed
+        }
     }
 }
 
 private const val MEDIA_COPY_BUFFER_BYTES = 8 * 1024
 private const val AVATAR_HOST = "avatars.githubusercontent.com"
-private const val AVATAR_SIZE = 160
+private const val AVATAR_SIZE = 320
 private val ResidencyAttrKey = AttributeKey<RequestResidency>("KomiRequestResidency")
-
-private fun resolveAndStripResidency(request: HttpRequestBuilder): RequestResidency {
-    val rawHeader = request.headers[SCENE_TICKET_HEADER]
-    if (rawHeader != null) {
-        request.headers.remove(SCENE_TICKET_HEADER)
-    }
-    val existing = request.attributes.getOrNull(ResidencyAttrKey)
-    if (existing != null) return existing
-    val parsed = CoilHttpClientProvider.parseResidencyHeader(rawHeader)
-    if (parsed != RequestResidency.Unspecified) {
-        request.attributes.put(ResidencyAttrKey, parsed)
-    }
-    return parsed
-}
+private val MaxPayloadBytesAttrKey = AttributeKey<Long>("KomiMaxMediaPayloadBytes")
 
 @Suppress("TooGenericExceptionCaught")
 private suspend fun io.ktor.client.plugins.Sender.executeWithCancellationWatch(
@@ -278,9 +324,10 @@ private suspend fun finalizeMediaCall(
     call: HttpClientCall,
     binding: MediaAttemptBinding,
     releaseScope: CoroutineScope,
+    maxBytes: Long,
 ): HttpClientCall {
     val contentLength = call.response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-    if (contentLength != null && contentLength > CoilHttpClientProvider.MAX_IMAGE_BYTES) {
+    if (contentLength != null && contentLength > maxBytes) {
         binding.oversizeTripped.set(true)
         cancelQuietly { call.cancel() }
         settleImmediately(binding = binding, signal = AdapterSignal.Ok)
@@ -291,7 +338,7 @@ private suspend fun finalizeMediaCall(
     val boundedChannel = ByteChannel(autoFlush = true)
     val pumpJob =
         releaseScope.launch(Dispatchers.IO) {
-            copyBoundedMediaChannel(rawChannel, boundedChannel, call, binding)
+            copyBoundedMediaChannel(rawChannel, boundedChannel, call, binding, maxBytes)
         }
     attachStreamCompletionSettlement(call, pumpJob, responseSignal, binding, releaseScope)
     return call.replaceResponse { boundedChannel }
@@ -303,6 +350,7 @@ private suspend fun copyBoundedMediaChannel(
     destination: ByteChannel,
     originCall: HttpClientCall,
     binding: MediaAttemptBinding,
+    maxBytes: Long,
 ) {
     val buffer = ByteArray(MEDIA_COPY_BUFFER_BYTES)
     var totalRead = 0L
@@ -311,7 +359,7 @@ private suspend fun copyBoundedMediaChannel(
             val read = source.readAvailable(buffer, 0, buffer.size)
             if (read < 0) break
             totalRead += read.coerceAtLeast(0)
-            if (totalRead > CoilHttpClientProvider.MAX_IMAGE_BYTES) {
+            if (totalRead > maxBytes) {
                 val error = MediaPayloadTooLargeException(totalRead)
                 binding.oversizeTripped.set(true)
                 (destination as ByteWriteChannel).close(error)

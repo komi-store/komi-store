@@ -20,15 +20,19 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 import zed.rainxch.core.data.dto.MirrorEntry
 import zed.rainxch.core.data.dto.MirrorListResponse
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorApiClient
 import zed.rainxch.core.data.network.MirrorRewriter
+import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
@@ -51,17 +55,25 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 class MirrorRepositoryImpl(
     private val ksafe: KSafe,
     private val legacyDataStore: DataStore<Preferences>,
     private val apiClient: MirrorApiClient,
     private val latencyProbe: MirrorLatencyProbe,
-    appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
     gateway: NetworkGateway? = null,
+    monotonicClock: MonotonicClock? = null,
+    private val epochNowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : MirrorRepository {
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val json = Json { ignoreUnknownKeys = true }
+    private val monotonicOrigin = TimeSource.Monotonic.markNow()
+    private val nowMonotonicMs: () -> Long =
+        monotonicClock?.let { clock -> { clock.nowMs() } }
+            ?: { monotonicOrigin.elapsedNow().inWholeMilliseconds }
+    private val failureRefreshMutex = Mutex()
+    private var nextFailureRefreshAllowedAtMs: Long = Long.MIN_VALUE
 
     private val _catalog = MutableStateFlow<List<MirrorConfig>>(emptyList())
     private val _measuredLatencies = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -106,9 +118,11 @@ class MirrorRepositoryImpl(
                 val cachedEntries = readCachedMirrorEntries()
                 _catalog.value = readCachedCatalogOrBundled(cachedEntries)
                 resetDeprecatedPreferenceIfNeeded(cachedEntries)
+                persistLegacyMigrationIfNeeded()
             } finally {
                 catalogLoaded.complete(Unit)
             }
+            refreshCatalogIfStaleInBackground()
         }
     }
 
@@ -141,12 +155,30 @@ class MirrorRepositoryImpl(
                         K_CACHED_JSON,
                         json.encodeToString(MirrorListResponse.serializer(), response.copy(mirrors = activeMirrors)),
                     )
-                    ksafe.safePut(K_CACHED_AT, Clock.System.now().toEpochMilliseconds())
+                    ksafe.safePut(K_CACHED_AT, epochNowMs())
                     checkSelectedMirrorStillExists(fresh = configs, previous = previousCatalog)
                 }.map { }
         }
 
-    override fun observePreference(): Flow<MirrorPreference> =
+    override fun notifyMirrorFailureRefreshIfDue() {
+        appScope.launch {
+            val claimed =
+                failureRefreshMutex.withLock {
+                    val nowMs = nowMonotonicMs()
+                    if (nowMs < nextFailureRefreshAllowedAtMs) {
+                        false
+                    } else {
+                        nextFailureRefreshAllowedAtMs = nowMs + FAILURE_REFRESH_COOLDOWN_MS
+                        true
+                    }
+                }
+            if (claimed) {
+                refreshCatalog(userInitiated = false)
+            }
+        }
+    }
+
+    override fun observePreferredFirstId(): Flow<String?> =
         flow {
             migrationGate.await()
             emitAll(
@@ -154,13 +186,35 @@ class MirrorRepositoryImpl(
                     ksafe.safeGetFlow(K_ROUTING_MODE, ""),
                     ksafe.safeGetFlow(K_AUTO_POOL_IDS, ""),
                     ksafe.safeGetFlow(K_PREFERRED, MirrorConfig.DIRECT_ID),
+                    ksafe.safeGetFlow(K_PREFERRED_FIRST_ID, ""),
+                    ksafe.safeGetFlow(K_CUSTOM_TEMPLATE, ""),
+                ) { routingMode, autoPoolRaw, preferredId, storedPreferredFirst, customTemplate ->
+                    resolvePreferredFirstId(routingMode, autoPoolRaw, preferredId, storedPreferredFirst, customTemplate)
+                },
+            )
+        }
+
+    override fun observePreference(): Flow<MirrorPreference> =
+        flow {
+            migrationGate.await()
+            emitAll(
+                combine(
+                    combine(
+                        ksafe.safeGetFlow(K_ROUTING_MODE, ""),
+                        ksafe.safeGetFlow(K_AUTO_POOL_IDS, ""),
+                        ksafe.safeGetFlow(K_PREFERRED, MirrorConfig.DIRECT_ID),
+                        ksafe.safeGetFlow(K_PINNED_ONLY_THIS_MIRROR, false),
+                    ) { routingMode, autoPoolRaw, preferredId, onlyThisMirror ->
+                        StoredRoutingPrefs(routingMode, autoPoolRaw, preferredId, onlyThisMirror)
+                    },
                     ksafe.safeGetFlow(K_CUSTOM_TEMPLATE, ""),
                     _catalog,
-                ) { routingMode, autoPoolRaw, preferredId, customTemplate, catalog ->
+                ) { stored, customTemplate, catalog ->
                     resolvePreference(
-                        routingMode = routingMode,
-                        autoPoolRaw = autoPoolRaw,
-                        preferredId = preferredId,
+                        routingMode = stored.routingMode,
+                        autoPoolRaw = stored.autoPoolRaw,
+                        preferredId = stored.preferredId,
+                        onlyThisMirror = stored.onlyThisMirror,
                         customTemplate = customTemplate,
                         catalog = catalog.ifEmpty { BundledMirrors.ALL },
                     )
@@ -179,16 +233,24 @@ class MirrorRepositoryImpl(
             MirrorPreference.DirectOnly -> {
                 ksafe.safePut(K_ROUTING_MODE, MODE_DIRECT_ONLY)
                 ksafe.safePut(K_PREFERRED, MirrorConfig.DIRECT_ID)
+                ksafe.safePut(K_PINNED_ONLY_THIS_MIRROR, false)
+                ksafe.safeDelete(K_PREFERRED_FIRST_ID)
             }
 
             is MirrorPreference.PinnedSingle -> {
                 ksafe.safePut(K_ROUTING_MODE, MODE_PINNED_SINGLE)
                 ksafe.safePut(K_PREFERRED, pref.id)
+                ksafe.safePut(K_PINNED_ONLY_THIS_MIRROR, pref.onlyThisMirror)
+                ksafe.safeDelete(K_PREFERRED_FIRST_ID)
             }
 
             is MirrorPreference.AutoPool -> {
                 ksafe.safePut(K_ROUTING_MODE, MODE_AUTO_POOL)
                 ksafe.safePut(K_AUTO_POOL_IDS, encodePoolIds(pref.enabledIds))
+                val currentPreferredFirst = ksafe.safeGet(K_PREFERRED_FIRST_ID, "")
+                if (currentPreferredFirst.isNotBlank() && currentPreferredFirst !in pref.enabledIds) {
+                    ksafe.safeDelete(K_PREFERRED_FIRST_ID)
+                }
             }
         }
     }
@@ -209,8 +271,9 @@ class MirrorRepositoryImpl(
             return
         }
         if (MirrorRewriter.validateCustomTemplate(trimmed) != null) return
+        val previousTemplate = ksafe.safeGet(K_CUSTOM_TEMPLATE, "").trim()
         ksafe.safePut(K_CUSTOM_TEMPLATE, trimmed)
-        reconcileAfterCustomTemplateChange(currentCatalog, trimmed)
+        reconcileAfterCustomTemplateChange(currentCatalog, trimmed, createdNew = previousTemplate.isEmpty())
     }
 
     override fun observeMeasuredLatencies(): Flow<Map<String, Int>> = _measuredLatencies.asStateFlow()
@@ -221,12 +284,9 @@ class MirrorRepositoryImpl(
     override suspend fun measureLatencies(userInitiated: Boolean): Result<Map<String, Int>> =
         try {
             catalogLoaded.await()
-            val pref = observePreference().first()
             val customTemplate = observeCustomTemplate().first()
             val effective = RouteSelector.effectiveCatalog(_catalog.value, customTemplate)
-            val allowedIds = RouteSelector.effectiveProbeIds(pref, effective, customTemplate)
-            val targets = effective.filter { it.id in allowedIds }
-            val measured = latencyProbe.probe(targets, userInitiated)
+            val measured = latencyProbe.probe(effective, userInitiated)
             _measuredLatencies.value = measured
             Result.success(measured)
         } catch (e: CancellationException) {
@@ -237,11 +297,12 @@ class MirrorRepositoryImpl(
 
     override fun observeRemovedNotices(): Flow<MirrorRemoved> = _removedNotices.asSharedFlow()
 
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "LongParameterList")
     private fun resolvePreference(
         routingMode: String,
         autoPoolRaw: String,
         preferredId: String,
+        onlyThisMirror: Boolean,
         customTemplate: String,
         catalog: List<MirrorConfig>,
     ): MirrorPreference {
@@ -254,12 +315,17 @@ class MirrorRepositoryImpl(
             }
 
             MODE_PINNED_SINGLE -> {
-                resolvePinnedPreference(preferredId, customTemplate)
+                resolvePinnedPreference(preferredId, onlyThisMirror, customTemplate)
             }
 
             MODE_AUTO_POOL -> {
                 val parsed = decodePoolIds(autoPoolRaw)
-                val ids = if (parsed.isEmpty()) RouteSelector.defaultAutoPoolIds(catalog, customTemplate) else parsed
+                val ids =
+                    if (parsed.isEmpty()) {
+                        RouteSelector.defaultAutoPoolIds(catalog, customTemplate, previousMirrorId = preferredId)
+                    } else {
+                        parsed
+                    }
                 if (RouteSelector.hasValidReleaseAssetRoute(MirrorPreference.AutoPool(ids), catalog, customTemplate)) {
                     MirrorPreference.AutoPool(ids)
                 } else {
@@ -276,31 +342,96 @@ class MirrorRepositoryImpl(
     private fun migrateLegacyPreference(
         preferredId: String,
         customTemplate: String,
-    ): MirrorPreference =
+    ): MirrorPreference {
+        val migratedId = validLegacyMirrorId(preferredId, customTemplate) ?: return MirrorPreference.DirectOnly
+        return MirrorPreference.PinnedSingle(id = migratedId, onlyThisMirror = false)
+    }
+
+    private fun validLegacyMirrorId(
+        preferredId: String,
+        customTemplate: String,
+    ): String? =
         when {
             preferredId.isBlank() || preferredId == MirrorConfig.DIRECT_ID -> {
-                MirrorPreference.DirectOnly
+                null
+            }
+
+            preferredId in DEPRECATED_MIRROR_IDS -> {
+                null
             }
 
             preferredId == MirrorConfig.CUSTOM_ID -> {
                 if (TrafficKind.RELEASE_ASSET in MirrorRewriter.supportedTrafficKinds(customTemplate)) {
-                    MirrorPreference.PinnedSingle(MirrorConfig.CUSTOM_ID)
+                    MirrorConfig.CUSTOM_ID
                 } else {
-                    MirrorPreference.DirectOnly
+                    null
                 }
             }
 
-            preferredId in DEPRECATED_MIRROR_IDS -> {
-                MirrorPreference.DirectOnly
-            }
-
             else -> {
-                MirrorPreference.PinnedSingle(preferredId)
+                preferredId
             }
         }
 
+    private fun resolvePreferredFirstId(
+        routingMode: String,
+        autoPoolRaw: String,
+        preferredId: String,
+        storedPreferredFirst: String,
+        customTemplate: String,
+    ): String? =
+        when {
+            routingMode.isBlank() -> {
+                validLegacyMirrorId(preferredId, customTemplate)
+            }
+
+            routingMode != MODE_AUTO_POOL -> {
+                null
+            }
+
+            else -> {
+                val candidate = storedPreferredFirst.trim().takeIf { it.isNotEmpty() && it != MirrorConfig.DIRECT_ID }
+                val poolIds = decodePoolIds(autoPoolRaw)
+                candidate?.takeIf { it !in DEPRECATED_MIRROR_IDS && (poolIds.isEmpty() || it in poolIds) }
+            }
+        }
+
+    private suspend fun persistLegacyMigrationIfNeeded() {
+        val routingMode = ksafe.safeGet(K_ROUTING_MODE, "")
+        if (routingMode.isNotBlank()) return
+        val preferredId = ksafe.safeGet(K_PREFERRED, MirrorConfig.DIRECT_ID)
+        val customTemplate = ksafe.safeGet(K_CUSTOM_TEMPLATE, "")
+        val migratedId = validLegacyMirrorId(preferredId, customTemplate) ?: return
+        ksafe.safePut(K_ROUTING_MODE, MODE_PINNED_SINGLE)
+        ksafe.safePut(K_PREFERRED, migratedId)
+        ksafe.safePut(K_PINNED_ONLY_THIS_MIRROR, false)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun refreshCatalogIfStaleInBackground() {
+        val cachedAt =
+            try {
+                ksafe.safeGet(K_CACHED_AT, 0L)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                0L
+            }
+        val nowMs = epochNowMs()
+        if (cachedAt > 0L && nowMs - cachedAt >= CATALOG_STALE_MS) {
+            try {
+                val _ = refreshCatalog(userInitiated = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Background catalog refresh is best-effort.
+            }
+        }
+    }
+
     private fun resolvePinnedPreference(
         preferredId: String,
+        onlyThisMirror: Boolean,
         customTemplate: String,
     ): MirrorPreference {
         val id = preferredId.ifBlank { MirrorConfig.DIRECT_ID }
@@ -315,7 +446,7 @@ class MirrorRepositoryImpl(
             }
 
             else -> {
-                MirrorPreference.PinnedSingle(id)
+                MirrorPreference.PinnedSingle(id = id, onlyThisMirror = onlyThisMirror)
             }
         }
     }
@@ -323,8 +454,10 @@ class MirrorRepositoryImpl(
     private suspend fun reconcileAfterCustomTemplateChange(
         catalog: List<MirrorConfig>,
         newTemplate: String,
+        createdNew: Boolean = false,
     ) {
         val pref = observePreference().first()
+        val supportsReleaseAsset = TrafficKind.RELEASE_ASSET in MirrorRewriter.supportedTrafficKinds(newTemplate)
         when (pref) {
             is MirrorPreference.PinnedSingle -> {
                 if (pref.id == MirrorConfig.CUSTOM_ID &&
@@ -344,10 +477,16 @@ class MirrorRepositoryImpl(
                             remaining + MirrorConfig.DIRECT_ID
                         }
                     setPreference(MirrorPreference.AutoPool(next))
+                } else if (createdNew && supportsReleaseAsset && MirrorConfig.CUSTOM_ID !in pref.enabledIds) {
+                    setPreference(MirrorPreference.AutoPool(pref.enabledIds + MirrorConfig.CUSTOM_ID))
                 }
             }
 
-            MirrorPreference.DirectOnly -> {}
+            MirrorPreference.DirectOnly -> {
+                if (createdNew && supportsReleaseAsset) {
+                    setPreference(MirrorPreference.PinnedSingle(id = MirrorConfig.CUSTOM_ID, onlyThisMirror = false))
+                }
+            }
         }
     }
 
@@ -477,7 +616,8 @@ class MirrorRepositoryImpl(
                 "down" -> MirrorStatus.DOWN
                 else -> MirrorStatus.UNKNOWN
             },
-            latencyMs = latencyMs,
+            // Ignore remote server-measured latencies; only local probes rank mirrors.
+            latencyMs = null,
             lastCheckedAt = lastCheckedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
             trafficKinds = trafficKinds
                 ?.mapNotNull { TrafficKind.fromWire(it) }
@@ -486,17 +626,28 @@ class MirrorRepositoryImpl(
                 ?: setOf(TrafficKind.RELEASE_ASSET, TrafficKind.RAW_FILE),
         )
 
+    private data class StoredRoutingPrefs(
+        val routingMode: String,
+        val autoPoolRaw: String,
+        val preferredId: String,
+        val onlyThisMirror: Boolean,
+    )
+
     private companion object {
         const val MIGRATION_MARKER = "__migrated_mirror_v1__"
         const val K_ROUTING_MODE = "mirror_routing_mode"
         const val K_AUTO_POOL_IDS = "mirror_auto_pool_ids"
         const val K_PREFERRED = "mirror_preferred_id"
+        const val K_PINNED_ONLY_THIS_MIRROR = "mirror_pinned_only_this_mirror"
+        const val K_PREFERRED_FIRST_ID = "mirror_preferred_first_id"
         const val K_CUSTOM_TEMPLATE = "mirror_custom_template"
         const val K_CACHED_JSON = "mirror_cached_list_json"
         const val K_CACHED_AT = "mirror_cached_list_at"
         const val MODE_DIRECT_ONLY = "direct_only"
         const val MODE_AUTO_POOL = "auto_pool"
         const val MODE_PINNED_SINGLE = "pinned_single"
+        const val CATALOG_STALE_MS = 60 * 60 * 1000L
+        const val FAILURE_REFRESH_COOLDOWN_MS = 10 * 60 * 1000L
         val DEPRECATED_MIRROR_IDS = setOf("moeyy_xyz", "ghps_cc", "gh_99988866_xyz")
         val DEPRECATED_MIRROR_NAMES =
             mapOf(

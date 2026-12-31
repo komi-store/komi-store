@@ -4,11 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
@@ -22,6 +27,7 @@ import zed.rainxch.repopages.domain.repository.RepoPagesRepository
 class SecurityViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: RepoPagesRepository,
+    private val userSessionRepository: UserSessionRepository? = null,
 ) : ViewModel() {
     internal constructor(
         owner: String,
@@ -44,6 +50,18 @@ class SecurityViewModel(
 
     init {
         load()
+        userSessionRepository?.let { session ->
+            viewModelScope.launch {
+                session
+                    .isUserLoggedIn()
+                    .distinctUntilChanged()
+                    .collect { loggedIn ->
+                        if (loggedIn && _state.value.isAuthRequired) {
+                            load()
+                        }
+                    }
+            }
+        }
     }
 
     fun onAction(action: SecurityAction) {
@@ -55,16 +73,26 @@ class SecurityViewModel(
 
     private fun load() {
         sceneScope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
+            _state.update { it.copy(isLoading = true, errorMessage = null, isAuthRequired = false) }
             repository
                 .getSecurityOverview(owner, repo)
                 .onSuccess { overview ->
-                    _state.update { it.copy(isLoading = false, overview = overview, errorMessage = null) }
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            overview = overview,
+                            errorMessage = null,
+                            isAuthRequired = false,
+                        )
+                    }
                 }.onFailure { e ->
+                    if (e is CancellationException) throw e
+                    val authRequired = e is GatewayAccessDeniedException && e.notice == GatewayAccessNotice.AuthRequired
                     _state.update {
                         it.copy(
                             isLoading = false,
                             errorMessage = e.toUserMessage(Res.string.failed_to_load),
+                            isAuthRequired = authRequired,
                         )
                     }
                 }

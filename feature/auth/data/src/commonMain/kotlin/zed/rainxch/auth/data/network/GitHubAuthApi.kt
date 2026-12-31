@@ -43,7 +43,7 @@ private const val HEADER_REQUEST_ID = "X-Request-ID"
 private const val REQUEST_TIMEOUT_MS = 60_000L
 
 class GitHubAuthApi(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     appScope: CoroutineScope,
     private val gateway: NetworkGateway? = null,
 ) {
@@ -59,22 +59,24 @@ class GitHubAuthApi(
         ProxyBoundHttpClient(
             proxyConfigFlow = proxyConfigFlow,
             externalScope = appScope,
-            buildClient = ::buildHttp,
+            buildPendingClient = { configureHttp(createPlatformHttpClient(proxyConfigFlow)) },
+            buildClient = { config -> configureHttp(createPlatformHttpClient(config)) },
         )
 
     private val boundValidationHttp =
         ProxyBoundHttpClient(
             proxyConfigFlow = proxyConfigFlow,
             externalScope = appScope,
-            buildClient = ::buildValidationHttp,
+            buildPendingClient = { configureValidationHttp(createPlatformHttpClient(proxyConfigFlow)) },
+            buildClient = { config -> configureValidationHttp(createPlatformHttpClient(config)) },
         )
 
     val http: HttpClient get() = boundHttp.client
 
     private val validationHttp: HttpClient get() = boundValidationHttp.client
 
-    private fun buildHttp(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun configureHttp(baseClient: HttpClient): HttpClient =
+        baseClient.config {
             install(ContentNegotiation) { json(json) }
 
             install(HttpTimeout) {
@@ -84,8 +86,8 @@ class GitHubAuthApi(
             }
         }
 
-    private fun buildValidationHttp(proxyConfig: ProxyConfig): HttpClient =
-        createPlatformHttpClient(proxyConfig).config {
+    private fun configureValidationHttp(baseClient: HttpClient): HttpClient =
+        baseClient.config {
             install(ContentNegotiation) { json(json) }
             install(HttpTimeout) {
                 requestTimeoutMillis = 10_000

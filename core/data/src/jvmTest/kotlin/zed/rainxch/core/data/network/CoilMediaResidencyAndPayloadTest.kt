@@ -14,12 +14,15 @@ import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.scheduling.CredentialGenerationTracker
@@ -37,6 +40,8 @@ import zed.rainxch.core.data.scheduling.NetworkGatewayConfig
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.scheduling.RecordingDiagnosticReporter
+import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.network.ALLOW_OVERSIZE_IMAGE_HEADER
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.SCENE_TICKET_HEADER
 import zed.rainxch.core.domain.scheduling.SceneRegistry
@@ -46,6 +51,7 @@ import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -166,6 +172,131 @@ class CoilMediaResidencyAndPayloadTest {
                 scope.cancel()
             }
         }
+
+    @Test
+    fun allowOversizeHeaderIsStrippedFromWireAndSurvivesRedirectUpToApprovedLimit() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val clock = FakeMonotonicClock(1_000L)
+            val reporter = RecordingDiagnosticReporter()
+            val gateway = createGatewayWithRegistry(scope, clock, null, reporter)
+            val wireHeaders = CopyOnWriteArrayList<String?>()
+            val sixMegabytes = ByteArray((CoilHttpClientProvider.MAX_IMAGE_BYTES + 1024L * 1024L).toInt()) { 3 }
+            val mockBase =
+                HttpClient(
+                    MockEngine { request ->
+                        wireHeaders += request.headers[ALLOW_OVERSIZE_IMAGE_HEADER]
+                        when {
+                            request.url.encodedPath.endsWith("/redirect-large") -> {
+                                respond(
+                                    content = "",
+                                    status = HttpStatusCode.Found,
+                                    headers = headersOf(HttpHeaders.Location, "https://raw.githubusercontent.com/final-6mb.png"),
+                                )
+                            }
+
+                            request.url.encodedPath.endsWith("/final-6mb.png") -> {
+                                respond(
+                                    content = ByteReadChannel(sixMegabytes),
+                                    status = HttpStatusCode.OK,
+                                )
+                            }
+
+                            request.url.encodedPath.endsWith("/too-huge-51mb.png") -> {
+                                respond(
+                                    content = "",
+                                    status = HttpStatusCode.OK,
+                                    headers =
+                                        headersOf(
+                                            HttpHeaders.ContentLength,
+                                            (CoilHttpClientProvider.MAX_APPROVED_IMAGE_BYTES + 1L).toString(),
+                                        ),
+                                )
+                            }
+
+                            else -> {
+                                respond("", HttpStatusCode.NotFound)
+                            }
+                        }
+                    },
+                ) {
+                    install(HttpRedirect) { checkHttpMethod = false }
+                }
+            val provider = CoilHttpClientProvider.createForTesting(mockBase, gateway, scope)
+            try {
+                val readSize =
+                    provider.client
+                        .prepareGet("https://github.com/acme/redirect-large") {
+                            header(ALLOW_OVERSIZE_IMAGE_HEADER, "1")
+                        }.execute { response ->
+                            response.bodyAsChannel().readBuffer().size
+                        }
+                assertEquals(sixMegabytes.size.toLong(), readSize)
+                assertEquals(2, wireHeaders.size)
+                assertTrue(
+                    wireHeaders.all { it == null },
+                    "ALLOW_OVERSIZE_IMAGE_HEADER must never leak onto the wire: $wireHeaders",
+                )
+
+                assertFailsWith<MediaPayloadTooLargeException> {
+                    provider.client
+                        .prepareGet("https://raw.githubusercontent.com/too-huge-51mb.png") {
+                            header(ALLOW_OVERSIZE_IMAGE_HEADER, "1")
+                        }.execute { it.bodyAsText() }
+                }
+                awaitNoActiveLease(gateway, "media:raw.githubusercontent.com")
+            } finally {
+                provider.close()
+                mockBase.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun nullableProxyFlowRebuildsOnInitialLoadAndOnReturnToStartupConfig() {
+        val dispatcher =
+            object : CoroutineDispatcher() {
+                private val queue = ArrayDeque<Runnable>()
+
+                override fun dispatch(
+                    context: CoroutineContext,
+                    block: Runnable,
+                ) {
+                    queue.addLast(block)
+                }
+
+                fun runAll() {
+                    while (queue.isNotEmpty()) queue.removeFirst().run()
+                }
+            }
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val clock = FakeMonotonicClock(1_000L)
+        val gateway = createGatewayWithRegistry(scope, clock, null, RecordingDiagnosticReporter())
+        val proxyFlow = MutableStateFlow<ProxyConfig?>(null)
+        val provider = CoilHttpClientProvider(proxyFlow, gateway, scope)
+        val initialClient = provider.client
+        try {
+            dispatcher.runAll()
+            assertTrue(provider.client === initialClient)
+
+            proxyFlow.value = ProxyConfig.None
+            dispatcher.runAll()
+            val afterLoad = provider.client
+            assertTrue(afterLoad !== initialClient)
+
+            proxyFlow.value = ProxyConfig.Http(host = "127.0.0.1", port = 8080)
+            dispatcher.runAll()
+            val afterHttp = provider.client
+            assertTrue(afterHttp !== afterLoad)
+
+            proxyFlow.value = ProxyConfig.None
+            dispatcher.runAll()
+            assertTrue(provider.client !== afterHttp)
+        } finally {
+            provider.close()
+            scope.cancel()
+        }
+    }
 
     @Test
     fun nonStaticMediaFullDataPoolNeverBlocksStaticCdnMuxAndSharedHostFlipStaysBalanced() =

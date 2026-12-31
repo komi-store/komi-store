@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class PartialDownloadLogicTest {
     @Test
     fun a_partial_is_named_from_the_deterministic_asset_name_with_no_uuid() {
@@ -386,6 +387,30 @@ class PartialDownloadLogicTest {
         assertNull(ContentRange.parse(""), "an empty header is no proof")
         assertNull(ContentRange.parse("items 0-99/200"), "a non-bytes unit is not a byte range")
         assertNull(ContentRange.parse("bytes nonsense"), "a malformed span yields nothing usable")
+    }
+
+    @Test
+    fun malformed_or_impossible_content_ranges_cannot_authorise_an_append() {
+        val malformed =
+            listOf(
+                "bytes 500-499/2000",
+                "bytes 500-2000/2000",
+                "bytes 500-x/2000",
+                "bytes 500-999",
+                "bytes 500-999/garbage",
+                "bytes 500-999/9223372036854775808",
+            )
+        for (header in malformed) {
+            assertNull(ContentRange.parse(header, expectedSize = 2000L), header)
+        }
+    }
+
+    @Test
+    fun a_range_without_a_complete_length_cannot_prove_the_download_is_finished() {
+        val range = ContentRange.parse("bytes 500-999/*", expectedSize = 0L)
+        assertEquals(RangeDecision.RESTART, RangeRequest.decide(206, 500L, range))
+        assertNull(ContentRange.parse("bytes 500-999/*", expectedSize = 999L))
+        assertEquals(2000L, ContentRange.parse("BYTES 500-999/2000", expectedSize = 999L)?.total)
     }
 
     @Test

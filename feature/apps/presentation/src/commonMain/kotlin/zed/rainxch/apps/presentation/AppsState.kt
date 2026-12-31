@@ -93,4 +93,14 @@ data class AppsState(
     val idleGroups: ImmutableList<AppGroup> = persistentListOf(),
     val inProgressDownloads: ImmutableList<OrchestratedDownload> = persistentListOf(),
     val hiddenRowPackages: ImmutableSet<String> = persistentSetOf(),
+    val recheckPendingPackages: ImmutableSet<String> = persistentSetOf(),
 )
+
+internal fun AppsState.linkValidationFailed(message: String): AppsState =
+    copy(
+        isValidatingRepo = false,
+        linkValidationStatus = null,
+        repoValidationError = message,
+        fetchedRepoInfo = null,
+        linkSourceHost = null,
+    )

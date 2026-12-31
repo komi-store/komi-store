@@ -19,6 +19,7 @@
     <uses-permission
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:ignore="RequestInstallPackagesPolicy" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -199,6 +200,11 @@
                 <action android:name="zed.rainxch.githubstore.action.CANCEL_DOWNLOAD" />
             </intent-filter>
         </receiver>
+
+        <!-- Static receiver for PackageInstaller.Session callbacks (survives confirmation prompt lifecycle) -->
+        <receiver
+            android:name="zed.rainxch.core.data.services.PackageInstallerSessionReceiver"
+            android:exported="false" />
 
         <!-- WorkManager foreground service declaration for update workers -->
         <service

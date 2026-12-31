@@ -154,6 +154,8 @@ sealed interface DetailsAction {
 
     data object ToggleIncludeBetas : DetailsAction
 
+    data object ToggleDetectAssetRebuilds : DetailsAction
+
     data object SwitchToStable : DetailsAction
 
     data object OnInspectApk : DetailsAction

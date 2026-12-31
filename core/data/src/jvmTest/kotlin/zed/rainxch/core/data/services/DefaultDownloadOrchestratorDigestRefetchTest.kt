@@ -135,7 +135,7 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
 
             assertEquals(1, downloader.calls.size, "the source is tried exactly once")
             assertEquals(2, verifier.calls.size)
-            assertEquals("Checksum mismatch — file may have been tampered with", entry.errorMessage)
+            assertEquals("Checksum mismatch - file may have been tampered with", entry.errorMessage)
         }
 
     @Test
@@ -144,7 +144,9 @@ class DefaultDownloadOrchestratorDigestRefetchTest {
             val saved = ProxyManager.captureTestSnapshot()
             val dir = Files.createTempDirectory("komi-digest-no-direct").toFile()
             try {
-                ProxyManager.setRoutePlan(RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top")))
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("ghfast_top", onlyThisMirror = true)),
+                )
                 val corruptFile = File(dir, "laurent22_joplin_joplin-3.4.1.apk").apply { writeText("bad-bytes") }
                 val downloader =
                     object : TrackingDownloader() {

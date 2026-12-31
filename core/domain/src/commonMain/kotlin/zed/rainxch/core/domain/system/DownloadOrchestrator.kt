@@ -3,6 +3,7 @@ package zed.rainxch.core.domain.system
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+@Suppress("TooManyFunctions")
 interface DownloadOrchestrator {
     val downloads: StateFlow<Map<String, OrchestratedDownload>>
 
@@ -25,4 +26,10 @@ interface DownloadOrchestrator {
     fun dismiss(packageName: String)
 
     fun hasActiveUserDownload(): Boolean = false
+
+    fun reportInstallFailure(
+        packageName: String,
+        reason: InstallFailureReason,
+        detail: String? = null,
+    ) = Unit
 }

@@ -25,7 +25,12 @@ class AndroidPackageMonitor(
     override suspend fun getInstalledPackageInfo(packageName: String): SystemPackageInfo? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val packageInfo = packageManager.getPackageInfoCompat(packageName, signingFlagsCompat())
+                val packageInfo =
+                    packageManager.getPackageInfoCompat(
+                        packageName = packageName,
+                        flags = signingFlagsCompat(),
+                        includeArchived = true,
+                    )
                 val versionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
 
                 val signingFingerprint = SigningFingerprint.fromPackageInfo(packageInfo)
@@ -71,13 +76,13 @@ class AndroidPackageMonitor(
 
     override suspend fun getAllInstalledPackageNames(): Set<String> =
         withContext(Dispatchers.IO) {
-            packageManager.getInstalledPackagesCompat(0).map { it.packageName }.toSet()
+            packageManager.getInstalledPackagesCompat(flags = 0, includeArchived = true).map { it.packageName }.toSet()
         }
 
     override suspend fun getAllInstalledApps(): List<DeviceApp> =
         withContext(Dispatchers.IO) {
             packageManager
-                .getInstalledPackagesCompat(0)
+                .getInstalledPackagesCompat(flags = 0, includeArchived = true)
                 .filter { pkg ->
                     val isSystemApp = (pkg.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
                     val isUpdatedSystem = (pkg.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0

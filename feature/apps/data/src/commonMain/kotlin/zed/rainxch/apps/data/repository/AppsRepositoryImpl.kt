@@ -37,6 +37,7 @@ import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.model.transfer.ExportedApp
 import zed.rainxch.core.domain.model.transfer.ExportedAppList
 import zed.rainxch.core.domain.model.transfer.ObtainiumExport
@@ -56,6 +57,7 @@ import zed.rainxch.core.domain.update.ReleaseObservationPort
 import zed.rainxch.core.domain.update.RepoObservationTarget
 import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.domain.utils.RepositoryUrlParser
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.time.Clock
 
@@ -477,6 +479,7 @@ class AppsRepositoryImpl(
             }
 
         val trackedPackages = getTrackedPackageNames()
+        val customHosts = tweaksRepository.getCustomForgeHosts().first()
         val imported = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val notInstalled = mutableListOf<String>()
@@ -496,8 +499,19 @@ class AppsRepositoryImpl(
                     continue
                 }
 
+                val source = RepositoryUrlParser.sourceForNativeImport(exportedApp, customHosts)
+                if (source == null) {
+                    failed += label
+                    continue
+                }
+                val sourceHost = (source as? RepositorySource.Forgejo)?.host
                 val repoInfo =
-                    fetchRepoInfoInternal(exportedApp.repoOwner, exportedApp.repoName, null, NetworkTrafficClass.BatchScan)
+                    fetchRepoInfoInternal(
+                        exportedApp.repoOwner,
+                        exportedApp.repoName,
+                        sourceHost,
+                        NetworkTrafficClass.BatchScan,
+                    )
                 if (repoInfo == null) {
                     failed += label
                     continue
@@ -521,6 +535,7 @@ class AppsRepositoryImpl(
                     preferredAssetTokens = exportedApp.preferredAssetTokens,
                     assetGlobPattern = exportedApp.assetGlobPattern,
                     pickedAssetIndex = exportedApp.pickedAssetIndex,
+                    sourceHost = sourceHost,
                 )
                 imported += label
             } catch (e: CancellationException) {

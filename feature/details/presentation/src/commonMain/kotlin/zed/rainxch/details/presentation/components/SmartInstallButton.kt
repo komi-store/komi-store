@@ -45,7 +45,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.utils.VersionMath
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.presentation.components.buttons.KomiSoftIconButton
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
@@ -68,12 +70,14 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuEntry
 import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
 import zed.rainxch.core.presentation.components.overlays.KomiRichTooltip
 import zed.rainxch.githubstore.core.presentation.res.appmanager_description
+import zed.rainxch.githubstore.core.presentation.res.apps_rebuilt_same_version
 import zed.rainxch.githubstore.core.presentation.res.external_installer_description
 import zed.rainxch.githubstore.core.presentation.res.inspect_with_appmanager
 import zed.rainxch.githubstore.core.presentation.res.obtainium_description
 import zed.rainxch.githubstore.core.presentation.res.open_in_obtainium
 import zed.rainxch.githubstore.core.presentation.res.open_with_external_installer
 import zed.rainxch.githubstore.core.presentation.res.architecture_compatible
+import zed.rainxch.githubstore.core.presentation.res.archive_save_action
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_unverified_explainer
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_verified_explainer
 import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_load
@@ -153,7 +157,12 @@ fun SmartInstallButton(
         !enabled && primaryAsset == null && !state.selectedHasDeviceBuild ->
             stringResource(Res.string.no_build_for_this_device)
         !enabled && primaryAsset == null -> stringResource(Res.string.not_available)
+        primaryAsset != null && isArchiveAsset(primaryAsset.name) -> stringResource(Res.string.archive_save_action)
         state.isPendingInstallReady -> stringResource(Res.string.install_ready)
+        showUpdateAffordance &&
+            (state.installedApp?.isRebuiltUpdate == true ||
+                (normInstalled != null && normSelected != null && isEquivalentTag(normInstalled, normSelected))) ->
+            stringResource(Res.string.apps_rebuilt_same_version)
         showUpdateAffordance -> stringResource(
             Res.string.update_to_version,
             normSelected.orEmpty(),

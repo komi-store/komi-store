@@ -184,6 +184,21 @@ class RawDetailsStateMapperTest {
             installedVersionName = versionName,
         )
 
+    @Test
+    fun turning_off_the_icon_colors_reaches_the_screen_state() {
+        assertTrue(RawDetailsState().toView().seedColorsEnabled)
+        assertFalse(RawDetailsState(seedColorsEnabled = false).toView().seedColorsEnabled)
+    }
+
+    @Test
+    fun the_readme_translate_button_follows_the_last_target_then_the_device() {
+        val fresh = RawDetailsState(deviceLanguageCode = "zh-TW")
+        val translated = fresh.copy(aboutTranslation = TranslationState(targetLanguageCode = "de"))
+
+        assertEquals("zh-TW", fresh.toView().readmeTranslationTarget)
+        assertEquals("de", translated.toView().readmeTranslationTarget)
+    }
+
     private fun release(
         id: Long,
         description: String?,

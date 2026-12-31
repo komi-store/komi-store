@@ -1,8 +1,10 @@
 package zed.rainxch.core.data.services
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.network.StreamDigestVerifier
+import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 import java.nio.file.Files
@@ -120,6 +122,7 @@ class OrphanSweepTest {
             files = FakeFileLocations(dir),
             tokenStore = FakeTokenStore(),
             digestVerifier = StreamDigestVerifier,
+            proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
         )
 
     private suspend fun withTempDownloadsDir(block: suspend (File) -> Unit) {

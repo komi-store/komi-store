@@ -75,31 +75,38 @@ class RateLimitRepositoryImpl(
         notifyExhausted: Boolean,
     ): Boolean {
         val existing = activeWindows[info.resource]
-        val nextWindow =
+        val nextKey =
             if (info.resetTimestamp > 0L) {
-                ActiveWindow(
-                    windowKey = "${info.resource}:reset:${info.resetTimestamp}",
-                    retryAfterDeadline = null,
-                )
+                "${info.resource}:reset:${info.resetTimestamp}"
+            } else if (existing?.retryAfterDeadline?.hasNotPassedNow() == true) {
+                existing.windowKey
+            } else {
+                retryWindowSeq += 1L
+                "${info.resource}:retry:$retryWindowSeq"
+            }
+        val deadline =
+            if (info.resetTimestamp > 0L) {
+                null
             } else {
                 val seconds = (info.retryAfterSeconds ?: DEFAULT_RETRY_AFTER_SECONDS).coerceAtLeast(1L)
-                val newDeadline = timeSource.markNow() + seconds.seconds
-                val key =
-                    if (existing?.retryAfterDeadline?.hasNotPassedNow() == true) {
-                        existing.windowKey
-                    } else {
-                        retryWindowSeq += 1L
-                        "${info.resource}:retry:$retryWindowSeq"
-                    }
-                ActiveWindow(windowKey = key, retryAfterDeadline = newDeadline)
+                timeSource.markNow() + seconds.seconds
             }
-        activeWindows[info.resource] = nextWindow
-        return notifyExhausted && nextWindow.windowKey != existing?.windowKey
+        val sameWindow = existing != null && existing.windowKey == nextKey
+        val shouldNotify = notifyExhausted && (!sameWindow || !existing.notified)
+        val alreadyNotified = (sameWindow && existing.notified) || shouldNotify
+        activeWindows[info.resource] =
+            ActiveWindow(
+                windowKey = nextKey,
+                retryAfterDeadline = deadline,
+                notified = alreadyNotified,
+            )
+        return shouldNotify
     }
 
     private data class ActiveWindow(
         val windowKey: String,
         val retryAfterDeadline: TimeMark?,
+        val notified: Boolean = false,
     )
 
     private companion object {

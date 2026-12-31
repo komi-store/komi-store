@@ -64,6 +64,7 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_fail
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_storage_download_dir_pick_title
 import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.connection.parseProxyUrl
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
@@ -123,6 +124,8 @@ class TweaksViewModel(
                 if (!hasLoadedInitialData) {
                     loadCurrentTheme()
                     loadRepoLayout()
+                    loadDownloadDirectory()
+                    loadDetailsSeedColors()
                     loadVersionName()
                     loadProxyConfig()
                     loadInstallerPreference()
@@ -457,6 +460,33 @@ class TweaksViewModel(
         }
     }
 
+    private fun loadDownloadDirectory() {
+        _state.update { it.copy(canPickDownloadDirectory = shareManager.canPickDirectory) }
+        viewModelScope.launch {
+            tweaksRepository.getDownloadDirectory().collect { path ->
+                val isUnavailable = path != null && !cacheRepository.canSaveArchivesTo(path)
+                _state.update { it.copy(downloadDirectory = path, isDownloadDirectoryUnavailable = isUnavailable) }
+            }
+        }
+    }
+
+    private fun loadDetailsSeedColors() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailsSeedColorsEnabled().collect { enabled ->
+                _state.update { it.copy(detailsSeedColorsEnabled = enabled) }
+            }
+        }
+    }
+
+    private fun pickDownloadDirectory() {
+        viewModelScope.launch {
+            val title = getString(Res.string.tweaks_storage_download_dir_pick_title)
+            shareManager.pickDirectory(title) { path ->
+                if (path != null) viewModelScope.launch { tweaksRepository.setDownloadDirectory(path) }
+            }
+        }
+    }
+
     private fun loadCurrentTheme() {
         viewModelScope.launch {
             tweaksRepository.getThemeColor().collect { theme ->
@@ -704,6 +734,20 @@ class TweaksViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            tweaksRepository.getDefaultInstallerAutoUpdateEnabled().collect { enabled ->
+                _state.update {
+                    it.copy(defaultInstallerAutoUpdateEnabled = enabled)
+                }
+            }
+        }
+        viewModelScope.launch {
+            tweaksRepository.getAutoUpdateAllowMetered().collect { enabled ->
+                _state.update {
+                    it.copy(autoUpdateAllowMetered = enabled)
+                }
+            }
+        }
     }
 
     private fun loadUpdateCheckInterval() {
@@ -926,6 +970,12 @@ class TweaksViewModel(
             is TweaksAction.OnRepoLayoutSelected -> {
                 viewModelScope.launch {
                     tweaksRepository.setRepoGridLayout(action.grid)
+                }
+            }
+
+            is TweaksAction.OnDetailsSeedColorsToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDetailsSeedColorsEnabled(action.enabled)
                 }
             }
 
@@ -1224,6 +1274,18 @@ class TweaksViewModel(
             is TweaksAction.OnAutoUpdateToggled -> {
                 viewModelScope.launch {
                     tweaksRepository.setAutoUpdateEnabled(action.enabled)
+                }
+            }
+
+            is TweaksAction.OnDefaultInstallerAutoUpdateToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDefaultInstallerAutoUpdateEnabled(action.enabled)
+                }
+            }
+
+            is TweaksAction.OnAutoUpdateAllowMeteredToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setAutoUpdateAllowMetered(action.enabled)
                 }
             }
 
@@ -1952,6 +2014,10 @@ class TweaksViewModel(
 
             TweaksAction.OnExportCompletedDownloads -> {
                 exportCompletedDownloads()
+            }
+
+            TweaksAction.OnPickDownloadDirectory -> {
+                pickDownloadDirectory()
             }
         }
     }

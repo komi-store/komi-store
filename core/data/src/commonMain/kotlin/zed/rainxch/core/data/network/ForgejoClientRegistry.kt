@@ -13,19 +13,13 @@ import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
 
 class ForgejoClientRegistry(
-    proxyConfigFlow: StateFlow<ProxyConfig>,
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
     private val hostTokenRepository: HostTokenRepository,
-    private val clientFactory: (String, ProxyConfig) -> ForgejoApiClient = { host, config ->
-        ForgejoApiClient(
-            host = host,
-            proxyConfig = config,
-            hostTokenRepository = hostTokenRepository,
-        )
-    },
+    private val clientFactory: ((String, ProxyConfig) -> ForgejoApiClient)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
-    private var appliedConfig: ProxyConfig = proxyConfigFlow.value
+    private var appliedConfig: ProxyConfig? = proxyConfigFlow.value
     private var closed: Boolean = false
     private val clients = mutableMapOf<String, ForgejoApiClient>()
 
@@ -40,7 +34,7 @@ class ForgejoClientRegistry(
                             appliedConfig = config
                             val replacements =
                                 clients.keys.associateWith { host ->
-                                    clientFactory(host, config)
+                                    buildClient(host, config)
                                 }
                             val old = clients.values.toList()
                             clients.clear()
@@ -59,10 +53,36 @@ class ForgejoClientRegistry(
         return mutex.withLock {
             check(!closed) { "ForgejoClientRegistry is already closed" }
             clients.getOrPut(key) {
-                clientFactory(key, appliedConfig)
+                buildClient(key, appliedConfig)
             }
         }
     }
+
+    private fun buildClient(
+        host: String,
+        config: ProxyConfig?,
+    ): ForgejoApiClient =
+        when {
+            config != null && clientFactory != null -> {
+                clientFactory.invoke(host, config)
+            }
+
+            config != null -> {
+                ForgejoApiClient(
+                    host = host,
+                    proxyConfig = config,
+                    hostTokenRepository = hostTokenRepository,
+                )
+            }
+
+            else -> {
+                ForgejoApiClient(
+                    host = host,
+                    proxyConfigFlow = proxyConfigFlow,
+                    hostTokenRepository = hostTokenRepository,
+                )
+            }
+        }
 
     suspend fun close() {
         val toClose =

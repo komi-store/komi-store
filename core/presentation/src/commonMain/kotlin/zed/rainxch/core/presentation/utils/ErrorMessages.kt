@@ -6,13 +6,31 @@ import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
+import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
+import java.io.IOException
 
 private const val ERROR_MILLIS_PER_SECOND = 1_000L
 private const val ERROR_ROUND_UP_MILLIS = 999L
+private const val MAX_CAUSE_DEPTH = 6
+
+private val IO_ERROR_CLASS_NAMES =
+    setOf(
+        "IOException",
+        "UnknownHostException",
+        "ConnectException",
+        "SocketTimeoutException",
+        "SocketException",
+        "EOFException",
+        "UnresolvedAddressException",
+        "HttpRequestTimeoutException",
+        "ConnectTimeoutException",
+        "ClosedReceiveChannelException",
+    )
 
 suspend fun Throwable.toUserMessage(fallback: StringResource): String {
     if (this is GatewayAccessDeniedException) {
@@ -34,24 +52,112 @@ suspend fun Throwable.toUserMessage(fallback: StringResource): String {
     return userMessageResource(fallback)?.let { getString(it) } ?: message.orEmpty()
 }
 
-internal fun Throwable.userMessageResource(fallback: StringResource): StringResource? =
-    when {
+internal fun Throwable.userMessageResource(fallback: StringResource): StringResource? {
+    val rawMessage = message
+    return when {
         this is RateLimitException -> {
             Res.string.rate_limit_try_again
         }
 
         this is GatewayAccessDeniedException -> {
-            when (notice) {
-                GatewayAccessNotice.AuthRequired -> Res.string.gateway_auth_required_message
-                is GatewayAccessNotice.CooldownActive -> Res.string.gateway_cooldown_active_message_short
-            }
+            notice.toMessageResource()
         }
 
-        message == null -> {
+        rawMessage == null -> {
             fallback
+        }
+
+        rawMessage.contains("anonDirectRestricted") -> {
+            Res.string.gateway_auth_required_message
+        }
+
+        rawMessage.contains("cooldownActive") -> {
+            Res.string.gateway_cooldown_active_message_short
+        }
+
+        rawMessage.contains("offlineSuspended") || rawMessage.contains("hostSuspended") -> {
+            Res.string.error_state_subtitle_offline
+        }
+
+        rawMessage.contains("resourceStuck") ||
+            rawMessage.contains("sceneNotVisible") ||
+            rawMessage.contains("Gateway refused") -> {
+            fallback
+        }
+
+        isNetworkIoFailure() -> {
+            Res.string.error_state_subtitle_offline
         }
 
         else -> {
             null
         }
     }
+}
+
+// Unlike toUserMessage, never shows the exception's own text, so log it at the call site.
+suspend fun Throwable.toLoadErrorMessage(fallback: StringResource): String {
+    if (this is GatewayAccessDeniedException) {
+        val current = notice
+        if (current is GatewayAccessNotice.CooldownActive) {
+            val seconds = ((current.remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
+            if (seconds > 0) {
+                return getString(Res.string.gateway_cooldown_active_message, seconds)
+            }
+        }
+    }
+    return getString(loadErrorResource(fallback))
+}
+
+internal fun Throwable.loadErrorResource(fallback: StringResource): StringResource {
+    val rawMessage = message
+    return when {
+        this is RateLimitException -> {
+            Res.string.rate_limit_try_again
+        }
+
+        this is GatewayAccessDeniedException -> {
+            notice.toMessageResource()
+        }
+
+        rawMessage != null && rawMessage.contains("anonDirectRestricted") -> {
+            Res.string.gateway_auth_required_message
+        }
+
+        rawMessage != null && rawMessage.contains("cooldownActive") -> {
+            Res.string.gateway_cooldown_active_message_short
+        }
+
+        rawMessage != null && (rawMessage.contains("offlineSuspended") || rawMessage.contains("hostSuspended")) -> {
+            Res.string.reviews_error_network
+        }
+
+        this is IOException || isNetworkIoFailure() -> {
+            Res.string.reviews_error_network
+        }
+
+        else -> {
+            fallback
+        }
+    }
+}
+
+private fun GatewayAccessNotice.toMessageResource(): StringResource =
+    when (this) {
+        GatewayAccessNotice.AuthRequired -> Res.string.gateway_auth_required_message
+        is GatewayAccessNotice.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+    }
+
+private fun Throwable.isNetworkIoFailure(): Boolean {
+    var current: Throwable? = this
+    var depth = 0
+    while (current != null && depth < MAX_CAUSE_DEPTH) {
+        val name = current::class.simpleName
+        if (name != null && name in IO_ERROR_CLASS_NAMES) {
+            return true
+        }
+        current = current.cause
+        depth++
+    }
+    return false
+}

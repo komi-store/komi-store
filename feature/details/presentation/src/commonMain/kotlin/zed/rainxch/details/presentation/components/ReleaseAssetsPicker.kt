@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -47,6 +48,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.utils.AssetOwnership
 import zed.rainxch.core.domain.utils.AssetVariant
+import zed.rainxch.core.domain.utils.isArchiveAsset
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -260,6 +262,7 @@ private fun ReleaseAssetsItemsPicker(
                     .filterKeys { it != null }
                     .mapKeys { it.key!! }
             }
+            val archives = remember(crossPlatformAssets) { crossPlatformAssets.filter { isArchiveAsset(it.name) } }
             val installableIds = remember(assetsList) {
                 assetsList.map { it.id }.toSet()
             }
@@ -392,7 +395,7 @@ private fun ReleaseAssetsItemsPicker(
                             )
                         }
                     }
-                } else {
+                } else if (archives.isEmpty()) {
                     item {
                         KomiText(
                             text = stringResource(Res.string.no_assets_in_list),
@@ -403,8 +406,35 @@ private fun ReleaseAssetsItemsPicker(
                         )
                     }
                 }
+
+                archiveSection(archives = archives, selectedAsset = selectedAsset, onSelect = onSelect)
             }
         }
+    }
+}
+
+private fun LazyListScope.archiveSection(
+    archives: List<GithubAsset>,
+    selectedAsset: GithubAsset?,
+    onSelect: (GithubAsset) -> Unit,
+) {
+    if (archives.isEmpty()) return
+
+    item(key = "section-header-archives") {
+        KomiText(
+            text = stringResource(Res.string.assets_section_archives),
+            role = KomiTextRole.Overline,
+            color = LocalPersonality.current.colors.primary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
+    items(items = archives, key = { "archive-${it.id}" }) { asset ->
+        ReleaseAssetItem(
+            asset = asset,
+            isSelected = asset.id == selectedAsset?.id,
+            onClick = { onSelect(asset) },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

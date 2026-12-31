@@ -126,6 +126,8 @@ class BackgroundTabDirtyDeferralTest {
                         requestedPlatforms += platform
                         return Result.success(FeedPage(items = emptyList(), page = page, hasMore = false, rotation = "r1"))
                     }
+
+                    override suspend fun markShown(repoIds: List<Long>) = Unit
                 }
             val filterStore =
                 object : BrowseFilterStore {
@@ -228,6 +230,8 @@ class BackgroundTabDirtyDeferralTest {
                                 )
                             }
                         }
+
+                    override suspend fun markShown(repoIds: List<Long>) = Unit
                 }
             val filterStore =
                 object : BrowseFilterStore {

@@ -270,6 +270,15 @@ private fun zed.rainxch.tweaks.presentation.components.sections.AttributionRows(
     - onAction: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.AutoUpdateSettingsGroup(state: zed.rainxch.tweaks.presentation.TweaksState, silentReady: kotlin.Boolean, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - silentReady: STABLE (primitive type)
+    - onAction: STABLE (function type)
+
+@Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.BatteryOptimizationGroup(onOpenSettings: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true

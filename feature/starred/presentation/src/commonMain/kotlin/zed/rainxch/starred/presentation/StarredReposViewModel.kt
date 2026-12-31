@@ -2,7 +2,6 @@ package zed.rainxch.starred.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +10,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -60,32 +61,15 @@ class StarredReposViewModel(
             checkAuthAndLoad()
             hasLoadedInitialData = true
         }
-    }
-
-    private fun updateState(transform: (StarredReposState) -> StarredReposState) {
-        _state.update { current ->
-            val updated = transform(current)
-            val matching = filterStarred(updated.starredRepositories, updated.searchQuery).distinctBy { it.repoId }
-            val installable = matching.filter { it.latestRelease != null }
-            updated.copy(
-                filteredRepositories = if (updated.showAllStarred) matching.toImmutableList() else installable.toImmutableList(),
-                notInstallableCount = matching.size - installable.size,
-            )
-        }
-    }
-
-    private fun filterStarred(
-        repositories: ImmutableList<StarredRepositoryUi>,
-        query: String,
-    ): List<StarredRepositoryUi> {
-        val normalized = query.trim().lowercase()
-        if (normalized.isBlank()) return repositories
-
-        return repositories.filter { repository ->
-            repository.repoName.lowercase().contains(normalized) ||
-                repository.repoOwner.lowercase().contains(normalized) ||
-                repository.repoDescription?.lowercase()?.contains(normalized) == true ||
-                repository.primaryLanguage?.lowercase()?.contains(normalized) == true
+        viewModelScope.launch {
+            _state
+                .map { it.filterInputs() }
+                .distinctUntilChanged()
+                .map { it.filterRows() }
+                .flowOn(Dispatchers.Default)
+                .collect { filtered ->
+                    _state.update { filtered.applyTo(it) }
+                }
         }
     }
 
@@ -142,7 +126,7 @@ class StarredReposViewModel(
                 items.sortedWith(starredComparator(sortRule)) to sortRule
             }.flowOn(Dispatchers.Default)
                 .collect { (starredRepos, sortRule) ->
-                    updateState { current ->
+                    _state.update { current ->
                         val inferredHasMore =
                             if (hasLoadedPageMetadata) {
                                 current.hasMore
@@ -150,7 +134,7 @@ class StarredReposViewModel(
                                 current.hasMore || starredRepos.size >= STARRED_PAGE_SIZE
                             }
                         current.copy(
-                            starredRepositories = starredRepos.toImmutableList(),
+                            starredRepositories = starredRepos.distinctBy { it.repoId }.toImmutableList(),
                             sortRule = sortRule,
                             isLoading = false,
                             hasMore = inferredHasMore,
@@ -186,7 +170,7 @@ class StarredReposViewModel(
             } else {
                 val lastSync = starredRepository.getLastSyncTime()
                 val subtitle = lastSyncSubtitle(lastSync)
-                updateState { it.copy(lastSyncTime = lastSync, lastSyncSubtitle = subtitle) }
+                _state.update { it.copy(lastSyncTime = lastSync, lastSyncSubtitle = subtitle) }
             }
         }
     }
@@ -195,7 +179,7 @@ class StarredReposViewModel(
         if (syncJob?.isActive == true) return
         syncJob =
             sceneScope.launch {
-                updateState { it.copy(isSyncing = true, errorMessage = null, lastSyncSubtitle = null) }
+                _state.update { it.copy(isSyncing = true, errorMessage = null, lastSyncSubtitle = null) }
 
                 val result = starredRepository.syncStarredPage(page = 1, forceRefresh = forceRefresh)
 
@@ -204,7 +188,7 @@ class StarredReposViewModel(
                         hasLoadedPageMetadata = true
                         val lastSync = starredRepository.getLastSyncTime()
                         val subtitle = lastSyncSubtitle(lastSync)
-                        updateState {
+                        _state.update {
                             it.copy(
                                 isSyncing = false,
                                 lastSyncTime = lastSync,
@@ -214,11 +198,14 @@ class StarredReposViewModel(
                                 loadMoreErrorMessage = null,
                             )
                         }
+                        if (page.hasMore) {
+                            starredRepository.startBackgroundFullSync()
+                        }
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
                         val subtitle = lastSyncSubtitle(_state.value.lastSyncTime)
                         val message = error.toUserMessage(Res.string.sync_starred_failed)
-                        updateState {
+                        _state.update {
                             it.copy(
                                 isSyncing = false,
                                 lastSyncSubtitle = subtitle,
@@ -236,12 +223,12 @@ class StarredReposViewModel(
         val nextPage = (current.currentPage + 1).coerceAtLeast(2)
         loadMoreJob =
             sceneScope.launch {
-                updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
+                _state.update { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
                 val result = starredRepository.syncStarredPage(page = nextPage, forceRefresh = false)
                 result
                     .onSuccess { page ->
                         hasLoadedPageMetadata = true
-                        updateState {
+                        _state.update {
                             it.copy(
                                 isLoadingMore = false,
                                 currentPage = page.page.coerceAtLeast(nextPage),
@@ -252,7 +239,7 @@ class StarredReposViewModel(
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
                         val message = error.toUserMessage(StarredRes.string.starred_load_more_failed)
-                        updateState {
+                        _state.update {
                             it.copy(
                                 isLoadingMore = false,
                                 loadMoreErrorMessage = message,
@@ -277,7 +264,7 @@ class StarredReposViewModel(
             -> {}
 
             StarredReposAction.OnRefresh -> {
-                updateState { it.copy(searchQuery = "", loadMoreErrorMessage = null) }
+                _state.update { it.copy(searchQuery = "", loadMoreErrorMessage = null) }
                 syncStarredRepos(forceRefresh = true)
             }
 
@@ -286,11 +273,11 @@ class StarredReposViewModel(
             }
 
             StarredReposAction.OnDismissError -> {
-                updateState { it.copy(errorMessage = null) }
+                _state.update { it.copy(errorMessage = null) }
             }
 
             StarredReposAction.OnToggleShowAllStarred -> {
-                updateState { it.copy(showAllStarred = !it.showAllStarred) }
+                _state.update { it.copy(showAllStarred = !it.showAllStarred) }
             }
 
             StarredReposAction.OnLoadMore -> {
@@ -298,7 +285,7 @@ class StarredReposViewModel(
             }
 
             is StarredReposAction.OnSearchChange -> {
-                updateState { it.copy(searchQuery = action.query) }
+                _state.update { it.copy(searchQuery = action.query) }
             }
 
             is StarredReposAction.OnSortRuleSelected -> {

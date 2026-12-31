@@ -348,7 +348,7 @@ class GatewayWindowFetcherTest {
             val result = fetcher.fetchWindow(testApp().copy(sourceHost = "codeberg.org"), CONTEXT)
             val failure = assertIs<WindowFetchResult.TerminalFailure>(result)
             assertEquals(FailureCode.CooldownActive, failure.failure.code)
-            assertEquals(120_000L, failure.failure.retryAfterMs)
+            assertEquals(121_000L, failure.failure.retryAfterMs)
             val signal = assertIs<AdapterSignal.RateLimited>(gateway.signals.single().second)
             assertEquals(120L, signal.retryAfterSeconds)
         }
@@ -387,7 +387,7 @@ class GatewayWindowFetcherTest {
             val result = fetcher.fetchWindow(testApp().copy(sourceHost = "codeberg.org"), CONTEXT)
             val failure = assertIs<WindowFetchResult.TerminalFailure>(result)
             assertEquals(FailureCode.CooldownActive, failure.failure.code)
-            assertEquals(120_000L, failure.failure.retryAfterMs)
+            assertEquals(121_000L, failure.failure.retryAfterMs)
             assertEquals(1, forgejoCalls)
             assertNull(
                 githubRateLimit.getCurrentRateLimit(),

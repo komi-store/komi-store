@@ -299,6 +299,7 @@ data class RepoObservationTarget(
     val owner: String,
     val repo: String,
     val allowAnonGithubDirect: Boolean = false,
+    val directGithubOnly: Boolean = false,
 )
 
 data class ObservationFetchOptions(

@@ -226,10 +226,10 @@ class ChannelGateTest {
                 delay(50)
                 assertEquals(0, probeCount.get())
 
-                // User-initiated ice-break penetrates soft ban once, then 2 real business wins promote to Normal & clear probeFailures.
+                // Explicit Retry ice-break penetrates soft ban once, then 2 real business wins promote to Normal & clear probeFailures.
                 val iceBreak =
                     assertIs<NetworkGateway.Admission.Grant>(
-                        gateway.admit(egress("only-host"), CONTEXT.copy(userInitiated = true)),
+                        gateway.admit(egress("only-host"), CONTEXT.copy(userInitiated = true, userTappedRetry = true)),
                     )
                 gateway.release(iceBreak.lease)
                 gateway.reportSignal(egress("only-host"), AdapterSignal.Ok)
@@ -514,7 +514,7 @@ class ChannelGateTest {
             }
             assertTrue(gateway.isOfflineSuspended())
 
-            val firstIceBreak = CONTEXT.copy(operationId = "offline-ice-1", userInitiated = true)
+            val firstIceBreak = CONTEXT.copy(operationId = "offline-ice-1", userInitiated = true, userTappedRetry = true)
             val firstGrant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress, firstIceBreak))
             assertFalse(gateway.isOfflineSuspended())
             assertTrue(gateway.connectivity.pendingOfflineIceBreakConfirmation)
@@ -527,7 +527,7 @@ class ChannelGateTest {
             )
             assertFalse(gateway.connectivity.pendingOfflineIceBreakConfirmation)
 
-            val secondIceBreak = CONTEXT.copy(operationId = "offline-ice-2", userInitiated = true)
+            val secondIceBreak = CONTEXT.copy(operationId = "offline-ice-2", userInitiated = true, userTappedRetry = true)
             val secondGrant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(egress, secondIceBreak))
             assertTrue(gateway.connectivity.pendingOfflineIceBreakConfirmation)
             gateway.release(secondGrant.lease)

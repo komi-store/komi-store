@@ -9,6 +9,9 @@ import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.presentation.utils.formatEpochDate
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_neutral
+import zed.rainxch.githubstore.core.presentation.res.apps_rebuilt_same_version
+import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
 import zed.rainxch.githubstore.core.presentation.res.apps_version_dated
 import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 
@@ -25,6 +28,7 @@ suspend fun InstalledAppUi.toAppItem(
     updateState: UpdateState = UpdateState.Idle,
     downloadProgress: Int? = null,
     error: String? = null,
+    isRecheckPending: Boolean = false,
 ): AppItem {
     val canSkipVersion =
         isUpdateAvailable &&
@@ -55,6 +59,13 @@ suspend fun InstalledAppUi.toAppItem(
             advisory == UpdateAdvisory.DOWNGRADE_REQUIRED
         }
 
+    val resolvedVersionLabel = resolvePrimaryVersionLabel(targetVersion = versionLine.targetVersion)
+    val resolvedIdleVersionLabel =
+        resolveIdleVersionLabel(
+            targetVersion = idleLine.targetVersion,
+            isRecheckPending = isRecheckPending,
+        )
+
     return AppItem(
         installedApp = this,
         updateState = updateState,
@@ -64,24 +75,48 @@ suspend fun InstalledAppUi.toAppItem(
         hasFilter = !assetFilterRegex.isNullOrBlank() || fallbackToOlderReleases,
         hasPin = !preferredAssetVariant.isNullOrBlank(),
         canSkipVersion = canSkipVersion,
-        versionLabel =
-            buildVersionLabel(
-                installedVersion = installedVersion,
-                targetVersion = versionLine.targetVersion,
-                targetPublishedAt = if (isPendingInstall) null else latestReleasePublishedAt,
-                lastUpdatedAt = lastUpdatedAt,
-            ),
-        idleVersionLabel =
-            buildVersionLabel(
-                installedVersion = installedVersion,
-                targetVersion = idleLine.targetVersion,
-                targetPublishedAt = null,
-                lastUpdatedAt = lastUpdatedAt,
-            ),
+        versionLabel = resolvedVersionLabel,
+        idleVersionLabel = resolvedIdleVersionLabel,
         versionTargetVersion = versionLine.targetVersion,
         isVersionDowngrade = effectiveIsDowngrade,
+        isRecheckPending = isRecheckPending,
     )
 }
+
+private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(targetVersion: String?): String =
+    if (isRebuiltUpdate) {
+        getString(Res.string.apps_rebuilt_same_version)
+    } else {
+        buildVersionLabel(
+            installedVersion = installedVersion,
+            targetVersion = targetVersion,
+            targetPublishedAt = if (isPendingInstall) null else latestReleasePublishedAt,
+            lastUpdatedAt = lastUpdatedAt,
+        )
+    }
+
+private suspend fun InstalledAppUi.resolveIdleVersionLabel(
+    targetVersion: String?,
+    isRecheckPending: Boolean,
+): String =
+    when {
+        isRecheckPending && !hasActualUpdate -> {
+            getString(Res.string.apps_recheck_pending)
+        }
+
+        advisory == UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE && !isUpdateAvailable -> {
+            getString(Res.string.apps_local_ahead_neutral)
+        }
+
+        else -> {
+            buildVersionLabel(
+                installedVersion = installedVersion,
+                targetVersion = targetVersion,
+                targetPublishedAt = null,
+                lastUpdatedAt = lastUpdatedAt,
+            )
+        }
+    }
 
 private suspend fun buildVersionLabel(
     installedVersion: String,

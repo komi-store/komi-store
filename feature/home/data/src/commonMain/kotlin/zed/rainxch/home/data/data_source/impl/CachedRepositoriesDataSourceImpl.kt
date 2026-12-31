@@ -1,5 +1,6 @@
 package zed.rainxch.home.data.data_source.impl
 
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
@@ -48,7 +49,6 @@ class CachedRepositoriesDataSourceImpl(
         }
 
     private val networkRunner = GatewayNetworkRunner(gateway)
-
     private val cacheMutex = Mutex()
     private val memoryCache = mutableMapOf<CacheKey, CacheEntry>()
     private val topicMemoryCache = mutableMapOf<TopicCacheKey, CacheEntry>()
@@ -518,9 +518,15 @@ class CachedRepositoriesDataSourceImpl(
             trafficClass = NetworkTrafficClass.InteractiveUi,
             demand = TaskDemand.ForegroundNeeded,
             userInitiated = forceRefresh,
-            request = { targetUrl ->
+            finalHopTimeoutMs = FALLBACK_REQUEST_TIMEOUT_MS,
+            requestWithTimeout = { targetUrl, ttfbTimeoutMs ->
                 auxClientProvider.client.get(targetUrl) {
                     attributes.put(NO_MIRROR_REWRITE, true)
+                    timeout {
+                        requestTimeoutMillis = ttfbTimeoutMs.coerceAtLeast(FALLBACK_CONNECT_TIMEOUT_MS)
+                        connectTimeoutMillis = ttfbTimeoutMs.coerceAtMost(FALLBACK_CONNECT_TIMEOUT_MS)
+                        socketTimeoutMillis = ttfbTimeoutMs
+                    }
                 }
             },
             decode = { response ->
@@ -551,6 +557,8 @@ class CachedRepositoriesDataSourceImpl(
     }
 
     private companion object {
+        private const val FALLBACK_REQUEST_TIMEOUT_MS = 10_000L
+        private const val FALLBACK_CONNECT_TIMEOUT_MS = 5_000L
         private val CACHE_TTL = 1.hours
         private const val OWNER = "CachedRepositoriesDataSource"
     }

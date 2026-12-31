@@ -61,6 +61,7 @@ import zed.rainxch.repopages.presentation.components.issueByline
 fun IssueDetailRoot(
     onNavigateBack: () -> Unit,
     viewModel: IssueDetailViewModel,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
@@ -75,6 +76,7 @@ fun IssueDetailRoot(
 
     IssueDetailScreen(
         state = state,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 IssueDetailAction.OnBackClick -> onNavigateBack()
@@ -90,6 +92,7 @@ private fun IssueDetailScreen(
     state: IssueDetailUiState,
     toastState: KomiToastState,
     onAction: (IssueDetailAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -131,6 +134,8 @@ private fun IssueDetailScreen(
                     message = state.errorMessage,
                     onRetry = { onAction(IssueDetailAction.OnRetryClick) },
                     modifier = content,
+                    isAuthRequired = state.isAuthRequired,
+                    onSignIn = onNavigateToAuthentication,
                 )
             }
 

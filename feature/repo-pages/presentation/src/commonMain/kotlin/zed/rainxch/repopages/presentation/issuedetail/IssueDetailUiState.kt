@@ -8,6 +8,7 @@ data class IssueDetailUiState(
     val isLoading: Boolean = false,
     val detail: RepoIssueDetail? = null,
     val errorMessage: String? = null,
+    val isAuthRequired: Boolean = false,
     val issueNumber: Int = 0,
     val isLoggedIn: Boolean = false,
     val commentText: String = "",

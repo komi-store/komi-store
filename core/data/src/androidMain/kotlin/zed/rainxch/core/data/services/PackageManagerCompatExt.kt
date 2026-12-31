@@ -12,10 +12,18 @@ import androidx.core.content.ContextCompat
 
 @Suppress("DEPRECATION")
 internal fun signingFlagsCompat(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        PackageManager.GET_SIGNING_CERTIFICATES
-    } else {
-        PackageManager.GET_SIGNATURES
+    when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        }
+
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        }
+
+        else -> {
+            PackageManager.GET_SIGNATURES
+        }
     }
 
 // MATCH_ARCHIVED_PACKAGES is a compile-time inlined constant; sdkInt gates API 35+ callers.

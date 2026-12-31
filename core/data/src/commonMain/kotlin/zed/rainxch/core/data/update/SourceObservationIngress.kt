@@ -44,6 +44,7 @@ internal data class WindowFlightKey(
     val credentialGroup: String,
     val allowAnonGithubDirect: Boolean,
     val networkGeneration: Long,
+    val directGithubOnly: Boolean = false,
 )
 
 // Single-flight network observation gateway with 15s monotonic TTL cache and dynamic waiter
@@ -225,6 +226,7 @@ internal class SourceObservationIngress(
                         owner = target.owner,
                         repo = target.repo,
                         allowAnonGithubDirect = target.allowAnonGithubDirect,
+                        directGithubOnly = target.directGithubOnly,
                     ),
                 context = attemptContext,
                 onWait = { reason -> flight.notifyWait(reason) },
@@ -346,6 +348,7 @@ private fun buildFlightKey(
         credentialGroup = credentialGroup,
         allowAnonGithubDirect = normalizedHost == null && (!isAnon || target.allowAnonGithubDirect),
         networkGeneration = gateway?.networkGeneration ?: 0L,
+        directGithubOnly = normalizedHost == null && target.directGithubOnly,
     )
 }
 

@@ -243,7 +243,6 @@ private fun ActionRow(
                 onClick = onCancel,
                 label = stringResource(Res.string.translation_card_cancel),
                 variant = KomiButtonVariant.Outline,
-                loading = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

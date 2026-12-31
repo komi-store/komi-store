@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import zed.rainxch.core.data.cache.CacheManager
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.dto.BackendFeedCandidatesResponse
+import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.data.local.db.dao.CacheDao
 import zed.rainxch.core.data.local.db.entities.CacheEntryEntity
@@ -29,6 +31,8 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.scheduling.GatewayUiStatus
+import zed.rainxch.feed.data.source.PersonalFeedSource
+import zed.rainxch.feed.domain.model.FeedTaste
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
@@ -141,10 +145,19 @@ class FeedOfflineFake200SignalTest {
                 )
             val gateway = RecordingGateway()
             try {
+                val fakeCacheManager = CacheManager(InMemoryCacheDao())
                 val repo =
                     FeedRepositoryImpl(
                         backendApiClient = backendApiClient,
-                        cacheManager = CacheManager(InMemoryCacheDao()),
+                        personalFeedSource =
+                            PersonalFeedSource(
+                                fetchCandidates = { Result.failure(IllegalStateException("offline")) },
+                                fetchTopics = { Result.failure(IllegalStateException("offline")) },
+                                loadTaste = { FeedTaste(emptyList(), emptySet()) },
+                                cacheManager = fakeCacheManager,
+                                logger = NoOpLogger,
+                            ),
+                        cacheManager = fakeCacheManager,
                         auxClientProvider = DiscoveryAuxClientProvider.fixed(fakeHtmlClient),
                         logger = NoOpLogger,
                         gateway = gateway,

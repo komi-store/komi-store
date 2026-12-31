@@ -364,6 +364,10 @@ class UpdateCheckWorkerPhase2Test {
     ) : TweaksRepository by unsupported(TweaksRepository::class.java) {
         override fun getAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
 
+        override fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(autoUpdateEnabled)
+
+        override fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(false)
+
         override fun getInstallerType(): Flow<InstallerType> = flowOf(installerType)
     }
 

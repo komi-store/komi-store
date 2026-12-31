@@ -591,9 +591,8 @@ internal object WindowRegressionGuard {
         return forced == null && guardableSource && hasGuardTarget
     }
 
-    // Hook reserved for Phase 2 ReleaseWindow.kt wiring: when the backend cache window is younger
-    // than 24h for a GitHub app and predates the stored latest release or omits its stored asset,
-    // the caller performs a single direct GitHub query and passes that authoritative batch in.
+    // When the backend cache window is younger than 24h for a GitHub app and predates the stored
+    // latest release or omits its stored asset, perform one direct GitHub query and trust its answer.
     fun shouldDirectQueryGitHub(
         app: InstalledAppEntity,
         batch: ObservationBatch,
@@ -604,7 +603,8 @@ internal object WindowRegressionGuard {
             batch.sourceProfile.sourceKind == SourceKind.KOMI_BACKEND &&
                 app.sourceHost.isNullOrBlank()
         if (!isBackendGithub || isStoredReleaseAgedOut(app, nowMs)) return false
-        return regressesStored(app, batch, matched) || isStoredLatestAssetMissing(app, batch)
+        return windowPredatesStored(app, batch, batch.sourceProfile.idsAreMonotonic) ||
+            (matched == null && unmatchedBatchRegressesStored(app, batch, batch.sourceProfile.idsAreMonotonic))
     }
 
     fun isStoredReleaseAgedOut(
@@ -619,21 +619,29 @@ internal object WindowRegressionGuard {
         return nowMs - storedMs >= STORED_RELEASE_GUARD_TTL_MS
     }
 
+    private fun windowPredatesStored(
+        app: InstalledAppEntity,
+        batch: ObservationBatch,
+        idsAreMonotonic: Boolean,
+    ): Boolean =
+        unmatchedBatchRegressesStored(app, batch, idsAreMonotonic) ||
+            isStoredLatestAssetMissing(app, batch)
+
     private fun isStoredLatestAssetMissing(
         app: InstalledAppEntity,
         batch: ObservationBatch,
     ): Boolean {
-        val latestTag = app.latestVersion?.takeIf { it.isNotBlank() } ?: return false
-        val storedRelease = findStoredLatestRelease(app, batch, latestTag)
+        val storedRelease =
+            app.latestVersion
+                ?.takeIf { it.isNotBlank() }
+                ?.let { latestTag -> findStoredLatestRelease(app, batch, latestTag) }
+                ?: return false
         val storedAssetId = app.latestAssetId?.takeIf { it > 0L }
         val storedDigest = ArtifactDigest.canonical(app.latestAssetDigest)
         val storedName = app.latestAssetName?.takeIf { it.isNotBlank() }
         val hasAssetIdentity = storedAssetId != null || storedDigest != null || storedName != null
-        return when {
-            storedRelease == null -> true
-            !hasAssetIdentity -> false
-            else -> storedRelease.assets.none { matchesStoredAsset(it, storedAssetId, storedDigest, storedName) }
-        }
+        return hasAssetIdentity &&
+            storedRelease.assets.none { matchesStoredAsset(it, storedAssetId, storedDigest, storedName) }
     }
 
     fun regressesStored(
@@ -645,7 +653,8 @@ internal object WindowRegressionGuard {
         return if (matched == null) {
             unmatchedBatchRegressesStored(app, batch, idsAreMonotonic)
         } else {
-            matchedTargetRegressesStored(app, matched, idsAreMonotonic)
+            windowPredatesStored(app, batch, idsAreMonotonic) &&
+                matchedTargetRegressesStored(app, matched, idsAreMonotonic)
         }
     }
 

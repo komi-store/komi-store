@@ -124,6 +124,11 @@ class StarredPickerBackfillTest {
 
         override suspend fun isStarred(repoId: Long): Boolean = false
 
+        override suspend fun verifyStarred(
+            owner: String,
+            repo: String,
+        ): Boolean? = null
+
         override suspend fun setStarred(
             owner: String,
             repo: String,

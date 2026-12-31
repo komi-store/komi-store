@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
@@ -22,16 +21,16 @@ import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
+import zed.rainxch.details.presentation.model.WhatsNewError
 import zed.rainxch.details.presentation.model.WhatsNewReleaseUi
-import zed.rainxch.githubstore.core.presentation.res.Res
-import zed.rainxch.githubstore.core.presentation.res.failed_to_load
-import zed.rainxch.githubstore.core.presentation.res.no_release_notes
-import zed.rainxch.githubstore.core.presentation.res.translation_failed
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 
+@Suppress("TooManyFunctions")
 class DetailsWhatsNewViewModel(
     args: GithubStoreGraph.DetailsWhatsNewScreen,
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
+    private val externalScope: CoroutineScope? = null,
 ) : ViewModel() {
     private val repositoryId: Long = args.repositoryId
     private val owner: String = args.owner
@@ -45,6 +44,7 @@ class DetailsWhatsNewViewModel(
         sourceHost: String?,
         detailsRepository: DetailsRepository,
         translationRepository: TranslationRepository,
+        externalScope: CoroutineScope? = null,
     ) : this(
         args =
             GithubStoreGraph.DetailsWhatsNewScreen(
@@ -55,6 +55,7 @@ class DetailsWhatsNewViewModel(
             ),
         detailsRepository = detailsRepository,
         translationRepository = translationRepository,
+        externalScope = externalScope,
     )
 
     val sceneTicket: SceneTicket =
@@ -64,37 +65,35 @@ class DetailsWhatsNewViewModel(
         )
     private val sceneScope: CoroutineScope
         get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+    private val scope: CoroutineScope
+        get() = externalScope ?: sceneScope
+
     private val _state =
         MutableStateFlow(
-            DetailsWhatsNewState(deviceLanguageCode = translationRepository.getDeviceLanguageCode()),
+            DetailsWhatsNewState(deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode())),
         )
     val state = _state.asStateFlow()
 
     private var rawReleases: List<GithubRelease> = emptyList()
-    private var noReleaseNotes: String = ""
+    private val releaseTranslations = mutableMapOf<Long, TranslationState>()
+    private val releaseTranslationErrors = mutableMapOf<Long, WhatsNewError.TranslationFailed>()
+    private val translationJobs = mutableMapOf<Long, Job>()
     private var loadJob: Job? = null
-    private var translateJob: Job? = null
 
     init {
         retry()
     }
 
-    fun retry() {
-        loadJob?.cancel()
-        loadJob =
-            sceneScope.launchWhatsNewLoad(
-                repositoryId = repositoryId,
-                owner = owner,
-                repo = repo,
-                sourceHost = sourceHost,
-                detailsRepository = detailsRepository,
-                state = _state,
-                resolveNoReleaseNotes = {
-                    if (noReleaseNotes.isBlank()) noReleaseNotes = getString(Res.string.no_release_notes)
-                    noReleaseNotes
-                },
-                onReleasesLoaded = { rawReleases = it },
-            )
+    fun onAction(action: DetailsWhatsNewAction) {
+        when (action) {
+            DetailsWhatsNewAction.Retry -> retry()
+            is DetailsWhatsNewAction.TranslateRelease -> translate(action.releaseId, action.targetLanguageCode)
+            is DetailsWhatsNewAction.ToggleReleaseTranslation -> toggleTranslation(action.releaseId)
+            is DetailsWhatsNewAction.ClearReleaseTranslation -> clearTranslation(action.releaseId)
+            is DetailsWhatsNewAction.ShowLanguagePicker -> showLanguagePicker(action.releaseId)
+            DetailsWhatsNewAction.DismissLanguagePicker -> dismissLanguagePicker()
+            is DetailsWhatsNewAction.OnLanguageQueryChange -> onLanguageQueryChange(action.query)
+        }
     }
 
     fun onSceneEntered() {
@@ -102,7 +101,7 @@ class DetailsWhatsNewViewModel(
         val needsReload =
             rawReleases.isEmpty() &&
                 current.repoName.isEmpty() &&
-                current.errorMessage == null &&
+                current.loadError == null &&
                 loadJob?.isActive != true
         if (needsReload) {
             retry()
@@ -112,102 +111,115 @@ class DetailsWhatsNewViewModel(
     fun cancelExclusiveReads() {
         loadJob?.cancel()
         loadJob = null
-        translateJob?.cancel()
-        translateJob = null
-        _state.update { current ->
-            current.copy(
-                isLoading = false,
-                translation = current.translation.copy(isTranslating = false),
-            )
+        translationJobs.values.forEach { it.cancel() }
+        translationJobs.clear()
+        releaseTranslations.entries.forEach { (id, state) ->
+            if (state.isTranslating) {
+                releaseTranslations[id] = state.copy(isTranslating = false)
+            }
         }
+        _state.update { it.copy(isLoading = false) }
+        rebuild()
     }
 
-    fun translate(targetLanguageCode: String) {
-        val body = rawReleases.firstOrNull()?.description.orEmpty()
-        if (body.isBlank()) return
-        translateJob?.cancel()
+    private fun retry() {
+        translationJobs.values.forEach { it.cancel() }
+        translationJobs.clear()
+        releaseTranslations.clear()
+        releaseTranslationErrors.clear()
+        load()
+    }
+
+    private fun translate(
+        releaseId: Long,
+        targetLanguageCode: String,
+    ) {
+        val body =
+            rawReleases
+                .firstOrNull { it.id == releaseId }
+                ?.description
+                ?.takeIf { it.isNotBlank() }
+                ?: return
         val displayName = SupportedLanguages.all.firstOrNull { it.code == targetLanguageCode }?.displayName
-        _state.update {
-            it.copy(
-                translation =
-                    it.translation.copy(
-                        isTranslating = true,
-                        targetLanguageCode = targetLanguageCode,
-                        targetLanguageDisplayName = displayName,
-                        error = null,
-                    ),
+
+        translationJobs.remove(releaseId)?.cancel()
+        releaseTranslationErrors.remove(releaseId)
+        releaseTranslations[releaseId] =
+            (releaseTranslations[releaseId] ?: TranslationState()).copy(
+                isTranslating = true,
+                targetLanguageCode = targetLanguageCode,
+                targetLanguageDisplayName = displayName,
+                error = null,
             )
-        }
-        translateJob =
-            sceneScope.launch {
+        _state.update { it.copy(selectedTargetLanguageCode = targetLanguageCode) }
+        rebuild()
+
+        val job =
+            scope.launch {
                 try {
                     val result = translationRepository.translate(body, targetLanguageCode)
-                    _state.update {
-                        val updated =
-                            it.copy(
-                                translation =
-                                    it.translation.copy(
-                                        isTranslating = false,
-                                        translatedText = result.translatedText,
-                                        isShowingTranslation = true,
-                                        detectedSourceLanguage = result.detectedSourceLanguage,
-                                        error = null,
-                                    ),
-                            )
-                        updated.copy(releases = buildWhatsNewReleases(rawReleases, updated.translation, noReleaseNotes))
-                    }
+                    releaseTranslations[releaseId] =
+                        (releaseTranslations[releaseId] ?: TranslationState()).copy(
+                            isTranslating = false,
+                            translatedText = result.translatedText,
+                            isShowingTranslation = true,
+                            targetLanguageCode = targetLanguageCode,
+                            targetLanguageDisplayName = displayName,
+                            detectedSourceLanguage = result.detectedSourceLanguage,
+                            error = null,
+                        )
+                    releaseTranslationErrors.remove(releaseId)
+                    rebuild()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                    _state.update {
-                        it.copy(
-                            translation =
-                                it.translation.copy(
-                                    isTranslating = false,
-                                    error = getString(Res.string.translation_failed),
-                                ),
+                } catch (_: Throwable) {
+                    releaseTranslations[releaseId] =
+                        (releaseTranslations[releaseId] ?: TranslationState()).copy(
+                            isTranslating = false,
+                            error = null,
                         )
-                    }
+                    releaseTranslationErrors[releaseId] = WhatsNewError.TranslationFailed
+                    rebuild()
                 }
             }
+        translationJobs[releaseId] = job
     }
 
-    fun toggleTranslation() {
-        _state.update {
-            val updated =
-                it.copy(
-                    translation =
-                        it.translation.copy(
-                            isShowingTranslation = !it.translation.isShowingTranslation,
-                        ),
-                )
-            updated.copy(releases = buildWhatsNewReleases(rawReleases, updated.translation, noReleaseNotes))
-        }
+    private fun toggleTranslation(releaseId: Long) {
+        val current = releaseTranslations[releaseId] ?: return
+        if (current.translatedText == null) return
+        releaseTranslations[releaseId] = current.copy(isShowingTranslation = !current.isShowingTranslation)
+        rebuild()
     }
 
-    fun clearTranslation() {
-        translateJob?.cancel()
-        _state.update {
-            val updated = it.copy(translation = TranslationState())
-            updated.copy(releases = buildWhatsNewReleases(rawReleases, updated.translation, noReleaseNotes))
-        }
+    private fun clearTranslation(releaseId: Long) {
+        translationJobs.remove(releaseId)?.cancel()
+        releaseTranslations.remove(releaseId)
+        releaseTranslationErrors.remove(releaseId)
+        rebuild()
     }
 
-    fun showLanguagePicker() {
+    private fun showLanguagePicker(releaseId: Long) {
         _state.update {
             it.copy(
                 isLanguagePickerVisible = true,
+                languagePickerReleaseId = releaseId,
                 languagePickerQuery = "",
                 filteredLanguages = SupportedLanguages.all.toImmutableList(),
             )
         }
     }
 
-    fun dismissLanguagePicker() {
-        _state.update { it.copy(isLanguagePickerVisible = false) }
+    private fun dismissLanguagePicker() {
+        _state.update {
+            it.copy(
+                isLanguagePickerVisible = false,
+                languagePickerReleaseId = null,
+            )
+        }
     }
 
-    fun onLanguageQueryChange(query: String) {
+    private fun onLanguageQueryChange(query: String) {
         val filtered =
             if (query.isBlank()) {
                 SupportedLanguages.all
@@ -217,77 +229,72 @@ class DetailsWhatsNewViewModel(
                         it.code.contains(query, ignoreCase = true)
                 }
             }
-        _state.update { it.copy(languagePickerQuery = query, filteredLanguages = filtered.toImmutableList()) }
+        _state.update {
+            it.copy(
+                languagePickerQuery = query,
+                filteredLanguages = filtered.toImmutableList(),
+            )
+        }
+    }
+
+    private fun load() {
+        loadJob?.cancel()
+        loadJob =
+            scope.launch {
+                _state.update { it.copy(isLoading = true, loadError = null) }
+                try {
+                    val resolved =
+                        if (owner.isNotBlank() && repo.isNotBlank()) {
+                            detailsRepository.getRepositoryByOwnerAndName(owner, repo, sourceHost)
+                        } else {
+                            detailsRepository.getRepositoryById(repositoryId)
+                        }
+                    val releases =
+                        detailsRepository.getAllReleases(
+                            owner = resolved.owner.login,
+                            repo = resolved.name,
+                            defaultBranch = resolved.defaultBranch,
+                            sourceHost = sourceHost,
+                        )
+                    rawReleases = releases
+                    rebuild()
+                    _state.update { it.copy(isLoading = false, repoName = resolved.name, loadError = null) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    _state.update { it.copy(isLoading = false, loadError = WhatsNewError.LoadFailed) }
+                }
+            }
+    }
+
+    private fun rebuild() {
+        val releases =
+            rawReleases
+                .map { release ->
+                    val releaseTranslation = releaseTranslations[release.id] ?: TranslationState()
+                    val releaseError = releaseTranslationErrors[release.id]
+                    val originalBody = release.description?.takeIf { it.isNotBlank() }
+                    val translatedBody =
+                        releaseTranslation.translatedText
+                            ?.takeIf { releaseTranslation.isShowingTranslation }
+                    WhatsNewReleaseUi(
+                        id = release.id,
+                        tagName = release.tagName,
+                        publishedDate = formatIsoDateOrRaw(release.publishedAt),
+                        body = translatedBody ?: originalBody,
+                        hasNotes = originalBody != null,
+                        translation = releaseTranslation,
+                        translationError = releaseError,
+                    )
+                }.toImmutableList()
+
+        _state.update { it.copy(releases = releases) }
     }
 
     override fun onCleared() {
         super.onCleared()
         loadJob?.cancel()
-        translateJob?.cancel()
+        translationJobs.values.forEach { it.cancel() }
+        translationJobs.clear()
     }
 }
-
-@Suppress("LongParameterList")
-private fun CoroutineScope.launchWhatsNewLoad(
-    repositoryId: Long,
-    owner: String,
-    repo: String,
-    sourceHost: String?,
-    detailsRepository: DetailsRepository,
-    state: MutableStateFlow<DetailsWhatsNewState>,
-    resolveNoReleaseNotes: suspend () -> String,
-    onReleasesLoaded: (List<GithubRelease>) -> Unit,
-): Job =
-    launch {
-        state.update { it.copy(isLoading = true, errorMessage = null) }
-        val emptyNotesLabel = resolveNoReleaseNotes()
-        try {
-            val resolved =
-                if (owner.isNotBlank() && repo.isNotBlank()) {
-                    detailsRepository.getRepositoryByOwnerAndName(owner, repo, sourceHost)
-                } else {
-                    detailsRepository.getRepositoryById(repositoryId)
-                }
-            val releases =
-                detailsRepository.getAllReleases(
-                    owner = resolved.owner.login,
-                    repo = resolved.name,
-                    defaultBranch = resolved.defaultBranch,
-                    sourceHost = sourceHost,
-                )
-            onReleasesLoaded(releases)
-            state.update {
-                it.copy(
-                    isLoading = false,
-                    repoName = resolved.name,
-                    releases = buildWhatsNewReleases(releases, it.translation, emptyNotesLabel),
-                )
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            state.update { it.copy(isLoading = false, errorMessage = getString(Res.string.failed_to_load)) }
-        }
-    }
-
-private fun buildWhatsNewReleases(
-    rawReleases: List<GithubRelease>,
-    translation: TranslationState,
-    noReleaseNotes: String,
-) = rawReleases
-    .mapIndexed { index, release ->
-        val isLatest = index == 0
-        val translated =
-            translation.translatedText
-                ?.takeIf { isLatest && translation.isShowingTranslation }
-        val body =
-            translated
-                ?: release.description?.takeIf { it.isNotBlank() }
-                ?: noReleaseNotes
-        WhatsNewReleaseUi(
-            id = release.id,
-            tagName = release.tagName,
-            publishedDate = formatIsoDateOrRaw(release.publishedAt),
-            body = body,
-        )
-    }.toImmutableList()

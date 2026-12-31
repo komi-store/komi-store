@@ -1,68 +1,62 @@
 package zed.rainxch.core.data.repository
 
 import co.touchlab.kermit.Logger
+import eu.anifantakis.lib.ksafe.KSafe
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GitHubStarredResponse
 import zed.rainxch.core.data.dto.GitHubStarredResponseWithTimestamp
 import zed.rainxch.core.data.dto.parseStarredPage
 import zed.rainxch.core.data.local.db.dao.InstalledAppDao
 import zed.rainxch.core.data.local.db.dao.StarredRepoDao
-import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
 import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toEntity
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.BackgroundRequest
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.gitHubJson
-import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.data.secure.safeDelete
+import zed.rainxch.core.data.secure.safeGet
+import zed.rainxch.core.data.secure.safePut
 import zed.rainxch.core.domain.model.error.RateLimitException
-import zed.rainxch.core.domain.model.error.RateLimitInfo
+import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.repository.StarredPage
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
-import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.TaskDemand
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.Instant
 import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 class StarredRepositoryImpl(
     private val starredRepoDao: StarredRepoDao,
     private val installedAppsDao: InstalledAppDao,
@@ -73,6 +67,7 @@ class StarredRepositoryImpl(
     private val tokenStore: TokenStore? = null,
     private val httpClientOverride: HttpClient? = null,
     private val validationScope: CoroutineScope? = null,
+    private val ksafe: KSafe? = null,
 ) : StarredRepository {
     private val httpClient: HttpClient
         get() =
@@ -81,16 +76,39 @@ class StarredRepositoryImpl(
 
     private val networkRunner = GatewayNetworkRunner(gateway)
     private val ownedValidationScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
-    private val releaseValidationInFlight = MutableStateFlow(0)
+    private val releaseValidator =
+        StarredReleaseValidator(
+            starredRepoDao = starredRepoDao,
+            platform = platform,
+            backendApiClient = backendApiClient,
+            networkRunner = networkRunner,
+            httpClientProvider = { httpClient },
+            scopeProvider = { validationScope ?: ownedValidationScope },
+        )
     private val streamingRoundLock = Mutex()
     private val streamingSeenRepoIds = mutableSetOf<Long>()
     private var streamingRoundActive = false
+    private var streamingExpectedNextPage = 1
+    private var currentRoundGeneration = 0L
+    private var streamingRoundGeneration = 0L
+    private var backgroundWalkJob: Job? = null
+
+    @Volatile
+    private var lastFullSyncAtMs: Long? = null
+
+    private val userCursorLock = Mutex()
+    private var lastUserCursorKey: String? = null
+    private val userCursorsByPage = mutableMapOf<Int, String?>()
 
     companion object {
         private const val OWNER = "StarredRepository"
         private const val SYNC_THRESHOLD_MS = 24 * 60 * 60 * 1000L
         private const val STARRED_MEDIA_TYPE = "application/vnd.github.star+json"
         private const val STARRED_PAGE_SIZE = 50
+        private const val STARRED_PAGE_TIMEOUT_MS = 30_000L
+        private const val DELETE_BATCH_SIZE = 500
+        private const val K_FULL_SYNC_AT_MS = "starred_full_sync_completed_at_ms"
+        private const val HTTP_UNAUTHORIZED = 401
     }
 
     override fun getAllStarred(): Flow<List<StarredRepoModel>> =
@@ -99,6 +117,21 @@ class StarredRepositoryImpl(
             .map { it.map { entity -> entity.toDomain() } }
 
     override suspend fun isStarred(repoId: Long): Boolean = starredRepoDao.isStarred(repoId)
+
+    override suspend fun verifyStarred(
+        owner: String,
+        repo: String,
+    ): Boolean? =
+        withContext(Dispatchers.IO + BackgroundRequest()) {
+            try {
+                starStateOf(httpClient.get("/user/starred/$owner/$repo").status)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Failed to verify star state for $owner/$repo" }
+                null
+            }
+        }
 
     override suspend fun setStarred(
         owner: String,
@@ -129,7 +162,7 @@ class StarredRepositoryImpl(
                                 Result.success(Unit)
                             }
 
-                            response.status.value == 401 -> {
+                            response.status.value == HTTP_UNAUTHORIZED -> {
                                 Result.failure(Exception("Authentication required. Please sign in with GitHub."))
                             }
 
@@ -186,14 +219,24 @@ class StarredRepositoryImpl(
                 }
                 val signedIn = isSignedIn()
                 val allRepos = mutableListOf<StarredRepoModel>()
+                var cursor: String? = null
                 var page = 1
                 while (true) {
-                    val payload =
-                        fetchUserPage(sanitized, page, signedIn).getOrElse {
+                    val fetched =
+                        fetchUserStarredGraphQlPage(
+                            httpClient = httpClient,
+                            networkRunner = networkRunner,
+                            installedAppsDao = installedAppsDao,
+                            username = sanitized,
+                            cursor = cursor,
+                            page = page,
+                            signedIn = signedIn,
+                        ).getOrElse {
                             return@withContext Result.failure(it)
                         }
-                    allRepos.addAll(payload.repositories)
-                    if (!payload.hasMore) break
+                    allRepos.addAll(fetched.repositories)
+                    if (!fetched.hasMore || fetched.nextCursor == null || fetched.nextCursor == cursor) break
+                    cursor = fetched.nextCursor
                     page++
                 }
                 Result.success(allRepos)
@@ -212,39 +255,88 @@ class StarredRepositoryImpl(
         page: Int,
     ): Result<StarredPage> =
         withContext(Dispatchers.IO) {
-            try {
-                val sanitized = username.trim().trimStart('@')
-                if (sanitized.isEmpty()) {
-                    return@withContext Result.failure(IllegalArgumentException("Username is empty"))
-                }
-                val pageToLoad = page.coerceAtLeast(1)
-                val payload =
-                    fetchUserPage(sanitized, pageToLoad, isSignedIn()).getOrElse {
-                        return@withContext Result.failure(it)
-                    }
-                Result.success(
-                    StarredPage(
-                        page = payload.page,
-                        repositories = payload.repositories,
-                        hasMore = payload.hasMore,
-                    ),
-                )
-            } catch (e: RateLimitException) {
-                Result.failure(e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(e) { "Failed to fetch starred page for username" }
-                Result.failure(e)
+            val sanitized = username.trim().trimStart('@')
+            if (sanitized.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Username is empty"))
             }
+            val pageToLoad = page.coerceAtLeast(1)
+            val cursor =
+                userCursorLock.withLock {
+                    if (pageToLoad == 1 || lastUserCursorKey != sanitized.lowercase()) {
+                        lastUserCursorKey = sanitized.lowercase()
+                        userCursorsByPage.clear()
+                        null
+                    } else {
+                        userCursorsByPage[pageToLoad]
+                    }
+                }
+            val result = fetchStarredPageByCursorForUsername(sanitized, cursor, pageToLoad)
+            result.onSuccess { fetched ->
+                userCursorLock.withLock {
+                    if (lastUserCursorKey == sanitized.lowercase() && fetched.nextCursor != null) {
+                        userCursorsByPage[pageToLoad + 1] = fetched.nextCursor
+                    }
+                }
+            }
+            result
         }
 
-    override suspend fun getLastSyncTime(): Long? = starredRepoDao.getLastSyncTime()
+    override suspend fun fetchStarredPageByCursorForUsername(
+        username: String,
+        cursor: String?,
+        page: Int,
+    ): Result<StarredPage> =
+        withContext(Dispatchers.IO) {
+            val sanitized = username.trim().trimStart('@')
+            if (sanitized.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Username is empty"))
+            }
+            fetchUserStarredGraphQlPage(
+                httpClient = httpClient,
+                networkRunner = networkRunner,
+                installedAppsDao = installedAppsDao,
+                username = sanitized,
+                cursor = cursor,
+                page = page.coerceAtLeast(1),
+                signedIn = isSignedIn(),
+            )
+        }
+
+    override suspend fun getLastSyncTime(): Long? {
+        val cached =
+            lastFullSyncAtMs
+                ?: ksafe
+                    ?.let { store ->
+                        try {
+                            store.safeGet<Long?>(K_FULL_SYNC_AT_MS, null)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }?.takeIf { it > 0L }
+                    ?.also { lastFullSyncAtMs = it }
+        return cached ?: starredRepoDao.getLastSyncTime()
+    }
 
     override suspend fun needsSync(): Boolean {
         val lastSync = getLastSyncTime() ?: return true
         val now = Clock.System.now().toEpochMilliseconds()
         return (now - lastSync) > SYNC_THRESHOLD_MS
+    }
+
+    suspend fun clearAll() {
+        starredRepoDao.clearAll()
+        lastFullSyncAtMs = null
+        ksafe?.let { store ->
+            try {
+                store.safeDelete(K_FULL_SYNC_AT_MS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Unit
+            }
+        }
     }
 
     override suspend fun syncStarredRepos(forceRefresh: Boolean): Result<Unit> =
@@ -266,10 +358,8 @@ class StarredRepositoryImpl(
                     if (!payload.hasMore) break
                     page++
                 }
-
-                // Keep the streaming rows written by each page; only prune rows that are no
-                // longer starred once the full compatibility sync has seen every page.
                 pruneStarredNotIn(seenRepoIds)
+                recordFullSyncCompleted(Clock.System.now().toEpochMilliseconds())
                 Result.success(Unit)
             } catch (e: RateLimitException) {
                 Result.failure(e)
@@ -281,11 +371,117 @@ class StarredRepositoryImpl(
             }
         }
 
+    override fun startBackgroundFullSync() {
+        val scope = validationScope ?: ownedValidationScope
+        scope.launch {
+            streamingRoundLock.withLock {
+                if (!streamingRoundActive || streamingExpectedNextPage < 2) return@launch
+                if (backgroundWalkJob?.isActive == true && streamingRoundGeneration == currentRoundGeneration) {
+                    return@launch
+                }
+                backgroundWalkJob?.cancel()
+                val targetGen = streamingRoundGeneration
+                val startPage = streamingExpectedNextPage
+                backgroundWalkJob =
+                    scope.launch {
+                        runBackgroundWalk(startPage, targetGen)
+                    }
+            }
+        }
+    }
+
+    override suspend fun probeHasInstallableRelease(
+        owner: String,
+        repo: String,
+    ): Boolean? =
+        withContext(Dispatchers.IO + BackgroundRequest()) {
+            try {
+                val signedIn = isSignedIn()
+                val release =
+                    checkStarredRepoValidAssets(
+                        owner = owner,
+                        repo = repo,
+                        signedIn = signedIn,
+                        networkRunner = networkRunner,
+                        backendApiClient = backendApiClient,
+                        httpClient = httpClient,
+                        matcher = { assetName -> matchesStarredPlatformAsset(platform, assetName) },
+                    )
+                release != null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GatewayAccessDeniedException) {
+                Logger.w(e) { "Starred probe denied for $owner/$repo (${e.notice})" }
+                null
+            } catch (e: RateLimitException) {
+                Logger.w(e) { "Starred probe rate limited for $owner/$repo" }
+                null
+            } catch (e: Exception) {
+                Logger.w(e) { "Starred probe failed for $owner/$repo" }
+                null
+            }
+        }
+
+    internal suspend fun awaitReleaseValidation() {
+        releaseValidator.awaitIdle()
+    }
+
+    private suspend fun runBackgroundWalk(
+        startPage: Int,
+        roundGeneration: Long,
+    ) {
+        val signedIn = isSignedIn()
+        var page = startPage
+        var keepWalking = true
+        while (keepWalking) {
+            val stillCurrent =
+                streamingRoundLock.withLock {
+                    streamingRoundActive && streamingRoundGeneration == roundGeneration
+                }
+            if (!stillCurrent) {
+                keepWalking = false
+            } else {
+                val payload =
+                    fetchSelfPage(
+                        page = page,
+                        forceRefresh = false,
+                        signedIn = signedIn,
+                        expectedRoundGeneration = roundGeneration,
+                    ).getOrElse {
+                        Logger.w(it) { "Background starred walk stopped on page $page" }
+                        keepWalking = false
+                        null
+                    }
+                if (payload == null || !payload.hasMore) {
+                    keepWalking = false
+                } else {
+                    page += 1
+                }
+            }
+        }
+    }
+
     private suspend fun fetchSelfPage(
         page: Int,
         forceRefresh: Boolean,
         signedIn: Boolean,
+        expectedRoundGeneration: Long? = null,
     ): Result<StarredPagePayload> {
+        val assignedRound =
+            if (page == 1) {
+                streamingRoundLock.withLock {
+                    backgroundWalkJob?.cancel()
+                    backgroundWalkJob = null
+                    currentRoundGeneration += 1L
+                    streamingRoundGeneration = currentRoundGeneration
+                    streamingSeenRepoIds.clear()
+                    streamingRoundActive = true
+                    streamingExpectedNextPage = 1
+                    currentRoundGeneration
+                }
+            } else {
+                expectedRoundGeneration
+            }
         val rawResult =
             fetchStarredPageRows(
                 path = "/user/starred",
@@ -294,10 +490,19 @@ class StarredRepositoryImpl(
                 userInitiated = forceRefresh && page == 1,
                 signedIn = signedIn,
             )
-        val raw = rawResult.getOrElse { return Result.failure(it) }
+        val raw =
+            rawResult.getOrElse { error ->
+                val mapped =
+                    if (error is HttpStatusException && error.statusCode == HttpStatusCode.NotFound.value) {
+                        UserNotFoundException()
+                    } else {
+                        error
+                    }
+                return Result.failure(mapped)
+            }
         val payload = persistSelfPage(page, raw, signedIn)
         payload.onSuccess { pagePayload ->
-            recordStreamingPage(page, pagePayload.repoIds, pagePayload.hasMore)
+            recordStreamingPage(page, pagePayload.repoIds, pagePayload.hasMore, assignedRound)
         }
         return payload
     }
@@ -306,18 +511,43 @@ class StarredRepositoryImpl(
         page: Int,
         repoIds: List<Long>,
         hasMore: Boolean,
+        roundGeneration: Long? = null,
     ) {
+        var completedFullRound = false
         streamingRoundLock.withLock {
-            if (page == 1) {
-                streamingSeenRepoIds.clear()
-                streamingRoundActive = true
+            if (roundGeneration != null && roundGeneration != streamingRoundGeneration) {
+                return@withLock
             }
-            if (!streamingRoundActive) return@withLock
+            if (!streamingRoundActive || page != streamingExpectedNextPage) {
+                if (roundGeneration == null) {
+                    streamingRoundActive = false
+                    streamingSeenRepoIds.clear()
+                }
+                return@withLock
+            }
             streamingSeenRepoIds.addAll(repoIds)
+            streamingExpectedNextPage = page + 1
             if (!hasMore) {
                 pruneStarredNotIn(streamingSeenRepoIds)
                 streamingSeenRepoIds.clear()
                 streamingRoundActive = false
+                completedFullRound = true
+            }
+        }
+        if (completedFullRound) {
+            recordFullSyncCompleted(Clock.System.now().toEpochMilliseconds())
+        }
+    }
+
+    private suspend fun recordFullSyncCompleted(timestamp: Long) {
+        lastFullSyncAtMs = timestamp
+        ksafe?.let { store ->
+            try {
+                store.safePut(K_FULL_SYNC_AT_MS, timestamp)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Unit
             }
         }
     }
@@ -337,32 +567,6 @@ class StarredRepositoryImpl(
         staleIds.chunked(DELETE_BATCH_SIZE).forEach { batch ->
             starredRepoDao.deleteStarredByIds(batch)
         }
-    }
-
-    private suspend fun fetchUserPage(
-        username: String,
-        page: Int,
-        signedIn: Boolean,
-    ): Result<StarredPagePayload> {
-        val rawResult =
-            fetchStarredPageRows(
-                path = "/users/$username/starred",
-                operationId = "starred-user:$username:$page",
-                page = page,
-                userInitiated = false,
-                signedIn = signedIn,
-            )
-        val raw = rawResult.getOrElse { return Result.failure(it) }
-        val now = Clock.System.now().toEpochMilliseconds()
-        val repositories = raw.map { wrapped -> buildUserRepository(wrapped, now) }
-        return Result.success(
-            StarredPagePayload(
-                page = page,
-                repositories = repositories,
-                hasMore = raw.size >= STARRED_PAGE_SIZE,
-                repoIds = repositories.map { it.repoId },
-            ),
-        )
     }
 
     @Suppress("LongParameterList")
@@ -388,6 +592,10 @@ class StarredRepositoryImpl(
                             header(HttpHeaders.Accept, STARRED_MEDIA_TYPE)
                             parameter("per_page", STARRED_PAGE_SIZE)
                             parameter("page", page)
+                            timeout {
+                                requestTimeoutMillis = STARRED_PAGE_TIMEOUT_MS
+                                socketTimeoutMillis = STARRED_PAGE_TIMEOUT_MS
+                            }
                         }
                     },
                     decode = { response ->
@@ -432,31 +640,24 @@ class StarredRepositoryImpl(
         for (wrapped in raw) {
             val repo = wrapped.repo
             val existing = existingById[repo.id]
-            val repoUpdatedAt =
-                repo.updatedAt.toEpochMillisecondsOrNull() ?: repo.pushedAt.toEpochMillisecondsOrNull()
-            val cacheReusable =
-                existing != null && (repoUpdatedAt == null || repoUpdatedAt <= existing.lastSyncedAt)
-            val hasCachedRelease =
-                existing != null && (existing.latestVersion != null || existing.latestReleaseUrl != null)
-            val reuseCached = cacheReusable && hasCachedRelease
+            // Publishing a GitHub release does not bump repo.updated_at, so never skip release
+            // validation based on updated_at; preserve existing release metadata until refreshed.
             val model =
                 buildStarredRepository(
                     wrapped = wrapped,
                     installedApps = installedAppsDao.getAppsByRepoId(repo.id),
-                    latestVersion = if (cacheReusable) existing.latestVersion else null,
-                    latestReleaseUrl = if (cacheReusable) existing.latestReleaseUrl else null,
+                    latestVersion = existing?.latestVersion,
+                    latestReleaseUrl = existing?.latestReleaseUrl,
                     addedAt = existing?.addedAt ?: now,
                     now = now,
                 )
             repositories += model
-            if (!reuseCached) {
-                validationTargets += repo
-            }
+            validationTargets += repo
         }
         if (repositories.isNotEmpty()) {
             starredRepoDao.insertAllStarred(repositories.map { it.toEntity() })
         }
-        scheduleReleaseValidation(validationTargets, signedIn)
+        releaseValidator.schedule(validationTargets, signedIn)
         return Result.success(
             StarredPagePayload(
                 page = page,
@@ -467,104 +668,6 @@ class StarredRepositoryImpl(
         )
     }
 
-    private suspend fun buildUserRepository(
-        wrapped: GitHubStarredResponseWithTimestamp,
-        now: Long,
-    ): StarredRepoModel =
-        buildStarredRepository(
-            wrapped = wrapped,
-            installedApps = installedAppsDao.getAppsByRepoId(wrapped.repo.id),
-            latestVersion = null,
-            latestReleaseUrl = null,
-            addedAt = now,
-            now = now,
-        )
-
-    private fun scheduleReleaseValidation(
-        targets: List<GitHubStarredResponse>,
-        signedIn: Boolean,
-    ) {
-        if (targets.isEmpty()) return
-        val scope = validationScope ?: ownedValidationScope
-        releaseValidationInFlight.update { it + 1 }
-        scope.launch {
-            try {
-                validateReleaseBatch(targets, signedIn)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: GatewayAccessDeniedException) {
-                Logger.w(e) { "Starred release validation stopped (${e.notice})" }
-            } catch (e: Exception) {
-                Logger.w(e) { "Starred release validation failed" }
-            } finally {
-                releaseValidationInFlight.update { it - 1 }
-            }
-        }
-    }
-
-    internal suspend fun awaitReleaseValidation() {
-        releaseValidationInFlight.first { it == 0 }
-    }
-
-    private suspend fun validateReleaseBatch(
-        targets: List<GitHubStarredResponse>,
-        signedIn: Boolean,
-    ) {
-        val semaphore = Semaphore(networkRunner.batchConcurrencyCap())
-        val aborted = AtomicBoolean(false)
-        coroutineScope {
-            targets
-                .map { repo ->
-                    async {
-                        semaphore.withPermit {
-                            if (aborted.get()) return@withPermit
-                            try {
-                                validateRelease(repo, signedIn)
-                            } catch (e: CancellationException) {
-                                aborted.set(true)
-                                throw e
-                            } catch (e: GatewayAccessDeniedException) {
-                                if (e.notice == GatewayAccessNotice.AuthRequired) {
-                                    aborted.set(true)
-                                }
-                                throw e
-                            }
-                        }
-                    }
-                }.awaitAll()
-        }
-    }
-
-    private suspend fun validateRelease(
-        repo: GitHubStarredResponse,
-        signedIn: Boolean,
-    ) {
-        val release =
-            try {
-                checkForValidAssets(repo.owner.login, repo.name, signedIn)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: GatewayAccessDeniedException) {
-                if (e.notice == GatewayAccessNotice.AuthRequired) throw e
-                Logger.w(e) { "Starred release validation denied for ${repo.owner.login}/${repo.name}" }
-                null
-            } catch (e: RateLimitException) {
-                Logger.w(e) { "Starred release validation rate limited for ${repo.owner.login}/${repo.name}" }
-                null
-            } catch (e: Exception) {
-                Logger.w(e) { "Failed to validate starred release for ${repo.owner.login}/${repo.name}" }
-                null
-            }
-        if (release != null) {
-            starredRepoDao.updateLatestVersion(
-                repoId = repo.id,
-                version = release.version,
-                releaseUrl = release.url,
-                timestamp = Clock.System.now().toEpochMilliseconds(),
-            )
-        }
-    }
-
     private suspend fun isSignedIn(): Boolean =
         try {
             tokenStore?.currentToken()?.accessToken?.isNotBlank() == true
@@ -573,197 +676,4 @@ class StarredRepositoryImpl(
         } catch (_: Exception) {
             false
         }
-
-    private fun matchesPlatform(assetName: String): Boolean {
-        val name = assetName.lowercase()
-        return when (platform) {
-            Platform.ANDROID -> {
-                name.endsWith(".apk")
-            }
-
-            Platform.WINDOWS -> {
-                name.endsWith(".msi") || name.endsWith(".exe")
-            }
-
-            Platform.MACOS -> {
-                name.endsWith(".dmg") || name.endsWith(".pkg")
-            }
-
-            Platform.LINUX -> {
-                name.endsWith(".appimage") || name.endsWith(".deb") ||
-                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
-            }
-        }
-    }
-
-    private suspend fun checkForValidAssets(
-        owner: String,
-        repo: String,
-        signedIn: Boolean,
-        matcher: (String) -> Boolean = ::matchesPlatform,
-    ): StableReleaseInfo? {
-        val backendResult =
-            networkRunner.runBackendResult(
-                owner = OWNER,
-                operationId = "starred-rel:$owner/$repo",
-                source = NetworkSource.Browse,
-                trafficClass = NetworkTrafficClass.BatchScan,
-                demand = TaskDemand.SpareCapacityOnly,
-                userInitiated = false,
-                hasNextHop = signedIn,
-            ) {
-                backendApiClient.getReleases(owner, repo, perPage = 10)
-            }
-        if (backendResult.isSuccess) {
-            return pickValidStableFromBackend(backendResult.getOrThrow(), matcher)
-        }
-        val backendError = backendResult.exceptionOrNull()
-        val canFallback =
-            backendError == null || shouldFallbackToGithubOrRethrow(backendError, signedIn)
-        return if (canFallback) {
-            checkForValidAssetsFromGithub(owner, repo, signedIn, matcher)
-        } else {
-            null
-        }
-    }
-
-    private suspend fun checkForValidAssetsFromGithub(
-        owner: String,
-        repo: String,
-        signedIn: Boolean,
-        matcher: (String) -> Boolean,
-    ): StableReleaseInfo? =
-        try {
-            val allReleases =
-                networkRunner.runGithubHttp(
-                    owner = OWNER,
-                    operationId = "starred-rel-gh:$owner/$repo",
-                    source = NetworkSource.Browse,
-                    trafficClass = NetworkTrafficClass.BatchScan,
-                    demand = TaskDemand.SpareCapacityOnly,
-                    userInitiated = false,
-                    isSignedInOverride = signedIn,
-                    request = {
-                        httpClient.get("/repos/$owner/$repo/releases") {
-                            header("Accept", "application/vnd.github.v3+json")
-                            parameter("per_page", 10)
-                        }
-                    },
-                    decode = { response ->
-                        if (!response.status.isSuccess()) null else response.body<List<GithubReleaseNetworkModel>>()
-                    },
-                )
-            val stableRelease = allReleases?.firstOrNull { it.draft != true && it.prerelease != true }
-            val hasMatch = stableRelease != null && stableRelease.assets.any { asset -> matcher(asset.name) }
-            if (hasMatch) {
-                StableReleaseInfo(version = stableRelease.tagName, url = stableRelease.htmlUrl)
-            } else {
-                null
-            }
-        } catch (e: GatewayAccessDeniedException) {
-            throw e
-        } catch (e: RateLimitException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e) { "Failed to check valid assets for $owner/$repo" }
-            null
-        }
-}
-
-@Serializable
-private data class GithubReleaseNetworkModel(
-    val assets: List<AssetNetworkModel>,
-    val draft: Boolean? = null,
-    val prerelease: Boolean? = null,
-    @SerialName("tag_name") val tagName: String? = null,
-    @SerialName("html_url") val htmlUrl: String? = null,
-    @SerialName("published_at") val publishedAt: String? = null,
-)
-
-@Serializable
-private data class AssetNetworkModel(
-    val name: String,
-)
-
-@Suppress("LongParameterList")
-private fun buildStarredRepository(
-    wrapped: GitHubStarredResponseWithTimestamp,
-    installedApps: List<InstalledAppEntity>,
-    latestVersion: String?,
-    latestReleaseUrl: String?,
-    addedAt: Long,
-    now: Long,
-): StarredRepoModel {
-    val repo = wrapped.repo
-    val firstInstalled = installedApps.firstOrNull { !it.isPendingInstall }
-    return StarredRepoModel(
-        repoId = repo.id,
-        repoName = repo.name,
-        repoOwner = repo.owner.login,
-        repoOwnerAvatarUrl = repo.owner.avatarUrl,
-        repoDescription = repo.description,
-        primaryLanguage = repo.language,
-        repoUrl = repo.htmlUrl,
-        stargazersCount = repo.stargazersCount,
-        forksCount = repo.forksCount,
-        openIssuesCount = repo.openIssuesCount,
-        isInstalled = firstInstalled != null,
-        installedPackageName = firstInstalled?.packageName,
-        latestVersion = latestVersion,
-        latestReleaseUrl = latestReleaseUrl,
-        starredAt = wrapped.starredAt.toEpochMillisecondsOrNull(),
-        addedAt = addedAt,
-        lastSyncedAt = now,
-    )
-}
-
-private data class StarredPagePayload(
-    val page: Int,
-    val repositories: List<StarredRepoModel>,
-    val hasMore: Boolean,
-    val repoIds: List<Long>,
-)
-
-private data class StableReleaseInfo(
-    val version: String?,
-    val url: String?,
-)
-
-private const val DELETE_BATCH_SIZE = 500
-
-private fun HttpStatusException.toRateLimitException(): RateLimitException =
-    RateLimitException(
-        rateLimitInfo =
-            RateLimitInfo(
-                limit = limit ?: 0,
-                remaining = remaining ?: 0,
-                resetTimestamp = resetEpochSeconds ?: 0L,
-                resource = "starred",
-                retryAfterSeconds = retryAfterSeconds,
-                serverDateHeader = httpDateHeader,
-                retryAfterHeader = retryAfterHeader,
-            ),
-    )
-
-private fun pickValidStableFromBackend(
-    releases: List<zed.rainxch.core.data.dto.ReleaseNetwork>,
-    matcher: (String) -> Boolean,
-): StableReleaseInfo? {
-    val stable = releases.firstOrNull { it.draft != true && it.prerelease != true }
-    val hasMatch = stable != null && stable.assets.any { asset -> matcher(asset.name) }
-    return if (hasMatch) StableReleaseInfo(version = stable.tagName, url = stable.htmlUrl) else null
-}
-
-// A malformed starred_at would otherwise cancel the sync's coroutineScope; it costs only the
-// entry's ordering hint.
-internal fun String?.toEpochMillisecondsOrNull(): Long? {
-    val raw = this ?: return null
-    return try {
-        Instant.parse(raw).toEpochMilliseconds()
-    } catch (e: IllegalArgumentException) {
-        Logger.w(e) { "Unparsable starred_at '$raw'; treating the entry as oldest" }
-        null
-    }
 }

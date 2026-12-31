@@ -45,6 +45,7 @@ import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -83,6 +84,7 @@ class FeedViewModel(
     private var nextPage = 1
     private var hasMore = false
     private var isOffline = false
+    private var scrollToTopOnReload = false
     private var selectedPlatform = detectedPlatform()
     private var selectedCategory = FeedCategory.All
 
@@ -196,6 +198,10 @@ class FeedViewModel(
                 }
             }
 
+            is FeedAction.OnReposVisible -> {
+                viewModelScope.launch { feedRepository.markShown(action.repoIds) }
+            }
+
             is FeedAction.OnMarkAsSeen -> {
                 sceneScope.launch {
                     val repo = action.repo
@@ -270,61 +276,75 @@ class FeedViewModel(
         if (!replace) _state.update { it.copy(isLoadingMore = true) }
 
         feedRepository.getFeed(selectedPlatform, page, forceRefresh).fold(
-            onSuccess = { feedPage ->
-                feedRepos =
-                    if (replace) {
-                        feedPage.items
-                    } else {
-                        val existing = feedRepos.mapTo(HashSet()) { it.id }
-                        feedRepos + feedPage.items.filter { it.id !in existing }
-                    }
-                nextPage = feedPage.page + 1
-                hasMore = feedPage.hasMore
-                isOffline = feedPage.isOffline
-                hasCompletedInitialLoad = true
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isLoadingMore = false,
-                        errorMessage = null,
-                        accessNotice = null,
-                    )
-                }
-                rebuild()
-            },
-            onFailure = { error ->
-                if (error is CancellationException) throw error
-                if (error is GatewayAccessDeniedException) {
-                    logger.warn("Feed blocked by gateway (page $page): ${error.failureCode.wireName}")
-                    accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            isLoadingMore = false,
-                            errorMessage = null,
-                            accessNotice = error.notice,
-                        )
-                    }
-                    return@fold
-                }
-                logger.error("Feed load failed (page $page): ${error.message}")
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isLoadingMore = false,
-                        errorMessage =
-                            if (feedRepos.isEmpty()) {
-                                error.message ?: getString(Res.string.feed_failed_to_load)
-                            } else {
-                                it.errorMessage
-                            },
-                    )
-                }
-            },
+            onSuccess = { feedPage -> handleFeedLoadSuccess(feedPage, replace) },
+            onFailure = { error -> handleFeedLoadFailure(error, page) },
         )
+    }
+
+    private suspend fun handleFeedLoadSuccess(
+        feedPage: zed.rainxch.feed.domain.model.FeedPage,
+        replace: Boolean,
+    ) {
+        feedRepos =
+            if (replace) {
+                feedPage.items
+            } else {
+                val existing = feedRepos.mapTo(HashSet()) { it.id }
+                feedRepos + feedPage.items.filter { it.id !in existing }
+            }
+        nextPage = feedPage.page + 1
+        hasMore = feedPage.hasMore
+        isOffline = feedPage.isOffline
+        hasCompletedInitialLoad = true
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+                errorMessage = null,
+                accessNotice = null,
+            )
+        }
+        rebuild()
+        if (replace && scrollToTopOnReload) {
+            scrollToTopOnReload = false
+            _events.send(FeedEvent.OnScrollToTop)
+        }
+    }
+
+    private suspend fun handleFeedLoadFailure(
+        error: Throwable,
+        page: Int,
+    ) {
+        if (error is CancellationException) throw error
+        if (error is GatewayAccessDeniedException) {
+            logger.warn("Feed blocked by gateway (page $page): ${error.failureCode.wireName}")
+            accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    isLoadingMore = false,
+                    errorMessage = null,
+                    accessNotice = error.notice,
+                )
+            }
+            return
+        }
+        logger.error("Feed load failed (page $page): ${error.message}")
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+                errorMessage =
+                    if (feedRepos.isEmpty()) {
+                        error.toLoadErrorMessage(Res.string.feed_failed_to_load)
+                    } else {
+                        it.errorMessage
+                    },
+            )
+        }
     }
 
     private fun rebuild() {
@@ -360,10 +380,14 @@ class FeedViewModel(
         sceneScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
+                    // hasMore too, or a failed load would make the empty list ask for more without end.
+                    feedRepos = emptyList()
+                    hasMore = false
+                    rebuild()
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
+                    scrollToTopOnReload = true
                     if (isSceneVisible) {
-                        _events.send(FeedEvent.OnScrollToTop)
                         reload(isRefresh = false)
                     } else {
                         pendingPlatformDirty = true
@@ -377,8 +401,8 @@ class FeedViewModel(
                 if (c != selectedCategory) {
                     selectedCategory = c
                     _state.update { it.copy(selectedCategory = c) }
-                    _events.send(FeedEvent.OnScrollToTop)
                     rebuild()
+                    _events.send(FeedEvent.OnScrollToTop)
                 }
             }
         }

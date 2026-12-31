@@ -6,19 +6,25 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import kotlinx.collections.immutable.minus
 import kotlinx.collections.immutable.plus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.WriteOutcome
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.toUserMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -35,6 +41,7 @@ class IssueDetailViewModel(
     savedStateHandle: SavedStateHandle,
     private val repository: RepoPagesRepository,
     private val userSessionRepository: UserSessionRepository,
+    private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
     internal constructor(
         owner: String,
@@ -59,6 +66,9 @@ class IssueDetailViewModel(
     val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "issue:$owner/$repo:$issueNumber:${hashCode()}")
     private val sceneScope: CoroutineScope
         get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+    private val writeRunner: WriteSubmissionRunner by lazy {
+        writeSubmissionRunner ?: WriteSubmissionRunner()
+    }
     private val _state = MutableStateFlow(IssueDetailUiState(issueNumber = issueNumber))
     val state = _state.asStateFlow()
 
@@ -67,8 +77,17 @@ class IssueDetailViewModel(
 
     init {
         load()
-        sceneScope.launch {
-            _state.update { it.copy(isLoggedIn = userSessionRepository.isCurrentlyUserLoggedIn()) }
+        viewModelScope.launch {
+            userSessionRepository
+                .isUserLoggedIn()
+                .distinctUntilChanged()
+                .collect { loggedIn ->
+                    val shouldRetry = loggedIn && _state.value.isAuthRequired
+                    _state.update { it.copy(isLoggedIn = loggedIn) }
+                    if (shouldRetry) {
+                        load()
+                    }
+                }
         }
     }
 
@@ -100,42 +119,65 @@ class IssueDetailViewModel(
 
     private fun postComment() {
         val text = _state.value.commentText.trim()
-        if (text.isEmpty() || _state.value.isPostingComment) return
+        val opKey = "issue:comment:$owner/$repo:$issueNumber"
+        if (text.isEmpty() || _state.value.isPostingComment || writeRunner.isInFlight(opKey)) return
         sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_comment_sign_in)))
                 return@launch
             }
             _state.update { it.copy(isPostingComment = true) }
-            repository
-                .addIssueComment(
-                    owner = owner,
-                    repo = repo,
-                    number = issueNumber,
-                    body = text,
-                ).onSuccess { comment ->
-                    _state.update { st ->
-                        val detail = st.detail
-                        st.copy(
-                            isPostingComment = false,
-                            commentText = "",
-                            detail = detail?.copy(comments = detail.comments + comment),
-                        )
-                    }
-                    _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_comment_posted)))
-                }.onFailure { e ->
-                    _state.update { it.copy(isPostingComment = false) }
-                    _events.send(
-                        IssueDetailEvent.OnMessage(
-                            e.toUserMessage(Res.string.repo_pages_comment_failed),
-                        ),
+            writeRunner.submit(
+                key = opKey,
+                block = {
+                    repository.addIssueComment(
+                        owner = owner,
+                        repo = repo,
+                        number = issueNumber,
+                        body = text,
                     )
-                }
+                },
+                onOutcome = { outcome ->
+                    when (outcome) {
+                        is WriteOutcome.Succeeded -> {
+                            val comment = outcome.value
+                            _state.update { st ->
+                                val detail = st.detail
+                                st.copy(
+                                    isPostingComment = false,
+                                    commentText = "",
+                                    detail = detail?.copy(comments = detail.comments + comment),
+                                )
+                            }
+                            _events.trySend(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_comment_posted)))
+                        }
+
+                        WriteOutcome.AlreadyInFlight -> {
+                            return@submit
+                        }
+
+                        is WriteOutcome.TimedOut -> {
+                            _state.update { it.copy(isPostingComment = false) }
+                            _events.trySend(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_comment_failed)))
+                        }
+
+                        is WriteOutcome.Failed -> {
+                            _state.update { it.copy(isPostingComment = false) }
+                            _events.trySend(
+                                IssueDetailEvent.OnMessage(
+                                    outcome.error.toUserMessage(Res.string.repo_pages_comment_failed),
+                                ),
+                            )
+                        }
+                    }
+                },
+            )
         }
     }
 
     private fun reactToIssue() {
-        if (_state.value.isReactingIssue) return
+        val opKey = "issue:react:$owner/$repo:$issueNumber"
+        if (_state.value.isReactingIssue || writeRunner.isInFlight(opKey)) return
         sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_react_sign_in)))
@@ -147,43 +189,66 @@ class IssueDetailViewModel(
                     detail = st.detail?.copy(reactionThumbsUp = st.detail.reactionThumbsUp + 1),
                 )
             }
-            repository
-                .reactToIssue(owner = owner, repo = repo, number = issueNumber)
-                .onFailure { e ->
-                    _state.update { st ->
-                        st.copy(
-                            isReactingIssue = false,
-                            detail =
-                                st.detail?.copy(
-                                    reactionThumbsUp = (st.detail.reactionThumbsUp - 1).coerceAtLeast(0),
+            writeRunner.submit(
+                key = opKey,
+                block = { repository.reactToIssue(owner = owner, repo = repo, number = issueNumber) },
+                onOutcome = { outcome ->
+                    when (outcome) {
+                        is WriteOutcome.Succeeded -> {
+                            val created = outcome.value
+                            _state.update { st ->
+                                st.copy(
+                                    isReactingIssue = false,
+                                    detail =
+                                        if (created) {
+                                            st.detail
+                                        } else {
+                                            st.detail?.copy(
+                                                reactionThumbsUp = (st.detail.reactionThumbsUp - 1).coerceAtLeast(0),
+                                            )
+                                        },
+                                )
+                            }
+                        }
+
+                        WriteOutcome.AlreadyInFlight -> {
+                            return@submit
+                        }
+
+                        is WriteOutcome.TimedOut -> {
+                            rollbackIssueReaction()
+                            _events.trySend(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_react_failed)))
+                        }
+
+                        is WriteOutcome.Failed -> {
+                            rollbackIssueReaction()
+                            _events.trySend(
+                                IssueDetailEvent.OnMessage(
+                                    outcome.error.toUserMessage(Res.string.repo_pages_react_failed),
                                 ),
-                        )
+                            )
+                        }
                     }
-                    _events.send(
-                        IssueDetailEvent.OnMessage(
-                            e.toUserMessage(Res.string.repo_pages_react_failed),
-                        ),
-                    )
-                }.onSuccess { created ->
-                    _state.update { st ->
-                        st.copy(
-                            isReactingIssue = false,
-                            detail =
-                                if (created) {
-                                    st.detail
-                                } else {
-                                    st.detail?.copy(
-                                        reactionThumbsUp = (st.detail.reactionThumbsUp - 1).coerceAtLeast(0),
-                                    )
-                                },
-                        )
-                    }
-                }
+                },
+            )
+        }
+    }
+
+    private fun rollbackIssueReaction() {
+        _state.update { st ->
+            st.copy(
+                isReactingIssue = false,
+                detail =
+                    st.detail?.copy(
+                        reactionThumbsUp = (st.detail.reactionThumbsUp - 1).coerceAtLeast(0),
+                    ),
+            )
         }
     }
 
     private fun reactToComment(commentId: Long) {
-        if (commentId in _state.value.reactingCommentIds) return
+        val opKey = "issue:comment-react:$owner/$repo:$commentId"
+        if (commentId in _state.value.reactingCommentIds || writeRunner.isInFlight(opKey)) return
         sceneScope.launch {
             if (!userSessionRepository.isCurrentlyUserLoggedIn()) {
                 _events.send(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_react_sign_in)))
@@ -195,34 +260,56 @@ class IssueDetailViewModel(
                     detail = st.detail?.bumpComment(commentId, +1),
                 )
             }
-            repository
-                .reactToComment(owner, repo, commentId)
-                .onFailure { e ->
-                    _state.update { st ->
-                        st.copy(
-                            reactingCommentIds = st.reactingCommentIds - commentId,
-                            detail = st.detail?.bumpComment(commentId, -1),
-                        )
+            writeRunner.submit(
+                key = opKey,
+                block = { repository.reactToComment(owner, repo, commentId) },
+                onOutcome = { outcome ->
+                    when (outcome) {
+                        is WriteOutcome.Succeeded -> {
+                            val created = outcome.value
+                            _state.update { st ->
+                                st.copy(
+                                    reactingCommentIds = st.reactingCommentIds - commentId,
+                                    detail = if (created) st.detail else st.detail?.bumpComment(commentId, -1),
+                                )
+                            }
+                        }
+
+                        WriteOutcome.AlreadyInFlight -> {
+                            return@submit
+                        }
+
+                        is WriteOutcome.TimedOut -> {
+                            rollbackCommentReaction(commentId)
+                            _events.trySend(IssueDetailEvent.OnMessage(getString(Res.string.repo_pages_react_failed)))
+                        }
+
+                        is WriteOutcome.Failed -> {
+                            rollbackCommentReaction(commentId)
+                            _events.trySend(
+                                IssueDetailEvent.OnMessage(
+                                    outcome.error.toUserMessage(Res.string.repo_pages_react_failed),
+                                ),
+                            )
+                        }
                     }
-                    _events.send(
-                        IssueDetailEvent.OnMessage(
-                            e.toUserMessage(Res.string.repo_pages_react_failed),
-                        ),
-                    )
-                }.onSuccess { created ->
-                    _state.update { st ->
-                        st.copy(
-                            reactingCommentIds = st.reactingCommentIds - commentId,
-                            detail = if (created) st.detail else st.detail?.bumpComment(commentId, -1),
-                        )
-                    }
-                }
+                },
+            )
+        }
+    }
+
+    private fun rollbackCommentReaction(commentId: Long) {
+        _state.update { st ->
+            st.copy(
+                reactingCommentIds = st.reactingCommentIds - commentId,
+                detail = st.detail?.bumpComment(commentId, -1),
+            )
         }
     }
 
     private fun load() {
         sceneScope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
+            _state.update { it.copy(isLoading = true, errorMessage = null, isAuthRequired = false) }
             repository
                 .getIssueDetail(owner, repo, issueNumber)
                 .onSuccess { detail ->
@@ -231,14 +318,18 @@ class IssueDetailViewModel(
                             isLoading = false,
                             detail = detail,
                             errorMessage = null,
+                            isAuthRequired = false,
                             issueNumber = issueNumber,
                         )
                     }
                 }.onFailure { e ->
+                    if (e is CancellationException) throw e
+                    val authRequired = e is GatewayAccessDeniedException && e.notice == GatewayAccessNotice.AuthRequired
                     _state.update {
                         it.copy(
                             isLoading = false,
                             errorMessage = e.toUserMessage(Res.string.failed_to_load),
+                            isAuthRequired = authRequired,
                         )
                     }
                 }

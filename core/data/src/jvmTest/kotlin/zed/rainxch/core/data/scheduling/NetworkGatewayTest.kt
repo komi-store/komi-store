@@ -306,17 +306,17 @@ class NetworkGatewayTest {
             val gateway = gateway(NetworkGatewayConfig(), rateLimit = rateLimit, clock = clock)
             val ghEgress = egress(host = "api.github.com", group = "github-core:anon")
 
-            // 60s remaining > 10s threshold -> FailFast(CooldownActive) on last hop.
+            // 61s remaining (60s + 1s buffer) > 10s threshold -> FailFast(CooldownActive) on last hop.
             val longCooldown = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(ghEgress, CONTEXT))
             assertEquals(FailureCode.CooldownActive, longCooldown.code)
 
-            // Advance 55s -> only 5s left (<= 10s threshold) -> DeferUntil!
+            // Advance 55s -> only 6s left (<= 10s threshold) -> DeferUntil!
             clock.advanceMs(55_000L)
             val shortCooldown = assertIs<NetworkGateway.Admission.DeferUntil>(gateway.admit(ghEgress, CONTEXT))
-            assertEquals(70_000L, shortCooldown.monotonicAtMs)
+            assertEquals(71_000L, shortCooldown.monotonicAtMs)
 
-            // Advance another 5s -> cooldown expired -> Grant!
-            clock.advanceMs(5_000L)
+            // Advance another 6s -> cooldown expired -> Grant!
+            clock.advanceMs(6_000L)
             val grant = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(ghEgress, CONTEXT))
             gateway.release(grant.lease)
         }
@@ -383,18 +383,25 @@ class NetworkGatewayTest {
             val autoBlocked = assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(nonAccount, CONTEXT))
             assertEquals(FailureCode.CooldownActive, autoBlocked.code)
 
+            // Foreground userInitiated without explicit Retry tap must NOT penetrate cooldown.
+            val nonRetryBlocked =
+                assertIs<NetworkGateway.Admission.FailFast>(
+                    gateway.admit(nonAccount, CONTEXT.copy(parentOperationId = null, userInitiated = true)),
+                )
+            assertEquals(FailureCode.CooldownActive, nonRetryBlocked.code)
+
             val manualBypass =
                 assertIs<NetworkGateway.Admission.Grant>(
-                    gateway.admit(nonAccount, CONTEXT.copy(parentOperationId = null, userInitiated = true)),
+                    gateway.admit(nonAccount, CONTEXT.copy(parentOperationId = null, userInitiated = true, userTappedRetry = true)),
                 )
             gateway.release(manualBypass.lease)
 
-            // Account-scoped 429 must NEVER be penetrated even when userInitiated = true.
+            // Account-scoped 429 must NEVER be penetrated even when userTappedRetry = true.
             val authedGithub = egress(host = "api.github.com", group = "github-core:auth#1")
-            gateway.reportSignal(authedGithub, AdapterSignal.RateLimited(retryAfterSeconds = 120L))
+            gateway.reportSignal(authedGithub, AdapterSignal.RateLimited(retryAfterSeconds = 120L, remaining = 0))
             val accountRefused =
                 assertIs<NetworkGateway.Admission.FailFast>(
-                    gateway.admit(authedGithub, CONTEXT.copy(parentOperationId = null, userInitiated = true)),
+                    gateway.admit(authedGithub, CONTEXT.copy(parentOperationId = null, userInitiated = true, userTappedRetry = true)),
                 )
             assertEquals(FailureCode.CooldownActive, accountRefused.code)
         }
@@ -404,49 +411,39 @@ class NetworkGatewayTest {
         runBlocking {
             val clock = FakeMonotonicClock(initialMonotonicMs = 1_000L)
             val gateway = gateway(NetworkGatewayConfig(), clock = clock)
-            val round1 = CONTEXT.copy(parentOperationId = "check-all-1", userInitiated = true)
-            val round2 = CONTEXT.copy(parentOperationId = "check-all-2", userInitiated = true)
+            val nonRetryRound = CONTEXT.copy(parentOperationId = "check-all-1", userInitiated = true, userTappedRetry = false)
+            val retryRound = CONTEXT.copy(parentOperationId = "check-all-1", userInitiated = true, userTappedRetry = true)
 
-            // Host 1 is Suspended: child 1 breaks ice once; after HardFail re-bans it, children 2..N cannot re-break.
+            // Host 1 is Suspended: ordinary userInitiated navigation does not ice-break; explicit userTappedRetry does.
             val banned1 = egress(host = "banned-1.example", group = "g:b1")
             repeat(3) { gateway.reportSignal(banned1, AdapterSignal.HardFail("503")) }
-            val iceBreak1 = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(banned1, round1.copy(operationId = "op-1")))
+            val blockedWithoutRetry =
+                assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(banned1, nonRetryRound.copy(operationId = "op-0")))
+            assertEquals(FailureCode.NetworkUnreachable, blockedWithoutRetry.code)
+
+            val iceBreak1 = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(banned1, retryRound.copy(operationId = "op-1")))
             gateway.release(iceBreak1.lease)
             gateway.reportSignal(banned1, AdapterSignal.HardFail("503"))
             assertEquals(ChannelGate.HealthState.Suspended, gateway.channelSnapshot("banned-1.example").state)
 
-            val blocked2 =
-                assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(banned1, round1.copy(operationId = "op-2")))
-            assertEquals(FailureCode.NetworkUnreachable, blocked2.code)
-
-            // A different host in the same round still gets its own 1 ice-break.
-            val banned2 = egress(host = "banned-2.example", group = "g:b2")
-            repeat(3) { gateway.reportSignal(banned2, AdapterSignal.HardFail("503")) }
-            val otherHostBreak = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(banned2, round1.copy(operationId = "op-3")))
-            gateway.release(otherHostBreak.lease)
-
-            // A soft-cooled host in the same round allows at most 1 bypass, then child 2 is refused with CooldownActive.
+            // A soft-cooled host refuses non-retry traffic and grants explicit Retry.
             val softCool = egress(host = "cool.example", group = "g:cool")
             gateway.reportSignal(softCool, AdapterSignal.RateLimited(retryAfterSeconds = 120L))
-            val coolBypass = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(softCool, round1.copy(operationId = "op-4")))
-            gateway.release(coolBypass.lease)
             val coolRefused =
-                assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(softCool, round1.copy(operationId = "op-5")))
+                assertIs<NetworkGateway.Admission.FailFast>(gateway.admit(softCool, nonRetryRound.copy(operationId = "op-5")))
             assertEquals(FailureCode.CooldownActive, coolRefused.code)
-
-            // A fresh checkAll round (new parentOperationId) receives a fresh single ice-break allowance.
-            val round2Break = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(banned1, round2.copy(operationId = "op-6")))
-            gateway.release(round2Break.lease)
+            val coolBypass = assertIs<NetworkGateway.Admission.Grant>(gateway.admit(softCool, retryRound.copy(operationId = "op-4")))
+            gateway.release(coolBypass.lease)
         }
 
     @Test
     fun single_package_check_without_parent_can_break_ice_only_once_per_operation() {
         val tracker = GatewayConnectivityTracker()
-        val context = CONTEXT.copy(parentOperationId = null, operationId = "single-op", userInitiated = true)
+        val nonRetry = CONTEXT.copy(parentOperationId = null, operationId = "single-op", userInitiated = true, userTappedRetry = false)
+        val explicitRetry = CONTEXT.copy(parentOperationId = null, operationId = "single-op", userInitiated = true, userTappedRetry = true)
 
-        assertTrue(tracker.canIceBreak(context, "host"))
-        tracker.markIceBreakUsed(context, "host")
-        assertFalse(tracker.canIceBreak(context, "host"))
+        assertFalse(tracker.canIceBreak(nonRetry, "host"))
+        assertTrue(tracker.canIceBreak(explicitRetry, "host"))
     }
 
     @Test
@@ -883,7 +880,7 @@ class NetworkGatewayTest {
                         scope = scope,
                     )
                 val target = egress(host = "reset-waiter.example", group = "g:reset-waiter")
-                gateway.reportSignal(target, AdapterSignal.RateLimited(retryAfterSeconds = 5L), CONTEXT)
+                gateway.reportSignal(target, AdapterSignal.RateLimited(retryAfterSeconds = 60L), CONTEXT)
                 clock.advanceMs(55_000L)
                 val queued = CompletableDeferred<Unit>()
                 val waiter =

@@ -69,12 +69,13 @@ private fun zed.rainxch.favourites.presentation.import.CandidateRow(candidate: z
     - onToggle: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.favourites.presentation.import.ImportStarsRoot(viewModel: zed.rainxch.favourites.presentation.import.ImportStarsViewModel, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \): kotlin.Unit
+public fun zed.rainxch.favourites.presentation.import.ImportStarsRoot(viewModel: zed.rainxch.favourites.presentation.import.ImportStarsViewModel, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - viewModel: UNSTABLE (has mutable properties or unstable members)
     - onNavigateBack: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
     - onNavigateToDetails: STABLE (function type)
 
 @Composable

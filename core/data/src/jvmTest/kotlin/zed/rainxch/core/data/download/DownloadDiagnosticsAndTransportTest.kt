@@ -103,8 +103,8 @@ class DownloadDiagnosticsAndTransportTest {
         OkHttpClientSupport.closeClient(httpClient)
 
         val socksNoAuth = buildClient(ProxyConfig.Socks("socks.invalid", 1080))
-        val socksAddr = assertIs<InetSocketAddress>(socksNoAuth.proxy?.address())
-        assertTrue(socksAddr.isUnresolved, "SOCKS proxy address must remain unresolved")
+        assertEquals(Proxy.NO_PROXY, socksNoAuth.proxy)
+        assertIs<Socks5AuthSocketFactory>(socksNoAuth.socketFactory)
         OkHttpClientSupport.closeClient(socksNoAuth)
 
         val socksAuth = buildClient(ProxyConfig.Socks("socks.invalid", 1080, "bob", "pw"))

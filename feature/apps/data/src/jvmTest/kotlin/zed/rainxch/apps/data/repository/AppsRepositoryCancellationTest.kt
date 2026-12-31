@@ -222,7 +222,11 @@ class AppsRepositoryCancellationTest {
         val appLauncher = proxyOf<AppLauncher> { false }
         val tweaksRepo =
             proxyOf<TweaksRepository> { name ->
-                if (name == "getIncludePreReleases") flowOf(false) else emptyFlow<Any>()
+                when (name) {
+                    "getIncludePreReleases" -> flowOf(false)
+                    "getCustomForgeHosts" -> flowOf(emptySet<String>())
+                    else -> emptyFlow<Any>()
+                }
             }
         val packageMonitor =
             object : PackageMonitor {

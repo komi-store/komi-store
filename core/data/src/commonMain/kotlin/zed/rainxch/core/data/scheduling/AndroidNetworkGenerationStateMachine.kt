@@ -29,6 +29,15 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
     var primaryPhysicalNetwork: NetworkId? = null
         private set
 
+    var isVpn: Boolean = false
+        private set
+
+    var physicalTransportMask: Int = 0
+        private set
+
+    var interfaceName: String? = null
+        private set
+
     private var suppressCapabilitiesFor: NetworkId? = null
     private var lastDefaultAdvanceNetwork: NetworkId? = null
     private var lastPhysicalAdvanceNetwork: NetworkId? = null
@@ -41,11 +50,17 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
         network: NetworkId?,
         hasInternet: Boolean,
         isValidated: Boolean,
+        isVpn: Boolean = false,
+        physicalTransportMask: Int = 0,
+        interfaceName: String? = null,
     ) {
         synchronized(lock) {
             currentNetwork = network
             this.hasInternet = hasInternet
             this.isValidated = isValidated
+            this.isVpn = isVpn
+            this.physicalTransportMask = physicalTransportMask
+            this.interfaceName = interfaceName
             suppressCapabilitiesFor = null
         }
     }
@@ -67,12 +82,20 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
         network: NetworkId,
         hasInternet: Boolean? = null,
         isValidated: Boolean? = null,
+        isVpn: Boolean? = null,
+        physicalTransportMask: Int? = null,
+        interfaceName: String? = null,
     ): Boolean =
         synchronized(lock) {
             val switched = currentNetwork != null && currentNetwork != network
             val hadNetwork = currentNetwork
             val previousInternet = this.hasInternet
             val previousValidated = this.isValidated
+            val vpnFlipped = isVpn != null && hadNetwork != null && this.isVpn != isVpn
+            val transportMaskChanged =
+                physicalTransportMask != null && hadNetwork != null && this.physicalTransportMask != physicalTransportMask
+            val ifaceChanged =
+                interfaceName != null && this.interfaceName != null && this.interfaceName != interfaceName
             currentNetwork = network
             if (hasInternet != null) {
                 this.hasInternet = hasInternet
@@ -84,12 +107,16 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
             } else if (switched || hadNetwork == null) {
                 this.isValidated = false
             }
+            if (isVpn != null) this.isVpn = isVpn
+            if (physicalTransportMask != null) this.physicalTransportMask = physicalTransportMask
+            if (interfaceName != null) this.interfaceName = interfaceName
             val capabilitiesUnknown = hasInternet == null || isValidated == null
             suppressCapabilitiesFor = if (switched && capabilitiesUnknown) network else null
             val internetBecameAvailable = hasInternet != null && hasInternet && !previousInternet
             val validationBecameAvailable = isValidated != null && isValidated && !previousValidated
-            val shouldAdvance = switched || internetBecameAvailable || validationBecameAvailable
-            val duplicateOfPhysical = shouldAdvance && network == lastPhysicalAdvanceNetwork
+            val topologyChanged = vpnFlipped || transportMaskChanged || ifaceChanged
+            val shouldAdvance = switched || internetBecameAvailable || validationBecameAvailable || topologyChanged
+            val duplicateOfPhysical = shouldAdvance && !topologyChanged && network == lastPhysicalAdvanceNetwork
             if (network == lastPhysicalAdvanceNetwork) lastPhysicalAdvanceNetwork = null
             if (shouldAdvance && !duplicateOfPhysical) {
                 lastDefaultAdvanceNetwork = network
@@ -98,32 +125,54 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
             advanceIf(shouldAdvance && !duplicateOfPhysical)
         }
 
+    @Suppress("CyclomaticComplexMethod")
     fun onCapabilitiesChanged(
         network: NetworkId,
         hasInternet: Boolean,
         isValidated: Boolean,
+        isVpn: Boolean? = null,
+        physicalTransportMask: Int? = null,
     ): Boolean =
         synchronized(lock) {
             val switched = currentNetwork != null && currentNetwork != network
+            val hadNetwork = currentNetwork != null
             val previousInternet = this.hasInternet
             val previousValidated = this.isValidated
+            val vpnFlipped = isVpn != null && hadNetwork && this.isVpn != isVpn
+            val transportMaskChanged =
+                physicalTransportMask != null && hadNetwork && this.physicalTransportMask != physicalTransportMask
             currentNetwork = network
             this.hasInternet = hasInternet
             this.isValidated = isValidated
+            if (isVpn != null) this.isVpn = isVpn
+            if (physicalTransportMask != null) this.physicalTransportMask = physicalTransportMask
             val suppressTransitions = suppressCapabilitiesFor == network
             suppressCapabilitiesFor = null
             val internetBecameAvailable =
                 !suppressTransitions && hasInternet && !previousInternet
             val validationBecameAvailable =
                 !suppressTransitions && isValidated && !previousValidated
-            val shouldAdvance = switched || internetBecameAvailable || validationBecameAvailable
-            val duplicateOfPhysical = shouldAdvance && network == lastPhysicalAdvanceNetwork
+            val topologyChanged = !suppressTransitions && (vpnFlipped || transportMaskChanged)
+            val shouldAdvance = switched || internetBecameAvailable || validationBecameAvailable || topologyChanged
+            val duplicateOfPhysical = shouldAdvance && !topologyChanged && network == lastPhysicalAdvanceNetwork
             if (network == lastPhysicalAdvanceNetwork) lastPhysicalAdvanceNetwork = null
             if (shouldAdvance && !duplicateOfPhysical) {
                 lastDefaultAdvanceNetwork = network
                 lastPhysicalAdvanceNetwork = null
             }
             advanceIf(shouldAdvance && !duplicateOfPhysical)
+        }
+
+    fun onLinkPropertiesChanged(
+        network: NetworkId,
+        interfaceName: String?,
+    ): Boolean =
+        synchronized(lock) {
+            val normalized = interfaceName?.trim()?.takeIf { it.isNotEmpty() }
+            if (currentNetwork != network || normalized == null) return@synchronized false
+            val previous = this.interfaceName
+            this.interfaceName = normalized
+            advanceIf(previous != null && previous != normalized)
         }
 
     // Tracks the real physical internet path independently from the default network, which stays
@@ -165,6 +214,9 @@ class AndroidNetworkGenerationStateMachine<NetworkId : Any>(
             currentNetwork = null
             hasInternet = false
             isValidated = false
+            isVpn = false
+            physicalTransportMask = 0
+            interfaceName = null
             suppressCapabilitiesFor = null
             lastDefaultAdvanceNetwork = null
             if (network == lastPhysicalAdvanceNetwork) lastPhysicalAdvanceNetwork = null

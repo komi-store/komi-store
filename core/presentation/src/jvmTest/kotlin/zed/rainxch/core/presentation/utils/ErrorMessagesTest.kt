@@ -11,6 +11,8 @@ import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
+import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -61,5 +63,32 @@ class ErrorMessagesTest {
             Res.string.gateway_cooldown_active_message_short,
             cooldownError.userMessageResource(Res.string.failed_to_load),
         )
+    }
+
+    @Test
+    fun a_load_error_never_shows_the_exception_text() {
+        val rateLimit = RateLimitException(RateLimitInfo(limit = 60, remaining = 0, resetTimestamp = 0))
+        val offline = IOException("unexpected end of stream on https://api.github-store.org/...")
+        val server = Exception("HTTP 500: Internal Server Error")
+        val auth =
+            GatewayAccessDeniedException(
+                notice = GatewayAccessNotice.AuthRequired,
+                failureCode = FailureCode.AuthRequired,
+                reason = "anonDirectRestricted",
+            )
+        val busy =
+            GatewayAccessDeniedException(
+                notice = GatewayAccessNotice.CooldownActive(remainingMs = 0L),
+                failureCode = FailureCode.CooldownActive,
+                reason = "cooldownActive",
+            )
+        val offlineGateway = Exception("Gateway refused: offlineSuspended")
+
+        assertSame(Res.string.rate_limit_try_again, rateLimit.loadErrorResource(Res.string.failed_to_load))
+        assertSame(Res.string.reviews_error_network, offline.loadErrorResource(Res.string.failed_to_load))
+        assertSame(Res.string.reviews_error_network, offlineGateway.loadErrorResource(Res.string.failed_to_load))
+        assertSame(Res.string.gateway_auth_required_message, auth.loadErrorResource(Res.string.failed_to_load))
+        assertSame(Res.string.gateway_cooldown_active_message_short, busy.loadErrorResource(Res.string.failed_to_load))
+        assertSame(Res.string.failed_to_load, server.loadErrorResource(Res.string.failed_to_load))
     }
 }

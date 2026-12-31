@@ -36,6 +36,8 @@ import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.utils.isLinuxInstaller
+import zed.rainxch.core.domain.utils.isWindowsInstaller
 import zed.rainxch.devprofile.data.dto.ContributionsResponse
 import zed.rainxch.devprofile.data.dto.GitHubRepoResponse
 import zed.rainxch.devprofile.data.dto.GitHubUserResponse
@@ -359,7 +361,7 @@ class DeveloperProfileRepositoryImpl(
                             }
 
                             Platform.WINDOWS -> {
-                                name.endsWith(".msi") || name.endsWith(".exe")
+                                isWindowsInstaller(name)
                             }
 
                             Platform.MACOS -> {
@@ -367,8 +369,7 @@ class DeveloperProfileRepositoryImpl(
                             }
 
                             Platform.LINUX -> {
-                                name.endsWith(".appimage") || name.endsWith(".deb") ||
-                                    name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                                isLinuxInstaller(name)
                             }
                         }
                     }
@@ -430,7 +431,7 @@ class DeveloperProfileRepositoryImpl(
                         }
 
                         Platform.WINDOWS -> {
-                            name.endsWith(".msi") || name.endsWith(".exe")
+                            isWindowsInstaller(name)
                         }
 
                         Platform.MACOS -> {
@@ -438,8 +439,7 @@ class DeveloperProfileRepositoryImpl(
                         }
 
                         Platform.LINUX -> {
-                            name.endsWith(".appimage") || name.endsWith(".deb") ||
-                                name.endsWith(".rpm") || name.endsWith(".pkg.tar.zst")
+                            isLinuxInstaller(name)
                         }
                     }
                 }

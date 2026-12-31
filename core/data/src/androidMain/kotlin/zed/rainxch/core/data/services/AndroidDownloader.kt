@@ -1,5 +1,6 @@
 package zed.rainxch.core.data.services
 
+import kotlinx.coroutines.flow.StateFlow
 import okhttp3.OkHttpClient
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.download.AtomicFileFinalizer
@@ -40,6 +41,7 @@ class AndroidDownloader(
     private val targetResolver: DownloadTargetResolver? = null,
     storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
     atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(diagnosticReporter),
+    proxyConfigFlow: StateFlow<ProxyConfig?>? = null,
     proxyConfigProvider: () -> ProxyConfig = {
         ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
     },
@@ -53,6 +55,7 @@ class AndroidDownloader(
         fileKeyLock = fileKeyLock,
         storagePreflight = storagePreflight,
         atomicFileFinalizer = atomicFileFinalizer,
+        proxyConfigFlow = proxyConfigFlow,
         proxyConfigProvider = proxyConfigProvider,
         downloadClientFactory = downloadClientFactory,
     ) {

@@ -57,13 +57,21 @@ internal class GatewayWindowFetcher(
     },
 ) : UpdateWindowFetcher {
     override fun routeFor(target: RepoWindowTarget): List<UpdateHop> =
-        if (target.sourceHost != null) {
-            listOf(UpdateHop(UpdateHopKind.Forgejo, target.sourceHost.trim().lowercase()))
-        } else {
-            listOf(
-                UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
-                UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST),
-            )
+        when {
+            target.sourceHost != null -> {
+                listOf(UpdateHop(UpdateHopKind.Forgejo, target.sourceHost.trim().lowercase()))
+            }
+
+            target.directGithubOnly -> {
+                listOf(UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST))
+            }
+
+            else -> {
+                listOf(
+                    UpdateHop(UpdateHopKind.Backend, UpdateEgress.BACKEND_HOST),
+                    UpdateHop(UpdateHopKind.GitHub, UpdateEgress.GITHUB_HOST),
+                )
+            }
         }
 
     override suspend fun fetchWindow(

@@ -27,6 +27,7 @@ import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.model.SupportedLanguages
 import zed.rainxch.details.presentation.model.TranslationState
+import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.translation_failed
@@ -59,7 +60,7 @@ class MarkdownViewerViewModel(
             MarkdownViewerState(
                 url = url,
                 filename = url.substringAfterLast("/", "Document").substringBefore("?"),
-                deviceLanguageCode = translationRepository.getDeviceLanguageCode(),
+                deviceLanguageCode = deviceTranslationTarget(translationRepository.getDeviceLanguageCode()),
             ),
         )
     val state = _state.asStateFlow()
@@ -111,7 +112,7 @@ class MarkdownViewerViewModel(
                     recompose()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     _state.update {
                         it.copy(
                             translation =

@@ -101,6 +101,8 @@ class SilentInstallerDispatcher(
 
     override fun openWithExternalInstaller(filePath: String) = androidInstaller.openWithExternalInstaller(filePath)
 
+    override fun hasActiveInstallSession(packageName: String): Boolean = androidInstaller.hasActiveInstallSession(packageName)
+
     override suspend fun ensurePermissionsOrThrow(extOrMime: String) {
         refreshPreferenceSnapshot()
         Logger.d(tag = TAG) {

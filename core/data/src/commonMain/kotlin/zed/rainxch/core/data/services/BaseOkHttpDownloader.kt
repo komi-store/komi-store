@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -30,6 +31,7 @@ import zed.rainxch.core.data.download.RoutedAssetDownloader
 import zed.rainxch.core.data.network.GithubAssetAuth
 import zed.rainxch.core.data.network.OkHttpClientSupport
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.network.awaitLoaded
 import zed.rainxch.core.data.scheduling.MonotonicClock
 import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
@@ -60,6 +62,7 @@ abstract class BaseOkHttpDownloader(
     activeTransferTracker: ActiveTransferTracker = NoOpActiveTransferTracker,
     storagePreflight: DownloadStoragePreflight = NoOpDownloadStoragePreflight,
     atomicFileFinalizer: AtomicFileFinalizer = AtomicFileFinalizer(diagnosticReporter),
+    private val proxyConfigFlow: StateFlow<ProxyConfig?>? = null,
     private val proxyConfigProvider: () -> ProxyConfig = {
         ProxyManager.currentConfig(ProxyScope.DOWNLOAD)
     },
@@ -144,8 +147,10 @@ abstract class BaseOkHttpDownloader(
         isMirrorAttempt: Boolean,
         forceCloseConnection: Boolean,
         attemptSink: DownloadAttemptSink?,
+        hasNextRoute: Boolean,
     ): Flow<DownloadProgress> =
         flow {
+            val _ = proxyConfigFlow?.awaitLoaded()
             val downloadId = Uuid.random().toString()
             val resolvedTarget = resolveAttemptTargetDir(targetDirSnapshot, downloadId)
             val safeName = resolveSafeName(url, suggestedFileName)
@@ -172,18 +177,14 @@ abstract class BaseOkHttpDownloader(
                             directoryFallback = resolvedTarget.directoryFallback,
                             forceCloseConnection = forceCloseConnection,
                             attemptSink = attemptSink,
+                            hasNextRoute = hasNextRoute,
                         ),
                     isCancelled = { downloadId in cancelRequested },
                     registerCall = { call ->
                         activeDownloads[downloadId] = call
                         if (downloadId in cancelRequested) call.cancel()
                     },
-                    callFactory = { req ->
-                        val okRequest = buildRequest(req)
-                        val client = downloadClientForFlow(systemClient)
-                        activeClient.set(client)
-                        OkHttpClientSupport.wrapCall(client.newCall(okRequest))
-                    },
+                    callFactory = { req -> buildRoutedCall(req, systemClient, activeClient, hasNextRoute) },
                     emit = { progress -> emit(progress) },
                     evictConnections = { activeClient.get()?.let(OkHttpClientSupport::evictClientConnections) },
                 )
@@ -198,6 +199,27 @@ abstract class BaseOkHttpDownloader(
                 }
             }
         }.flowOn(Dispatchers.IO)
+
+    private suspend fun buildRoutedCall(
+        req: zed.rainxch.core.data.download.DownloadHttpRequest,
+        systemClient: AtomicReference<OkHttpClient?>,
+        activeClient: AtomicReference<OkHttpClient?>,
+        hasNextRoute: Boolean,
+    ): zed.rainxch.core.data.download.DownloadHttpCall {
+        val okRequest = buildRequest(req)
+        val baseClient = downloadClientForFlow(systemClient)
+        val client =
+            if (hasNextRoute) {
+                baseClient
+                    .newBuilder()
+                    .connectTimeout(INTERMEDIATE_TTFB_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+            } else {
+                baseClient
+            }
+        activeClient.set(client)
+        return OkHttpClientSupport.wrapCall(client.newCall(okRequest))
+    }
 
     override suspend fun reclaimOrphanedPartials(claimedNames: Set<String>): Int =
         withContext(Dispatchers.IO) {
@@ -309,7 +331,7 @@ abstract class BaseOkHttpDownloader(
     }
 
     private fun downloadClientForFlow(systemClient: AtomicReference<OkHttpClient?>): OkHttpClient {
-        val config = proxyConfigProvider()
+        val config = proxyConfigFlow?.value ?: proxyConfigProvider()
         return if (config == ProxyConfig.System) {
             // ProxyConfig.System uses a dedicated ephemeral client per flow so system proxy changes apply cleanly.
             systemClient.get() ?: buildClient(config).also(systemClient::set)
@@ -366,5 +388,6 @@ abstract class BaseOkHttpDownloader(
 
     protected companion object {
         const val FALLBACK_TARGET_UNAVAILABLE = "DownloadTargetUnavailable"
+        const val INTERMEDIATE_TTFB_SECONDS = 5L
     }
 }

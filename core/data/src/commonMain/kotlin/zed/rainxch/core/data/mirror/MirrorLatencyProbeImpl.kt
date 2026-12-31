@@ -12,6 +12,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import zed.rainxch.core.data.network.DiscoveryClientProvider
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.MirrorRewriter
 import zed.rainxch.core.data.scheduling.AdapterSignal
@@ -32,6 +33,14 @@ class MirrorLatencyProbeImpl(
     private val clientProvider: () -> HttpClient,
     private val gateway: NetworkGateway? = null,
 ) : MirrorLatencyProbe {
+    constructor(
+        clientProvider: DiscoveryClientProvider,
+        gateway: NetworkGateway? = null,
+    ) : this(
+        clientProvider = { clientProvider.client },
+        gateway = gateway,
+    )
+
     constructor(
         client: HttpClient,
         gateway: NetworkGateway? = null,
