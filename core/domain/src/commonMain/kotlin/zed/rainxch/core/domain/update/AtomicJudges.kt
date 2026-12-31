@@ -294,9 +294,7 @@ private object SameSlotJudge {
                 ?.tagName
                 ?.takeUnless { VersionCoordinate.classify(it).isMutableRollingSlot }
                 ?: app.installedVersion
-        val sameTag =
-            VersionMath.isExactSameVersion(matched.release.tagName, effectiveInstalledTag) ||
-                VersionMath.isSameVersion(matched.release.tagName, effectiveInstalledTag)
+        val sameTag = VersionMath.isRebuildCandidate(matched.release.tagName, effectiveInstalledTag)
         val isRollingSlot =
             VersionCoordinate.classify(app.installedVersion).isMutableRollingSlot ||
                 VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot
@@ -576,9 +574,7 @@ private object TimelineJudge {
         val isRollingSlot =
             VersionCoordinate.classify(state.app.installedVersion).isMutableRollingSlot ||
                 VersionCoordinate.classify(matched.release.tagName).isMutableRollingSlot
-        val sameTag =
-            VersionMath.isExactSameVersion(matched.release.tagName, state.app.installedVersion) ||
-                VersionMath.isSameVersion(matched.release.tagName, state.app.installedVersion)
+        val sameTag = VersionMath.isRebuildCandidate(matched.release.tagName, state.app.installedVersion)
         if (!isRollingSlot && sameTag && !state.app.detectAssetRebuildsInRelease) {
             return JudgeSignal.Veto(VetoKind.OLDER_TIMELINE)
         }

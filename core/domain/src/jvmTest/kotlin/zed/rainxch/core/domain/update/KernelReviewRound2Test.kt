@@ -449,6 +449,44 @@ class KernelReviewRound2Test {
     }
 
     @Test
+    fun a_stable_after_its_own_nightly_is_a_new_version_and_not_a_rebuild() {
+        val verdictFor = { stablePublishedAt: String ->
+            val batch =
+                admit(
+                    listOf(
+                        release(
+                            id = 71L,
+                            tag = "2.7.1",
+                            publishedAt = stablePublishedAt,
+                            assets = listOf(asset(id = 710L, name = "app.apk", size = 10_000L, digest = "sha256:" + "b".repeat(64))),
+                        ),
+                    ),
+                )
+            val input =
+                UpdateEvaluationInput(
+                    app = sampleApp(installedVersion = "nightly-2.7.1", detectAssetRebuildsInRelease = false),
+                    binding =
+                        InstallBindingState.VerifiedBound(
+                            releaseId = 70L,
+                            assetId = 700L,
+                            assetDigest = "sha256:" + "a".repeat(64),
+                            releasePublishedAt = "2026-06-01T00:00:00Z",
+                            boundAt = 1_000L,
+                        ),
+                    systemVersionCode = 271L,
+                    canReadInstalledFile = false,
+                )
+            assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(ScopeNarrower.narrow(batch, input, apkMatcher), input)).result
+        }
+
+        val newer = verdictFor("2026-06-05T00:00:00Z")
+        assertEquals(UpdateAvailability.UpdateAvailable, newer.availability)
+        assertEquals(UpdateReason.VERSION_ADVANCED, newer.reason)
+
+        assertEquals(UpdateAvailability.UpToDate, verdictFor("2026-05-20T00:00:00Z").availability)
+    }
+
+    @Test
     fun prefixed_tags_order_within_prefix_and_ci_continuous_are_not_prerelease() {
         assertTrue(VersionMath.isVersionNewer("nightly-2.7.1", "nightly-2.7.0"))
         assertTrue(VersionMath.isVersionNewer("nightly-20261201", "nightly-20261130"))

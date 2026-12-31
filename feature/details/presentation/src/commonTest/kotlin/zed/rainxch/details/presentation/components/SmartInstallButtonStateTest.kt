@@ -265,6 +265,34 @@ class SmartInstallButtonStateTest {
         assertTrue(fixedCta.isRebuiltUpdate)
     }
 
+    @Test
+    fun a_stable_after_its_own_nightly_is_an_update_and_not_a_rebuild() {
+        val asset = asset(id = 200L, digest = DIGEST_B)
+        val offered =
+            DetailsState(
+                installedApp =
+                    installedApp(
+                        installedReleaseId = 50L,
+                        installedAssetId = 100L,
+                        installedAssetDigest = DIGEST_A,
+                        latestVersion = "2.7.1",
+                        isUpdateAvailable = true,
+                    ).copy(
+                        installedVersion = "nightly-2.7.1",
+                        latestAssetId = 200L,
+                        latestAssetDigest = DIGEST_B,
+                        updateReason = UpdateReason.VERSION_ADVANCED,
+                    ),
+                selectedRelease = release(id = 60L, tag = "2.7.1", assets = listOf(asset)),
+                primaryAsset = asset,
+            )
+
+        val cta = resolveSmartInstallCtaState(offered, asset)
+        assertFalse(cta.isSameVersionInstalled)
+        assertTrue(cta.showUpdateAffordance)
+        assertFalse(cta.isRebuiltUpdate)
+    }
+
     private fun asset(
         id: Long,
         digest: String?,

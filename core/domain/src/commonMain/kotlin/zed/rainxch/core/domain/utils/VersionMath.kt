@@ -280,6 +280,19 @@ object VersionMath {
         }
     }
 
+    // 2.7.1 and nightly-2.7.1 count as the same version, but for someone on the nightly the stable release is a
+    // new version, not a rebuild of the installed one.
+    fun isRebuildCandidate(
+        releaseTag: String?,
+        installedTag: String?,
+    ): Boolean {
+        val leavesNightlyTag =
+            VersionCoordinate.classify(installedTag) is VersionCoordinate.OpaqueOrRolling &&
+                VersionCoordinate.classify(releaseTag) !is VersionCoordinate.OpaqueOrRolling
+        return isExactSameVersion(releaseTag, installedTag) ||
+            (!leavesNightlyTag && isSameVersion(releaseTag, installedTag))
+    }
+
     // Ordering helper supporting #1417 nightly-prefixed semver tags against plain semver builds
     // without changing versionsReconcilable or UpdateArbiter's publish-time update checks.
     private fun compareForOrdering(

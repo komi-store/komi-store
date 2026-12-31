@@ -62,7 +62,9 @@ Konsist (`UpdateVerdictCouplingRulesTest`) and unit tests enforce these invarian
      unbound same-tag fixed-version or Split APK hash mismatches abstain rather than issuing a
      hard veto so missing anchors do not mask valid timeline evidence, while bound multi-APK
      releases where the bound asset still exists in `release.assets` and filename version order
-     did not advance never trigger false in-place rebuild updates.
+     did not advance never trigger false in-place rebuild updates. A stable tag offered to its own
+     nightly (`nightly-2.7.1 -> 2.7.1`) is a new version, not a rebuild
+     (`VersionMath.isRebuildCandidate`), and the timeline decides.
    - For mutable rolling tags (`nightly`, `latest`, `continuous`, etc.), updates always apply
      regardless of `detectAssetRebuildsInRelease` and never carry the rebuilt reason
      (`UpdateReason.SAME_VERSION_REPUBLISHED`): single-APK rolling checks verify file size (across
