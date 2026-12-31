@@ -434,6 +434,12 @@ private fun zed.rainxch.apps.presentation.components.color(): androidx.compose.u
   params:
 
 @Composable
+private fun zed.rainxch.apps.presentation.components.failureText(): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+
+@Composable
 private fun zed.rainxch.apps.presentation.components.menuEntries(appItem: zed.rainxch.apps.presentation.model.AppItem): kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.presentation.components.overlays.KomiMenuItem>
   skippable: false
   restartable: false
