@@ -42,8 +42,8 @@ Custom scheme is public: any app can fire `githubstore://auth?...`. The VM excha
 User picks it ("Use device code instead") when the web flow can't complete (browser unreachable, deep link not registered).
 
 - Primary sub-path: backend proxy `/v1/auth/device/start` + `/poll` on `api.github-store.org` for networks throttling `github.com` (China, corporate filters).
-- Each session picks one `AuthPath` (`Backend` | `Direct`), persists in `SavedStateHandle`. Start falls back to `Direct` on infra errors (timeout / connect failure / backend 5xx / network-error text) or a backend 429; a poll escalates `Backend -> Direct` only on infra errors. Other HTTP 4xx and GitHub negative 200-bodies (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `bad_verification_code`) are real answers and never trigger fallback.
-- Backend rate limits hard: 10 starts/hr, 200 polls/hr per IP. `GitHubAuthApi.http` (also used by `WebAuthApi`) has `HttpRequestRetry` with 2 retries on 5xx / exceptions. Only `startDeviceFlowDirect` adds `withRetry(maxAttempts = 3)` on top; don't add more retry loops.
+- Each session picks one `AuthPath` (`Backend` | `Direct`), persists in `SavedStateHandle`. Start falls back to `Direct` on infra errors (timeout / connect failure / backend 5xx / network-error text) or a backend 429; a poll tries `Direct` when the backend can't be reached and stays there if GitHub answers. When neither answers, the poll counts as still pending, so polling goes on until the code expires. Other HTTP 4xx and GitHub negative 200-bodies (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `bad_verification_code`) are real answers and never trigger fallback.
+- Backend rate limits hard: 10 starts/hr, 200 polls/hr per IP. The HTTP clients don't retry on their own; the next poll is the retry, so don't add retry loops.
 - Backend responses carry `X-Request-ID`; `GitHubAuthApi` embeds it in error messages via `asRequestIdTag()` for cross-log correlation.
 
 ## PAT path (last resort)
