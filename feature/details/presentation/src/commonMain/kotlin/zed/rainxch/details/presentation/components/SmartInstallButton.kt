@@ -182,6 +182,13 @@ fun SmartInstallButton(
     val showOptionsPill = state.isObtainiumEnabled && !isActiveDownload
 
     Column(modifier = modifier) {
+        if (cta.isOtherVariant && !isActiveDownload) {
+            InstalledSplitRow(
+                onUninstall = { onAction(DetailsAction.OnRequestUninstall) },
+                onOpenApp = { onAction(DetailsAction.OpenApp) },
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

@@ -52,7 +52,6 @@ import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
-import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
@@ -112,6 +111,7 @@ import zed.rainxch.details.domain.system.AttestationVerifier
 import zed.rainxch.details.domain.system.InstallationManager
 import zed.rainxch.details.domain.system.VerificationResult
 import zed.rainxch.details.domain.util.VersionHelper
+import zed.rainxch.details.presentation.components.resolveSmartInstallCtaState
 import zed.rainxch.details.presentation.components.states.ErrorKind
 import zed.rainxch.details.presentation.components.states.toErrorKind
 import zed.rainxch.details.presentation.model.AttestationStatus
@@ -2072,7 +2072,9 @@ class DetailsViewModel(
         val installedApp = _state.value.installedApp
         val selectedRelease = _state.value.selectedRelease
 
-        val canUpdate = installedApp?.isUpdateAvailable == true || installedApp?.isRebuiltUpdate == true
+        // The button's own rule, so a tap always does what its label says.
+        val canUpdate =
+            resolveSmartInstallCtaState(_state.value.toView(), _state.value.primaryAsset).showUpdateAffordance
         if (installedApp != null && selectedRelease != null && canUpdate) {
             val latestAsset =
                 _state.value.primaryAsset

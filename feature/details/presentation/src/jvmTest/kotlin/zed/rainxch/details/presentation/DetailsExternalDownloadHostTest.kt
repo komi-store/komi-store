@@ -162,35 +162,7 @@ class DetailsExternalDownloadHostTest {
                     appName = "Acme App",
                     signingFingerprint = "new-fp",
                 )
-            val existingApp =
-                InstalledApp(
-                    packageName = "com.acme.app",
-                    repoId = 42L,
-                    repoName = "app",
-                    repoOwner = "acme",
-                    repoOwnerAvatarUrl = "https://example.invalid/a.png",
-                    repoDescription = "demo",
-                    primaryLanguage = "Kotlin",
-                    repoUrl = "https://github.com/acme/app",
-                    installedVersion = "v1.0.0",
-                    installedAssetName = "app-arm64.apk",
-                    installedAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
-                    latestVersion = "v1.0.0",
-                    latestAssetName = "app-arm64.apk",
-                    latestAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
-                    latestAssetSize = 4_096L,
-                    latestReleaseId = 101L,
-                    appName = "Acme App",
-                    installSource = InstallSource.MANUAL,
-                    installedAt = 1L,
-                    lastCheckedAt = 1L,
-                    lastUpdatedAt = 1L,
-                    isUpdateAvailable = false,
-                    signingFingerprint = "old-fp",
-                    systemArchitecture = "arm64-v8a",
-                    fileExtension = "apk",
-                    installedVersionCode = 90L,
-                )
+            val existingApp = sampleInstalledApp()
             val installManager =
                 object : InstallationManager {
                     override suspend fun validateApk(
@@ -282,12 +254,44 @@ class DetailsExternalDownloadHostTest {
             }
         }
 
+    @Test
+    fun updateTapOnRebuiltFileOfInstalledVersionStartsTheDownload() =
+        runBlocking {
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val orchestrator = RecordingExternalOrchestrator()
+            val release = sampleRelease()
+            val vm =
+                createDetailsViewModel(
+                    orchestrator = orchestrator,
+                    appScope = appScope,
+                    existingInstalledApp = sampleInstalledApp().copy(installedAssetDigest = "sha256:" + "a".repeat(64)),
+                    release = release.copy(assets = release.assets.map { it.copy(digest = "sha256:" + "b".repeat(64)) }),
+                )
+            val store = attachToStore(vm)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) {
+                    vm.state.first { it.primaryAsset != null && it.selectedRelease != null && it.installedApp != null }
+                }
+
+                vm.onAction(DetailsAction.UpdateApp)
+
+                val enqueued = withTimeout(5_000L) { orchestrator.enqueuedSignal.await() }
+                assertEquals("app-arm64.apk", enqueued.asset.name)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+                appScope.cancel()
+            }
+        }
+
     private fun createDetailsViewModel(
         orchestrator: DownloadOrchestrator,
         appScope: CoroutineScope,
         installer: Installer = stubInstaller(),
         installationManager: InstallationManager = proxyStub(InstallationManager::class.java),
         existingInstalledApp: InstalledApp? = null,
+        release: GithubRelease = sampleRelease(),
     ): DetailsViewModel {
         val installedRepo = stubInstalledAppsRepo(existingInstalledApp)
         val packageMonitor = stubPackageMonitor()
@@ -297,7 +301,7 @@ class DetailsExternalDownloadHostTest {
             ownerParam = "acme",
             repoParam = "app",
             sourceHostParam = null,
-            detailsRepository = stubDetailsRepo(sampleRepo(), sampleRelease()),
+            detailsRepository = stubDetailsRepo(sampleRepo(), release),
             installer = installer,
             platform = Platform.ANDROID,
             helper = proxyStub(BrowserHelper::class.java),
@@ -535,6 +539,36 @@ class DetailsExternalDownloadHostTest {
         ViewModelProvider.create(store, factory)[vm::class]
         return store
     }
+
+    private fun sampleInstalledApp(): InstalledApp =
+        InstalledApp(
+            packageName = "com.acme.app",
+            repoId = 42L,
+            repoName = "app",
+            repoOwner = "acme",
+            repoOwnerAvatarUrl = "https://example.invalid/a.png",
+            repoDescription = "demo",
+            primaryLanguage = "Kotlin",
+            repoUrl = "https://github.com/acme/app",
+            installedVersion = "v1.0.0",
+            installedAssetName = "app-arm64.apk",
+            installedAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
+            latestVersion = "v1.0.0",
+            latestAssetName = "app-arm64.apk",
+            latestAssetUrl = "https://github.com/acme/app/releases/download/v1.0.0/app-arm64.apk",
+            latestAssetSize = 4_096L,
+            latestReleaseId = 101L,
+            appName = "Acme App",
+            installSource = InstallSource.MANUAL,
+            installedAt = 1L,
+            lastCheckedAt = 1L,
+            lastUpdatedAt = 1L,
+            isUpdateAvailable = false,
+            signingFingerprint = "old-fp",
+            systemArchitecture = "arm64-v8a",
+            fileExtension = "apk",
+            installedVersionCode = 90L,
+        )
 
     private fun sampleRepo(): GithubRepoSummary =
         GithubRepoSummary(

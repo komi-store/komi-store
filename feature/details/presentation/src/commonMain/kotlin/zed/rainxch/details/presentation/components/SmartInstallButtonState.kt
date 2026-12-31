@@ -1,11 +1,13 @@
 package zed.rainxch.details.presentation.components
 
 import zed.rainxch.core.domain.model.account.github.GithubAsset
+import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
 import zed.rainxch.core.domain.update.VersionCoordinate
+import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.details.presentation.DetailsState
 import zed.rainxch.details.presentation.SectionsLoadPhase
@@ -16,6 +18,7 @@ internal data class SmartInstallButtonState(
     val normSelected: String?,
     val displaySelected: String?,
     val isSameVersionInstalled: Boolean,
+    val isOtherVariant: Boolean,
     val showUpdateAffordance: Boolean,
     val isRebuiltUpdate: Boolean,
     val deferredLoadPending: Boolean,
@@ -25,10 +28,14 @@ internal data class SmartInstallButtonState(
 
 private data class LiveSameTagBuildSignal(
     val matchesInstalled: Boolean = false,
+    val otherVariant: Boolean = false,
     val regressedAsset: Boolean = false,
     val hasRebuildUpdate: Boolean = false,
     val storedUnboundUpdate: Boolean = false,
-)
+) {
+    val rulesOutUpdate: Boolean
+        get() = matchesInstalled || regressedAsset || otherVariant
+}
 
 internal fun resolveSmartInstallCtaState(
     state: DetailsState,
@@ -47,7 +54,7 @@ internal fun resolveSmartInstallCtaState(
             installedApp = installedApp.takeIf { isInstalled },
             normInstalled = normInstalled,
             normSelected = normSelected,
-            selectedReleaseId = selectedRelease?.id,
+            selectedRelease = selectedRelease,
             primaryAsset = primaryAsset,
             selectedIsLatest = selectedIsLatest,
         )
@@ -61,13 +68,14 @@ internal fun resolveSmartInstallCtaState(
         )
     val showUpdateAffordance =
         when {
-            liveSignal.matchesInstalled || liveSignal.regressedAsset -> false
+            liveSignal.rulesOutUpdate -> false
             liveSignal.hasRebuildUpdate -> true
             else -> isUpdateAvailable && selectedIsLatest
         }
     val isRollingSlot = normSelected != null && VersionCoordinate.classify(normSelected).isMutableRollingSlot
     val isRebuiltUpdate =
         !isRollingSlot &&
+            !liveSignal.otherVariant &&
             (liveSignal.hasRebuildUpdate || (installedApp?.isRebuiltUpdate == true && selectedIsLatest))
     val phase = state.sectionsLoad.phase
     val deferredLoadPending = primaryAsset == null && phase != SectionsLoadPhase.Loaded
@@ -77,6 +85,7 @@ internal fun resolveSmartInstallCtaState(
         normSelected = normSelected,
         displaySelected = displaySelected,
         isSameVersionInstalled = isSameVersionInstalled,
+        isOtherVariant = liveSignal.otherVariant,
         showUpdateAffordance = showUpdateAffordance,
         isRebuiltUpdate = isRebuiltUpdate,
         deferredLoadPending = deferredLoadPending,
@@ -107,7 +116,7 @@ private fun resolveLiveSignal(
     installedApp: InstalledApp?,
     normInstalled: String?,
     normSelected: String?,
-    selectedReleaseId: Long?,
+    selectedRelease: GithubRelease?,
     primaryAsset: GithubAsset?,
     selectedIsLatest: Boolean,
 ): LiveSameTagBuildSignal =
@@ -116,7 +125,7 @@ private fun resolveLiveSignal(
             evaluateLiveSameTagBuild(
                 installedApp = installedApp,
                 normSelected = normSelected,
-                selectedReleaseId = selectedReleaseId,
+                selectedRelease = selectedRelease,
                 primaryAsset = primaryAsset,
                 selectedIsLatestRelease = selectedIsLatest,
             )
@@ -130,15 +139,18 @@ private fun resolveLiveSignal(
 private fun evaluateLiveSameTagBuild(
     installedApp: InstalledApp,
     normSelected: String,
-    selectedReleaseId: Long?,
+    selectedRelease: GithubRelease?,
     primaryAsset: GithubAsset?,
     selectedIsLatestRelease: Boolean,
 ): LiveSameTagBuildSignal {
     val installedDigest = ArtifactDigest.canonical(installedApp.installedAssetDigest)
     val primaryDigest = ArtifactDigest.canonical(primaryAsset?.digest)
-    val assetIdDelta = sameReleaseAssetIdDelta(installedApp, selectedReleaseId, primaryAsset?.id)
-    val regressedAsset = assetIdDelta != null && assetIdDelta < 0L
     val matchesInstalled = installedDigest != null && installedDigest == primaryDigest
+    if (!matchesInstalled && isOtherVariant(installedApp, selectedRelease, primaryAsset)) {
+        return LiveSameTagBuildSignal(otherVariant = true)
+    }
+    val assetIdDelta = sameReleaseAssetIdDelta(installedApp, selectedRelease?.id, primaryAsset?.id)
+    val regressedAsset = assetIdDelta != null && assetIdDelta < 0L
     val hasRebuildUpdate =
         !regressedAsset &&
             !matchesInstalled &&
@@ -154,6 +166,26 @@ private fun evaluateLiveSameTagBuild(
         hasRebuildUpdate = hasRebuildUpdate,
         storedUnboundUpdate = storedUnboundUpdate,
     )
+}
+
+// The universal or FOSS file next to the installed one is no rebuild of it. Names that differ in
+// something else, such as a commit hash, count as another variant only while the release still
+// has the installed file.
+private fun isOtherVariant(
+    installedApp: InstalledApp,
+    selectedRelease: GithubRelease?,
+    primaryAsset: GithubAsset?,
+): Boolean {
+    val installedName = installedApp.installedAssetName
+    if (installedName == null || selectedRelease == null || primaryAsset == null) return false
+    val isInstalledVariant = { name: String ->
+        AssetVariant.isSameVariant(name, installedName, selectedRelease.tagName, installedApp.installedVersion)
+    }
+    return !isInstalledVariant(primaryAsset.name) &&
+        (
+            AssetVariant.extractTokens(primaryAsset.name) != AssetVariant.extractTokens(installedName) ||
+                selectedRelease.assets.any { isInstalledVariant(it.name) }
+        )
 }
 
 private fun hasEligibleLiveRebuild(
@@ -195,7 +227,7 @@ private fun computeSameVersionInstalled(
         installedApp == null || normInstalled == null || normSelected == null -> false
         !isEquivalentTag(normInstalled, normSelected) -> false
         liveSignal.matchesInstalled || liveSignal.regressedAsset -> true
-        liveSignal.hasRebuildUpdate || liveSignal.storedUnboundUpdate -> false
+        liveSignal.otherVariant || liveSignal.hasRebuildUpdate || liveSignal.storedUnboundUpdate -> false
         else -> !updateOverridesSameTag(installedApp, normSelected, selectedIsLatestRelease)
     }
 
