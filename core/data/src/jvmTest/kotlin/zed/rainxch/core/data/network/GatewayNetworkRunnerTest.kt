@@ -201,7 +201,7 @@ class GatewayNetworkRunnerTest {
         }
 
     @Test
-    fun failFastCooldownActiveCarriesRemainingMs() =
+    fun failFastCooldownActiveCarriesRemainingMsAndTheHost() =
         runBlocking {
             val gateway =
                 RecordingGateway { _, _ ->
@@ -224,6 +224,7 @@ class GatewayNetworkRunnerTest {
             val thrown = assertIs<GatewayAccessDeniedException>(result.exceptionOrNull())
             val notice = assertIs<GatewayAccessNotice.CooldownActive>(thrown.notice)
             assertEquals(12_500L, notice.remainingMs)
+            assertEquals(GatewayNetworkRunner.BACKEND_HOST, notice.host)
         }
 
     @Test

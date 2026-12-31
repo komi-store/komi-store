@@ -11,11 +11,12 @@ sealed interface GatewayAccessNoticeUi {
     @Immutable
     data class CooldownActive(
         val remainingMs: Long,
+        val host: String? = null,
     ) : GatewayAccessNoticeUi
 }
 
 fun GatewayAccessNotice.toUi(): GatewayAccessNoticeUi =
     when (this) {
         GatewayAccessNotice.AuthRequired -> GatewayAccessNoticeUi.AuthRequired
-        is GatewayAccessNotice.CooldownActive -> GatewayAccessNoticeUi.CooldownActive(remainingMs)
+        is GatewayAccessNotice.CooldownActive -> GatewayAccessNoticeUi.CooldownActive(remainingMs, host)
     }

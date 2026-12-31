@@ -128,7 +128,7 @@ class GatewayNetworkRunner(
             }
         return when (outcome) {
             is NetworkGateway.LeaseOutcome.Refused -> {
-                throw refusalException(outcome.admission)
+                throw refusalException(outcome.admission, egress.host)
             }
 
             is NetworkGateway.LeaseOutcome.Executed -> {
@@ -423,10 +423,13 @@ class GatewayNetworkRunner(
         )
     }
 
-    private fun refusalException(admission: NetworkGateway.Admission): Exception =
+    private fun refusalException(
+        admission: NetworkGateway.Admission,
+        host: String,
+    ): Exception =
         when (admission) {
             is NetworkGateway.Admission.FailFast -> {
-                mapFailFast(admission)
+                mapFailFast(admission, host)
             }
 
             is NetworkGateway.Admission.SwitchHop -> {
@@ -442,7 +445,10 @@ class GatewayNetworkRunner(
             }
         }
 
-    private fun mapFailFast(admission: NetworkGateway.Admission.FailFast): Exception =
+    private fun mapFailFast(
+        admission: NetworkGateway.Admission.FailFast,
+        host: String,
+    ): Exception =
         when (admission.code) {
             FailureCode.AuthRequired -> {
                 GatewayAccessDeniedException(
@@ -454,7 +460,7 @@ class GatewayNetworkRunner(
 
             FailureCode.CooldownActive -> {
                 GatewayAccessDeniedException(
-                    notice = GatewayAccessNotice.CooldownActive(admission.retryAfterMs ?: 0L),
+                    notice = GatewayAccessNotice.CooldownActive(admission.retryAfterMs ?: 0L, host),
                     failureCode = admission.code,
                     reason = admission.reason,
                 )

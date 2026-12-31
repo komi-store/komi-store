@@ -11,6 +11,7 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.error_state_subtitle_offline
 import zed.rainxch.githubstore.core.presentation.res.gateway_auth_required_message
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message
+import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_host
 import zed.rainxch.githubstore.core.presentation.res.gateway_cooldown_active_message_short
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_try_again
 import zed.rainxch.githubstore.core.presentation.res.reviews_error_network
@@ -42,12 +43,7 @@ suspend fun Throwable.toUserMessage(fallback: StringResource): String {
             }
 
             is GatewayAccessNotice.CooldownActive -> {
-                val seconds = ((current.remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
-                if (seconds > 0) {
-                    getString(Res.string.gateway_cooldown_active_message, seconds)
-                } else {
-                    getString(Res.string.gateway_cooldown_active_message_short)
-                }
+                current.toCountdownMessage() ?: getString(Res.string.gateway_cooldown_active_message_short)
             }
         }
     }
@@ -106,10 +102,7 @@ suspend fun Throwable.toLoadErrorMessage(fallback: StringResource): String {
     if (this is GatewayAccessDeniedException) {
         val current = notice
         if (current is GatewayAccessNotice.CooldownActive) {
-            val seconds = ((current.remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
-            if (seconds > 0) {
-                return getString(Res.string.gateway_cooldown_active_message, seconds)
-            }
+            current.toCountdownMessage()?.let { return it }
         }
     }
     return getString(loadErrorResource(fallback))
@@ -149,6 +142,16 @@ internal fun Throwable.loadErrorResource(fallback: StringResource): StringResour
         else -> {
             fallback
         }
+    }
+}
+
+private suspend fun GatewayAccessNotice.CooldownActive.toCountdownMessage(): String? {
+    val seconds = ((remainingMs + ERROR_ROUND_UP_MILLIS) / ERROR_MILLIS_PER_SECOND).toInt()
+    val pausedHost = host
+    return when {
+        seconds <= 0 -> null
+        pausedHost != null -> getString(Res.string.gateway_cooldown_active_message_host, pausedHost, seconds)
+        else -> getString(Res.string.gateway_cooldown_active_message, seconds)
     }
 }
 

@@ -1717,6 +1717,7 @@
     <string name="gateway_auth_required_action">Sign in</string>
     <string name="gateway_cooldown_active_title">Temporarily cooling down</string>
     <string name="gateway_cooldown_active_message">Requests are paused briefly due to rate limits. Try again in %1$ds.</string>
+    <string name="gateway_cooldown_active_message_host">Requests to %1$s are paused because of a rate limit. Try again in %2$ds.</string>
     <string name="gateway_cooldown_active_message_short">Requests are paused briefly due to rate limits. Please try again shortly.</string>
     <string name="gateway_notice_retry">Retry</string>
     <!-- Details content deferred until asked -->
