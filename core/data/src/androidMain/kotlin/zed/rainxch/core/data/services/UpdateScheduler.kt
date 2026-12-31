@@ -8,8 +8,10 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 object UpdateScheduler {
@@ -55,6 +57,26 @@ object UpdateScheduler {
     fun scheduleAutoUpdate(
         context: Context,
         allowMetered: Boolean = false,
+    ) = enqueueAutoUpdate(context, allowMetered, ExistingWorkPolicy.KEEP)
+
+    // The network rule is part of the queued work, so a changed switch reaches it only by queueing it again.
+    suspend fun applyAutoUpdateNetworkRule(
+        context: Context,
+        allowMetered: Boolean,
+    ) {
+        val isAffected =
+            WorkManager
+                .getInstance(context)
+                .getWorkInfosForUniqueWorkFlow(AutoUpdateWorker.WORK_NAME)
+                .first()
+                .any { it.state == WorkInfo.State.ENQUEUED || (it.state == WorkInfo.State.RUNNING && !allowMetered) }
+        if (isAffected) enqueueAutoUpdate(context, allowMetered, ExistingWorkPolicy.REPLACE)
+    }
+
+    private fun enqueueAutoUpdate(
+        context: Context,
+        allowMetered: Boolean,
+        policy: ExistingWorkPolicy,
     ) {
         val networkType = if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
         val constraints =
@@ -76,7 +98,7 @@ object UpdateScheduler {
             .getInstance(context)
             .enqueueUniqueWork(
                 AutoUpdateWorker.WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                policy,
                 request,
             )
 
