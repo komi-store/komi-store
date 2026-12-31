@@ -574,6 +574,7 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
+                            hasMorePages = true,
                             errorMessage = null,
                             accessNotice = e.notice,
                         )
@@ -591,7 +592,7 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            hasMorePages = false,
+                            hasMorePages = true,
                             errorMessage = message,
                         )
                     }
@@ -604,8 +605,8 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            // Otherwise the load-more check repeats the failed request without end.
-                            hasMorePages = false,
+                            // The page is still to come; the message keeps the list from asking for it again by itself.
+                            hasMorePages = true,
                             errorMessage = e.toLoadErrorMessage(Res.string.search_failed),
                         )
                     }
