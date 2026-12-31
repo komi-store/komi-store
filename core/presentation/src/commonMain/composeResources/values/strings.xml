@@ -1591,6 +1591,7 @@
     <string name="tweaks_diagnostics_capacity_error">Enter a whole number of at least 4 MiB.</string>
     <string name="tweaks_diagnostics_storage_title">Log file (log.txt)</string>
     <string name="tweaks_diagnostics_records_title">Recent records</string>
+    <string name="tweaks_diagnostics_load_more">Load more</string>
     <string name="tweaks_diagnostics_empty_hidden">No levels selected.</string>
     <string name="tweaks_diagnostics_empty_filtered">No matching records.</string>
     <string name="tweaks_diagnostics_clear_title">Clear diagnostic history</string>

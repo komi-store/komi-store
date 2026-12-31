@@ -50,6 +50,7 @@ import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_empty_fi
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_empty_hidden
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_export_all
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_export_current
+import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_load_more
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_records_title
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_share_action
 import zed.rainxch.githubstore.core.presentation.res.tweaks_diagnostics_share_error
@@ -316,7 +317,7 @@ private fun Records(
                         item {
                             KomiButton(
                                 onClick = onLoadMore,
-                                label = stringResource(Res.string.tweaks_diagnostics_records_title),
+                                label = stringResource(Res.string.tweaks_diagnostics_load_more),
                                 variant = KomiButtonVariant.Tonal,
                                 size = KomiButtonSize.Sm,
                             )

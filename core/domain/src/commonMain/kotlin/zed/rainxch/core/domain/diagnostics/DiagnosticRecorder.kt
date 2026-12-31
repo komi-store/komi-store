@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -100,10 +101,7 @@ class DiagnosticRecorder(
         if (filter.levels.isEmpty()) return DiagnosticPage(emptyList(), null, false)
         refreshStatus()
         val lastSeenOrder = cursor?.toLongOrNull() ?: Long.MAX_VALUE
-        val records =
-            readAll(filter)
-                .filter { it.recordOrder < lastSeenOrder }
-                .sortedByDescending { it.recordOrder }
+        val records = readNewestFirst(filter).dropWhile { it.recordOrder >= lastSeenOrder }
         val page = records.take(limit.coerceIn(1, DiagnosticManagement.MAX_PAGE_SIZE))
         val hasMore = page.size < records.size
         return DiagnosticPage(
@@ -169,13 +167,15 @@ class DiagnosticRecorder(
                 filter.levels
             }
         val effectiveFilter = filter.copy(levels = levels)
-        val records = readAll(effectiveFilter).sortedByDescending { it.recordOrder }
-        return DiagnosticExport(
-            content = records.joinToString("\n") { it.line },
-            scope = scope,
-            levelCounts = records.groupingBy { it.level }.eachCount(),
-            capacity = capacity.value,
-        )
+        val records = readNewestFirst(effectiveFilter)
+        return withContext(Dispatchers.Default) {
+            DiagnosticExport(
+                content = records.joinToString("\n") { it.line },
+                scope = scope,
+                levelCounts = records.groupingBy { it.level }.eachCount(),
+                capacity = capacity.value,
+            )
+        }
     }
 
     fun observeCapacity(): StateFlow<DiagnosticCapacity> = capacity.asStateFlow()
@@ -197,14 +197,16 @@ class DiagnosticRecorder(
         if (writeTick % STATUS_REFRESH_EVERY == 0) refreshStatus()
     }
 
-    private suspend fun readAll(filter: DiagnosticFilter): List<DiagnosticRecord> {
-        val content = sink.read()
-        if (content.isBlank()) return emptyList()
-        return content
-            .lineSequence()
-            .mapNotNull { line -> line.toRecord(filter) }
-            .toList()
-    }
+    // The history can hold many megabytes of JSON, and the viewer asks for it from the main thread.
+    private suspend fun readNewestFirst(filter: DiagnosticFilter): List<DiagnosticRecord> =
+        withContext(Dispatchers.Default) {
+            sink
+                .read()
+                .lineSequence()
+                .mapNotNull { line -> line.toRecord(filter) }
+                .sortedByDescending { it.recordOrder }
+                .toList()
+        }
 
     private suspend fun refreshStatus() {
         val used = sink.usedBytes()
