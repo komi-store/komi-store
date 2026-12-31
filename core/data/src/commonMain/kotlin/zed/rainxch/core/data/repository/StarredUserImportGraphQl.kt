@@ -286,17 +286,14 @@ private suspend fun decodeGraphQlEnvelope(
     val now = Clock.System.now().toEpochMilliseconds()
     val edges = connection.edges.filterNotNull()
     val parsed = collectGraphQlPageRepos(edges, hasRateLimitError, installedAppsDao, now)
-    val nextCursor =
-        if (hasRateLimitError && parsed.uncheckedCount > 0 && parsed.installable.isEmpty()) {
-            previousCursor
-        } else {
-            connection.pageInfo.endCursor
-        }
+    // The limit left the whole page unchecked, so the same page has to be asked for again.
+    val repeatPage = hasRateLimitError && parsed.uncheckedCount == parsed.repositories.size
+    val nextCursor = if (repeatPage) previousCursor else connection.pageInfo.endCursor
     return Result.success(
         StarredPage(
             page = page,
-            repositories = parsed.installable,
-            hasMore = connection.pageInfo.hasNextPage && !nextCursor.isNullOrBlank(),
+            repositories = parsed.repositories,
+            hasMore = repeatPage || (connection.pageInfo.hasNextPage && !nextCursor.isNullOrBlank()),
             nextCursor = nextCursor,
             totalCount = connection.totalCount,
             scannedCount = edges.size,
@@ -307,7 +304,7 @@ private suspend fun decodeGraphQlEnvelope(
 }
 
 private data class ParsedGraphQlPage(
-    val installable: List<StarredRepoModel>,
+    val repositories: List<StarredRepoModel>,
     val uncheckedCount: Int,
 )
 
@@ -330,43 +327,40 @@ private suspend fun collectGraphQlPageRepos(
     installedAppsDao: InstalledAppDao,
     now: Long,
 ): ParsedGraphQlPage {
-    val installable = mutableListOf<StarredRepoModel>()
+    val repositories = mutableListOf<StarredRepoModel>()
     var uncheckedCount = 0
     for (edge in edges) {
         val node = edge.node
         val repoId = node?.databaseId
         if (node != null && repoId != null) {
-            val release = node.latestRelease
-            val validRelease = release?.takeIf { !it.isDraft && !it.isPrerelease }
-            val assets =
-                validRelease
-                    ?.releaseAssets
-                    ?.nodes
-                    ?.filterNotNull()
-                    .orEmpty()
-            when {
-                release == null && hasRateLimitError -> {
-                    uncheckedCount++
-                }
-
-                validRelease != null && assets.any { matchesAnyPlatformInstallerAsset(it.name) } -> {
-                    installable += buildGraphQlStarredRepo(edge, node, repoId, validRelease, installedAppsDao, now)
-                }
-            }
+            val isReleaseChecked = node.latestRelease != null || !hasRateLimitError
+            if (!isReleaseChecked) uncheckedCount++
+            repositories += buildGraphQlStarredRepo(edge, node, repoId, isReleaseChecked, installedAppsDao, now)
         }
     }
-    return ParsedGraphQlPage(installable = installable, uncheckedCount = uncheckedCount)
+    return ParsedGraphQlPage(repositories = repositories, uncheckedCount = uncheckedCount)
 }
+
+private fun GraphQlRepoNode.installableRelease(): GraphQlReleaseNode? =
+    latestRelease?.takeIf { release ->
+        !release.isDraft &&
+            !release.isPrerelease &&
+            release.releaseAssets
+                ?.nodes
+                .orEmpty()
+                .any { it != null && matchesAnyPlatformInstallerAsset(it.name) }
+    }
 
 @Suppress("LongParameterList")
 private suspend fun buildGraphQlStarredRepo(
     edge: GraphQlStarredEdge,
     node: GraphQlRepoNode,
     repoId: Long,
-    release: GraphQlReleaseNode,
+    isReleaseChecked: Boolean,
     installedAppsDao: InstalledAppDao,
     now: Long,
 ): StarredRepoModel {
+    val release = node.installableRelease()
     val firstInstalled = installedAppsDao.getAppsByRepoId(repoId).firstOrNull { !it.isPendingInstall }
     return StarredRepoModel(
         repoId = repoId,
@@ -381,11 +375,12 @@ private suspend fun buildGraphQlStarredRepo(
         openIssuesCount = node.issues?.totalCount ?: 0,
         isInstalled = firstInstalled != null,
         installedPackageName = firstInstalled?.packageName,
-        latestVersion = release.tagName,
-        latestReleaseUrl = release.url,
+        latestVersion = release?.tagName,
+        latestReleaseUrl = release?.url,
         starredAt = edge.starredAt.toEpochMillisecondsOrNull(),
         addedAt = now,
         lastSyncedAt = now,
+        isReleaseChecked = isReleaseChecked,
     )
 }
 

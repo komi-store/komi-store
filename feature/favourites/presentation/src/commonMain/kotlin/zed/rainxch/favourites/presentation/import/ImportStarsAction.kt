@@ -25,6 +25,8 @@ sealed interface ImportStarsAction {
 
     data object OnAddAll : ImportStarsAction
 
+    data object OnCancelAddAll : ImportStarsAction
+
     data object OnLoadMore : ImportStarsAction
 
     data class OnCandidateClick(

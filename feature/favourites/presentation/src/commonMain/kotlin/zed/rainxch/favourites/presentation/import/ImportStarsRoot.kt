@@ -38,26 +38,34 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
+import zed.rainxch.core.presentation.components.progress.KomiLinearProgress
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.cancel
 import zed.rainxch.githubstore.core.presentation.res.import_stars_add
 import zed.rainxch.githubstore.core.presentation.res.import_stars_add_all
+import zed.rainxch.githubstore.core.presentation.res.import_stars_add_all_apps
+import zed.rainxch.githubstore.core.presentation.res.import_stars_add_all_progress
 import zed.rainxch.githubstore.core.presentation.res.import_stars_added
 import zed.rainxch.githubstore.core.presentation.res.import_stars_button
 import zed.rainxch.githubstore.core.presentation.res.import_stars_empty
+import zed.rainxch.githubstore.core.presentation.res.import_stars_has_app
 import zed.rainxch.githubstore.core.presentation.res.import_stars_header_count
 import zed.rainxch.githubstore.core.presentation.res.import_stars_hint
+import zed.rainxch.githubstore.core.presentation.res.import_stars_no_app
 import zed.rainxch.githubstore.core.presentation.res.import_stars_no_match
 import zed.rainxch.githubstore.core.presentation.res.import_stars_search_hint
 import zed.rainxch.githubstore.core.presentation.res.import_stars_subtitle
 import zed.rainxch.githubstore.core.presentation.res.import_stars_title
 import zed.rainxch.githubstore.core.presentation.res.retry
 import zed.rainxch.githubstore.core.presentation.res.sign_in_with_github
+import zed.rainxch.githubstore.core.presentation.res.starred_not_checked
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_rate_limited
+import zed.rainxch.githubstore.core.presentation.res.starred_picker_resume
 import zed.rainxch.favourites.presentation.res.Res as FavouritesRes
 import zed.rainxch.favourites.presentation.res.import_stars_load_more
 import zed.rainxch.githubstore.core.presentation.res.import_stars_try_another
@@ -194,7 +202,7 @@ private fun ResultsPanel(
                 text = stringResource(
                     resource = Res.string.import_stars_header_count,
                     state.importedUsername ?: "",
-                    state.candidates.size,
+                    state.totalCount ?: state.candidates.size,
                 ),
                 role = KomiTextRole.Body,
                 color = colors.onSurfaceVariant,
@@ -218,25 +226,39 @@ private fun ResultsPanel(
             onClear = { onAction(ImportStarsAction.OnClearSearch) },
         )
 
-        if (state.pendingCount > 0) {
+        if (state.isBulkAdding || state.isAddAllPaused) {
+            Spacer(Modifier.height(12.dp))
+            AddAllProgress(state = state, onAction = onAction)
+        } else if (state.pendingCount > 0 || state.hasMore) {
             Spacer(Modifier.height(12.dp))
             KomiButton(
                 onClick = { onAction(ImportStarsAction.OnAddAll) },
-                label = stringResource(Res.string.import_stars_add_all, state.pendingCount),
+                label = if (state.hasMore) {
+                    stringResource(Res.string.import_stars_add_all_apps)
+                } else {
+                    stringResource(Res.string.import_stars_add_all, state.pendingCount)
+                },
                 variant = KomiButtonVariant.Tonal,
                 size = KomiButtonSize.Md,
                 modifier = Modifier.fillMaxWidth(),
-                loading = state.isBulkAdding,
-                enabled = !state.isBulkAdding,
             )
         }
 
-        if (state.rateLimited || state.uncheckedCount > 0) {
+        if (state.rateLimited && state.hasMore) {
             Spacer(Modifier.height(6.dp))
-            KomiText(
-                text = stringResource(Res.string.starred_picker_rate_limited),
-                role = KomiTextRole.Caption,
-                color = colors.error,
+            StoppedRow(
+                message = stringResource(Res.string.starred_picker_rate_limited),
+                actionLabel = stringResource(Res.string.starred_picker_resume),
+                onClick = {
+                    onAction(if (state.isAddAllPaused) ImportStarsAction.OnAddAll else ImportStarsAction.OnLoadMore)
+                },
+            )
+        } else if (state.isAddAllPaused && state.loadMoreErrorMessage != null) {
+            Spacer(Modifier.height(6.dp))
+            StoppedRow(
+                message = state.loadMoreErrorMessage,
+                actionLabel = stringResource(Res.string.retry),
+                onClick = { onAction(ImportStarsAction.OnAddAll) },
             )
         }
 
@@ -259,19 +281,7 @@ private fun ResultsPanel(
                     role = KomiTextRole.Body,
                     color = colors.onSurfaceVariant,
                 )
-                if (state.hasMore) {
-                    Spacer(Modifier.height(12.dp))
-                    if (state.isLoadingMore) {
-                        KomiCircularProgress(modifier = Modifier.size(24.dp))
-                    } else {
-                        KomiButton(
-                            onClick = { onAction(ImportStarsAction.OnLoadMore) },
-                            label = stringResource(FavouritesRes.string.import_stars_load_more),
-                            variant = KomiButtonVariant.Tonal,
-                            size = KomiButtonSize.Sm,
-                        )
-                    }
-                }
+                LoadMoreFooter(state = state, onAction = onAction)
             }
         } else {
             LazyColumn(
@@ -285,52 +295,116 @@ private fun ResultsPanel(
                         onToggle = { onAction(ImportStarsAction.OnToggleFavourite(candidate)) },
                     )
                 }
-                if (state.isLoadingMore) {
-                    item(key = "load_more_progress") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            KomiCircularProgress(modifier = Modifier.size(24.dp))
-                        }
-                    }
-                } else if (state.loadMoreErrorMessage != null) {
-                    item(key = "load_more_error") {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            KomiText(
-                                text = state.loadMoreErrorMessage,
-                                role = KomiTextRole.Body,
-                                color = LocalPersonality.current.colors.error,
-                                textAlign = TextAlign.Center,
-                            )
-                            KomiButton(
-                                onClick = { onAction(ImportStarsAction.OnLoadMore) },
-                                label = stringResource(Res.string.retry),
-                                variant = KomiButtonVariant.Text,
-                                size = KomiButtonSize.Sm,
-                            )
-                        }
-                    }
-                } else if (state.hasMore) {
-                    item(key = "load_more") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            KomiButton(
-                                onClick = { onAction(ImportStarsAction.OnLoadMore) },
-                                label = stringResource(FavouritesRes.string.import_stars_load_more),
-                                variant = KomiButtonVariant.Tonal,
-                                size = KomiButtonSize.Sm,
-                            )
-                        }
-                    }
+                item(key = "load_more") {
+                    LoadMoreFooter(state = state, onAction = onAction)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AddAllProgress(
+    state: ImportStarsState,
+    onAction: (ImportStarsAction) -> Unit,
+) {
+    val checked = state.candidates.size
+    val total = maxOf(state.totalCount ?: 0, checked)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            KomiText(
+                text = stringResource(
+                    resource = Res.string.import_stars_add_all_progress,
+                    state.bulkAddedCount,
+                    checked,
+                    total,
+                ),
+                role = KomiTextRole.Body,
+                color = LocalPersonality.current.colors.onSurfaceVariant,
+            )
+            KomiLinearProgress(
+                progress = { if (total == 0) 0f else checked / total.toFloat() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (state.isBulkAdding) {
+            KomiButton(
+                onClick = { onAction(ImportStarsAction.OnCancelAddAll) },
+                label = stringResource(Res.string.cancel),
+                variant = KomiButtonVariant.Text,
+                size = KomiButtonSize.Sm,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StoppedRow(
+    message: String,
+    actionLabel: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        KomiText(
+            text = message,
+            role = KomiTextRole.Caption,
+            color = LocalPersonality.current.colors.error,
+            modifier = Modifier.weight(1f),
+        )
+        KomiButton(
+            onClick = onClick,
+            label = actionLabel,
+            variant = KomiButtonVariant.Text,
+            size = KomiButtonSize.Sm,
+        )
+    }
+}
+
+@Composable
+private fun LoadMoreFooter(
+    state: ImportStarsState,
+    onAction: (ImportStarsAction) -> Unit,
+) {
+    // While these are true, the row above the list says what happens and how to go on.
+    if (state.isBulkAdding || state.isAddAllPaused || state.rateLimited) return
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (state.isLoadingMore) {
+            KomiCircularProgress(modifier = Modifier.size(24.dp))
+        } else if (state.loadMoreErrorMessage != null) {
+            KomiText(
+                text = state.loadMoreErrorMessage,
+                role = KomiTextRole.Body,
+                color = LocalPersonality.current.colors.error,
+                textAlign = TextAlign.Center,
+            )
+            KomiButton(
+                onClick = { onAction(ImportStarsAction.OnLoadMore) },
+                label = stringResource(Res.string.retry),
+                variant = KomiButtonVariant.Text,
+                size = KomiButtonSize.Sm,
+            )
+        } else if (state.hasMore) {
+            KomiButton(
+                onClick = { onAction(ImportStarsAction.OnLoadMore) },
+                label = stringResource(FavouritesRes.string.import_stars_load_more),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+            )
         }
     }
 }
@@ -372,6 +446,18 @@ private fun CandidateRow(
                     maxLines = 2,
                 )
             }
+
+            KomiText(
+                text = stringResource(
+                    when {
+                        candidate.hasApp -> Res.string.import_stars_has_app
+                        candidate.isReleaseChecked -> Res.string.import_stars_no_app
+                        else -> Res.string.starred_not_checked
+                    },
+                ),
+                role = KomiTextRole.Caption,
+                color = if (candidate.hasApp) colors.primary else colors.onSurfaceVariant,
+            )
         }
 
         KomiIcon(

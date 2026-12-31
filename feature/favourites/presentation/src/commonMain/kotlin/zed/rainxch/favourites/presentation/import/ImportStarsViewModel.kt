@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.repository.StarredPage
@@ -37,6 +38,7 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load_repositories
 import zed.rainxch.githubstore.core.presentation.res.import_stars_user_not_found
 import kotlin.time.Clock
+import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
 import zed.rainxch.favourites.presentation.res.Res as FavouritesRes
 
 @Suppress("TooManyFunctions")
@@ -57,9 +59,18 @@ class ImportStarsViewModel(
 
     private var importJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var addAllJob: Job? = null
 
     private fun updateState(transform: (ImportStarsState) -> ImportStarsState) {
         _state.update(transform)
+    }
+
+    // A late answer for one user must not land in the list of the next one.
+    private fun updateImport(
+        username: String,
+        transform: (ImportStarsState) -> ImportStarsState,
+    ) {
+        updateState { if (it.importedUsername == username) transform(it) else it }
     }
 
     init {
@@ -119,6 +130,11 @@ class ImportStarsViewModel(
                 addAll()
             }
 
+            ImportStarsAction.OnCancelAddAll -> {
+                addAllJob?.cancel()
+                updateState { it.copy(isBulkAdding = false) }
+            }
+
             is ImportStarsAction.OnCandidateClick -> {
                 sceneScope.launch {
                     _events.send(
@@ -137,6 +153,8 @@ class ImportStarsViewModel(
         importJob?.cancel()
         loadMoreJob?.cancel()
         loadMoreJob = null
+        addAllJob?.cancel()
+        addAllJob = null
         _state.value =
             _state.value.copy(
                 phase = ImportStarsState.Phase.UsernameInput,
@@ -146,11 +164,11 @@ class ImportStarsViewModel(
                 errorMessage = null,
                 isImporting = false,
                 isBulkAdding = false,
+                isAddAllPaused = false,
+                bulkAddedCount = 0,
                 currentPage = 1,
                 nextCursor = null,
                 totalCount = null,
-                scannedCount = 0,
-                uncheckedCount = 0,
                 rateLimited = false,
                 hasMore = false,
                 isLoadingMore = false,
@@ -179,38 +197,36 @@ class ImportStarsViewModel(
             username != null &&
                 !current.isImporting &&
                 !current.isLoadingMore &&
+                !current.isBulkAdding &&
                 current.hasMore &&
                 loadMoreJob?.isActive != true
         if (!canLoad) return
         loadMoreJob =
             sceneScope.launch {
-                updateState { it.copy(isLoadingMore = true, loadMoreErrorMessage = null) }
-                val result = safeFetchUserPage(username, current.nextCursor, current.currentPage + 1)
-                ensureActive()
-                result.fold(
-                    onSuccess = { page ->
-                        val favouritedIds =
-                            favouritesRepository
-                                .getAllFavorites()
-                                .first()
-                                .map { it.repoId }
-                                .toSet()
-                        updateState { latest ->
-                            latest.withAppendedPage(page, current.currentPage + 1, favouritedIds)
-                        }
-                    },
-                    onFailure = { error ->
-                        if (error is CancellationException) throw error
-                        val message = error.toLoadErrorMessage(FavouritesRes.string.import_stars_load_more_failed)
-                        updateState {
-                            it.copy(
-                                isLoadingMore = false,
-                                loadMoreErrorMessage = message,
-                            )
-                        }
-                    },
-                )
+                updateState {
+                    it.copy(isLoadingMore = true, isAddAllPaused = false, rateLimited = false, loadMoreErrorMessage = null)
+                }
+                fetchNextPage(username)
             }
+    }
+
+    private suspend fun fetchNextPage(username: String): Boolean {
+        val current = _state.value
+        val requestedPage = current.currentPage + 1
+        val page =
+            safeFetchUserPage(username, current.nextCursor, requestedPage).getOrElse { error ->
+                if (error is CancellationException) throw error
+                val rateLimited = error is RateLimitException
+                val message =
+                    if (rateLimited) null else error.toLoadErrorMessage(FavouritesRes.string.import_stars_load_more_failed)
+                updateImport(username) {
+                    it.copy(isLoadingMore = false, rateLimited = rateLimited, loadMoreErrorMessage = message)
+                }
+                return false
+            }
+        val favouritedIds = fetchFavouriteIds()
+        updateImport(username) { it.withAppendedPage(page, requestedPage, favouritedIds) }
+        return !page.rateLimited
     }
 
     private fun ImportStarsState.withAppendedPage(
@@ -218,36 +234,37 @@ class ImportStarsViewModel(
         requestedPage: Int,
         favouritedIds: Set<Long>,
     ): ImportStarsState {
+        val incoming = page.repositories.associate { it.repoId to it.toCandidate(favouritedIds) }
         val existingIds = candidates.map { it.repoId }.toSet()
-        val appended =
-            page.repositories
-                .filterNot { it.repoId in existingIds }
-                .map { repo ->
-                    ImportCandidateUi(
-                        repoId = repo.repoId,
-                        owner = repo.repoOwner,
-                        name = repo.repoName,
-                        ownerAvatarUrl = repo.repoOwnerAvatarUrl,
-                        description = repo.repoDescription,
-                        primaryLanguage = repo.primaryLanguage,
-                        repoUrl = repo.repoUrl,
-                        stargazersCount = repo.stargazersCount,
-                        isAlreadyFavourited = repo.repoId in favouritedIds,
-                    )
-                }
+        // A page that was cut off by the rate limit is loaded again and brings the missing answers.
+        val refreshed = candidates.map { if (it.isReleaseChecked) it else incoming[it.repoId] ?: it }
+        val appended = incoming.values.filterNot { it.repoId in existingIds }
         return copy(
-            candidates = (candidates + appended).toImmutableList(),
+            candidates = (refreshed + appended).toImmutableList(),
             currentPage = page.page.coerceAtLeast(requestedPage),
             nextCursor = page.nextCursor,
             totalCount = page.totalCount ?: totalCount,
-            scannedCount = scannedCount + page.scannedCount,
-            uncheckedCount = uncheckedCount + page.uncheckedCount,
             rateLimited = page.rateLimited,
             hasMore = page.hasMore,
             isLoadingMore = false,
             loadMoreErrorMessage = null,
         )
     }
+
+    private fun StarredRepoModel.toCandidate(favouritedIds: Set<Long>): ImportCandidateUi =
+        ImportCandidateUi(
+            repoId = repoId,
+            owner = repoOwner,
+            name = repoName,
+            ownerAvatarUrl = repoOwnerAvatarUrl,
+            description = repoDescription,
+            primaryLanguage = primaryLanguage,
+            repoUrl = repoUrl,
+            stargazersCount = stargazersCount,
+            isAlreadyFavourited = repoId in favouritedIds,
+            hasApp = latestVersion != null,
+            isReleaseChecked = isReleaseChecked,
+        )
 
     private fun importByUsername() {
         val username =
@@ -259,6 +276,8 @@ class ImportStarsViewModel(
         importJob?.cancel()
         loadMoreJob?.cancel()
         loadMoreJob = null
+        addAllJob?.cancel()
+        addAllJob = null
         importJob =
             sceneScope.launch {
                 updateState {
@@ -266,16 +285,10 @@ class ImportStarsViewModel(
                         isImporting = true,
                         errorMessage = null,
                         rateLimited = false,
-                        uncheckedCount = 0,
                     )
                 }
 
-                val favouritedIds =
-                    favouritesRepository
-                        .getAllFavorites()
-                        .first()
-                        .map { it.repoId }
-                        .toSet()
+                val favouritedIds = fetchFavouriteIds()
 
                 val result = safeFetchUserPage(username, cursor = null, page = 1)
 
@@ -283,20 +296,7 @@ class ImportStarsViewModel(
 
                 result.fold(
                     onSuccess = { page ->
-                        val candidates =
-                            page.repositories.map { repo ->
-                                ImportCandidateUi(
-                                    repoId = repo.repoId,
-                                    owner = repo.repoOwner,
-                                    name = repo.repoName,
-                                    ownerAvatarUrl = repo.repoOwnerAvatarUrl,
-                                    description = repo.repoDescription,
-                                    primaryLanguage = repo.primaryLanguage,
-                                    repoUrl = repo.repoUrl,
-                                    stargazersCount = repo.stargazersCount,
-                                    isAlreadyFavourited = repo.repoId in favouritedIds,
-                                )
-                            }
+                        val candidates = page.repositories.map { it.toCandidate(favouritedIds) }
                         updateState {
                             it.copy(
                                 isImporting = false,
@@ -306,8 +306,6 @@ class ImportStarsViewModel(
                                 currentPage = page.page.coerceAtLeast(1),
                                 nextCursor = page.nextCursor,
                                 totalCount = page.totalCount,
-                                scannedCount = page.scannedCount,
-                                uncheckedCount = page.uncheckedCount,
                                 rateLimited = page.rateLimited,
                                 hasMore = page.hasMore,
                                 isLoadingMore = false,
@@ -382,31 +380,28 @@ class ImportStarsViewModel(
 
     private fun addAll() {
         val username = _state.value.importedUsername ?: return
-        sceneScope.launch {
-            updateState { it.copy(isBulkAdding = true, loadMoreErrorMessage = null) }
-            if (!fetchRemainingStarredPages(username)) return@launch
-
-            val liveIds = fetchFavouriteIds()
-            val pending = _state.value.candidates.filter { it.repoId !in liveIds }
-            val addedIds = addCandidatesAsFavourites(pending)
-            markCandidatesFavourited(addedIds + liveIds)
-        }
-    }
-
-    private suspend fun fetchRemainingStarredPages(username: String): Boolean {
-        while (_state.value.hasMore && !_state.value.rateLimited) {
-            val nextPageNumber = _state.value.currentPage + 1
-            val cursor = _state.value.nextCursor
-            val page =
-                safeFetchUserPage(username, cursor, nextPageNumber).getOrElse { error ->
-                    val message = error.toLoadErrorMessage(FavouritesRes.string.import_stars_load_more_failed)
-                    updateState { it.copy(loadMoreErrorMessage = message, isBulkAdding = false) }
-                    return false
+        if (addAllJob?.isActive == true) return
+        loadMoreJob?.cancel()
+        addAllJob =
+            sceneScope.launch {
+                updateImport(username) {
+                    it.copy(
+                        isBulkAdding = true,
+                        isAddAllPaused = false,
+                        bulkAddedCount = if (it.isAddAllPaused) it.bulkAddedCount else 0,
+                        rateLimited = false,
+                        isLoadingMore = false,
+                        loadMoreErrorMessage = null,
+                    )
                 }
-            val liveIds = fetchFavouriteIds()
-            updateState { latest -> latest.withAppendedPage(page, nextPageNumber, liveIds) }
-        }
-        return true
+                addLoadedApps(username)
+                var canGoOn = true
+                while (canGoOn && _state.value.hasMore) {
+                    canGoOn = fetchNextPage(username)
+                    addLoadedApps(username)
+                }
+                updateImport(username) { it.copy(isBulkAdding = false, isAddAllPaused = !canGoOn && it.hasMore) }
+            }
     }
 
     private suspend fun fetchFavouriteIds(): Set<Long> =
@@ -416,9 +411,24 @@ class ImportStarsViewModel(
             .map { it.repoId }
             .toSet()
 
-    private suspend fun addCandidatesAsFavourites(pending: List<ImportCandidateUi>): Set<Long> {
-        val now = Clock.System.now().toEpochMilliseconds()
+    private suspend fun addLoadedApps(username: String) {
+        val liveIds = fetchFavouriteIds()
+        updateImport(username) { it.withFavourited(liveIds) }
         val addedIds = mutableSetOf<Long>()
+        try {
+            addAsFavourites(_state.value.candidates.filter { it.hasApp && !it.isAlreadyFavourited }, addedIds)
+        } finally {
+            updateImport(username) {
+                it.withFavourited(addedIds).copy(bulkAddedCount = it.bulkAddedCount + addedIds.size)
+            }
+        }
+    }
+
+    private suspend fun addAsFavourites(
+        pending: List<ImportCandidateUi>,
+        addedIds: MutableSet<Long>,
+    ) {
+        val now = Clock.System.now().toEpochMilliseconds()
         for (candidate in pending) {
             val favourite =
                 FavoriteRepo(
@@ -443,23 +453,13 @@ class ImportStarsViewModel(
                 continue
             }
         }
-        return addedIds
     }
 
-    private fun markCandidatesFavourited(favouritedIds: Set<Long>) {
-        updateState { current ->
-            val updated =
-                current.candidates.map { candidateUi ->
-                    if (candidateUi.repoId in favouritedIds) {
-                        candidateUi.copy(isAlreadyFavourited = true)
-                    } else {
-                        candidateUi
-                    }
-                }
-            current.copy(
-                candidates = updated.toImmutableList(),
-                isBulkAdding = false,
-            )
-        }
-    }
+    private fun ImportStarsState.withFavourited(favouritedIds: Set<Long>): ImportStarsState =
+        copy(
+            candidates =
+                candidates
+                    .map { if (it.repoId in favouritedIds) it.copy(isAlreadyFavourited = true) else it }
+                    .toImmutableList(),
+        )
 }

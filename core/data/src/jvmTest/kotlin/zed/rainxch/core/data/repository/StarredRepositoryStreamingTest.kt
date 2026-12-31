@@ -572,7 +572,7 @@ class StarredRepositoryStreamingTest {
         }
 
     @Test
-    fun username_import_requires_sign_in_and_uses_graphql_filtering_and_rate_limit_markers() =
+    fun username_import_requires_sign_in_and_marks_stars_without_an_app_or_a_finished_check() =
         runBlocking {
             val signedOutHarness = Harness(token = null)
             try {
@@ -708,7 +708,13 @@ class StarredRepositoryStreamingTest {
                 }
 
                 val pageOne = harness.repository.fetchStarredPageByCursorForUsername(" @alice ", null, 1).getOrThrow()
-                assertEquals(listOf(801L), pageOne.repositories.map { it.repoId }, "repos with only .src.rpm must be hidden")
+                assertEquals(listOf(801L, 802L), pageOne.repositories.map { it.repoId })
+                assertEquals(
+                    listOf("v1.0.0", null),
+                    pageOne.repositories.map { it.latestVersion },
+                    "a repo with only .src.rpm has no app",
+                )
+                assertTrue(pageOne.repositories.all { it.isReleaseChecked })
                 assertEquals(2, pageOne.scannedCount)
                 assertEquals(3, pageOne.totalCount)
                 assertTrue(pageOne.hasMore)
@@ -716,7 +722,13 @@ class StarredRepositoryStreamingTest {
                 assertFalse(pageOne.rateLimited)
 
                 val pageTwo = harness.repository.fetchStarredPageByCursorForUsername("alice", pageOne.nextCursor, 2).getOrThrow()
-                assertEquals(listOf(803L), pageTwo.repositories.map { it.repoId }, "MSIX bundles count as installable apps")
+                assertEquals(listOf(803L, 804L), pageTwo.repositories.map { it.repoId })
+                assertEquals(
+                    listOf("v2.0.0", null),
+                    pageTwo.repositories.map { it.latestVersion },
+                    "MSIX bundles count as installable apps",
+                )
+                assertEquals(listOf(true, false), pageTwo.repositories.map { it.isReleaseChecked })
                 assertEquals(1, pageTwo.uncheckedCount, "HTTP 200 GraphQL rate-limit error marks null release as unchecked")
                 assertTrue(pageTwo.rateLimited)
                 assertFalse(pageTwo.hasMore)
