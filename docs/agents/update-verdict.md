@@ -83,7 +83,9 @@ Konsist (`UpdateVerdictCouplingRulesTest`) and unit tests enforce these invarian
      `InstalledAppsRepository`, which delegates to transactional `UpdateStore` commands that bump
      the per-package fence revision atomically. A filter, variant or channel change keeps the stored
      latest release until a check under the new setting succeeds, so a change made without a
-     connection never hides a known update.
+     connection never hides a known update. It also writes `lastCheckedAt = 0`
+     (`InstalledApp.isRecheckPending`): until a check answers, the Library's Update, Details and the
+     workers look the release up again instead of using the stored one.
 
 ### Class B: evolvable engineering forms
 

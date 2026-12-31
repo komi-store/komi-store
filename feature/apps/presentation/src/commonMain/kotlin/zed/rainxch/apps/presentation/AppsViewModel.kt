@@ -66,10 +66,10 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.UpdateMismatch
 import zed.rainxch.core.domain.model.installation.clearInstall
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.isRecheckPending
 import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.reviews.RepoRating
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
-import zed.rainxch.core.domain.model.update.UpdateAvailability
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.ExternalImportRepository
 import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
@@ -222,7 +222,6 @@ class AppsViewModel(
     }
 
     private val initialSyncInFlight = MutableStateFlow(true)
-    private val recheckPendingPackages = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     private val _state = MutableStateFlow(AppsState(isLoading = true))
 
@@ -407,18 +406,13 @@ class AppsViewModel(
                     tweaksRepository.getAppsSortRule(),
                     initialSyncInFlight,
                     TimeZoneChangeSignal.revision,
-                    recheckPendingPackages,
-                ) { apps, sortStored, syncInFlight, _, pendingRechecks ->
-                    AppsFeedSnapshot(apps, AppSortRule.fromName(sortStored), syncInFlight, pendingRechecks)
+                ) { apps, sortStored, syncInFlight, _ ->
+                    AppsFeedSnapshot(apps, AppSortRule.fromName(sortStored), syncInFlight)
                 }.collect { snapshot ->
                     val apps = snapshot.apps
                     val sortRule = snapshot.sortRule
                     val syncInFlight = snapshot.syncInFlight
-                    val pendingRechecks =
-                        apps
-                            .filter { it.lastCheckedAt < (snapshot.pendingRechecks[it.packageName] ?: Long.MIN_VALUE) }
-                            .map { it.packageName }
-                            .toSet()
+                    val pendingRechecks = apps.filter { it.isRecheckPending }.map { it.packageName }.toImmutableSet()
                     val existingByPkg = _state.value.apps.associateBy { it.installedApp.packageName }
                     val appItems =
                         apps
@@ -439,7 +433,7 @@ class AppsViewModel(
                             sortRule = sortRule,
                             isLoading = apps.isEmpty() && syncInFlight,
                             updateAllButtonEnabled = appItems.any { item -> item.installedApp.hasActualUpdate },
-                            recheckPendingPackages = pendingRechecks.toImmutableSet(),
+                            recheckPendingPackages = pendingRechecks,
                         )
                     }
 
@@ -525,9 +519,6 @@ class AppsViewModel(
                 when (outcome) {
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
-                        if (summary.failed == 0) {
-                            recheckPendingPackages.value = emptyMap()
-                        }
                         logger.info(
                             "Library update check: ${summary.total} checked, ${summary.updated} updates, " +
                                 "${summary.failed} failed, ${summary.cancelled} cancelled",
@@ -571,9 +562,6 @@ class AppsViewModel(
                 when (outcome) {
                     is TaskOutcome.Completed -> {
                         val summary = outcome.value
-                        if (summary.failed == 0) {
-                            recheckPendingPackages.value = emptyMap()
-                        }
                         logger.info(
                             "Library refresh: ${summary.total} checked, ${summary.updated} updates, " +
                                 "${summary.failed} failed, ${summary.cancelled} cancelled",
@@ -1085,7 +1073,6 @@ class AppsViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
-            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setIncludePreReleases(packageName, enabled)
                 installedAppsRepository.checkForUpdates(
@@ -1093,11 +1080,9 @@ class AppsViewModel(
                     demand = TaskDemand.ForegroundNeeded,
                     userInitiated = true,
                 )
-                syncRecheckPendingFromLastResult(packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                markRecheckPending(packageName)
                 logger.error("Failed to toggle pre-releases for $packageName: ${e.message}")
             }
         }
@@ -1108,44 +1093,14 @@ class AppsViewModel(
         enabled: Boolean,
     ) {
         viewModelScope.launch {
-            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setDetectAssetRebuildsInRelease(packageName, enabled)
-                syncRecheckPendingFromLastResult(packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                markRecheckPending(packageName)
                 logger.error("Failed to toggle rebuild detection for $packageName: ${e.message}")
             }
         }
-    }
-
-    private suspend fun syncRecheckPendingFromLastResult(
-        packageName: String,
-        changedAt: Long,
-    ) {
-        // Without an answer the check leaves the stored result alone, so it still belongs to the old setting.
-        val app = installedAppsRepository.getAppByPackage(packageName)
-        val isUnanswered = app != null && app.updateCheckEnabled && app.lastCheckedAt < changedAt
-        val result =
-            runCatching { installedAppsRepository.getUpdateCheckResult(packageName) }
-                .getOrNull()
-        when {
-            isUnanswered -> markRecheckPending(packageName)
-            result == null -> Unit
-            result.availability is UpdateAvailability.Unknown -> markRecheckPending(packageName)
-            else -> clearRecheckPending(packageName)
-        }
-    }
-
-    // Any later check moves lastCheckedAt past this mark, no matter who started it.
-    private fun markRecheckPending(packageName: String) {
-        recheckPendingPackages.update { it + (packageName to Clock.System.now().toEpochMilliseconds()) }
-    }
-
-    private fun clearRecheckPending(packageName: String) {
-        recheckPendingPackages.update { it - packageName }
     }
 
     private fun toggleUpdateCheck(
@@ -1383,13 +1338,11 @@ class AppsViewModel(
         val resume = _state.value.variantPickerResumeUpdateAfterPick
 
         viewModelScope.launch {
-            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setPreferredVariant(
                     packageName = app.packageName,
                     variant = variant,
                 )
-                syncRecheckPendingFromLastResult(app.packageName, changedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1434,14 +1387,12 @@ class AppsViewModel(
 
         viewModelScope.launch {
             _state.update { it.copy(advancedSavingFilter = true) }
-            val changedAt = Clock.System.now().toEpochMilliseconds()
             try {
                 installedAppsRepository.setAssetFilter(
                     packageName = app.packageName,
                     regex = draftFilter.takeIf { it.isNotEmpty() },
                     fallbackToOlderReleases = draftFallback,
                 )
-                syncRecheckPendingFromLastResult(app.packageName, changedAt)
                 _state.update {
                     it.copy(
                         advancedSettingsApp = null,
@@ -1529,7 +1480,6 @@ class AppsViewModel(
         val apps: List<InstalledApp>,
         val sortRule: AppSortRule,
         val syncInFlight: Boolean,
-        val pendingRechecks: Map<String, Long>,
     )
 
     private data class UpdateTarget(
@@ -1553,8 +1503,7 @@ class AppsViewModel(
                 logger.warn("Could not read the stored update match for $packageName: ${e.message}")
                 null
             } ?: return null
-        val recheckPendingSince = recheckPendingPackages.value[packageName]
-        if (recheckPendingSince != null && row.lastCheckedAt < recheckPendingSince) return null
+        if (row.isRecheckPending) return null
         val tag = row.latestVersion ?: return null
         val name = row.latestAssetName?.takeIf { installer.isAssetInstallable(it) } ?: return null
         val url = row.latestAssetUrl?.takeIf { it.isNotBlank() } ?: return null

@@ -200,16 +200,42 @@ class RebuiltUpdateWorkersTest {
             assertEquals("UnownedApp, RebuiltApp", shadowOf(notification).contentText.toString())
         }
 
+    @Test
+    @Config(sdk = [34])
+    fun autoUpdateWorkerLooksChangedSettingsUpFirstAndSkipsTheUnansweredOnes() =
+        runBlocking {
+            shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+            val answered = sampleUpdateApp("com.example.answered", "AnsweredApp", UpdateReason.VERSION_ADVANCED)
+            val unanswered = sampleUpdateApp("com.example.unanswered", "SilentApp", UpdateReason.VERSION_ADVANCED)
+            startAutoUpdateKoin(
+                apps = listOf(answered, unanswered).map { it.copy(lastCheckedAt = 0L) },
+                installerType = InstallerType.DEFAULT,
+                downloader = workerUnsupported(Downloader::class.java),
+                answering = setOf(answered.packageName),
+            )
+
+            val result = TestListenableWorkerBuilder<AutoUpdateWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            val nm = context.getSystemService(NotificationManager::class.java)
+            val notification = shadowOf(nm).getNotification(UpdateNotificationHelper.NOTIFICATION_ID)
+            assertNotNull(notification)
+            val text = "${shadowOf(notification).contentTitle} ${shadowOf(notification).contentText}"
+            assertTrue(text.contains("AnsweredApp"), "the update that was looked up again is announced, got: $text")
+            assertTrue(!text.contains("SilentApp"), "an update of the old setting is not announced, got: $text")
+        }
+
     private fun startAutoUpdateKoin(
         apps: List<InstalledApp>,
         installerType: InstallerType,
         downloader: Downloader,
+        answering: Set<String> = emptySet(),
     ) {
         stopKoin()
         startKoin {
             modules(
                 module {
-                    single<InstalledAppsRepository> { SimpleAppsRepo(apps) }
+                    single<InstalledAppsRepository> { SimpleAppsRepo(apps, answering) }
                     single<Installer> { workerUnsupported(Installer::class.java) }
                     single<Downloader> { downloader }
                     single<DigestVerifier> { workerUnsupported(DigestVerifier::class.java) }
@@ -285,9 +311,21 @@ class RebuiltUpdateWorkersTest {
         )
 
     private class SimpleAppsRepo(
-        private val apps: List<InstalledApp>,
+        private var apps: List<InstalledApp>,
+        private val answering: Set<String> = emptySet(),
     ) : InstalledAppsRepository by workerUnsupported(InstalledAppsRepository::class.java) {
         override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = flowOf(apps)
+
+        override suspend fun checkForUpdates(
+            packageName: String,
+            demand: TaskDemand?,
+            userInitiated: Boolean,
+        ): Boolean {
+            if (packageName in answering) {
+                apps = apps.map { if (it.packageName == packageName) it.copy(lastCheckedAt = 1L) else it }
+            }
+            return true
+        }
 
         override fun getAllInstalledApps(): Flow<List<InstalledApp>> = flowOf(emptyList())
     }

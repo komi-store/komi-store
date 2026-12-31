@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import zed.rainxch.core.data.download.AssetRefetchOutcome
@@ -42,6 +43,7 @@ import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
+import zed.rainxch.core.domain.model.installation.isRecheckPending
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
 import zed.rainxch.core.domain.model.mirror.TrafficKind
 import zed.rainxch.core.domain.network.DigestVerifier
@@ -130,6 +132,7 @@ class AutoUpdateWorker(
                 getKoin().getOrNull<SyncInstalledAppsUseCase>()?.invoke()?.onFailure {
                     Logger.w { "AutoUpdateWorker: pre-run sync failed: ${it.message}" }
                 }
+                recheckChangedSettings()
             }
             val packageMonitor = runCatching { getKoin().getOrNull<PackageMonitor>() }.getOrNull()
             // Rebuilt apps are never installed here, but every notice names them: it replaces the one
@@ -138,7 +141,8 @@ class AutoUpdateWorker(
                 installedAppsRepository
                     .getAppsWithUpdates()
                     .first()
-                    .filter { app -> app.hasActualUpdate() && !isPackageArchived(packageMonitor, app.packageName) }
+                    .filter { app -> app.hasActualUpdate() && !app.isRecheckPending }
+                    .filterNot { app -> isPackageArchived(packageMonitor, app.packageName) }
                     .partition { it.isRebuiltUpdate }
 
             if (!autoUpdateEnabled || (!silentReady && !unattendedDefaultReady)) {
@@ -287,6 +291,15 @@ class AutoUpdateWorker(
         } catch (e: Exception) {
             Logger.w { "AutoUpdateWorker: Orphaned session cleanup failed: ${e.message}" }
         }
+    }
+
+    // This work can start from the queue as soon as there is a connection, before any check has run under the new settings.
+    private suspend fun recheckChangedSettings() {
+        val pending = installedAppsRepository.getAppsWithUpdates().first().filter { it.isRecheckPending }
+        val _ =
+            withTimeoutOrNull(RECHECK_BUDGET_MS) {
+                pending.forEach { installedAppsRepository.checkForUpdates(it.packageName) }
+            }
     }
 
     private suspend fun isPackageArchived(
@@ -667,5 +680,6 @@ class AutoUpdateWorker(
         private const val FOREGROUND_NOTIFICATION_ID = 1004
         private const val SUMMARY_NOTIFICATION_ID = 1005
         private const val SILENT_READY_WAIT_MS = 5_000L
+        private const val RECHECK_BUDGET_MS = 60_000L
     }
 }

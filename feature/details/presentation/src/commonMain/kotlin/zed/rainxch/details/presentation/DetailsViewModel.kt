@@ -58,6 +58,7 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.hasActualUpdate
 import zed.rainxch.core.domain.model.installation.isParkedBuildRepublished
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.isRecheckPending
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
@@ -1653,9 +1654,9 @@ class DetailsViewModel(
         }
 
     private fun List<GithubRelease>.updateTargetOf(app: InstalledApp?): GithubRelease? {
-        if (!app.hasActualUpdate()) return null
-        return app?.latestReleaseId?.let { id -> firstOrNull { it.id == id } }
-            ?: firstOrNull { VersionMath.isExactSameVersion(it.tagName, app?.latestVersion) }
+        if (app == null || app.isRecheckPending || !app.hasActualUpdate()) return null
+        return app.latestReleaseId?.let { id -> firstOrNull { it.id == id } }
+            ?: firstOrNull { VersionMath.isExactSameVersion(it.tagName, app.latestVersion) }
     }
 
     private fun observeInstalledApp(repoId: Long) {

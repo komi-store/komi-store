@@ -147,6 +147,21 @@ class UpdateCheckWorkerPhase2Test {
         }
 
     @Test
+    fun anUpdateFoundUnderTheOldSettingIsNotAnnounced() =
+        runBlocking {
+            startWorkerKoin(
+                apps = listOf(actionableApp("com.example.unanswered").copy(lastCheckedAt = 0L)),
+                tasks = FakeUpdateTasks(TaskOutcome.Completed(UpdateSummary(emptyList()))),
+            )
+
+            val result = TestListenableWorkerBuilder<UpdateCheckWorker>(context).build().doWork()
+
+            assertIs<ListenableWorker.Result.Success>(result)
+            val notificationManager = context.getSystemService(NotificationManager::class.java)
+            assertNull(shadowOf(notificationManager).getNotification(UpdateNotificationHelper.NOTIFICATION_ID))
+        }
+
+    @Test
     fun cancellationFromThePeriodicDeltaScanIsRethrown() =
         runBlocking {
             val monitor = FakeMonitor(installedPackages = setOf("com.example.new"))
