@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,6 +49,7 @@ import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.home.domain.model.HomeCategory
@@ -463,6 +465,7 @@ class HomeAndCategoryConcurrencyNoticeTest {
     fun aFailedNextPageShowsAnErrorOnItsChartOnlyAndLoadsOnRetry() =
         runBlocking {
             val trendingPages = CopyOnWriteArrayList<Int>()
+            val retries = CopyOnWriteArrayList<Boolean>()
             val homeRepo =
                 object : HomeRepository {
                     override fun getTrendingRepositories(
@@ -472,7 +475,8 @@ class HomeAndCategoryConcurrencyNoticeTest {
                     ): Flow<PaginatedDiscoveryRepositories> =
                         flow {
                             trendingPages += page
-                            if (trendingPages.size == 2) throw IOException("offline")
+                            retries += currentCoroutineContext()[UserRetry] != null
+                            if (trendingPages.size == 2 || trendingPages.size == 4) throw IOException("offline")
                             emit(
                                 PaginatedDiscoveryRepositories(
                                     repos = listOf(sampleRepo(page.toLong())),
@@ -556,7 +560,15 @@ class HomeAndCategoryConcurrencyNoticeTest {
                 vm.onAction(HomeAction.OnLoadMore)
                 awaitCards(1L, 2L)
                 assertNull(vm.state.value.errorMessage)
-                assertEquals(listOf(1, 2, 2), trendingPages.toList())
+
+                vm.onAction(HomeAction.OnLoadMore)
+                withTimeout(5_000L) {
+                    while (vm.state.value.errorMessage == null) delay(10L)
+                }
+                vm.onAction(HomeAction.OnLoadMore)
+                awaitCards(1L, 2L, 3L)
+                assertEquals(listOf(1, 2, 2, 3, 3), trendingPages.toList())
+                assertEquals(listOf(false, false, false, false, true), retries.toList())
             } finally {
                 collectJob.cancel()
                 store.clear()

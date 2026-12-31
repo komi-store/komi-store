@@ -32,6 +32,7 @@
     <ID>LargeClass:DefaultDownloadOrchestrator.kt$DefaultDownloadOrchestrator : DownloadOrchestrator</ID>
     <ID>LargeClass:DefaultNetworkGateway.kt$DefaultNetworkGateway : NetworkGateway</ID>
     <ID>LargeClass:DesktopInstaller.kt$DesktopInstaller : Installer</ID>
+    <ID>LargeClass:StarredRepositoryStreamingTest.kt$StarredRepositoryStreamingTest</ID>
     <ID>LargeClass:SystemInstallReconcileTest.kt$SystemInstallReconcileTest</ID>
     <ID>LongMethod:AndroidDownloader.kt$AndroidDownloader$override fun download( url: String, suggestedFileName: String?, bypassMirror: Boolean, identity: AssetIdentity?, ): Flow&lt;DownloadProgress&gt;</ID>
     <ID>LongMethod:AndroidDownloader.kt$AndroidDownloader$private suspend fun downloadAttempt( client: OkHttpClient, url: String, partFile: File, metaFile: File, destination: File, downloadId: String, identity: AssetIdentity?, emit: suspend (DownloadProgress) -&gt; Unit, )</ID>

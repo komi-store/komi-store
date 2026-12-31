@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,6 +51,7 @@ import zed.rainxch.core.domain.scheduling.SceneLifecycleStage
 import zed.rainxch.core.domain.scheduling.SceneRegistry
 import zed.rainxch.core.domain.scheduling.SceneSlot
 import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.UserRetry
 import zed.rainxch.core.domain.system.PackageMonitor
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.domain.model.ExploreResult
@@ -261,6 +263,7 @@ class SearchConcurrencyAndNoticeTest {
     fun aFailedNextPageKeepsTheResultsShowsAnErrorAndLoadsOnRetry() =
         runBlocking {
             val requestedPages = CopyOnWriteArrayList<Int>()
+            val retries = CopyOnWriteArrayList<Boolean>()
             val searchRepo =
                 object : SearchRepository {
                     override fun searchRepositories(
@@ -274,6 +277,7 @@ class SearchConcurrencyAndNoticeTest {
                     ): Flow<PaginatedDiscoveryRepositories> =
                         flow {
                             requestedPages += page
+                            retries += currentCoroutineContext()[UserRetry] != null
                             when (requestedPages.size) {
                                 2 -> {
                                     throw IOException("offline")
@@ -334,6 +338,7 @@ class SearchConcurrencyAndNoticeTest {
                 val loaded = withTimeout(5_000L) { vm.state.first { it.repositories.size == 2 } }
                 assertNull(loaded.accessNotice)
                 assertEquals(listOf(1, 2, 2, 2), requestedPages.toList())
+                assertEquals(listOf(false, false, true, true), retries.toList())
             } finally {
                 collectJob.cancel()
                 store.clear()

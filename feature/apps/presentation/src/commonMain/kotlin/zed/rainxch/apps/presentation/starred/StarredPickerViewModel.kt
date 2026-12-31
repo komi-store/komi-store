@@ -88,9 +88,10 @@ class StarredPickerViewModel(
             }
     }
 
-    private fun applyStarredBackfill(starred: List<StarredRepoModel>) {
+    private suspend fun applyStarredBackfill(starred: List<StarredRepoModel>) {
         if (starred.isEmpty() && _state.value.candidates.isEmpty()) return
         val byRepoId = starred.associateBy { it.repoId }
+        val tracked = trackedRepos()
         updateState { current ->
             if (current.candidates.isEmpty()) return@updateState current
             val updated =
@@ -104,16 +105,15 @@ class StarredPickerViewModel(
                         description = repo.repoDescription ?: candidate.description,
                     )
                 }
+            // The background sync stores further pages while the picker is open.
+            val knownIds = updated.map { it.repoId }.toSet()
+            val candidates = updated + starred.filterNot { it.repoId in knownIds }.map { it.toCandidate(tracked) }
             current.copy(
-                candidates = updated.toImmutableList(),
-                phase =
-                    if (updated.isEmpty()) {
-                        StarredPickerState.Phase.Empty
-                    } else {
-                        StarredPickerState.Phase.Ready
-                    },
-                scanProgress = updated.count { candidate -> candidate.hasApkRelease },
-                scanTotal = updated.size,
+                candidates = candidates.toImmutableList(),
+                phase = StarredPickerState.Phase.Ready,
+                totalStarred = candidates.size,
+                scanProgress = candidates.count { candidate -> candidate.hasApkRelease },
+                scanTotal = candidates.size,
                 rateLimited = false,
             )
         }
@@ -181,7 +181,12 @@ class StarredPickerViewModel(
                     return@launch
                 }
 
-                val firstPage = starredRepository.syncStarredPage(page = 1, forceRefresh = false).getOrNull()
+                val firstPage =
+                    if (starredRepository.needsSync()) {
+                        starredRepository.syncStarredPage(page = 1, forceRefresh = false).getOrNull()
+                    } else {
+                        null
+                    }
                 val starred = starredRepository.getAllStarred().first()
                 val tracked = trackedRepos()
                 val seedCandidates = starred.map { repo -> repo.toCandidate(tracked) }
@@ -204,9 +209,8 @@ class StarredPickerViewModel(
                         loadMoreErrorMessage = null,
                     )
                 }
-                if (firstPage?.hasMore == true) {
-                    starredRepository.startBackgroundFullSync()
-                }
+                // Goes on with an unfinished round, also one of an earlier visit, and does nothing without one.
+                starredRepository.startBackgroundFullSync()
             }
     }
 

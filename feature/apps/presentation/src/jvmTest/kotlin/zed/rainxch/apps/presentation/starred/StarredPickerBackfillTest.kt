@@ -24,25 +24,8 @@ class StarredPickerBackfillTest {
     @Suppress("LongMethod")
     fun releaseValidationBackfillsFromTheStarredFlowWithoutCallingAppsRepository() =
         runBlocking {
-            val initial =
-                StarredRepoModel(
-                    repoId = 42L,
-                    repoName = "alpha",
-                    repoOwner = "acme",
-                    repoOwnerAvatarUrl = "https://example.invalid/a.png",
-                    repoDescription = "Alpha app",
-                    primaryLanguage = "Kotlin",
-                    repoUrl = "https://github.com/acme/alpha",
-                    stargazersCount = 10,
-                    forksCount = 0,
-                    openIssuesCount = 0,
-                    latestVersion = null,
-                    latestReleaseUrl = null,
-                    starredAt = 100L,
-                    addedAt = 100L,
-                    lastSyncedAt = 100L,
-                )
-            val repository = FakeStarredRepository(initial)
+            val initial = star(42L, "alpha")
+            val repository = FakeStarredRepository(initial, isSyncNeeded = true)
             val releaseCalls = AtomicInteger(0)
             val appsRepository =
                 Proxy.newProxyInstance(
@@ -52,28 +35,8 @@ class StarredPickerBackfillTest {
                     if (method.name == "getLatestRelease") releaseCalls.incrementAndGet()
                     null
                 } as AppsRepository
-            val sessionRepository =
-                Proxy.newProxyInstance(
-                    UserSessionRepository::class.java.classLoader,
-                    arrayOf(UserSessionRepository::class.java),
-                ) { _, method, _ ->
-                    if (method.name == "isCurrentlyUserLoggedIn") true else null
-                } as UserSessionRepository
-            val installedRepository =
-                Proxy.newProxyInstance(
-                    InstalledAppsRepository::class.java.classLoader,
-                    arrayOf(InstalledAppsRepository::class.java),
-                ) { _, method, _ ->
-                    if (method.name == "getAllInstalledApps") flowOf(emptyList<Any>()) else null
-                } as InstalledAppsRepository
 
-            val viewModel =
-                StarredPickerViewModel(
-                    userSessionRepository = sessionRepository,
-                    starredRepository = repository,
-                    installedAppsRepository = installedRepository,
-                    appsRepository = appsRepository,
-                )
+            val viewModel = pickerViewModel(repository, appsRepository)
             withTimeout(5_000L) {
                 while (viewModel.state.value.candidates
                         .isEmpty()
@@ -118,8 +81,70 @@ class StarredPickerBackfillTest {
             assertEquals("alpha", viewModel.state.value.searchQuery)
         }
 
+    @Test
+    fun aFreshListOpensWithoutARequestAndGrowsWithAnUnfinishedSync() =
+        runBlocking {
+            val repository = FakeStarredRepository(star(42L, "alpha"), isSyncNeeded = false)
+            val viewModel = pickerViewModel(repository)
+
+            suspend fun awaitNames(vararg names: String) =
+                withTimeout(5_000L) {
+                    while (viewModel.state.value.candidates
+                            .map { it.name } != names.toList()
+                    ) {
+                        delay(10L)
+                    }
+                }
+            awaitNames("alpha")
+            withTimeout(5_000L) {
+                while (repository.backgroundSyncs.get() == 0) delay(10L)
+            }
+
+            repository.rows.value += star(43L, "beta")
+            awaitNames("alpha", "beta")
+            assertEquals(2, viewModel.state.value.totalStarred)
+            assertEquals(emptyList(), repository.pageRequests)
+        }
+
+    private fun star(
+        id: Long,
+        name: String,
+    ) = StarredRepoModel(
+        repoId = id,
+        repoName = name,
+        repoOwner = "acme",
+        repoOwnerAvatarUrl = "https://example.invalid/a.png",
+        repoDescription = "An app",
+        primaryLanguage = "Kotlin",
+        repoUrl = "https://github.com/acme/$name",
+        stargazersCount = 10,
+        forksCount = 0,
+        openIssuesCount = 0,
+        latestVersion = null,
+        latestReleaseUrl = null,
+        starredAt = 100L,
+        addedAt = 100L,
+        lastSyncedAt = 100L,
+    )
+
+    private fun pickerViewModel(
+        starredRepository: StarredRepository,
+        appsRepository: AppsRepository = proxyOf { null },
+    ) = StarredPickerViewModel(
+        userSessionRepository = proxyOf { if (it == "isCurrentlyUserLoggedIn") true else null },
+        starredRepository = starredRepository,
+        installedAppsRepository = proxyOf { if (it == "getAllInstalledApps") flowOf(emptyList<Any>()) else null },
+        appsRepository = appsRepository,
+    )
+
+    private inline fun <reified T : Any> proxyOf(crossinline answer: (String) -> Any?): T =
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
+            answer(method.name)
+        } as T
+
     private class FakeStarredRepository(
         initial: StarredRepoModel,
+        private val isSyncNeeded: Boolean,
     ) : StarredRepository {
         val rows = MutableStateFlow(listOf(initial))
         val pageRequests = mutableListOf<Int>()
@@ -158,6 +183,6 @@ class StarredPickerBackfillTest {
 
         override suspend fun getLastSyncTime(): Long? = 100L
 
-        override suspend fun needsSync(): Boolean = false
+        override suspend fun needsSync(): Boolean = isSyncNeeded
     }
 }

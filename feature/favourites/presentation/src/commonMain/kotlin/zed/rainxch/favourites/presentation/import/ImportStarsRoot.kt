@@ -264,25 +264,7 @@ private fun ResultsPanel(
 
         Spacer(Modifier.height(8.dp))
         if (state.filteredCandidates.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                KomiText(
-                    text = if (state.candidates.isEmpty()) {
-                        stringResource(
-                            resource = Res.string.import_stars_empty,
-                            state.importedUsername ?: ""
-                        )
-                    } else {
-                        stringResource(Res.string.import_stars_no_match)
-                    },
-                    role = KomiTextRole.Body,
-                    color = colors.onSurfaceVariant,
-                )
-                LoadMoreFooter(state = state, onAction = onAction)
-            }
+            EmptyResults(state = state, onAction = onAction)
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -300,6 +282,32 @@ private fun ResultsPanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyResults(
+    state: ImportStarsState,
+    onAction: (ImportStarsAction) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        KomiText(
+            text = if (state.candidates.isEmpty()) {
+                stringResource(
+                    resource = Res.string.import_stars_empty,
+                    state.importedUsername ?: ""
+                )
+            } else {
+                stringResource(Res.string.import_stars_no_match)
+            },
+            role = KomiTextRole.Body,
+            color = LocalPersonality.current.colors.onSurfaceVariant,
+        )
+        LoadMoreFooter(state = state, onAction = onAction)
     }
 }
 

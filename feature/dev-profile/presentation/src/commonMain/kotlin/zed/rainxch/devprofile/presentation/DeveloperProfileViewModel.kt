@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -108,17 +109,25 @@ class DeveloperProfileViewModel(
     private fun observeGatewayStatus() {
         val observer = gatewayStatusObserver ?: return
         sceneScope.launch {
-            observer.statusFlow.collect { status ->
-                val currentNotice = _state.value.accessNotice ?: return@collect
-                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
-                _state.update { current ->
-                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
-                }
-                if (currentNotice is GatewayAccessNotice.CooldownActive && _state.value.profile == null) {
+            observer.statusFlow.collect {
+                // Only the notice says that repositories are missing. It goes with a Retry or the next visit, which load them.
+                if (_state.value.profile != null && !reposLoaded) return@collect
+                if (clearLiftedNotice() is GatewayAccessNotice.CooldownActive && _state.value.profile == null) {
                     loadDeveloperData()
                 }
             }
         }
+    }
+
+    private fun clearLiftedNotice(): GatewayAccessNotice? {
+        val status = gatewayStatusObserver?.statusFlow?.value ?: return null
+        val notice = _state.value.accessNotice?.takeIf { it.shouldAutoClearOn(status, accessNoticeCreatedGen) }
+        if (notice != null) {
+            _state.update { current ->
+                if (current.accessNotice == notice) current.copy(accessNotice = null) else current
+            }
+        }
+        return notice
     }
 
     private fun loadDeveloperData(isRetry: Boolean = false) {
@@ -157,23 +166,7 @@ class DeveloperProfileViewModel(
                                 loadContributions(isRetry)
                             }
 
-                            val reposResult = repository.getDeveloperRepositories(username)
-                            val reposError = reposResult.exceptionOrNull()
-                            if (reposError != null) {
-                                handleLoadFailure(reposError, Res.string.failed_to_load_repositories)
-                            } else {
-                                ensureActive()
-                                reposLoaded = true
-                                _state.update {
-                                    it.copy(
-                                        repositories = reposResult.getOrThrow().toImmutableList(),
-                                        isLoading = false,
-                                        isLoadingRepos = false,
-                                        accessNotice = null,
-                                    )
-                                }
-                                applyFiltersAndSort()
-                            }
+                            loadRepositories()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -184,6 +177,26 @@ class DeveloperProfileViewModel(
                 created
             }
         job.start()
+    }
+
+    private suspend fun loadRepositories() {
+        val loaded =
+            repository.getDeveloperRepositories(username).getOrElse { error ->
+                handleLoadFailure(error, Res.string.failed_to_load_repositories)
+                return
+            }
+        currentCoroutineContext().ensureActive()
+        reposLoaded = loaded.refusal == null
+        _state.update {
+            it.copy(
+                repositories = loaded.repositories.toImmutableList(),
+                isLoading = false,
+                isLoadingRepos = false,
+                accessNotice = null,
+            )
+        }
+        applyFiltersAndSort()
+        loaded.refusal?.let { handleLoadFailure(it, Res.string.failed_to_load_repositories) }
     }
 
     private suspend fun handleLoadFailure(
@@ -405,6 +418,7 @@ class DeveloperProfileViewModel(
             sceneRegistry?.registerCancellation(sceneTicket) {
                 cancelActiveScans()
             }
+        val _ = clearLiftedNotice()
         val current = _state.value
         val needsResume =
             hasLoadedInitialData &&

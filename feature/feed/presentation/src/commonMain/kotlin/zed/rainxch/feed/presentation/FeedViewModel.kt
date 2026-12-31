@@ -266,8 +266,10 @@ class FeedViewModel(
     private fun loadMore() {
         if (!hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
         pageJob?.cancel()
+        // The list never loads by itself while one of these shows, so this is a tap on Retry.
+        val isRetry = _state.value.errorMessage != null || _state.value.accessNotice != null
         pageJob =
-            sceneScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 loadPage(page = nextPage, replace = false, forceRefresh = false)
             }
     }

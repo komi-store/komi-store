@@ -40,6 +40,7 @@ import zed.rainxch.core.domain.model.account.HostToken
 import zed.rainxch.core.domain.model.account.TokenValidation
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
@@ -196,8 +197,8 @@ class SearchRepositoryCancellationTest {
                     },
                 )
             try {
-                ioFixture.repo.search(1).toList()
-                ioFixture.repo.search(1).toList()
+                assertFailsWith<IOException> { ioFixture.repo.search(1).toList() }
+                assertFailsWith<IOException> { ioFixture.repo.search(1).toList() }
                 assertEquals(2, releaseCalls.get())
             } finally {
                 ioFixture.close()
@@ -259,6 +260,112 @@ class SearchRepositoryCancellationTest {
                 val retried = fixture.repo.search(1).toList().flatMap { page -> page.repos.map { it.name } }
                 assertEquals(listOf("app-0", "app-1", "app-2"), retried)
                 assertEquals(1, gateway.admissions.count { it.first == "search-verify:acme/app-1" })
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aStepWithoutAnswersFailsInsteadOfEndingTheListAndIsLoadedOnRetry() =
+        runBlocking {
+            var isOffline = false
+            val gateway = RecordingGateway()
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    gateway = gateway,
+                    githubHandler = { request ->
+                        if (isOffline) throw IOException("offline")
+                        val isSearch = request.url.encodedPath.endsWith("/search/repositories")
+                        respond(
+                            content = if (isSearch) searchResponseJson(60) else RELEASE_WITH_APK_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                )
+            try {
+                assertEquals(
+                    2,
+                    fixture.repo
+                        .search(1)
+                        .toList()
+                        .last()
+                        .nextPageIndex,
+                )
+
+                isOffline = true
+                val sent = mutableListOf<PaginatedDiscoveryRepositories>()
+                assertFailsWith<IOException> { fixture.repo.search(2).collect { sent += it } }
+                assertTrue(sent.all { it.repos.isEmpty() && it.hasMore && it.nextPageIndex == 2 }, "$sent")
+
+                isOffline = false
+                val retried = fixture.repo.search(2).toList()
+                assertEquals((20 until 40).map { "app-$it" }, retried.flatMap { page -> page.repos.map { it.name } })
+                assertEquals(3, retried.last().nextPageIndex)
+                assertEquals(1, gateway.admissions.count { it.first.startsWith("search-github:") })
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aStepWithMostChecksFailedKeepsTheFoundAppsAndRetryAsksOnlyForTheRest() =
+        runBlocking {
+            var isOffline = true
+            val releaseCalls = AtomicInteger(0)
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    githubHandler = { request ->
+                        val index =
+                            request.url.encodedPath
+                                .substringAfter("/app-", "")
+                                .substringBefore('/')
+                                .toIntOrNull()
+                        if (index != null) releaseCalls.incrementAndGet()
+                        if (isOffline && index != null && index >= 5) throw IOException("offline")
+                        respond(
+                            content = if (index == null) searchResponseJson(20) else RELEASE_WITH_APK_RESPONSE,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                )
+            try {
+                val sent = mutableListOf<PaginatedDiscoveryRepositories>()
+                assertFailsWith<IOException> { fixture.repo.search(1).collect { sent += it } }
+                assertEquals((0 until 5).map { "app-$it" }, sent.flatMap { page -> page.repos.map { it.name } })
+                assertEquals(1, sent.last().nextPageIndex)
+
+                isOffline = false
+                val retried = fixture.repo.search(1).toList()
+                assertEquals((0 until 20).map { "app-$it" }, retried.flatMap { page -> page.repos.map { it.name } })
+                assertEquals(35, releaseCalls.get())
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun aRepoThatIsGoneCountsAsAnswered() =
+        runBlocking {
+            val fixture =
+                createRepoWith(
+                    tokenStore = MutableTokenStore(null),
+                    githubHandler = { request ->
+                        val isSearch = request.url.encodedPath.endsWith("/search/repositories")
+                        respond(
+                            content = if (isSearch) searchResponseJson(1) else "",
+                            status = if (isSearch) HttpStatusCode.OK else HttpStatusCode.NotFound,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    },
+                )
+            try {
+                val page = fixture.repo.search(1).toList().single()
+                assertTrue(page.repos.isEmpty())
+                assertFalse(page.hasMore)
             } finally {
                 fixture.close()
             }
@@ -413,13 +520,13 @@ class SearchRepositoryCancellationTest {
                     },
                 )
             try {
-                fixture.repo.search(1).toList()
+                assertFailsWith<ReleaseCheckTimeoutException> { fixture.repo.search(1).toList() }
                 val verifySignals = gateway.signals.filter { it.first?.startsWith("search-verify:") == true }
                 assertTrue(
                     verifySignals.none { it.second is AdapterSignal.HardFail },
                     "release-check timeout must not be reported as HardFail: $verifySignals",
                 )
-                fixture.repo.search(1).toList()
+                assertFailsWith<ReleaseCheckTimeoutException> { fixture.repo.search(1).toList() }
                 assertEquals(
                     2,
                     releaseCalls.get(),

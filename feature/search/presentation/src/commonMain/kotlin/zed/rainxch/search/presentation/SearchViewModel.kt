@@ -761,7 +761,8 @@ class SearchViewModel(
 
             SearchAction.LoadMore -> {
                 if (!_state.value.isLoadingMore && !_state.value.isLoading && _state.value.hasMorePages) {
-                    performSearch(isInitial = false)
+                    // The list never loads by itself while one of these shows, so this is a tap on Retry.
+                    performSearch(isRetry = _state.value.errorMessage != null || _state.value.accessNotice != null)
                 }
             }
 

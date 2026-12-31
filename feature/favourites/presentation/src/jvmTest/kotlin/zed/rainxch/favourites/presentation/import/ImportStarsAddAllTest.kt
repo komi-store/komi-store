@@ -1,6 +1,7 @@
 package zed.rainxch.favourites.presentation.import
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -15,6 +16,7 @@ import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.model.repository.StarredPage
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.StarredRepository
+import zed.rainxch.core.domain.scheduling.UserRetry
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,7 +39,9 @@ class ImportStarsAddAllTest {
     fun add_all_keeps_what_is_loaded_at_a_rate_limit_and_goes_on_from_there() =
         runBlocking {
             var limited = true
+            val retries = mutableListOf<Boolean>()
             stars.pages = { _, cursor ->
+                retries += currentCoroutineContext()[UserRetry] != null
                 when {
                     cursor == null -> {
                         Result.success(
@@ -71,6 +75,7 @@ class ImportStarsAddAllTest {
             assertFalse(done.rateLimited)
             assertEquals(3, done.bulkAddedCount)
             assertEquals(setOf(1L, 3L, 4L), favourites.ids())
+            assertEquals(listOf(false, false, true), retries)
         }
 
     @Test

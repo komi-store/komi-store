@@ -184,21 +184,7 @@ fun StarredReposScreen(
                                     modifier = Modifier.fillMaxSize()
                                         .arrowKeyScroll(gridState, autoFocus = true),
                                 ) {
-                                    if (state.notInstallableCount > 0 || state.notCheckedCount > 0) {
-                                        item(
-                                            key = "not_installable_hint",
-                                            span = StaggeredGridItemSpan.FullLine,
-                                        ) {
-                                            NotInstallableHint(
-                                                count = state.notInstallableCount,
-                                                notCheckedCount = state.notCheckedCount,
-                                                showingAll = state.showAllStarred,
-                                                onToggle = {
-                                                    onAction(StarredReposAction.OnToggleShowAllStarred)
-                                                },
-                                            )
-                                        }
-                                    }
+                                    notInstallableHint(state, onAction)
                                     items(
                                         items = state.filteredRepositories,
                                         key = { it.repoId },
@@ -333,6 +319,27 @@ fun StarredReposScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LazyStaggeredGridScope.notInstallableHint(
+    state: StarredReposState,
+    onAction: (StarredReposAction) -> Unit,
+) {
+    if (state.notInstallableCount > 0 || state.notCheckedCount > 0) {
+        item(
+            key = "not_installable_hint",
+            span = StaggeredGridItemSpan.FullLine,
+        ) {
+            NotInstallableHint(
+                count = state.notInstallableCount,
+                notCheckedCount = state.notCheckedCount,
+                showingAll = state.showAllStarred,
+                onToggle = {
+                    onAction(StarredReposAction.OnToggleShowAllStarred)
+                },
+            )
         }
     }
 }

@@ -485,8 +485,11 @@ class SearchRepositoryImpl(
                         signedIn = signedIn,
                         credentialGeneration = credentialGeneration,
                     )
-                // Without a single answer an empty page would read as "nothing found".
-                checked.refusal?.let { throw it }
+                checked.failure?.let { failure ->
+                    // The same page comes next, so Retry asks for the missing answers instead of going past them.
+                    send(PaginatedDiscoveryRepositories(checked.repos, hasMore = true, nextPageIndex = currentPage))
+                    throw failure
+                }
                 isComplete = isComplete && checked.isComplete
                 PaginatedDiscoveryRepositories(
                     repos = checked.repos,
@@ -622,7 +625,7 @@ class SearchRepositoryImpl(
         return CheckedRepos(
             repos = answered.mapNotNull { it.summary },
             isComplete = answered.size == items.size,
-            refusal = if (answered.isEmpty()) checks.firstNotNullOfOrNull { it.exceptionOrNull()?.asRefusal() } else null,
+            failure = checks.failureToReport(),
         )
     }
 
@@ -667,7 +670,8 @@ class SearchRepositoryImpl(
                             parameter("per_page", RELEASES_PER_CHECK)
                         }
                     }
-                }.getOrThrow()
+                }.getOrNullIfNotFound()
+                .orEmpty()
         }
 
     private suspend fun checkRepoHasInstallers(
@@ -755,11 +759,11 @@ class SearchRepositoryImpl(
         val summary: GithubRepoSummary?,
     )
 
-    // Not complete when a repo got no answer: such a page must not be cached. The refusal is set only when no repo got one.
+    // Not complete when a repo got no answer: such a page must not be cached. The failure is set when most repos got none.
     private class CheckedRepos(
         val repos: List<GithubRepoSummary>,
         val isComplete: Boolean = true,
-        val refusal: Exception? = null,
+        val failure: Throwable? = null,
     )
 
     override suspend fun exploreFromGithub(

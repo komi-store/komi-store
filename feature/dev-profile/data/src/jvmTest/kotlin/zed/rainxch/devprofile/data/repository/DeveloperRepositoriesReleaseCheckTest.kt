@@ -23,15 +23,18 @@ import zed.rainxch.core.domain.model.system.Platform
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DeveloperRepositoriesReleaseCheckTest {
     @Test
-    fun aRefusedReleaseCheckKeepsTheOtherRepos() =
+    fun aRefusedReleaseCheckKeepsTheOtherReposAndIsReported() =
         runBlocking {
             withRepository(refused = setOf("beta")) { repository ->
-                val repos = repository.getDeveloperRepositories("acme").getOrThrow()
+                val loaded = repository.getDeveloperRepositories("acme").getOrThrow()
+                val repos = loaded.repositories
 
+                assertTrue(loaded.refusal is RateLimitException, "${loaded.refusal}")
                 assertEquals(listOf("alpha", "beta"), repos.map { it.name })
                 assertEquals(listOf(true, false), repos.map { it.hasInstallableAssets })
                 assertEquals(listOf("v1", null), repos.map { it.latestVersion })
@@ -39,13 +42,10 @@ class DeveloperRepositoriesReleaseCheckTest {
         }
 
     @Test
-    fun theRefusalIsReportedWhenNoReleaseCheckGotAnAnswer() =
+    fun nothingIsReportedWhenEveryReleaseCheckGotAnAnswer() =
         runBlocking {
-            withRepository(refused = setOf("alpha", "beta")) { repository ->
-                val _ =
-                    assertFailsWith<RateLimitException> {
-                        repository.getDeveloperRepositories("acme")
-                    }
+            withRepository(refused = emptySet()) { repository ->
+                assertNull(repository.getDeveloperRepositories("acme").getOrThrow().refusal)
             }
         }
 

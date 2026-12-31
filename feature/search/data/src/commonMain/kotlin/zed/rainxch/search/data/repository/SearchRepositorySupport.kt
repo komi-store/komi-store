@@ -115,7 +115,6 @@ internal fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitExceptio
 }
 
 internal fun PaginatedDiscoveryRepositories.prepend(extra: List<GithubRepoSummary>): PaginatedDiscoveryRepositories {
-    if (extra.isEmpty()) return this
     val existingIds = repos.mapTo(mutableSetOf()) { it.id }
     val deduped = extra.filter { it.id !in existingIds }
     if (deduped.isEmpty()) return this
@@ -123,6 +122,14 @@ internal fun PaginatedDiscoveryRepositories.prepend(extra: List<GithubRepoSummar
         repos = deduped + repos,
         totalCount = totalCount?.plus(deduped.size),
     )
+}
+
+// Null while at least half of the checks were answered: single failures only leave out their own repos.
+internal fun List<Result<Any?>>.failureToReport(): Throwable? {
+    val unanswered = filter { it.getOrNull() == null }
+    if (unanswered.size * 2 <= size) return null
+    val failures = unanswered.mapNotNull { it.exceptionOrNull() }
+    return failures.firstNotNullOfOrNull { it.asRefusal() } ?: failures.firstOrNull() ?: ReleaseCheckTimeoutException()
 }
 
 internal fun Throwable.asRefusal(): Exception? =
