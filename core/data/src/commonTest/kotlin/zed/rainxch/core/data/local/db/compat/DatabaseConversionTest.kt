@@ -359,6 +359,20 @@ class DatabaseConversionTest {
     }
 
     @Test
+    fun a_crash_over_a_damaged_page_is_repaired_at_the_next_start() {
+        val files = RecordingFiles()
+        val opened = conversion(files = files, inventory = currentInventory())
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), opened.convert(TEST_DATABASE))
+
+        opened.repairAfterCrash(TEST_DATABASE, IllegalStateException("something else"))
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), opened.convert(TEST_DATABASE))
+
+        opened.repairAfterCrash(TEST_DATABASE, IllegalStateException("Error code: 11, message: database disk image is malformed"))
+        assertIs<DatabaseConversionResult.SalvagedFromNewer>(opened.convert(TEST_DATABASE))
+        assertEquals(DatabaseConversionResult.NoConversion(CURRENT), opened.convert(TEST_DATABASE))
+    }
+
+    @Test
     fun a_failed_backup_leaves_the_live_database_untouched() {
         val files = RecordingFiles(backupResult = null)
 

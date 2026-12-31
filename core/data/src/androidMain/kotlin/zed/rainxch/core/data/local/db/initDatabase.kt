@@ -16,6 +16,7 @@ import zed.rainxch.core.data.local.db.compat.LocalDatabaseFileOperations
 import zed.rainxch.core.data.local.db.compat.RecoveryNoticeStore
 import zed.rainxch.core.data.local.db.compat.SqliteSchemaInspector
 import zed.rainxch.core.data.local.db.compat.SqliteTableCopier
+import zed.rainxch.core.data.local.db.compat.beforeCrash
 import zed.rainxch.core.data.local.db.compat.openBundledConnection
 import zed.rainxch.core.data.local.db.compat.openBundledReadOnlyConnection
 import zed.rainxch.core.data.local.db.migrations.MIGRATIONS
@@ -44,9 +45,11 @@ internal fun createDatabaseBootstrap(
                     files = files,
                 ),
         )
+    val databasePath = { appContext.getDatabasePath("github_store.db").absolutePath }
+    beforeCrash { crash -> conversion.repairAfterCrash(databasePath(), crash) }
     return DatabaseBootstrap(
         scope = databaseStartupScope,
-        databasePath = { appContext.getDatabasePath("github_store.db").absolutePath },
+        databasePath = databasePath,
         conversion = conversion,
         openDatabase = { path -> buildDatabase(appContext, File(path)) },
         openTemporary = { buildTemporaryDatabase(appContext) },

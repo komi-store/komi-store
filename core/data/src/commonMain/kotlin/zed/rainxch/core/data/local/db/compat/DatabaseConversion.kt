@@ -213,6 +213,15 @@ internal class DatabaseConversion(
 
     private fun unfinishedRecoveryMarker(path: String): String = "$path.recover"
 
+    // SQLite opens a file with a damaged page and fails only at the read that meets it. Without the marker
+    // the next start would open the same file and end in the same crash.
+    fun repairAfterCrash(
+        path: String,
+        crash: Throwable,
+    ) {
+        if (crash.isDatabaseDamage()) finishAtNextStart(path)
+    }
+
     // Only a file that SQLite calls damaged, or one without a single table this app knows, may give
     // way to an empty database. Anything else still holds data that a later start can read.
     private fun mayStartEmpty(inventory: SchemaInventory): Boolean =
