@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -202,6 +203,86 @@ class StarredRepositoryStreamingTest {
                 assertFalse(refreshed.hasMore)
                 val afterRefresh = harness.repository.getAllStarred().first()
                 assertEquals(listOf(300L), afterRefresh.map { it.repoId })
+                harness.repository.awaitReleaseValidation()
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun a_failed_background_page_is_fetched_again_on_the_next_visit() =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.github.pages = { _, page ->
+                    when (page) {
+                        1 -> (1..50).map { RepoFixture(100L + it, "first$it") }
+                        2 -> listOf(RepoFixture(200L, "last"))
+                        else -> emptyList()
+                    }
+                }
+                harness.backend.releases = { null }
+                harness.db.starredReposDao.insertStarred(
+                    entity(id = 999L, lastSyncedAt = System.currentTimeMillis()),
+                )
+                assertTrue(harness.repository.needsSync(), "fresh rows alone do not prove a complete sync")
+
+                assertTrue(
+                    harness.repository
+                        .syncStarredPage(1, forceRefresh = true)
+                        .getOrThrow()
+                        .hasMore,
+                )
+                harness.github.pageStatus = HttpStatusCode.NotFound
+                harness.repository.startBackgroundFullSync()
+                withTimeout(5_000L) {
+                    while (harness.github.pageRequests(2) == 0) delay(10L)
+                }
+                assertFalse(harness.repository.needsSync(), "the unfinished round goes on where it stopped")
+
+                harness.github.pageStatus = null
+                withTimeout(5_000L) {
+                    while (999L in harness.storedIds()) {
+                        harness.repository.startBackgroundFullSync()
+                        delay(10L)
+                    }
+                }
+                assertEquals(51, harness.storedIds().size)
+                assertEquals(1, harness.github.pageRequests(1))
+                withTimeout(5_000L) {
+                    while (harness.repository.needsSync()) delay(10L)
+                }
+                harness.repository.awaitReleaseValidation()
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun loading_a_page_by_hand_does_not_stop_the_background_round() =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.github.pages = { _, page ->
+                    when (page) {
+                        1 -> (1..50).map { RepoFixture(100L + it, "first$it") }
+                        2 -> (1..50).map { RepoFixture(200L + it, "second$it") }
+                        3 -> listOf(RepoFixture(300L, "last"))
+                        else -> emptyList()
+                    }
+                }
+                harness.backend.releases = { null }
+                harness.db.starredReposDao.insertStarred(entity(id = 999L, lastSyncedAt = 1L))
+
+                val _ = harness.repository.syncStarredPage(1, forceRefresh = true).getOrThrow()
+                val _ = harness.repository.syncStarredPage(3).getOrThrow()
+                assertTrue(999L in harness.storedIds(), "page 2 is still missing, so nothing may be removed yet")
+
+                harness.repository.startBackgroundFullSync()
+                withTimeout(5_000L) {
+                    while (999L in harness.storedIds()) delay(10L)
+                }
+                assertEquals(101, harness.storedIds().size)
                 harness.repository.awaitReleaseValidation()
             } finally {
                 harness.close()
@@ -672,6 +753,13 @@ private class Harness(
             httpClientOverride = github.client,
             validationScope = validationScope,
         )
+
+    suspend fun storedIds(): Set<Long> =
+        repository
+            .getAllStarred()
+            .first()
+            .map { it.repoId }
+            .toSet()
 
     override fun close() {
         validationScope.cancel()

@@ -171,6 +171,7 @@ class StarredReposViewModel(
                 val lastSync = starredRepository.getLastSyncTime()
                 val subtitle = lastSyncSubtitle(lastSync)
                 _state.update { it.copy(lastSyncTime = lastSync, lastSyncSubtitle = subtitle) }
+                starredRepository.startBackgroundFullSync()
             }
         }
     }
@@ -235,6 +236,9 @@ class StarredReposViewModel(
                                 hasMore = page.hasMore,
                                 loadMoreErrorMessage = null,
                             )
+                        }
+                        if (page.hasMore) {
+                            starredRepository.startBackgroundFullSync()
                         }
                     }.onFailure { error ->
                         if (error is CancellationException) throw error
