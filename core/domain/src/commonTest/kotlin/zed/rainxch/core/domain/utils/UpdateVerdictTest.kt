@@ -601,6 +601,53 @@ class UpdateVerdictTest {
     }
 
     @Test
+    fun stable_vs_nightly_is_irreconcilable_and_silent() {
+        val result =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "2.0.0",
+                matchedIsPrerelease = false,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_stable_release_with_other_bytes_is_not_an_update_for_a_nightly_without_a_known_date() {
+        val measuredFile =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "2.0.0",
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
+            )
+        val recordedInstall =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "2.0.0",
+                matchedAssetDigest = DIGEST_B,
+                bound = BoundInput(releaseId = 400L, assetId = 401L, assetDigest = DIGEST_A, releasePublishedAt = null),
+            )
+        assertFalse(measuredFile.isUpdateAvailable)
+        assertFalse(recordedInstall.isUpdateAvailable)
+    }
+
+    @Test
+    fun an_older_stable_release_does_not_replace_the_nightly_update_that_was_offered() {
+        val result =
+            decide(
+                installedTag = "nightly",
+                storedLatestTag = "nightly",
+                storedPublishedAt = "2026-08-20T00:00:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "2.0.0",
+                matchedPublishedAt = "2026-08-01T00:00:00Z",
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
     fun stable_vs_nightly_without_timeline_is_irreconcilable_and_silent() {
         val result =
             decide(

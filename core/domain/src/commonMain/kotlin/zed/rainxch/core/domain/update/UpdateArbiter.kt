@@ -431,7 +431,10 @@ private fun resolveOfferedFallbackIfAllowed(
     val isOpaqueOrRolling =
         VersionCoordinate.classify(state.app.installedVersion) is VersionCoordinate.OpaqueOrRolling ||
             VersionCoordinate.classify(matched.release.tagName) is VersionCoordinate.OpaqueOrRolling
-    return resolveOfferedFallbackBaselineTime(matched, state.app.isUpdateAvailable && isOpaqueOrRolling)
+    return resolveOfferedFallbackBaselineTime(
+        matched = matched,
+        currentlyShowingUpdate = isOpaqueOrRolling && AtomicJudges.isStoredUpdateStillPending(matched, state.app),
+    )
 }
 
 private fun resolveReleaseBaselineTime(

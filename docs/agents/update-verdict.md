@@ -68,7 +68,9 @@ Konsist (`UpdateVerdictCouplingRulesTest`) and unit tests enforce these invarian
      (`UpdateReason.SAME_VERSION_REPUBLISHED`): single-APK rolling checks verify file size (across
      all fetched installable assets including hashless variants) and digest before publish time,
      keeping updates offered whenever bytes are proven different even if remote timestamps did not
-     change.
+     change. This holds only when the offered tag is rolling too: a fixed tag offered to a rolling
+     install always has other bytes, so the timeline decides, and without a known baseline it stays
+     silent.
 6. **Single persistence owner (`UpdateStore` + `UpdateFenceDao` CAS)**:
    - `UpdateStore` is the sole persistence owner for update-verdict mutations
      (`updateVersionInfo`, `clearLatestObservationSnapshot`, `setSkippedReleaseTag`) and
