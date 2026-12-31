@@ -67,6 +67,7 @@ class PackageEventReceiver() :
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Suppress("LongParameterList")
     constructor(
         installedAppsRepository: InstalledAppsRepository,
         packageMonitor: PackageMonitor,

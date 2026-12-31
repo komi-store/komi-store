@@ -674,29 +674,6 @@ internal object WindowRegressionGuard {
         return timeRegressed || idRegressed
     }
 
-    // A rolling release keeps its first publish date while its files are replaced. The stored time is the time of
-    // the file, so it has to be compared with the same file here.
-    private fun reachesStoredTime(
-        app: InstalledAppEntity,
-        release: ReleaseCandidate,
-        storedPublishedAt: String,
-    ): Boolean {
-        val storedAssetId = app.latestAssetId?.takeIf { it > 0L }
-        val storedDigest = ArtifactDigest.canonical(app.latestAssetDigest)
-        val storedName = app.latestAssetName?.takeIf { it.isNotBlank() }
-        val files =
-            release.assets
-                .filter { matchesStoredAsset(it, storedAssetId, storedDigest, storedName) }
-                .ifEmpty { release.assets }
-        val times =
-            files
-                .map { ScopeNarrower.effectiveSortTime(release, it).first }
-                .ifEmpty { listOf(release.effectivePublishedAt) }
-        return times.any { time ->
-            VersionMath.publishedAtOrNull(time) != null && !VersionMath.isPublishedAtAfter(storedPublishedAt, time)
-        }
-    }
-
     private fun matchedTargetRegressesStored(
         app: InstalledAppEntity,
         matched: SelectedAssetMatch,
@@ -749,6 +726,29 @@ private fun findStoredLatestRelease(
         (app.latestReleaseId != null && release.id == app.latestReleaseId) ||
             VersionMath.isExactSameVersion(release.tagName, latestTag)
     }
+
+// A rolling release keeps its first publish date while its files are replaced. The stored time is the time of
+// the file, so it has to be compared with the same file here.
+private fun reachesStoredTime(
+    app: InstalledAppEntity,
+    release: ReleaseCandidate,
+    storedPublishedAt: String,
+): Boolean {
+    val storedAssetId = app.latestAssetId?.takeIf { it > 0L }
+    val storedDigest = ArtifactDigest.canonical(app.latestAssetDigest)
+    val storedName = app.latestAssetName?.takeIf { it.isNotBlank() }
+    val files =
+        release.assets
+            .filter { matchesStoredAsset(it, storedAssetId, storedDigest, storedName) }
+            .ifEmpty { release.assets }
+    val times =
+        files
+            .map { ScopeNarrower.effectiveSortTime(release, it).first }
+            .ifEmpty { listOf(release.effectivePublishedAt) }
+    return times.any { time ->
+        VersionMath.publishedAtOrNull(time) != null && !VersionMath.isPublishedAtAfter(storedPublishedAt, time)
+    }
+}
 
 private fun matchesStoredAsset(
     asset: AssetCandidate,

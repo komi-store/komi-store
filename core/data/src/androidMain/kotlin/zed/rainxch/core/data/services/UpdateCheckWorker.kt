@@ -244,10 +244,7 @@ class UpdateCheckWorker(
         when {
             silentAutoUpdateEnabled && isSilentBackend -> {
                 val (rebuiltUpdates, autoUpdatable) = appsWithUpdates.partition { it.isRebuiltUpdate }
-                val announced = if (waitsForWifi) appsWithUpdates else rebuiltUpdates
-                if (announced.isNotEmpty()) {
-                    showUpdateNotification(announced)
-                }
+                showUpdateNotification(if (waitsForWifi) appsWithUpdates else rebuiltUpdates)
                 if (autoUpdatable.isNotEmpty()) {
                     Logger.i {
                         "UpdateCheckWorker: Auto-update enabled with $installerType, " +
@@ -263,10 +260,7 @@ class UpdateCheckWorker(
                         !app.isRebuiltUpdate &&
                             applicationContext.ownsUnattendedUpdateFor(app.packageName)
                     }
-                val announced = if (waitsForWifi) appsWithUpdates else notifyUpdates
-                if (announced.isNotEmpty()) {
-                    showUpdateNotification(announced)
-                }
+                showUpdateNotification(if (waitsForWifi) appsWithUpdates else notifyUpdates)
                 if (ownedAutoUpdatable.isNotEmpty()) {
                     Logger.i {
                         "UpdateCheckWorker: Auto-update enabled with DEFAULT, " +
