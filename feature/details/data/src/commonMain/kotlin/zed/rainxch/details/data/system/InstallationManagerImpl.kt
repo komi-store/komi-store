@@ -215,7 +215,7 @@ class InstallationManagerImpl(
                 appName = apkInfo.appName,
                 installSource = InstallSource.THIS_APP,
                 installedAt = now,
-                lastCheckedAt = now,
+                lastCheckedAt = 0L,
                 lastUpdatedAt = now,
                 isUpdateAvailable = false,
                 updateCheckEnabled = true,

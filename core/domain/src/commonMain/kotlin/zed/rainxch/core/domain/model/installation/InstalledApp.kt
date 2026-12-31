@@ -95,6 +95,10 @@ fun InstalledApp?.hasActualUpdate(): Boolean =
 val InstalledApp.isRecheckPending: Boolean
     get() = updateCheckEnabled && lastCheckedAt == 0L && latestVersion != null
 
+// Installed from a picked release and not checked since, so a newer release may already exist.
+val InstalledApp.isNeverChecked: Boolean
+    get() = updateCheckEnabled && lastCheckedAt == 0L && latestVersion == null
+
 val InstalledApp.isParkedBuildOutdated: Boolean
     get() =
         when {

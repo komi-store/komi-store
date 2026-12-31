@@ -11,6 +11,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.isNeverChecked
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.TaskDemand
@@ -88,17 +91,12 @@ class AppsAutoUpdateCheckController(
                 return false
             }
 
-            val oldestTrackedCheckMs =
-                installedAppsRepository
-                    .invoke()
-                    .getAllInstalledApps()
-                    .first()
-                    .filter { it.updateCheckEnabled }
-                    .minOfOrNull { it.lastCheckedAt } ?: 0L
+            val apps = installedAppsRepository.invoke().getAllInstalledApps().first()
+            val oldestTrackedCheckMs = apps.filter { it.updateCheckEnabled }.minOfOrNull { it.lastCheckedAt } ?: 0L
             val now = nowMs()
             if (!AppsUpdateCheckPolicy.shouldAutoCheck(now, oldestTrackedCheckMs, cooldownState)) {
                 logger.debug("Skipping auto-check: cooldown or failure backoff still active")
-                return false
+                return checkNewApps(apps)
             }
             if (!isColdStart) syncInstalledApps()
 
@@ -138,6 +136,16 @@ class AppsAutoUpdateCheckController(
                 _state.value = _state.value.copy(isCheckingForUpdates = false)
             }
         }
+    }
+
+    // The cooldown is about apps that had their check. Someone who just picked an older release expects its update here.
+    private suspend fun checkNewApps(apps: List<InstalledApp>): Boolean {
+        val checks =
+            apps
+                .filter { it.isNeverChecked && it.isReallyInstalled() }
+                .map { updateTasks.invoke().checkWindow(it.packageName, demand = TaskDemand.NormalProgress) }
+        checks.forEach { it.await() }
+        return checks.isNotEmpty()
     }
 
     private suspend fun syncInstalledApps() {

@@ -421,6 +421,21 @@ class InstalledAppUpdatesTest {
     }
 
     @Test
+    fun confirmInstallDoesNotCountAsTheFirstCheck() {
+        val result =
+            app(latestVersion = null, latestVersionCode = null, isUpdateAvailable = false).copy(lastCheckedAt = 0L).confirmInstall(
+                tag = "1.0.0",
+                assetName = "a",
+                assetUrl = "u",
+                versionName = "1.0.0",
+                versionCode = 100L,
+                signingFingerprint = null,
+                at = 1L,
+            )
+        assertTrue(result.isNeverChecked)
+    }
+
+    @Test
     fun confirmInstallKeepsASkippedLatestHiddenAfterARollback() {
         val result =
             app(

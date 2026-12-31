@@ -47,7 +47,7 @@ fun InstalledApp.confirmInstall(
                     previousSnapshotCode
                 },
             lastUpdatedAt = at,
-            lastCheckedAt = if (finalUpdateAvailable && isRecheckPending) 0L else at,
+            lastCheckedAt = if (isNeverChecked || (finalUpdateAvailable && isRecheckPending)) 0L else at,
             signingFingerprint = signingFingerprint ?: this.signingFingerprint,
             pendingInstallFilePath = null,
             pendingInstallVersion = null,

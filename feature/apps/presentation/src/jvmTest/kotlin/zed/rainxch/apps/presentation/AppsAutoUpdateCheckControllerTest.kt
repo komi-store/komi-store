@@ -12,9 +12,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.DeviceApp
+import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
@@ -63,6 +65,29 @@ class AppsAutoUpdateCheckControllerTest {
             now += 1L
             assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
             assertEquals(2, tasks.checkAllCalls)
+        }
+
+    @Test
+    fun aNewInstallIsCheckedDuringTheCooldownAndOnlyThatOne() =
+        runBlocking {
+            val tasks = RecordingUpdateTasks()
+            val apps = MutableStateFlow(listOf(app("org.old", lastCheckedAt = now)))
+            val controller = controller(enabled = flowOf(true), tasks = tasks, apps = apps)
+            assertFalse(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+
+            now += AppsUpdateCheckPolicy.UPDATE_CHECK_COOLDOWN_MS
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+            val checked = app("org.old", lastCheckedAt = now)
+            val waiting = app("org.waiting", lastCheckedAt = 0L).copy(isPendingInstall = true, installedVersion = "")
+            apps.value = listOf(checked, waiting, app("org.new", lastCheckedAt = 0L))
+
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+            assertEquals(listOf("org.new"), tasks.checkedWindows)
+            assertEquals(1, tasks.checkAllCalls)
+
+            apps.value = listOf(checked)
+            assertFalse(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.LibraryEntered))
+            assertEquals(1, tasks.checkedWindows.size)
         }
 
     @Test
@@ -173,6 +198,7 @@ class AppsAutoUpdateCheckControllerTest {
         enabled: Flow<Boolean>,
         tasks: RecordingUpdateTasks,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        apps: Flow<List<InstalledApp>> = flowOf(emptyList()),
     ): AppsAutoUpdateCheckController {
         val installedRepo =
             Proxy.newProxyInstance(
@@ -180,7 +206,7 @@ class AppsAutoUpdateCheckControllerTest {
                 arrayOf(InstalledAppsRepository::class.java),
             ) { _, method, _ ->
                 when (method.name) {
-                    "getAllInstalledApps" -> flowOf(emptyList<InstalledApp>())
+                    "getAllInstalledApps" -> apps
                     else -> null
                 }
             } as InstalledAppsRepository
@@ -233,7 +259,38 @@ class AppsAutoUpdateCheckControllerTest {
         )
     }
 
+    private fun app(
+        packageName: String,
+        lastCheckedAt: Long,
+    ) = InstalledApp(
+        packageName = packageName,
+        repoId = 1L,
+        repoName = "app",
+        repoOwner = "acme",
+        repoOwnerAvatarUrl = "",
+        repoDescription = null,
+        primaryLanguage = null,
+        repoUrl = "https://github.com/acme/app",
+        installedVersion = "1.0.0",
+        installedAssetName = null,
+        installedAssetUrl = null,
+        latestVersion = null,
+        latestAssetName = null,
+        latestAssetUrl = null,
+        latestAssetSize = null,
+        appName = "App",
+        installSource = InstallSource.THIS_APP,
+        installedAt = 1L,
+        lastCheckedAt = lastCheckedAt,
+        lastUpdatedAt = 1L,
+        isUpdateAvailable = false,
+        signingFingerprint = null,
+        systemArchitecture = "arm64-v8a",
+        fileExtension = "apk",
+    )
+
     private class RecordingUpdateTasks : UpdateTasks {
+        val checkedWindows = mutableListOf<String>()
         var checkAllCalls = 0
         var lastDemand: TaskDemand? = null
         var lastUserInitiated: Boolean? = null
@@ -243,7 +300,10 @@ class AppsAutoUpdateCheckControllerTest {
             packageName: String,
             demand: TaskDemand,
             userInitiated: Boolean,
-        ): TaskHandle<zed.rainxch.core.domain.model.update.UpdateCheckResult> = error("unused")
+        ): TaskHandle<UpdateCheckResult> {
+            checkedWindows += packageName
+            return finishedHandle(TaskOutcome.Cancelled)
+        }
 
         override suspend fun checkAll(
             demand: TaskDemand,
@@ -252,15 +312,17 @@ class AppsAutoUpdateCheckControllerTest {
             checkAllCalls += 1
             lastDemand = demand
             lastUserInitiated = userInitiated
-            val result = outcome
-            return object : TaskHandle<UpdateSummary> {
+            return finishedHandle(outcome)
+        }
+
+        private fun <T> finishedHandle(result: TaskOutcome<T>): TaskHandle<T> =
+            object : TaskHandle<T> {
                 override val stage = MutableStateFlow<TaskStage>(TaskStage.Terminal)
 
-                override suspend fun await(): TaskOutcome<UpdateSummary> = result
+                override suspend fun await(): TaskOutcome<T> = result
 
                 override fun detachWait() = Unit
             }
-        }
 
         override suspend fun cancelWindow(packageName: String) = Unit
 

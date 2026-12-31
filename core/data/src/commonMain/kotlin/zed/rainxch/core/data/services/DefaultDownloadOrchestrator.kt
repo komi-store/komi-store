@@ -2071,7 +2071,7 @@ class DefaultDownloadOrchestrator(
                     appName = entry.displayAppName,
                     installSource = InstallSource.THIS_APP,
                     installedAt = now,
-                    lastCheckedAt = now,
+                    lastCheckedAt = 0L,
                     lastUpdatedAt = now,
                     isUpdateAvailable = false,
                     signingFingerprint = apkInfo.signingFingerprint,
