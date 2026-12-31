@@ -253,6 +253,7 @@ class DetailsFirstPaintAndLifecycleTest {
         onIsFavourite: suspend () -> Boolean = { false },
         onToggleFavourite: suspend (FavoriteRepo) -> Unit = {},
         onIsStarred: suspend () -> Boolean = { false },
+        onVerifyStarred: suspend () -> Boolean? = { null },
         onSetStarred: suspend (Boolean) -> Unit = {},
     ): Pair<DetailsViewModel, ViewModelStore> {
         val favState = AtomicBoolean(false)
@@ -268,6 +269,11 @@ class DetailsFirstPaintAndLifecycleTest {
         val starRepo =
             object : StarredRepository by proxyStub(StarredRepository::class.java) {
                 override suspend fun isStarred(repoId: Long): Boolean = onIsStarred()
+
+                override suspend fun verifyStarred(
+                    owner: String,
+                    repo: String,
+                ): Boolean? = onVerifyStarred()
 
                 override suspend fun setStarred(
                     owner: String,
@@ -505,6 +511,53 @@ class DetailsFirstPaintAndLifecycleTest {
                 val settled = withTimeout(5_000L) { vm.state.first { it.readmeMarkdown == "# Late Readme" } }
                 assertTrue(settled.isFavourite, "Late initial favourite read must not clobber user toggle")
                 assertTrue(settled.isStarred, "Late initial star read must not clobber user toggle")
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun starMissingInTheLocalListIsCheckedOnGitHub() =
+        runBlocking {
+            val (vm, store) = buildFixture(FakeDetailsRepository(), onVerifyStarred = { true })
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { it.isStarred } }
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun lateStarCheckNeverOverridesTheUsersTap() =
+        runBlocking {
+            val checkEntered = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            val writeEntered = CompletableDeferred<Unit>()
+            val (vm, store) =
+                buildFixture(
+                    FakeDetailsRepository(),
+                    onVerifyStarred = {
+                        checkEntered.complete(Unit)
+                        answer.await()
+                        true
+                    },
+                    onSetStarred = {
+                        writeEntered.complete(Unit)
+                        error("star write failed")
+                    },
+                )
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { checkEntered.await() }
+                vm.onAction(DetailsAction.OnToggleStar)
+                withTimeout(5_000L) { writeEntered.await() }
+
+                answer.complete(Unit)
+                delay(100L)
+                assertFalse(vm.state.value.isStarred, "A late answer must not undo the user's tap")
             } finally {
                 collectJob.cancel()
                 store.clear()

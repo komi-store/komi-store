@@ -4264,6 +4264,9 @@ class DetailsViewModel(
                     _state.update {
                         it.copy(isStarred = if (starredTouched) it.isStarred else isStarred ?: it.isStarred)
                     }
+                    if (repo.supportsGitHubStars && isStarred != true && !starredTouched) {
+                        starCheckJob = launch { checkStarOnGitHub(repo, pageGen) }
+                    }
                 }
                 launch {
                     val stats = readStats(owner, name)
@@ -4286,6 +4289,18 @@ class DetailsViewModel(
                     }
                 }
             }
+    }
+
+    // The local table only knows the last sync, so a star added elsewhere can be missing.
+    private suspend fun checkStarOnGitHub(
+        repo: GithubRepoSummary,
+        pageGen: Long,
+    ) {
+        val starredOnGitHub =
+            userSessionRepository.isCurrentlyUserLoggedIn() &&
+                starredRepository.verifyStarred(repo.owner.login, repo.name) == true
+        if (!starredOnGitHub || !releaseWindowGate.isPageCurrent(pageGen)) return
+        _state.update { if (starredTouched) it else it.copy(isStarred = true) }
     }
 
     private fun applyInitialReadme(readme: ReadmeRead) {
