@@ -1299,7 +1299,7 @@ class DefaultDownloadOrchestrator(
                 Logger.w(e) { "Orchestrator: cancelDownload failed for $scopedName" }
             }
 
-            if (entry.stage == DownloadStage.AwaitingInstall) {
+            if (entry.stage == DownloadStage.AwaitingInstall && ownsPendingRecord(entry)) {
                 // Cancelling the park must drop the parked identity and its start time too:
                 // a leftover would be adopted by the next unrelated install.
                 try {
@@ -1396,6 +1396,8 @@ class DefaultDownloadOrchestrator(
         stateMutex.withLock {
             _downloads.update { it - packageName }
         }
+        // The background worker announces a waiting file without an entry here.
+        if (entry == null) clearPendingNotification(packageName)
         if (entry != null) {
             val scopedName =
                 AssetFileName.scoped(entry.repoOwner, entry.repoName, entry.assetName)
@@ -1422,10 +1424,16 @@ class DefaultDownloadOrchestrator(
                     }
                 }
             }
-            if (entry.stage == DownloadStage.Failed) {
+            if (entry.stage == DownloadStage.Failed && ownsPendingRecord(entry)) {
                 clearPendingRecordOnDiscard(packageName)
             }
         }
+    }
+
+    // A download that failed or was refused never replaced an older file that still waits in the row.
+    private suspend fun ownsPendingRecord(entry: OrchestratedDownload): Boolean {
+        val waitingPath = tryNonCancel { installedAppsRepository.getAppByPackage(entry.packageName) }?.pendingInstallFilePath
+        return waitingPath == null || waitingPath == entry.filePath
     }
 
     // cancel() only clears the pending record of a park that reached AwaitingInstall, so a park
